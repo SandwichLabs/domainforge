@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 
+	"cel.dev/cel-go/cel"
+	"cel.dev/cel-go/ext"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -245,4 +247,188 @@ contexts:
 	})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "not a date")
+}
+
+// An expression in which no decimal appears and which reads a double
+// checks and evaluates as it did before decimals (every literal a
+// double), whatever its shape: the first pass's placeholders must not
+// hide a double behind ?:, a comprehension, math.abs, sum, list + or dyn.
+// Each is compared with plain CEL over the same variables as doubles.
+func TestDecimal_NumberRulesUnchanged(t *testing.T) {
+	sc, vars := decScope(t)
+	plain, err := cel.NewEnv(cel.Variable("x", cel.DoubleType), cel.Variable("xs", cel.ListType(cel.DoubleType)),
+		cel.Variable("i", cel.IntType), cel.Variable("b", cel.BoolType), cel.CrossTypeNumericComparisons(true), ext.Math(), sumFunction())
+	require.NoError(t, err)
+	in := map[string]any{"x": 0.5, "xs": []float64{0.5, 1.5}, "i": int64(3), "b": true}
+	for _, src := range []string{
+		"(b ? 0.5 : x) == 0.5",
+		"xs.map(a, a * 2.0).sum() == 4.0",
+		"xs.map(a, a + 0.5).exists(a, a == 1.0)",
+		"math.abs(x - 0.25) == 0.25",
+		"xs + [2.5] == [0.5, 1.5, 2.5]",
+		"xs + [2.5] == [1.5, 2.5]",
+		"dyn(x) == 0.5",
+		"uint(i) > 0.5",
+		"xs.map(a, a * 0.1).sum() == 0.2",
+		"(b ? 0.1 : x) + 0.2 == 0.3",
+		"x > 0.25 && 0.1 + 0.2 == 0.3",
+		"xs.filter(a, a > 1.0).map(a, a * 0.1).exists(a, a == 0.15)",
+	} {
+		c, iss := sc.Compile(vars, src)
+		require.Empty(t, iss, src)
+		got, err := c.Eval(context.Background(), decVars())
+		require.NoError(t, err, src)
+		ast, iss2 := plain.Compile(src)
+		require.NoError(t, iss2.Err(), src)
+		prg, err := plain.Program(ast)
+		require.NoError(t, err)
+		want, _, err := prg.Eval(in)
+		require.NoError(t, err, src)
+		assert.Equal(t, want.Value(), got, src)
+	}
+	// With a decimal in it, a literal still meets the double it is beside.
+	for src, want := range map[string]bool{
+		"d > 0.1 && (b ? 0.5 : x) == 0.5":                   true,
+		"d > 0.1 && xs.map(a, a * 2.0).sum() == 4.0":        true,
+		"d > 0.1 && xs.map(a, a + 0.5).exists(a, a == 1.0)": true,
+		"d > 0.1 && math.abs(x - 0.25) == 0.25":             true,
+		"d > 0.1 && xs + [2.5] == [0.5, 1.5, 2.5]":          true,
+		"d > 0.1 && uint(i) > 0.5":                          true,
+		"d > 0.1 && dyn(x) == 0.5":                          true,
+		"v == 0.5 && x > 0.25":                              true, // v may hold a decimal: decimals
+		"[v] == [0.5] && x > 0.25":                          true,
+		"0.1 + 0.2 == 0.3 && i > 0":                         true, // no double: decimals
+	} {
+		c, iss := sc.Compile(vars, src)
+		require.Empty(t, iss, src)
+		got, err := c.Eval(context.Background(), decVars())
+		require.NoError(t, err, src)
+		assert.Equal(t, want, got, src)
+	}
+}
+
+// A first pass that fails reports the expression's own error, not one
+// the literal typing would make.
+func TestDecimal_FirstErrorIsReported(t *testing.T) {
+	sc, vars := decScope(t)
+	_, iss := sc.Compile(vars, "d / 2.0 > 1.0")
+	require.NotEmpty(t, iss)
+	assert.Contains(t, iss[0].Message, "(decimal, decimal)", "one error, worded with the literal's type")
+	for _, src := range []string{"x == 0.5 && typo", "d == 0.5 && typo", "typo > 0.5"} {
+		_, iss := sc.Compile(vars, src)
+		require.NotEmpty(t, iss, src)
+		assert.Contains(t, iss[0].Message, "undeclared reference to 'typo'", src)
+		for _, is := range iss {
+			assert.NotContains(t, is.Message, "@dec", src)
+		}
+	}
+}
+
+// A literal's text is read from the source by code points, whatever comes
+// before it, and a folded minus keeps its digits.
+func TestDecimal_LiteralTextAfterMultibyte(t *testing.T) {
+	sc, vars := decScope(t)
+	sv := []model.ExprVar{{Name: "s", Type: ty(model.ExprString)}}
+	sv = append(sv, vars...)
+	in := decVars()
+	in["s"] = "é"
+	for src, want := range map[string]bool{
+		`"é" == s && d == 0.20000000000000000001`:                false,
+		`"é€😀" == s || d == 0.20000000000000000001`:              false,
+		`"é" == s && d < 0.20000000000000000001`:                 true,
+		`"日本" != s && ds.exists(v, v == 0.10000000000000000001)`: false,
+		`"日本" != s && ds.exists(v, v < 0.10000000000000000001)`:  true,
+		"d > - 0.20000000000000000001":                           true,
+		"-d == - 0.20000000000000000001":                         false,
+		"-d < -\t0.19999999999999999999":                         true,
+		"-d == -\n0.2":                                           true,
+		"-d == - // c\n 0.20000000000000000001":                  false,
+	} {
+		c, iss := sc.Compile(sv, src)
+		require.Empty(t, iss, src)
+		got, err := c.Eval(context.Background(), in)
+		require.NoError(t, err, src)
+		assert.Equal(t, want, got, src)
+	}
+}
+
+// Equality of lists and maps with decimal elements beside doubles is an
+// error in both orders, never a silent true or false.
+func TestDecimal_ContainerEqualityErrs(t *testing.T) {
+	sc, vars := decScope(t)
+	mv := append([]model.ExprVar{{Name: "m", Type: ty(model.ExprDyn)}}, vars...)
+	in := decVars()
+	in["m"] = map[string]any{"a": 0.5}
+	for _, src := range []string{
+		"[d, e] == dyn(xs)", "dyn(xs) == [d, e]", "[d, e] != dyn(xs)", "dyn(xs) != [d, e]",
+		"{'a': d} == m", "m == {'a': d}", "[[d, e]] == dyn([xs])", "dyn([xs]) == [[d, e]]",
+		"[{'a': d}] == dyn([m])", "dyn([m]) == [{'a': d}]",
+		"dyn(xs) in [ds]", "ds in [dyn(xs)]",
+	} {
+		c, iss := sc.Compile(mv, src)
+		require.Empty(t, iss, src)
+		_, err := c.Eval(context.Background(), in)
+		require.Error(t, err, src)
+		assert.Contains(t, err.Error(), "compares only with a decimal", src)
+	}
+	for src, want := range map[string]bool{
+		"[d, e] == [0.2, 0.1]": true, "[d, e] == dyn([0.2, 0.1])": true, "dyn([0.2, 0.1]) == [d, e]": true,
+		"{'a': d} == {'a': 0.2}": true, "[d] == dyn([3])": false, "dyn([2]) == [d]": false, "[d, e] == dyn(ds)": false,
+	} {
+		c, iss := sc.Compile(mv, src)
+		require.Empty(t, iss, src)
+		got, err := c.Eval(context.Background(), in)
+		require.NoError(t, err, src)
+		assert.Equal(t, want, got, src)
+	}
+}
+
+// sum(), in and == cost in proportion to the items they walk (counted,
+// not timed), so the cost limit stops a nested one over the largest
+// payload lists.
+func TestDecimal_CostGrowsWithSize(t *testing.T) {
+	sc, vars := decScope(t)
+	es, err := New().NewScope(map[string][]model.ExprField{})
+	require.NoError(t, err)
+	s, ok := es.(*scope)
+	require.True(t, ok)
+	env, err := s.env(vars)
+	require.NoError(t, err)
+	n := model.MaxPayloadItems
+	ds, xs := make([]any, n), make([]any, n)
+	for i := range ds {
+		ds[i], xs[i] = decVal{decimal.MustParse("1.5")}, int64(i)
+	}
+	cost := func(src string) uint64 {
+		checked, iss := compileSrc(env, src, nil)
+		require.Empty(t, iss, src)
+		prg, err := env.Program(checked, cel.CostTrackerOptions(decimalCostTrackers()...), cel.CostLimit(CostLimit))
+		require.NoError(t, err)
+		_, det, err := prg.Eval(map[string]any{"ds": ds, "d": decVal{decimal.MustParse("2.5")}})
+		require.NoError(t, err, src)
+		return *det.ActualCost()
+	}
+	for _, src := range []string{"ds.sum() > 0.0", "d in ds", "ds == ds", "ds != [d]", "[ds] == [ds]"} {
+		assert.GreaterOrEqual(t, cost(src), uint64(n), src)
+	}
+	assert.Less(t, cost("d > 0.0"), uint64(16))
+	c, iss := sc.Compile(vars, "ds.all(a, a in ds && ds.sum() > 0.0)")
+	require.Empty(t, iss)
+	_, err = c.Eval(context.Background(), map[string]any{"ds": ds})
+	require.Error(t, err, "about a million items walked: stopped")
+}
+
+// A double outside the decimal range beside a decimal says so.
+func TestDecimal_DoubleOutOfRange(t *testing.T) {
+	sc, vars := decScope(t)
+	c, iss := sc.Compile(vars, "d < x")
+	require.Empty(t, iss)
+	for _, x := range []float64{1e-300, 1e300} {
+		in := decVars()
+		in["x"] = x
+		_, err := c.Eval(context.Background(), in)
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "outside the decimal range", x)
+		assert.NotContains(t, err.Error(), "overflow", x)
+	}
 }

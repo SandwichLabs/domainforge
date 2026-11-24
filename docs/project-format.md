@@ -651,18 +651,36 @@ checkout example's `Money.amount` has `scale: 2`, as the `commerce` and
 **How it is checked.** CEL's operators dispatch on their first operand
 at run time (`int + decimal` would reach `Int.Add`), and an overload of
 `==` across types collides with CEL's own `_==_(A, A)`, so the decimal
-overloads of `+`, `-`, `*`, unary `-` and the comparisons are declarations
-for the type checker only. Checking is two passes (`internal/expr`,
-`checkDecimals`): the first collapses each literal-only subtree with a
-fractional literal into a placeholder, checks, and reads each one's
-expected type (above); the second rewrites the decimal ones' literals in
-place, from their source text, and checks again. Then every operator call
+overloads of `+`, `-`, `*`, unary `-` and the comparisons (these also take
+a `uint`: `uint(n) > 0.5`, exactly) are declarations for the type checker
+only. **An expression in which no decimal appears and that reads a
+double** (a `number` field, `double(…)`, a `math` result, a comprehension
+variable over doubles) is checked as it was before this type, every
+literal a double, whatever its shape (`xs.map(a, a * 2.0).sum() == 4.0`,
+`math.abs(x - 0.25) == 0.25`, `(b ? 0.5 : x) == 0.5`), so a rule on
+numbers keeps its meaning (one that reads a `dyn` value, which may hold a
+decimal, does not: `v == 0.5 && x > 0.25` follows the decimal rule); there a literal-only part is a double too (`x >
+0.25 && 0.1 + 0.2 == 0.3` is false, as before). Any other is checked in two
+passes (`internal/expr`, `checkDecimals`): the first collapses each
+literal-only subtree with a fractional literal into a placeholder, checks,
+and reads each one's expected type (above), looking through what the
+placeholder's `dyn` hides (a `?:` branch, a map's body, a comprehension's
+variable, `math.abs`, `sum()`, list `+`); the second rewrites the decimal
+ones' literals in place, from their source text (by code points, a folded
+minus with any space or comment after it included; text that cannot be
+read is an error, never the double's rounding), and checks again. When the
+first pass fails, its errors are the expression's own (an undeclared name,
+not the literal typing) and are the ones reported. Then every operator call
 a decimal or a `dyn` reaches is rewritten into a private bound function
 (`@dec.add`, `@dec.eq`, …: names an expression cannot write) that handles
 every pair of operand types, and decimal literals are folded into
 constants. A decimal operation costs one CEL cost unit, as an int one
-does (a value is at most 38 digits, so each is bounded work); the limits
-are unchanged.
+does (a value is at most 38 digits, so each is bounded work); `sum()`,
+`in` and `==` over lists and maps of them cost one per item they walk, so
+the cost limit stops a nested one; the limits are unchanged. Equality of
+lists and maps compares element by element, and a decimal element beside
+a double is the error a decimal beside a double is, in either order
+(`[d] == dyn(xs)`), never a silent `true` or `false`.
 
 **Payloads.** A `decimal` field's payload value is a number read from
 **its text** exactly (YAML scalars, and JSON, which every payload input
@@ -670,7 +688,10 @@ decodes keeping numbers as text: `0.1` is `0.1`, a whole number past
 int64 is kept as decimal text), or a string of the wire format (`"10.50"`,
 the pattern OpenAPI and JSON Schema write by default). A payload's
 fractional numbers are exact decimals in the model too (a `number` field
-converts them to the nearest double). Files are formatted as before: a
+converts them to the nearest double), so a number the type cannot hold
+(more than 38 significant digits or places: `1e-400`, 45 places) is
+refused where the payload is read (`model.bad_payload`, exit 2, on the
+command line and over MCP; a load problem in a file), never rounded. Files are formatted as before: a
 whole number is an integer however written (`25.0` is `25`), any other
 written with its digits (`10.50` is `10.5`: the value is the number).
 `2` and `2.0` in a decimal field are one rule case, as they are one value.

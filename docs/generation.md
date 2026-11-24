@@ -1386,8 +1386,11 @@ trustworthy only in a module with no unknowns) needs nothing new.
   `decimal_scale` and every declared decimal `scale:` of the model (at
   most 6; a larger declared scale is treated as none). Every decimal and
   number field is an integer in units of 10^-S; a field whose declared
-  scale is smaller ranges over the multiples it can hold (`{x \in Ints : x
-  % 10 = 0}` for scale 1 at S = 2). With `decimal_scale: off`, declared
+  scale is smaller ranges over the multiples it can hold, IntMin..IntMax of
+  its own units within its bounds with the literals that are multiples (`{x \in
+  (Ints \cup {x * 10 : x \in IntMin..IntMax}) : x % 10 = 0}` for scale 1 at
+  S = 2:
+  tenths from -0.2 to 0.3 for Ints -2..3, not only 0). With `decimal_scale: off`, declared
   fields are still modelled exactly; undeclared decimals and numbers are
   not (their reads are unknowns, as before).
 - **Units of an expression**: a multiple k of S, fixed by its text: a field
@@ -1410,6 +1413,16 @@ trustworthy only in a module with no unknowns) needs nothing new.
   exact within the bounds, as an integer past `int_max` is a bound. A
   double operand of decimal arithmetic is exact only when it is a whole
   number (`double(i)`, `2.0`).
+  Looseness follows the values: a list of loose decimals is loose, and
+  so are a comprehension's variable over it, a map's or filter's result
+  over it (`ps.map(l, l.p)`), and `in` or `==` with it: `0.25 in us`,
+  `us.exists(a, a == 0.25)` and `us == [0.25]` are unknowns.
+- **Lists of decimals** have units too: a list literal's items are
+  rescaled to the finest of them (`[d, 0.25]` is `<<(o.d * Scale), 25>>`),
+  a map's are its body's, a filter's its range's, and a comprehension's
+  variable has its range's; `in`, `==`, `+` and `?:` with lists rescale
+  the coarser side element by element (`0.25 in ds` is `InSeq(25, (LET rs
+  == o.ds IN [i \in DOMAIN rs |-> (rs[i] * Scale)]))`).
 - **Rounding**, by two prelude operators over integers (written only in a
   module that uses them; `internal/decimal.RoundDiv` in Go):
 
@@ -1432,7 +1445,10 @@ trustworthy only in a module with no unknowns) needs nothing new.
   is not). An expression past 9 places (k·S > 9) is not translated. Every
   exact decimal expression's largest value within the bounds (Ints with
   its literals, products of them, a list's sum `ListMax` times) is checked
-  once the module's Ints is known: one past ±2^31−1 refuses the module
+  once the module's Ints is known, as is every value rescaled to a finer
+  unit (a comparison's, an `in`'s, a list's or a `?:`'s operand: `d -
+  30000.0 < 0.0000001`) and a duration's seconds under coarser ticks
+  (`ttl.getSeconds()`): one past ±2^31−1 refuses the module
   (`gen.tla_out_of_range`, error), never a TLC overflow.
 - **Effects.** An effect at k ≤ 1 is exact (rescaled up); k > 1 (`d * 1.5`
   into a field at S) is not translated: CEL errs past a declared scale,
@@ -1600,7 +1616,9 @@ check a project; TLC still works on the same files (*Running TLC*).
   whatever it found (`passed` says it), as `rule report` is to `rule test`:
   the way to read the traces as JSON.
 - **The result.** `passed`, `stale`, `totals` (checks, holds, violated,
-  reached and unreached witnesses, errors), `limits`, and per module its
+  reached and unreached witnesses, errors, and the group verdicts left
+  `unchecked` by the over-cap fallback: the text summary ends "…, 2
+  unchecked." then, never a bare pass), `limits`, and per module its
   file, element (`source`, `uri`), `trust`, `unknowns`, `inexact`,
   `bounded` and header `notes`, then per check: `name`, `kind`, `config`,
   `expect` (`holds` or `violated`), `verdict` (`holds`, `violated`, `error`

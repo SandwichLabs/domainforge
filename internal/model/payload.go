@@ -103,20 +103,19 @@ func (d decoder) payloadInt(n *yaml.Node, what string) any {
 func (d decoder) payloadFloat(n *yaml.Node, what string) any {
 	// Read from its text, exactly: 0.1 is 0.1, never the double
 	// 0.1000000000000000055 (project-format.md, Exact decimals).
-	if x, err := decimal.Parse(strings.ReplaceAll(n.Value, "_", "")); err == nil {
+	// A number the decimal type cannot hold (past 38 digits or places:
+	// 1e-400, 45 places) is refused, never rounded to what a double holds.
+	text := strings.ReplaceAll(n.Value, "_", "")
+	if x, err := decimal.Parse(text); err == nil {
 		return wholeDecimal(x)
 	}
 	var f float64
-	if err := n.Decode(&f); err != nil || math.IsInf(f, 0) || math.IsNaN(f) {
+	if derr := n.Decode(&f); derr != nil || math.IsInf(f, 0) || math.IsNaN(f) {
 		d.fail(n, "%s: %q is not a finite number", what, n.Value)
 		return nil
 	}
-	x, err := decimal.FromFloat(f)
-	if err != nil {
-		d.fail(n, "%s: %q is not a number DomainForge can keep: %v", what, n.Value, err)
-		return nil
-	}
-	return wholeDecimal(x)
+	d.fail(n, "%s: %s cannot be kept exactly: a number has at most %d significant digits and %d places", what, short(n.Value), decimal.MaxDigits, decimal.MaxPlaces)
+	return nil
 }
 
 // payloadMap reads a payload that must be a mapping (nil when absent).
@@ -315,3 +314,11 @@ func ParsePayload(text, what string) (any, error) {
 // CodePayload is a sample payload given on the command line or over MCP
 // that does not read (exit 2).
 const CodePayload = "model.bad_payload"
+
+// short is a value's text for a message, cut at 40 characters.
+func short(s string) string {
+	if len(s) > 40 {
+		return strconv.Quote(s[:40]) + "…"
+	}
+	return strconv.Quote(s)
+}

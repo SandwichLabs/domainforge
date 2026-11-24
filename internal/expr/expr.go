@@ -186,6 +186,7 @@ func (s *scope) compile(vars []model.ExprVar, src string, check func(*types.Type
 	}
 	prg, err := env.Program(checked,
 		cel.CostLimit(CostLimit),
+		cel.CostTrackerOptions(decimalCostTrackers()...),
 		cel.InterruptCheckFrequency(100),
 	)
 	if err != nil {

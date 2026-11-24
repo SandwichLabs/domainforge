@@ -670,3 +670,15 @@ func TestGenCheck_DerivedErrorIsNotCountedTwice(t *testing.T) {
 	require.True(t, ok)
 	assert.Contains(t, p.Message, "1 check")
 }
+
+// A group verdict left unchecked (the over-cap fallback) is counted in
+// the totals as unchecked, so the summary says so beside its passes.
+func TestGenCheck_GroupUncheckedIsCounted(t *testing.T) {
+	ck := &checker{}
+	held := GenCheckRun{Name: "Satisfiable_R001", Expect: "violated", Verdict: "violated", Passed: true}
+	ck.tally(held)
+	gm := GenCheckModule{Checks: []GenCheckRun{held}}
+	ck.addDerived(&gm, []gen.TLADerived{{Name: "Satisfiable_Group_R001", Unchecked: "past the record cap"},
+		{Name: "Satisfiable_All", Unchecked: "past the record cap"}})
+	assert.Equal(t, GenCheckTotals{Checks: 3, Reached: 1, Unchecked: 2}, ck.totals)
+}

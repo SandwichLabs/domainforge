@@ -415,6 +415,8 @@ func TestBehaviour_PayloadsReadStrictly(t *testing.T) {
 		{"payload: [1]", "must be a mapping"},
 		{"payload: {a: .nan}", "not a finite number"},
 		{"payload: {a: 1, a: 2}", `sets "a" twice`},
+		{"payload: {a: 0.250000000000000000000000000000000000000000001}", "cannot be kept exactly"},
+		{"payload: {a: 1e-400}", "cannot be kept exactly"},
 	} {
 		fsys := withProject(map[string]string{
 			"contexts/a/context.yaml":   "name: A\n",
@@ -431,6 +433,18 @@ func TestBehaviour_PayloadsReadStrictly(t *testing.T) {
 	assert.Equal(t, map[string]any{"a": "2026-01-02", "b": "7"}, v)
 	_, err = ParsePayload("{a: [", "payload")
 	assert.Equal(t, CodePayload, problemCode(t, err))
+	// A number the decimal type cannot hold is refused, never rounded to a
+	// double's value (0.25, 0), in YAML and JSON alike.
+	for _, text := range []string{`{"a": 0.250000000000000000000000000000000000000000001}`, `{"a": 1e-400}`,
+		"a: 0.250000000000000000000000000000000000000000001\n", "a: [1e-400]\n", `{"a": 123456789012345678901234567890123456789.5}`} {
+		_, err = ParsePayload(text, "payload")
+		require.Error(t, err, text)
+		assert.Equal(t, CodePayload, problemCode(t, err), text)
+		assert.Contains(t, err.Error(), "cannot be kept exactly", text)
+	}
+	v, err = ParsePayload(`{"a": 0.12345678901234567890123456789012345678}`, "payload")
+	require.NoError(t, err, "38 places are kept")
+	assert.Equal(t, map[string]any{"a": decimal.MustParse("0.12345678901234567890123456789012345678")}, v)
 }
 
 // validateNoCEL validates without an expression checker, leaving out the

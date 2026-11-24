@@ -149,3 +149,58 @@ func TestTLA_TimeTicksOff(t *testing.T) {
 	res := m.translate(model.RuleVars(g.r, c, o), "at < timestamp('2024-03-01T00:00:00Z')", tlaEnv{self: o, selfVar: "o", selfText: "o"})
 	assert.Equal(t, []string{whyTime}, res.reasons)
 }
+
+// Timestamps past 292 years from the epoch (time.Duration's range) are
+// whole days, translated exactly under day ticks; a duration's seconds
+// past TLC's integers refuse the module.
+func TestTLA_TimeFarDatesAndSeconds(t *testing.T) {
+	p := projectFrom(t, timeDoc)
+	c, o := p.Contexts[0], p.Contexts[0].Objects[0]
+	for _, tc := range []struct {
+		src, tla string
+		big      bool
+	}{
+		{"on > timestamp('1700-01-01T00:00:00Z')", "(o.on > (-109572))", false},
+		{"on < timestamp('2500-01-01T00:00:00Z')", "(o.on < 182622)", false},
+		{"ttl.getSeconds() > 0 || ttl == duration('876000h')", "", true},
+		{"ttl.getSeconds() > 0 || ttl == duration('8760h')", "", false},
+	} {
+		g := newGenerator(p)
+		g.tla()
+		m := g.newTLAModule(tlaBounds{intMin: -2, intMax: 3, strs: 2, listMax: 2, scale: -1, ticks: tlaTickUnits["day"]})
+		res := m.translate(model.RuleVars(g.r, c, o), tc.src, tlaEnv{self: o, selfVar: "o", selfText: "o"})
+		assert.Empty(t, res.unknowns, tc.src)
+		assert.NotContains(t, res.reasons, whyTicks, tc.src)
+		if tc.tla != "" {
+			assert.Equal(t, tc.tla, res.text, tc.src)
+		}
+		if tc.big {
+			assert.Contains(t, m.rangeProblem(g.src.object(c, o)), "past TLC's integers", tc.src)
+		} else {
+			assert.Empty(t, m.rangeProblem(g.src.object(c, o)), tc.src)
+		}
+	}
+}
+
+// With time_ticks, a timestamp, date or duration field is a set of
+// integers in the record estimate (the over-cap fallback's), as an
+// integer is; without, one value (Opaque).
+func TestTLA_RecordEstimateCountsTime(t *testing.T) {
+	p := projectFrom(t, timeDoc)
+	o := p.Contexts[0].Objects[0]
+	for _, ticks := range []int64{0, tlaTickUnits["hour"]} {
+		g := newGenerator(p)
+		g.tla()
+		m := g.newTLAModule(tlaBounds{intMin: -2, intMax: 3, strs: 2, listMax: 2, scale: -1, ticks: ticks})
+		m.keep = map[*model.Object]map[string]bool{o: {"at": true, "on": true, "ttl": true, "n": true}}
+		n := m.recordEstimate(o, map[string]bool{"n": true}).Int64()
+		require.Positive(t, n)
+		for _, f := range []string{"at", "on", "ttl"} {
+			want := int64(1)
+			if ticks > 0 {
+				want = n
+			}
+			assert.Equal(t, want, m.recordEstimate(o, map[string]bool{f: true}).Int64(), "%s at %d", f, ticks)
+		}
+	}
+}

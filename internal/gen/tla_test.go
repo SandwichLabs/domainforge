@@ -2,6 +2,7 @@ package gen
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -16,6 +17,7 @@ import (
 	"github.com/SandwichLabs/domainforge/internal/contract"
 	"github.com/SandwichLabs/domainforge/internal/model"
 	"github.com/SandwichLabs/domainforge/internal/model/modeltest"
+	"github.com/SandwichLabs/domainforge/internal/tlacheck"
 )
 
 const tlaDoc = `
@@ -1016,4 +1018,110 @@ contexts:
 	big := m.translate(vars, "a * b * 1000.0 > 1.0", tlaEnv{self: o, selfVar: "o", selfText: "o"})
 	assert.Empty(t, big.unknowns)
 	assert.Contains(t, m.rangeProblem(g.src.object(c, o)), "past TLC's integers", "a * b at 6 places times 1000.0 at 3: up to about 2e12, refused")
+}
+
+// A value rescaled to a finer unit (for a comparison, an in, a list or a
+// conditional with a finer value) is checked against TLC's integers too:
+// past them the module is refused at generation (gen.tla_out_of_range),
+// never left for TLC to overflow on.
+func TestTLA_RescaleMagnitudeRefuses(t *testing.T) {
+	p := projectFrom(t, `
+contexts:
+  - name: M
+    objects:
+      - name: Big
+        kind: aggregate
+        fields:
+          - {name: d, type: decimal, scale: 1, required: true}
+          - {name: ds, type: list decimal, scale: 1, required: true}
+          - {name: b, type: boolean, required: true}
+`)
+	c, o := p.Contexts[0], p.Contexts[0].Objects[0]
+	for _, tc := range []struct {
+		src string
+		big bool
+	}{
+		{"d - 30000.0 < 0.0000001", true},
+		{"d - 3.0 < 0.0000001", false},
+		{"(b ? 30000.0 : 0.0000001) > d", true},
+		{"30000.0 in [0.0000001, d]", true},
+		{"[30000.0, 0.0000001] == ds", true},
+		{"ds == [0.0000001] || ds == [3.0]", false},
+	} {
+		g := newGenerator(p)
+		g.tla()
+		m := g.newTLAModule(tlaBounds{intMin: -2, intMax: 3, strs: 2, listMax: 2, scale: 1})
+		res := m.translate(model.RuleVars(g.r, c, o), tc.src, tlaEnv{self: o, selfVar: "o", selfText: "o"})
+		assert.Empty(t, res.unknowns, tc.src)
+		if tc.big {
+			assert.Contains(t, m.rangeProblem(g.src.object(c, o)), "past TLC's integers", tc.src)
+		} else {
+			assert.Empty(t, m.rangeProblem(g.src.object(c, o)), tc.src)
+		}
+	}
+}
+
+// A field whose declared scale is below the module's ranges over its own
+// multiples within its bounds: at scale 2 a scale-1 field's values are
+// tenths (-0.2 to 0.3 for Ints -2..3), not hundredths that are tenths
+// (only 0).
+func TestTLA_CoarserScaleRangesOverItsMultiples(t *testing.T) {
+	p := projectFrom(t, `
+contexts:
+  - name: M
+    objects:
+      - name: T
+        kind: aggregate
+        fields:
+          - {name: d, type: decimal, scale: 1, required: true}
+          - {name: b, type: decimal, scale: 1, min: 0.1, max: 0.2, required: true}
+          - {name: e, type: decimal, scale: 2, required: true}
+`)
+	g := newGenerator(p)
+	g.tla()
+	m := g.newTLAModule(tlaBounds{intMin: -2, intMax: 3, strs: 2, listMax: 2, scale: 2})
+	o := p.Contexts[0].Objects[0]
+	assert.Equal(t, "{x \\in (Ints \\cup {x * 10 : x \\in IntMin..IntMax}) : x % 10 = 0}", m.fieldDom(o, model.FieldNamed(o, "d")))
+	assert.Equal(t, "{x \\in (Within(10, 20) \\cup {x * 10 : x \\in Max2(IntMin, 1)..Min2(IntMax, 2)}) : x % 10 = 0}", m.fieldDom(o, model.FieldNamed(o, "b")))
+	assert.Equal(t, "Ints", m.fieldDom(o, model.FieldNamed(o, "e")))
+	assert.Empty(t, g.findings, "b's tenths 0.1 and 0.2 are values: no empty domain")
+}
+
+// The coarser field's tenths are values the checker explores: d > 0.2
+// is reached at d = 0.3, which is neither an integer of hundredths in
+// IntMin..IntMax nor a literal's neighbour.
+func TestTLA_CoarserScaleIsExplored(t *testing.T) {
+	p := projectFrom(t, `
+contexts:
+  - name: M
+    objects:
+      - name: T
+        kind: aggregate
+        fields:
+          - {name: d, type: decimal, scale: 1, required: true}
+        rules:
+          - {id: R-001, expression: "d > 0.2"}
+`)
+	p.Gen = []*model.GenTarget{{Name: TargetTLA, Enabled: new(true), Settings: map[string]string{"decimal_scale": "2"}}}
+	files := rulesFiles(t, p, rulesOpts{})
+	var mod, wit string
+	for name := range files {
+		if strings.HasSuffix(name, ".tla") {
+			mod = strings.TrimSuffix(name, ".tla")
+		}
+		if strings.HasSuffix(name, ".witness.cfg") {
+			wit = name
+		}
+	}
+	require.NotEmpty(t, wit, "%v", slices.Collect(maps.Keys(files)))
+	res, err := runCheck(t, files, mod, mod+".cfg", "TypeOK")
+	require.NoError(t, err)
+	assert.Equal(t, tlacheck.Holds, res.Verdict)
+	sp, err := tlacheck.Load(mod, reader(files), tlacheck.Limits{})
+	require.NoError(t, err)
+	cfg, err := tlacheck.ParseConfig(wit, files[wit], tlacheck.Limits{})
+	require.NoError(t, err)
+	res, err = tlacheck.Check(sp, cfg, tlacheck.Options{})
+	require.NoError(t, err)
+	assert.Equal(t, tlacheck.Violated, res.Verdict, "the witness is reached: d = 0.3\n%s", files[mod+".tla"])
 }

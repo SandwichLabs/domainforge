@@ -708,7 +708,10 @@ func (m *tlaModule) numberDom(o *model.Object, f *model.Field, conv func(string)
 	if s := m.enumSet(f, conv); s != "" {
 		return s
 	}
-	return m.multiplesOf(f, m.rangeDom(o, f, m.scale))
+	if sc := declaredScale(f); sc >= 0 && sc < m.scale {
+		return m.multiplesOf(o, f, sc)
+	}
+	return m.rangeDom(o, f, m.scale)
 }
 
 // timeDom is a timestamp's or duration's set, in ticks (a date's whole
@@ -749,6 +752,12 @@ func (m *tlaModule) enumSet(f *model.Field, conv func(string) (string, bool)) st
 // the bound's decimal text, exactly: no float arithmetic), with a finding
 // when no value is left.
 func (m *tlaModule) rangeDom(o *model.Object, f *model.Field, scale int) string {
+	return m.rangeDomOr(o, f, scale, false)
+}
+
+// rangeDomOr is rangeDom; with more, the caller adds values to the set,
+// so an empty one is not reported here.
+func (m *tlaModule) rangeDomOr(o *model.Object, f *model.Field, scale int, more bool) string {
 	base := "Ints"
 	if n := m.intsOf[tlaPair{o, f.Name}]; n != "" {
 		base = n // narrowed (tla_rules.go)
@@ -757,7 +766,7 @@ func (m *tlaModule) rangeDom(o *model.Object, f *model.Field, scale int) string 
 		return base
 	}
 	lo, hi := m.fieldBounds(f, scale)
-	if !m.within(lo, hi) {
+	if !more && !m.within(lo, hi) {
 		m.empty(o, f, fmt.Sprintf("its min and max leave none of the integers %d..%d and the expressions' literals", m.b.intMin, m.b.intMax))
 	}
 	d := base

@@ -49,6 +49,9 @@ contexts:
           - {name: a, type: Addr, required: true}
           - {name: a2, type: Addr}
           - {name: status, type: string, required: true}
+          - {name: us, type: list decimal, required: true}
+          - {name: ds, type: list decimal, scale: 1, required: true}
+          - {name: ps, type: list Pr, required: true}
         machines:
           - name: lifecycle
             field: status
@@ -59,6 +62,9 @@ contexts:
         fields:
           - {name: city, type: string}
           - {name: geo, type: Geo, required: true}
+      - name: Pr
+        kind: value_object
+        fields: [{name: p, type: decimal, required: true}]
       - name: Geo
         kind: value_object
         fields: [{name: lat, type: integer, required: true}]
@@ -93,7 +99,7 @@ func guards(srcs ...string) []diffRow {
 	return out
 }
 
-var diffRows = append(rules(
+var diffRows = append(append(rules(
 	"n > m", "n + m * 2 == 3", "n - m != 1", "n / 2 == m", "n % 2 == 1", "-n < m", "n / 3 == 0",
 	"n / -2 == m", "n % -2 == 1", "-5 < n", "n > -1",
 	"b && n >= 0", "!b || m < 1", "b ? n > 0 : m > 0", "(n > 0 ? n : m) == 1", "n <= 1.5",
@@ -140,6 +146,17 @@ var diffRows = append(rules(
 	// The guard environment: the event's payload and the machine's state.
 	"event.k > n", "has(event.j)", "event.j > 0", `status == "open"`, "event.k > n && has(event.j)",
 	"has(event.at.geo)", "event.k == 1 || event.j == 1",
+)...), rules(
+	// Lists of decimals: us has no declared scale (loose: its elements,
+	// a comprehension's variable over it, a map's or filter's result, are
+	// unknowns beside anything finer than the grid: CEL can hold 0.25),
+	// ds has scale 1 (exact, rescaled to the finer side), ps's p is loose.
+	"us.exists(a, a * 2.0 == 0.5)", "us.exists(a, a == 0.25)", "0.25 in us", "ps.map(l, l.p).exists(a, a * 2.0 == 0.5)",
+	"us == [0.25]", "[u, 0.25].exists(v, v == 0.25)", "us.filter(a, a > 0.0).exists(a, a == 0.25)", "us + [0.25] == [0.25]",
+	"us.exists(a, a > 0.3)", "0.5 in us", "us == [0.2]", "ps.map(l, l.p).exists(a, a == 0.2)",
+	"0.25 in ds", "ds == [0.25]", "ds == [0.2]", "[d, 0.25].exists(v, v == 0.25)", "ds.map(v, v * 0.5).exists(w, w == 0.25)",
+	"[0.05, 0.1].sum() == 0.15", "ds + [0.25] == [0.2, 0.25]", "(b ? ds : [0.25]) == [0.25]", "ds.map(v, v * 0.5) == [0.25]",
+	"[0.05] + ds == [0.05, 0.2]", "d in ds", "decimal(n) in ds",
 )...)
 
 // presenceRows are guards that read Thing's optional field opt with a
@@ -166,6 +183,10 @@ var effectRows = []struct{ field, src string }{
 	{"xs", "xs + [n]"}, {"xs", "xs.filter(v, v > 0)"}, {"xs", "[m, n]"}, {"xs", "xs.map(v, v + event.k)"},
 	{"s", `b ? "a" : s`}, {"b", "n > m && b"}, {"b", "!b"}, {"b", `status == "open"`},
 	{"a", "a"}, {"a", "event.at"},
+	// Lists of decimals: exact on the grid, or any value where CEL could
+	// hold a finer one (or errs past ds's scale).
+	{"ds", "[d, 0.2]"}, {"us", "us + [0.2]"}, {"ds", "ds.filter(v, v > 0.0)"}, {"ds", "[n]"}, {"us", "ds"},
+	{"ds", "ds + [0.25]"}, {"ds", "ds.map(v, v * 0.5)"}, {"us", "[0.25]"}, {"ds", "us"},
 }
 
 // diffValue writes a value CEL computed as the module writes it.
@@ -176,8 +197,14 @@ func diffValue(m *tlaModule, o *model.Object, f *model.Field, v any) string {
 	case []any:
 		var items []string
 		for _, it := range x {
-			n, _ := it.(int64)
-			items = append(items, intLit(n))
+			switch e := it.(type) {
+			case decimal.Decimal:
+				c, p := e.Parts()
+				items = append(items, intLit(c.Mul(c, pow10(m.scale-p)).Int64()))
+			default:
+				n, _ := it.(int64)
+				items = append(items, intLit(n))
+			}
 		}
 		if len(items) == 0 {
 			return "<< >>"
@@ -201,6 +228,12 @@ func diffInputs() []map[string]any {
 		}
 		return a
 	}
+	// The lists of decimals draw from their own source, so the other
+	// fields' samples stay as they were.
+	dl := [][]any{{}, {decimal.MustParse("0.2")}, {decimal.MustParse("0.5"), decimal.MustParse("-0.1")}, {decimal.MustParse("2.9")},
+		{decimal.MustParse("0.2"), decimal.MustParse("0.5")}}
+	pl := [][]any{{}, {map[string]any{"p": decimal.MustParse("0.2")}}, {map[string]any{"p": decimal.MustParse("0.5")}, map[string]any{"p": decimal.MustParse("-0.1")}}}
+	rl := rand.New(rand.NewPCG(3, 4))
 	var out []map[string]any
 	for range 48 {
 		in := map[string]any{
@@ -208,6 +241,7 @@ func diffInputs() []map[string]any {
 			"s": []string{"a", "b", "c"}[rng.IntN(3)], "b": rng.IntN(2) == 1,
 			"xs": lists[rng.IntN(len(lists))], "d": decs[rng.IntN(len(decs))], "u": decs[rng.IntN(len(decs))], "a": addr(),
 			"status": []string{"open", "shut"}[rng.IntN(2)],
+			"us":     dl[rl.IntN(len(dl))], "ds": dl[rl.IntN(len(dl))], "ps": pl[rl.IntN(len(pl))],
 		}
 		if rng.IntN(2) == 1 {
 			in["opt"] = ints[rng.IntN(len(ints))]
@@ -429,8 +463,19 @@ func diffRecord(m *tlaModule, o *model.Object, in map[string]any) string {
 		case []any:
 			var items []string
 			for _, it := range x {
-				n, _ := it.(int64)
-				items = append(items, intLit(n))
+				switch e := it.(type) {
+				case decimal.Decimal:
+					c, p := e.Parts()
+					if p > m.scale {
+						panic(fmt.Sprintf("%v is not exact at the scale", e))
+					}
+					items = append(items, intLit(c.Mul(c, pow10(m.scale-p)).Int64()))
+				case map[string]any:
+					items = append(items, diffRecord(m, m.target(o, f), e))
+				default:
+					n, _ := it.(int64)
+					items = append(items, intLit(n))
+				}
 			}
 			v = "<<" + strings.Join(items, ", ") + ">>"
 			if len(items) == 0 {
@@ -462,4 +507,63 @@ func TestTLA_DifferentialGolden(t *testing.T) {
 		assert.Equal(t, string(want), string(data), "%s: run go test ./internal/gen -update (task tla:check runs it)", name)
 	}
 	assert.Less(t, len(mod.data), 480<<10, "the golden stays under the repository's blob limit")
+}
+
+// A list of decimals with no declared scale is explored on the grid only,
+// so a comprehension's variable over it, an in, an equality with it, and
+// a map's or filter's result, beside anything finer than the grid, are
+// unknowns, never a trusted verdict: CEL can hold an element off the
+// grid (us = [0.25]) the module never explores, and there the verdict
+// differs from every on-grid one.
+func TestTLA_LooseListsNeverTrusted(t *testing.T) {
+	p := projectFrom(t, diffDoc)
+	g := newGenerator(p)
+	g.tla()
+	m := g.newTLAModule(tlaBounds{intMin: -2, intMax: 3, strs: 2, listMax: 2, scale: 1})
+	c, o := p.Contexts[0], p.Contexts[0].Objects[0]
+	vars := model.RuleVars(g.r, c, o)
+	sc, err := model.NewScope(expr.New(), p, g.r)
+	require.NoError(t, err)
+	off := map[string]any{"us": []any{decimal.MustParse("0.25")}, "ps": []any{map[string]any{"p": decimal.MustParse("0.25")}},
+		"u": decimal.MustParse("0.25")}
+	for _, src := range []string{
+		"us.exists(a, a * 2.0 == 0.5)", "us.exists(a, a == 0.25)", "0.25 in us", "ps.map(l, l.p).exists(a, a * 2.0 == 0.5)",
+		"us == [0.25]", "[u, 0.25].exists(v, v == 0.25)", "us.filter(a, a > 0.0).exists(a, a == 0.25)", "us + [0.25] == [0.25, 0.25]",
+		"ps.map(l, l.p).filter(a, a > 0.0) == [0.25]", "us.map(a, a).exists(a, a == 0.25)", "0.25 in ps.map(l, l.p)",
+	} {
+		res := m.translate(vars, src, tlaEnv{self: o, selfVar: "o", selfText: "o"})
+		assert.NotEmpty(t, res.unknowns, "%s: %s", src, res.text)
+		assert.Contains(t, res.reasons, whyRounding, src)
+		ck, iss := sc.Compile(vars, src)
+		require.Empty(t, iss, src)
+		got, err := ck.Eval(context.Background(), off)
+		require.NoError(t, err, src)
+		assert.True(t, got, "%s holds off the grid", src)
+	}
+}
+
+// An effect that sets a list of decimals translates only what the field
+// holds exactly: a finer item (where CEL errs past ds's scale, or us
+// holds what the grid cannot) is any value, never a misscaled one; ints
+// are rescaled into the field's units.
+func TestTLA_DecimalListEffects(t *testing.T) {
+	p := projectFrom(t, diffDoc)
+	g := newGenerator(p)
+	g.tla()
+	m := g.newTLAModule(tlaBounds{intMin: -2, intMax: 3, strs: 2, listMax: 2, scale: 1})
+	c, o := p.Contexts[0], p.Contexts[0].Objects[0]
+	tr := o.Machines[0].Transitions[0]
+	env := tlaEnv{self: o, selfVar: "o", status: map[string]string{"status": "st"}, event: g.tla().byName["D.Ev"], eventText: "ev"}
+	for _, tc := range []struct{ field, src, tla string }{
+		{"ds", "ds + [0.25]", ""}, {"ds", "ds.map(v, v * 0.5)", ""}, {"ds", "[0.25]", ""}, {"us", "[0.25]", ""}, {"ds", "us", ""},
+		{"ds", "[d, 0.2]", "<<o.d, 2>>"}, {"us", "us + [0.2]", "(o.us \\o <<2>>)"},
+		{"ds", "[n]", `^\(LET (rs\w*) == <<o.n>> IN \[(i\w*) \\in DOMAIN rs\w* \|-> \(rs\w*\[i\w*\] \* Scale\)\]\)$`},
+	} {
+		res := m.translateValue(model.GuardVars(g.r, c, o, tr), tc.src, env, o, model.FieldNamed(o, tc.field))
+		if strings.HasPrefix(tc.tla, "^") {
+			assert.Regexp(t, tc.tla, res.text, "%s <- %s", tc.field, tc.src)
+			continue
+		}
+		assert.Equal(t, tc.tla, res.text, "%s <- %s", tc.field, tc.src)
+	}
 }

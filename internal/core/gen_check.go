@@ -97,6 +97,7 @@ type GenCheckTotals struct {
 	Reached   int `json:"reached" jsonschema:"witnesses violated, as they should be: the state is reachable"`
 	Unreached int `json:"unreached" jsonschema:"witnesses that hold: the state is never reached within the bounds"`
 	Errors    int `json:"errors" jsonschema:"checks the checker could not finish (a cap, an evaluation error) or that were not run"`
+	Unchecked int `json:"unchecked" jsonschema:"derived verdicts left unchecked (a group of rules past the record cap, checked rule by rule): not a pass"`
 }
 
 // GenCheckLimits are the caps a run used.
@@ -505,8 +506,12 @@ func (ck *checker) module(m checkedModule) GenCheckModule {
 func (ck *checker) addDerived(gm *GenCheckModule, ds []gen.TLADerived) {
 	for _, dv := range ds {
 		run := derive(dv, gm.Checks)
-		if run.Passed {
+		switch {
+		case run.Passed:
 			ck.tally(run)
+		case run.Verdict == "unchecked" && run.Problem == CodeTLAGroupUnchecked:
+			ck.totals.Checks++
+			ck.totals.Unchecked++
 		}
 		gm.Checks = append(gm.Checks, run)
 	}

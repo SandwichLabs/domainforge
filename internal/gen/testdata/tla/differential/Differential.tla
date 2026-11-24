@@ -40,101 +40,101 @@ TMod(a, b) == a - b * TDiv(a, b)
 RoundHalfUp(a, b) == IF 2 * Abs(TMod(a, b)) >= Abs(b) THEN TDiv(a, b) + (IF (a < 0) = (b < 0) THEN 1 ELSE -1) ELSE TDiv(a, b)
 RoundHalfEven(a, b) == IF 2 * Abs(TMod(a, b)) > Abs(b) \/ (2 * Abs(TMod(a, b)) = Abs(b) /\ TMod(TDiv(a, b), 2) /= 0) THEN TDiv(a, b) + (IF (a < 0) = (b < 0) THEN 1 ELSE -1) ELSE TDiv(a, b)
 
-In_1 == [n |-> (-1), m |-> (-1), s |-> "c", b |-> FALSE, xs |-> <<0>>, d |-> 0, u |-> 29, a |-> [city |-> "x", geo |-> [lat |-> 1]], a2 |-> [geo |-> [lat |-> 0]], status |-> "shut"]
+In_1 == [n |-> (-1), m |-> (-1), s |-> "c", b |-> FALSE, xs |-> <<0>>, d |-> 0, u |-> 29, a |-> [city |-> "x", geo |-> [lat |-> 1]], a2 |-> [geo |-> [lat |-> 0]], status |-> "shut", us |-> <<2, 5>>, ds |-> <<2, 5>>, ps |-> <<[p |-> 2]>>]
 Ev_1 == [k |-> 2, j |-> 1, at |-> [city |-> "y", geo |-> [lat |-> 1]]]
-In_2 == [n |-> 0, m |-> 1, s |-> "b", b |-> FALSE, xs |-> <<2, (-1)>>, d |-> 3, u |-> (-5), opt |-> 1, a |-> [city |-> "x", geo |-> [lat |-> 1]], status |-> "open"]
+In_2 == [n |-> 0, m |-> 1, s |-> "b", b |-> FALSE, xs |-> <<2, (-1)>>, d |-> 3, u |-> (-5), opt |-> 1, a |-> [city |-> "x", geo |-> [lat |-> 1]], status |-> "open", us |-> <<29>>, ds |-> <<2, 5>>, ps |-> <<[p |-> 5], [p |-> (-1)]>>]
 Ev_2 == [k |-> 2, j |-> (-1)]
-In_3 == [n |-> 0, m |-> (-1), s |-> "c", b |-> FALSE, xs |-> <<1, 2>>, d |-> 5, u |-> (-5), a |-> [geo |-> [lat |-> 2]], a2 |-> [city |-> "y", geo |-> [lat |-> 0]], status |-> "shut"]
+In_3 == [n |-> 0, m |-> (-1), s |-> "c", b |-> FALSE, xs |-> <<1, 2>>, d |-> 5, u |-> (-5), a |-> [geo |-> [lat |-> 2]], a2 |-> [city |-> "y", geo |-> [lat |-> 0]], status |-> "shut", us |-> <<5, (-1)>>, ds |-> << >>, ps |-> <<[p |-> 2]>>]
 Ev_3 == [k |-> 0, j |-> (-1), at |-> [geo |-> [lat |-> 2]]]
-In_4 == [n |-> 1, m |-> (-1), s |-> "c", b |-> FALSE, xs |-> <<0>>, d |-> 3, u |-> 29, opt |-> 2, a |-> [geo |-> [lat |-> 2]], a2 |-> [geo |-> [lat |-> (-1)]], status |-> "shut"]
+In_4 == [n |-> 1, m |-> (-1), s |-> "c", b |-> FALSE, xs |-> <<0>>, d |-> 3, u |-> 29, opt |-> 2, a |-> [geo |-> [lat |-> 2]], a2 |-> [geo |-> [lat |-> (-1)]], status |-> "shut", us |-> <<2, 5>>, ds |-> <<2>>, ps |-> <<[p |-> 2]>>]
 Ev_4 == [k |-> 1]
-In_5 == [n |-> 1, m |-> 0, s |-> "b", b |-> FALSE, xs |-> <<12, 1>>, d |-> 2, u |-> 29, a |-> [city |-> "y", geo |-> [lat |-> 2]], status |-> "shut"]
+In_5 == [n |-> 1, m |-> 0, s |-> "b", b |-> FALSE, xs |-> <<12, 1>>, d |-> 2, u |-> 29, a |-> [city |-> "y", geo |-> [lat |-> 2]], status |-> "shut", us |-> <<2>>, ds |-> <<5, (-1)>>, ps |-> <<[p |-> 2]>>]
 Ev_5 == [k |-> 2, j |-> (-1), at |-> [city |-> "x", geo |-> [lat |-> 0]]]
-In_6 == [n |-> (-1), m |-> 2, s |-> "a", b |-> FALSE, xs |-> <<0>>, d |-> 3, u |-> 5, opt |-> 2, a |-> [city |-> "x", geo |-> [lat |-> 1]], status |-> "shut"]
+In_6 == [n |-> (-1), m |-> 2, s |-> "a", b |-> FALSE, xs |-> <<0>>, d |-> 3, u |-> 5, opt |-> 2, a |-> [city |-> "x", geo |-> [lat |-> 1]], status |-> "shut", us |-> <<29>>, ds |-> <<2, 5>>, ps |-> << >>]
 Ev_6 == [k |-> (-1)]
-In_7 == [n |-> (-1), m |-> (-1), s |-> "a", b |-> TRUE, xs |-> <<2, (-1)>>, d |-> 29, u |-> 3, opt |-> 1, a |-> [city |-> "y", geo |-> [lat |-> 2]], status |-> "shut"]
+In_7 == [n |-> (-1), m |-> (-1), s |-> "a", b |-> TRUE, xs |-> <<2, (-1)>>, d |-> 29, u |-> 3, opt |-> 1, a |-> [city |-> "y", geo |-> [lat |-> 2]], status |-> "shut", us |-> <<5, (-1)>>, ds |-> <<2, 5>>, ps |-> << >>]
 Ev_7 == [k |-> 1, j |-> 1]
-In_8 == [n |-> (-1), m |-> 2, s |-> "b", b |-> FALSE, xs |-> <<1, 2>>, d |-> 29, u |-> 0, opt |-> 2, a |-> [geo |-> [lat |-> (-1)]], a2 |-> [geo |-> [lat |-> 2]], status |-> "open"]
+In_8 == [n |-> (-1), m |-> 2, s |-> "b", b |-> FALSE, xs |-> <<1, 2>>, d |-> 29, u |-> 0, opt |-> 2, a |-> [geo |-> [lat |-> (-1)]], a2 |-> [geo |-> [lat |-> 2]], status |-> "open", us |-> << >>, ds |-> <<29>>, ps |-> <<[p |-> 2]>>]
 Ev_8 == [k |-> 1, j |-> 0, at |-> [city |-> "y", geo |-> [lat |-> 2]]]
-In_9 == [n |-> (-1), m |-> 1, s |-> "a", b |-> TRUE, xs |-> <<1>>, d |-> 29, u |-> 0, opt |-> 0, a |-> [geo |-> [lat |-> 2]], a2 |-> [city |-> "y", geo |-> [lat |-> 2]], status |-> "shut"]
+In_9 == [n |-> (-1), m |-> 1, s |-> "a", b |-> TRUE, xs |-> <<1>>, d |-> 29, u |-> 0, opt |-> 0, a |-> [geo |-> [lat |-> 2]], a2 |-> [city |-> "y", geo |-> [lat |-> 2]], status |-> "shut", us |-> <<2>>, ds |-> <<5, (-1)>>, ps |-> << >>]
 Ev_9 == [k |-> (-1), j |-> 1]
-In_10 == [n |-> 1, m |-> 0, s |-> "a", b |-> TRUE, xs |-> << >>, d |-> 29, u |-> (-1), opt |-> (-1), a |-> [city |-> "x", geo |-> [lat |-> 0]], status |-> "open"]
+In_10 == [n |-> 1, m |-> 0, s |-> "a", b |-> TRUE, xs |-> << >>, d |-> 29, u |-> (-1), opt |-> (-1), a |-> [city |-> "x", geo |-> [lat |-> 0]], status |-> "open", us |-> <<5, (-1)>>, ds |-> << >>, ps |-> << >>]
 Ev_10 == [k |-> 2, at |-> [city |-> "y", geo |-> [lat |-> 0]]]
-In_11 == [n |-> 0, m |-> (-1), s |-> "a", b |-> FALSE, xs |-> <<1>>, d |-> 0, u |-> 0, a |-> [geo |-> [lat |-> 0]], a2 |-> [city |-> "x", geo |-> [lat |-> 1]], status |-> "shut"]
+In_11 == [n |-> 0, m |-> (-1), s |-> "a", b |-> FALSE, xs |-> <<1>>, d |-> 0, u |-> 0, a |-> [geo |-> [lat |-> 0]], a2 |-> [city |-> "x", geo |-> [lat |-> 1]], status |-> "shut", us |-> << >>, ds |-> <<2>>, ps |-> << >>]
 Ev_11 == [k |-> 1, at |-> [city |-> "x", geo |-> [lat |-> (-1)]]]
-In_12 == [n |-> 1, m |-> 1, s |-> "b", b |-> FALSE, xs |-> <<0>>, d |-> 3, u |-> 5, opt |-> 0, a |-> [city |-> "x", geo |-> [lat |-> 2]], a2 |-> [geo |-> [lat |-> 1]], status |-> "open"]
+In_12 == [n |-> 1, m |-> 1, s |-> "b", b |-> FALSE, xs |-> <<0>>, d |-> 3, u |-> 5, opt |-> 0, a |-> [city |-> "x", geo |-> [lat |-> 2]], a2 |-> [geo |-> [lat |-> 1]], status |-> "open", us |-> << >>, ds |-> <<2, 5>>, ps |-> <<[p |-> 2]>>]
 Ev_12 == [k |-> 0, j |-> 2, at |-> [city |-> "y", geo |-> [lat |-> 0]]]
-In_13 == [n |-> (-1), m |-> (-1), s |-> "a", b |-> TRUE, xs |-> <<0>>, d |-> 0, u |-> 29, a |-> [city |-> "x", geo |-> [lat |-> 2]], status |-> "shut"]
+In_13 == [n |-> (-1), m |-> (-1), s |-> "a", b |-> TRUE, xs |-> <<0>>, d |-> 0, u |-> 29, a |-> [city |-> "x", geo |-> [lat |-> 2]], status |-> "shut", us |-> <<2, 5>>, ds |-> <<2>>, ps |-> <<[p |-> 5], [p |-> (-1)]>>]
 Ev_13 == [k |-> (-1), j |-> 2]
-In_14 == [n |-> 2, m |-> 0, s |-> "c", b |-> FALSE, xs |-> <<2, (-1)>>, d |-> (-5), u |-> 3, opt |-> 1, a |-> [city |-> "x", geo |-> [lat |-> (-1)]], status |-> "shut"]
+In_14 == [n |-> 2, m |-> 0, s |-> "c", b |-> FALSE, xs |-> <<2, (-1)>>, d |-> (-5), u |-> 3, opt |-> 1, a |-> [city |-> "x", geo |-> [lat |-> (-1)]], status |-> "shut", us |-> <<2>>, ds |-> <<2>>, ps |-> <<[p |-> 2]>>]
 Ev_14 == [k |-> 2, at |-> [geo |-> [lat |-> 2]]]
-In_15 == [n |-> 0, m |-> 2, s |-> "b", b |-> FALSE, xs |-> <<1, 2>>, d |-> 2, u |-> 29, opt |-> (-1), a |-> [geo |-> [lat |-> 1]], status |-> "shut"]
+In_15 == [n |-> 0, m |-> 2, s |-> "b", b |-> FALSE, xs |-> <<1, 2>>, d |-> 2, u |-> 29, opt |-> (-1), a |-> [geo |-> [lat |-> 1]], status |-> "shut", us |-> <<29>>, ds |-> <<2, 5>>, ps |-> << >>]
 Ev_15 == [k |-> (-1), j |-> 2, at |-> [geo |-> [lat |-> 2]]]
-In_16 == [n |-> (-1), m |-> (-1), s |-> "a", b |-> FALSE, xs |-> <<1>>, d |-> 0, u |-> 2, opt |-> (-1), a |-> [city |-> "y", geo |-> [lat |-> 2]], a2 |-> [geo |-> [lat |-> 0]], status |-> "shut"]
+In_16 == [n |-> (-1), m |-> (-1), s |-> "a", b |-> FALSE, xs |-> <<1>>, d |-> 0, u |-> 2, opt |-> (-1), a |-> [city |-> "y", geo |-> [lat |-> 2]], a2 |-> [geo |-> [lat |-> 0]], status |-> "shut", us |-> <<5, (-1)>>, ds |-> <<5, (-1)>>, ps |-> << >>]
 Ev_16 == [k |-> 0]
-In_17 == [n |-> 0, m |-> 1, s |-> "c", b |-> FALSE, xs |-> <<0>>, d |-> (-5), u |-> (-1), opt |-> 2, a |-> [geo |-> [lat |-> (-1)]], status |-> "open"]
+In_17 == [n |-> 0, m |-> 1, s |-> "c", b |-> FALSE, xs |-> <<0>>, d |-> (-5), u |-> (-1), opt |-> 2, a |-> [geo |-> [lat |-> (-1)]], status |-> "open", us |-> <<5, (-1)>>, ds |-> <<5, (-1)>>, ps |-> <<[p |-> 5], [p |-> (-1)]>>]
 Ev_17 == [k |-> 2, j |-> (-1)]
-In_18 == [n |-> 1, m |-> 0, s |-> "a", b |-> FALSE, xs |-> <<1, 2>>, d |-> 2, u |-> 29, a |-> [geo |-> [lat |-> 2]], status |-> "open"]
+In_18 == [n |-> 1, m |-> 0, s |-> "a", b |-> FALSE, xs |-> <<1, 2>>, d |-> 2, u |-> 29, a |-> [geo |-> [lat |-> 2]], status |-> "open", us |-> << >>, ds |-> << >>, ps |-> <<[p |-> 2]>>]
 Ev_18 == [k |-> 0, j |-> 0]
-In_19 == [n |-> 1, m |-> 0, s |-> "a", b |-> FALSE, xs |-> <<1>>, d |-> 0, u |-> 3, a |-> [city |-> "y", geo |-> [lat |-> 0]], status |-> "open"]
+In_19 == [n |-> 1, m |-> 0, s |-> "a", b |-> FALSE, xs |-> <<1>>, d |-> 0, u |-> 3, a |-> [city |-> "y", geo |-> [lat |-> 0]], status |-> "open", us |-> <<2, 5>>, ds |-> <<5, (-1)>>, ps |-> << >>]
 Ev_19 == [k |-> 2, j |-> 1, at |-> [city |-> "y", geo |-> [lat |-> 0]]]
-In_20 == [n |-> 0, m |-> 2, s |-> "c", b |-> FALSE, xs |-> <<1>>, d |-> (-5), u |-> 29, a |-> [city |-> "x", geo |-> [lat |-> 1]], a2 |-> [geo |-> [lat |-> 0]], status |-> "shut"]
+In_20 == [n |-> 0, m |-> 2, s |-> "c", b |-> FALSE, xs |-> <<1>>, d |-> (-5), u |-> 29, a |-> [city |-> "x", geo |-> [lat |-> 1]], a2 |-> [geo |-> [lat |-> 0]], status |-> "shut", us |-> <<29>>, ds |-> <<2>>, ps |-> << >>]
 Ev_20 == [k |-> 0, at |-> [city |-> "x", geo |-> [lat |-> (-1)]]]
-In_21 == [n |-> 2, m |-> 2, s |-> "b", b |-> FALSE, xs |-> <<12, 1>>, d |-> 29, u |-> (-5), opt |-> 2, a |-> [city |-> "y", geo |-> [lat |-> (-1)]], a2 |-> [city |-> "y", geo |-> [lat |-> 0]], status |-> "open"]
+In_21 == [n |-> 2, m |-> 2, s |-> "b", b |-> FALSE, xs |-> <<12, 1>>, d |-> 29, u |-> (-5), opt |-> 2, a |-> [city |-> "y", geo |-> [lat |-> (-1)]], a2 |-> [city |-> "y", geo |-> [lat |-> 0]], status |-> "open", us |-> << >>, ds |-> <<2>>, ps |-> <<[p |-> 5], [p |-> (-1)]>>]
 Ev_21 == [k |-> 0, j |-> (-1), at |-> [geo |-> [lat |-> 1]]]
-In_22 == [n |-> (-1), m |-> 2, s |-> "c", b |-> TRUE, xs |-> << >>, d |-> (-5), u |-> 3, opt |-> (-1), a |-> [geo |-> [lat |-> 0]], a2 |-> [city |-> "y", geo |-> [lat |-> 1]], status |-> "open"]
+In_22 == [n |-> (-1), m |-> 2, s |-> "c", b |-> TRUE, xs |-> << >>, d |-> (-5), u |-> 3, opt |-> (-1), a |-> [geo |-> [lat |-> 0]], a2 |-> [city |-> "y", geo |-> [lat |-> 1]], status |-> "open", us |-> << >>, ds |-> <<2, 5>>, ps |-> <<[p |-> 2]>>]
 Ev_22 == [k |-> 2, at |-> [city |-> "y", geo |-> [lat |-> 2]]]
-In_23 == [n |-> 1, m |-> 0, s |-> "a", b |-> FALSE, xs |-> <<1>>, d |-> (-5), u |-> 5, a |-> [city |-> "y", geo |-> [lat |-> 2]], status |-> "shut"]
+In_23 == [n |-> 1, m |-> 0, s |-> "a", b |-> FALSE, xs |-> <<1>>, d |-> (-5), u |-> 5, a |-> [city |-> "y", geo |-> [lat |-> 2]], status |-> "shut", us |-> <<2, 5>>, ds |-> << >>, ps |-> <<[p |-> 2]>>]
 Ev_23 == [k |-> 2, j |-> 0]
-In_24 == [n |-> 0, m |-> 0, s |-> "a", b |-> TRUE, xs |-> << >>, d |-> (-1), u |-> 29, a |-> [geo |-> [lat |-> (-1)]], a2 |-> [geo |-> [lat |-> (-1)]], status |-> "open"]
+In_24 == [n |-> 0, m |-> 0, s |-> "a", b |-> TRUE, xs |-> << >>, d |-> (-1), u |-> 29, a |-> [geo |-> [lat |-> (-1)]], a2 |-> [geo |-> [lat |-> (-1)]], status |-> "open", us |-> <<2>>, ds |-> <<5, (-1)>>, ps |-> << >>]
 Ev_24 == [k |-> 2, j |-> 2, at |-> [city |-> "x", geo |-> [lat |-> 0]]]
-In_25 == [n |-> 1, m |-> 1, s |-> "a", b |-> FALSE, xs |-> <<1, 2>>, d |-> 5, u |-> (-5), a |-> [geo |-> [lat |-> 2]], status |-> "shut"]
+In_25 == [n |-> 1, m |-> 1, s |-> "a", b |-> FALSE, xs |-> <<1, 2>>, d |-> 5, u |-> (-5), a |-> [geo |-> [lat |-> 2]], status |-> "shut", us |-> << >>, ds |-> <<29>>, ps |-> <<[p |-> 2]>>]
 Ev_25 == [k |-> 1, j |-> (-1)]
-In_26 == [n |-> 2, m |-> 2, s |-> "c", b |-> TRUE, xs |-> <<1, 2>>, d |-> 3, u |-> 5, opt |-> 0, a |-> [geo |-> [lat |-> (-1)]], a2 |-> [city |-> "x", geo |-> [lat |-> 2]], status |-> "shut"]
+In_26 == [n |-> 2, m |-> 2, s |-> "c", b |-> TRUE, xs |-> <<1, 2>>, d |-> 3, u |-> 5, opt |-> 0, a |-> [geo |-> [lat |-> (-1)]], a2 |-> [city |-> "x", geo |-> [lat |-> 2]], status |-> "shut", us |-> <<29>>, ds |-> <<2>>, ps |-> << >>]
 Ev_26 == [k |-> 0, at |-> [city |-> "y", geo |-> [lat |-> 2]]]
-In_27 == [n |-> 0, m |-> (-1), s |-> "a", b |-> FALSE, xs |-> <<1>>, d |-> 0, u |-> (-1), a |-> [geo |-> [lat |-> 2]], status |-> "open"]
+In_27 == [n |-> 0, m |-> (-1), s |-> "a", b |-> FALSE, xs |-> <<1>>, d |-> 0, u |-> (-1), a |-> [geo |-> [lat |-> 2]], status |-> "open", us |-> <<5, (-1)>>, ds |-> <<5, (-1)>>, ps |-> << >>]
 Ev_27 == [k |-> 1, at |-> [city |-> "x", geo |-> [lat |-> 1]]]
-In_28 == [n |-> 0, m |-> 2, s |-> "b", b |-> FALSE, xs |-> << >>, d |-> 0, u |-> 5, opt |-> (-1), a |-> [city |-> "y", geo |-> [lat |-> (-1)]], a2 |-> [city |-> "x", geo |-> [lat |-> 0]], status |-> "shut"]
+In_28 == [n |-> 0, m |-> 2, s |-> "b", b |-> FALSE, xs |-> << >>, d |-> 0, u |-> 5, opt |-> (-1), a |-> [city |-> "y", geo |-> [lat |-> (-1)]], a2 |-> [city |-> "x", geo |-> [lat |-> 0]], status |-> "shut", us |-> << >>, ds |-> <<29>>, ps |-> << >>]
 Ev_28 == [k |-> 2]
-In_29 == [n |-> (-1), m |-> 0, s |-> "b", b |-> TRUE, xs |-> <<2, (-1)>>, d |-> 0, u |-> 5, a |-> [geo |-> [lat |-> 2]], status |-> "shut"]
+In_29 == [n |-> (-1), m |-> 0, s |-> "b", b |-> TRUE, xs |-> <<2, (-1)>>, d |-> 0, u |-> 5, a |-> [geo |-> [lat |-> 2]], status |-> "shut", us |-> <<2, 5>>, ds |-> <<2>>, ps |-> << >>]
 Ev_29 == [k |-> 1, at |-> [geo |-> [lat |-> (-1)]]]
-In_30 == [n |-> 1, m |-> (-1), s |-> "a", b |-> FALSE, xs |-> <<1, 2>>, d |-> (-1), u |-> 2, a |-> [geo |-> [lat |-> (-1)]], a2 |-> [geo |-> [lat |-> (-1)]], status |-> "open"]
+In_30 == [n |-> 1, m |-> (-1), s |-> "a", b |-> FALSE, xs |-> <<1, 2>>, d |-> (-1), u |-> 2, a |-> [geo |-> [lat |-> (-1)]], a2 |-> [geo |-> [lat |-> (-1)]], status |-> "open", us |-> <<2>>, ds |-> <<2>>, ps |-> << >>]
 Ev_30 == [k |-> 1]
-In_31 == [n |-> 1, m |-> 1, s |-> "c", b |-> FALSE, xs |-> <<2, (-1)>>, d |-> (-1), u |-> 3, a |-> [city |-> "y", geo |-> [lat |-> 2]], a2 |-> [city |-> "y", geo |-> [lat |-> (-1)]], status |-> "open"]
+In_31 == [n |-> 1, m |-> 1, s |-> "c", b |-> FALSE, xs |-> <<2, (-1)>>, d |-> (-1), u |-> 3, a |-> [city |-> "y", geo |-> [lat |-> 2]], a2 |-> [city |-> "y", geo |-> [lat |-> (-1)]], status |-> "open", us |-> <<29>>, ds |-> <<5, (-1)>>, ps |-> <<[p |-> 2]>>]
 Ev_31 == [k |-> 2]
-In_32 == [n |-> 1, m |-> 1, s |-> "b", b |-> TRUE, xs |-> << >>, d |-> 29, u |-> 3, a |-> [city |-> "x", geo |-> [lat |-> 2]], a2 |-> [city |-> "y", geo |-> [lat |-> 1]], status |-> "open"]
+In_32 == [n |-> 1, m |-> 1, s |-> "b", b |-> TRUE, xs |-> << >>, d |-> 29, u |-> 3, a |-> [city |-> "x", geo |-> [lat |-> 2]], a2 |-> [city |-> "y", geo |-> [lat |-> 1]], status |-> "open", us |-> <<5, (-1)>>, ds |-> << >>, ps |-> <<[p |-> 5], [p |-> (-1)]>>]
 Ev_32 == [k |-> 2, j |-> (-1), at |-> [city |-> "y", geo |-> [lat |-> 0]]]
-In_33 == [n |-> 0, m |-> (-1), s |-> "c", b |-> FALSE, xs |-> <<12, 1>>, d |-> (-5), u |-> (-5), a |-> [geo |-> [lat |-> 1]], status |-> "shut"]
+In_33 == [n |-> 0, m |-> (-1), s |-> "c", b |-> FALSE, xs |-> <<12, 1>>, d |-> (-5), u |-> (-5), a |-> [geo |-> [lat |-> 1]], status |-> "shut", us |-> <<29>>, ds |-> << >>, ps |-> << >>]
 Ev_33 == [k |-> 2, at |-> [city |-> "x", geo |-> [lat |-> 0]]]
-In_34 == [n |-> 2, m |-> 0, s |-> "b", b |-> FALSE, xs |-> <<0>>, d |-> (-1), u |-> (-5), opt |-> 2, a |-> [geo |-> [lat |-> 0]], a2 |-> [city |-> "x", geo |-> [lat |-> 1]], status |-> "open"]
+In_34 == [n |-> 2, m |-> 0, s |-> "b", b |-> FALSE, xs |-> <<0>>, d |-> (-1), u |-> (-5), opt |-> 2, a |-> [geo |-> [lat |-> 0]], a2 |-> [city |-> "x", geo |-> [lat |-> 1]], status |-> "open", us |-> <<29>>, ds |-> <<5, (-1)>>, ps |-> <<[p |-> 2]>>]
 Ev_34 == [k |-> (-1), at |-> [city |-> "x", geo |-> [lat |-> (-1)]]]
-In_35 == [n |-> 0, m |-> 2, s |-> "b", b |-> FALSE, xs |-> <<12, 1>>, d |-> 3, u |-> 0, a |-> [geo |-> [lat |-> (-1)]], a2 |-> [geo |-> [lat |-> 0]], status |-> "shut"]
+In_35 == [n |-> 0, m |-> 2, s |-> "b", b |-> FALSE, xs |-> <<12, 1>>, d |-> 3, u |-> 0, a |-> [geo |-> [lat |-> (-1)]], a2 |-> [geo |-> [lat |-> 0]], status |-> "shut", us |-> <<29>>, ds |-> <<2, 5>>, ps |-> <<[p |-> 5], [p |-> (-1)]>>]
 Ev_35 == [k |-> (-1), j |-> 1, at |-> [geo |-> [lat |-> 1]]]
-In_36 == [n |-> 1, m |-> (-1), s |-> "b", b |-> FALSE, xs |-> <<12, 1>>, d |-> (-1), u |-> 2, opt |-> 0, a |-> [geo |-> [lat |-> 2]], status |-> "shut"]
+In_36 == [n |-> 1, m |-> (-1), s |-> "b", b |-> FALSE, xs |-> <<12, 1>>, d |-> (-1), u |-> 2, opt |-> 0, a |-> [geo |-> [lat |-> 2]], status |-> "shut", us |-> << >>, ds |-> <<2, 5>>, ps |-> << >>]
 Ev_36 == [k |-> 1, j |-> 0]
-In_37 == [n |-> 0, m |-> 0, s |-> "b", b |-> TRUE, xs |-> <<12, 1>>, d |-> 2, u |-> 3, opt |-> 1, a |-> [geo |-> [lat |-> 2]], a2 |-> [city |-> "y", geo |-> [lat |-> (-1)]], status |-> "shut"]
+In_37 == [n |-> 0, m |-> 0, s |-> "b", b |-> TRUE, xs |-> <<12, 1>>, d |-> 2, u |-> 3, opt |-> 1, a |-> [geo |-> [lat |-> 2]], a2 |-> [city |-> "y", geo |-> [lat |-> (-1)]], status |-> "shut", us |-> <<29>>, ds |-> <<29>>, ps |-> << >>]
 Ev_37 == [k |-> 0, j |-> 0, at |-> [geo |-> [lat |-> 2]]]
-In_38 == [n |-> 2, m |-> (-1), s |-> "a", b |-> FALSE, xs |-> <<1>>, d |-> 29, u |-> (-1), opt |-> 1, a |-> [geo |-> [lat |-> 1]], a2 |-> [geo |-> [lat |-> 0]], status |-> "open"]
+In_38 == [n |-> 2, m |-> (-1), s |-> "a", b |-> FALSE, xs |-> <<1>>, d |-> 29, u |-> (-1), opt |-> 1, a |-> [geo |-> [lat |-> 1]], a2 |-> [geo |-> [lat |-> 0]], status |-> "open", us |-> <<2, 5>>, ds |-> <<2, 5>>, ps |-> << >>]
 Ev_38 == [k |-> 1, j |-> 0, at |-> [geo |-> [lat |-> (-1)]]]
-In_39 == [n |-> 0, m |-> 1, s |-> "c", b |-> TRUE, xs |-> <<0>>, d |-> 5, u |-> 3, a |-> [geo |-> [lat |-> 1]], a2 |-> [city |-> "x", geo |-> [lat |-> 0]], status |-> "open"]
+In_39 == [n |-> 0, m |-> 1, s |-> "c", b |-> TRUE, xs |-> <<0>>, d |-> 5, u |-> 3, a |-> [geo |-> [lat |-> 1]], a2 |-> [city |-> "x", geo |-> [lat |-> 0]], status |-> "open", us |-> <<2, 5>>, ds |-> <<5, (-1)>>, ps |-> <<[p |-> 5], [p |-> (-1)]>>]
 Ev_39 == [k |-> 2, j |-> (-1), at |-> [geo |-> [lat |-> 0]]]
-In_40 == [n |-> (-1), m |-> 2, s |-> "c", b |-> TRUE, xs |-> <<0>>, d |-> 3, u |-> 3, opt |-> 2, a |-> [geo |-> [lat |-> 0]], status |-> "shut"]
+In_40 == [n |-> (-1), m |-> 2, s |-> "c", b |-> TRUE, xs |-> <<0>>, d |-> 3, u |-> 3, opt |-> 2, a |-> [geo |-> [lat |-> 0]], status |-> "shut", us |-> <<5, (-1)>>, ds |-> <<2, 5>>, ps |-> <<[p |-> 2]>>]
 Ev_40 == [k |-> 0, j |-> (-1)]
-In_41 == [n |-> 2, m |-> 0, s |-> "a", b |-> TRUE, xs |-> <<2, (-1)>>, d |-> 2, u |-> 29, a |-> [city |-> "x", geo |-> [lat |-> 2]], a2 |-> [geo |-> [lat |-> 1]], status |-> "shut"]
+In_41 == [n |-> 2, m |-> 0, s |-> "a", b |-> TRUE, xs |-> <<2, (-1)>>, d |-> 2, u |-> 29, a |-> [city |-> "x", geo |-> [lat |-> 2]], a2 |-> [geo |-> [lat |-> 1]], status |-> "shut", us |-> <<29>>, ds |-> <<2, 5>>, ps |-> << >>]
 Ev_41 == [k |-> 2, j |-> 1, at |-> [city |-> "y", geo |-> [lat |-> (-1)]]]
-In_42 == [n |-> 1, m |-> (-1), s |-> "b", b |-> TRUE, xs |-> <<1>>, d |-> (-1), u |-> 29, a |-> [city |-> "y", geo |-> [lat |-> 1]], status |-> "shut"]
+In_42 == [n |-> 1, m |-> (-1), s |-> "b", b |-> TRUE, xs |-> <<1>>, d |-> (-1), u |-> 29, a |-> [city |-> "y", geo |-> [lat |-> 1]], status |-> "shut", us |-> << >>, ds |-> <<29>>, ps |-> <<[p |-> 5], [p |-> (-1)]>>]
 Ev_42 == [k |-> 2, j |-> 0]
-In_43 == [n |-> 1, m |-> 2, s |-> "a", b |-> FALSE, xs |-> <<12, 1>>, d |-> 5, u |-> 2, opt |-> 0, a |-> [city |-> "x", geo |-> [lat |-> 0]], status |-> "open"]
+In_43 == [n |-> 1, m |-> 2, s |-> "a", b |-> FALSE, xs |-> <<12, 1>>, d |-> 5, u |-> 2, opt |-> 0, a |-> [city |-> "x", geo |-> [lat |-> 0]], status |-> "open", us |-> << >>, ds |-> <<29>>, ps |-> << >>]
 Ev_43 == [k |-> (-1), j |-> (-1)]
-In_44 == [n |-> 0, m |-> 0, s |-> "a", b |-> TRUE, xs |-> <<1>>, d |-> 3, u |-> 0, opt |-> (-1), a |-> [geo |-> [lat |-> 2]], status |-> "shut"]
+In_44 == [n |-> 0, m |-> 0, s |-> "a", b |-> TRUE, xs |-> <<1>>, d |-> 3, u |-> 0, opt |-> (-1), a |-> [geo |-> [lat |-> 2]], status |-> "shut", us |-> <<29>>, ds |-> << >>, ps |-> << >>]
 Ev_44 == [k |-> 2, j |-> 0, at |-> [city |-> "x", geo |-> [lat |-> 2]]]
-In_45 == [n |-> (-1), m |-> 0, s |-> "c", b |-> TRUE, xs |-> << >>, d |-> 0, u |-> 0, opt |-> 2, a |-> [city |-> "x", geo |-> [lat |-> 1]], status |-> "shut"]
+In_45 == [n |-> (-1), m |-> 0, s |-> "c", b |-> TRUE, xs |-> << >>, d |-> 0, u |-> 0, opt |-> 2, a |-> [city |-> "x", geo |-> [lat |-> 1]], status |-> "shut", us |-> << >>, ds |-> <<2, 5>>, ps |-> <<[p |-> 5], [p |-> (-1)]>>]
 Ev_45 == [k |-> (-1)]
-In_46 == [n |-> 1, m |-> 2, s |-> "c", b |-> TRUE, xs |-> <<0>>, d |-> 29, u |-> 0, opt |-> 1, a |-> [city |-> "y", geo |-> [lat |-> (-1)]], status |-> "open"]
+In_46 == [n |-> 1, m |-> 2, s |-> "c", b |-> TRUE, xs |-> <<0>>, d |-> 29, u |-> 0, opt |-> 1, a |-> [city |-> "y", geo |-> [lat |-> (-1)]], status |-> "open", us |-> <<29>>, ds |-> <<2>>, ps |-> << >>]
 Ev_46 == [k |-> 0, j |-> 0]
-In_47 == [n |-> 2, m |-> 1, s |-> "c", b |-> FALSE, xs |-> <<0>>, d |-> (-1), u |-> 3, opt |-> 2, a |-> [city |-> "y", geo |-> [lat |-> 0]], a2 |-> [geo |-> [lat |-> 0]], status |-> "shut"]
+In_47 == [n |-> 2, m |-> 1, s |-> "c", b |-> FALSE, xs |-> <<0>>, d |-> (-1), u |-> 3, opt |-> 2, a |-> [city |-> "y", geo |-> [lat |-> 0]], a2 |-> [geo |-> [lat |-> 0]], status |-> "shut", us |-> <<29>>, ds |-> << >>, ps |-> << >>]
 Ev_47 == [k |-> 1, at |-> [geo |-> [lat |-> 2]]]
-In_48 == [n |-> (-1), m |-> 1, s |-> "a", b |-> FALSE, xs |-> <<12, 1>>, d |-> 3, u |-> 29, opt |-> 1, a |-> [geo |-> [lat |-> 2]], status |-> "open"]
+In_48 == [n |-> (-1), m |-> 1, s |-> "a", b |-> FALSE, xs |-> <<12, 1>>, d |-> 3, u |-> 29, opt |-> 1, a |-> [geo |-> [lat |-> 2]], status |-> "open", us |-> <<29>>, ds |-> << >>, ps |-> <<[p |-> 2]>>]
 Ev_48 == [k |-> 1, at |-> [geo |-> [lat |-> 2]]]
 
 \* n > m
@@ -5809,564 +5809,1790 @@ ASSUME (\E u_37 \in BOOLEAN : (R110(In_48, Ev_48, "open", u_37) = TRUE))
 ASSUME (\E u_37 \in BOOLEAN : (R110(In_48, Ev_48, "open", u_37) = TRUE))
 ASSUME (\E u_37 \in BOOLEAN : (R110(In_46, Ev_46, "open", u_37) = FALSE))
 
-InP_1 == [n |-> (-1), m |-> (-1), s |-> "c", b |-> FALSE, xs |-> <<0>>, d |-> 0, u |-> 29, a |-> [city |-> "x", geo |-> [lat |-> 1]], a2 |-> [geo |-> [lat |-> 0]], status |-> "shut", has_opt |-> FALSE]
-InP_2 == [n |-> 0, m |-> 1, s |-> "b", b |-> FALSE, xs |-> <<2, (-1)>>, d |-> 3, u |-> (-5), opt |-> 1, a |-> [city |-> "x", geo |-> [lat |-> 1]], status |-> "open", has_opt |-> TRUE]
-InP_3 == [n |-> 0, m |-> (-1), s |-> "c", b |-> FALSE, xs |-> <<1, 2>>, d |-> 5, u |-> (-5), a |-> [geo |-> [lat |-> 2]], a2 |-> [city |-> "y", geo |-> [lat |-> 0]], status |-> "shut", has_opt |-> FALSE]
-InP_4 == [n |-> 1, m |-> (-1), s |-> "c", b |-> FALSE, xs |-> <<0>>, d |-> 3, u |-> 29, opt |-> 2, a |-> [geo |-> [lat |-> 2]], a2 |-> [geo |-> [lat |-> (-1)]], status |-> "shut", has_opt |-> TRUE]
-InP_5 == [n |-> 1, m |-> 0, s |-> "b", b |-> FALSE, xs |-> <<12, 1>>, d |-> 2, u |-> 29, a |-> [city |-> "y", geo |-> [lat |-> 2]], status |-> "shut", has_opt |-> FALSE]
-InP_6 == [n |-> (-1), m |-> 2, s |-> "a", b |-> FALSE, xs |-> <<0>>, d |-> 3, u |-> 5, opt |-> 2, a |-> [city |-> "x", geo |-> [lat |-> 1]], status |-> "shut", has_opt |-> TRUE]
-InP_7 == [n |-> (-1), m |-> (-1), s |-> "a", b |-> TRUE, xs |-> <<2, (-1)>>, d |-> 29, u |-> 3, opt |-> 1, a |-> [city |-> "y", geo |-> [lat |-> 2]], status |-> "shut", has_opt |-> TRUE]
-InP_8 == [n |-> (-1), m |-> 2, s |-> "b", b |-> FALSE, xs |-> <<1, 2>>, d |-> 29, u |-> 0, opt |-> 2, a |-> [geo |-> [lat |-> (-1)]], a2 |-> [geo |-> [lat |-> 2]], status |-> "open", has_opt |-> TRUE]
-InP_9 == [n |-> (-1), m |-> 1, s |-> "a", b |-> TRUE, xs |-> <<1>>, d |-> 29, u |-> 0, opt |-> 0, a |-> [geo |-> [lat |-> 2]], a2 |-> [city |-> "y", geo |-> [lat |-> 2]], status |-> "shut", has_opt |-> TRUE]
-InP_10 == [n |-> 1, m |-> 0, s |-> "a", b |-> TRUE, xs |-> << >>, d |-> 29, u |-> (-1), opt |-> (-1), a |-> [city |-> "x", geo |-> [lat |-> 0]], status |-> "open", has_opt |-> TRUE]
-InP_11 == [n |-> 0, m |-> (-1), s |-> "a", b |-> FALSE, xs |-> <<1>>, d |-> 0, u |-> 0, a |-> [geo |-> [lat |-> 0]], a2 |-> [city |-> "x", geo |-> [lat |-> 1]], status |-> "shut", has_opt |-> FALSE]
-InP_12 == [n |-> 1, m |-> 1, s |-> "b", b |-> FALSE, xs |-> <<0>>, d |-> 3, u |-> 5, opt |-> 0, a |-> [city |-> "x", geo |-> [lat |-> 2]], a2 |-> [geo |-> [lat |-> 1]], status |-> "open", has_opt |-> TRUE]
-InP_13 == [n |-> (-1), m |-> (-1), s |-> "a", b |-> TRUE, xs |-> <<0>>, d |-> 0, u |-> 29, a |-> [city |-> "x", geo |-> [lat |-> 2]], status |-> "shut", has_opt |-> FALSE]
-InP_14 == [n |-> 2, m |-> 0, s |-> "c", b |-> FALSE, xs |-> <<2, (-1)>>, d |-> (-5), u |-> 3, opt |-> 1, a |-> [city |-> "x", geo |-> [lat |-> (-1)]], status |-> "shut", has_opt |-> TRUE]
-InP_15 == [n |-> 0, m |-> 2, s |-> "b", b |-> FALSE, xs |-> <<1, 2>>, d |-> 2, u |-> 29, opt |-> (-1), a |-> [geo |-> [lat |-> 1]], status |-> "shut", has_opt |-> TRUE]
-InP_16 == [n |-> (-1), m |-> (-1), s |-> "a", b |-> FALSE, xs |-> <<1>>, d |-> 0, u |-> 2, opt |-> (-1), a |-> [city |-> "y", geo |-> [lat |-> 2]], a2 |-> [geo |-> [lat |-> 0]], status |-> "shut", has_opt |-> TRUE]
-InP_17 == [n |-> 0, m |-> 1, s |-> "c", b |-> FALSE, xs |-> <<0>>, d |-> (-5), u |-> (-1), opt |-> 2, a |-> [geo |-> [lat |-> (-1)]], status |-> "open", has_opt |-> TRUE]
-InP_18 == [n |-> 1, m |-> 0, s |-> "a", b |-> FALSE, xs |-> <<1, 2>>, d |-> 2, u |-> 29, a |-> [geo |-> [lat |-> 2]], status |-> "open", has_opt |-> FALSE]
-InP_19 == [n |-> 1, m |-> 0, s |-> "a", b |-> FALSE, xs |-> <<1>>, d |-> 0, u |-> 3, a |-> [city |-> "y", geo |-> [lat |-> 0]], status |-> "open", has_opt |-> FALSE]
-InP_20 == [n |-> 0, m |-> 2, s |-> "c", b |-> FALSE, xs |-> <<1>>, d |-> (-5), u |-> 29, a |-> [city |-> "x", geo |-> [lat |-> 1]], a2 |-> [geo |-> [lat |-> 0]], status |-> "shut", has_opt |-> FALSE]
-InP_21 == [n |-> 2, m |-> 2, s |-> "b", b |-> FALSE, xs |-> <<12, 1>>, d |-> 29, u |-> (-5), opt |-> 2, a |-> [city |-> "y", geo |-> [lat |-> (-1)]], a2 |-> [city |-> "y", geo |-> [lat |-> 0]], status |-> "open", has_opt |-> TRUE]
-InP_22 == [n |-> (-1), m |-> 2, s |-> "c", b |-> TRUE, xs |-> << >>, d |-> (-5), u |-> 3, opt |-> (-1), a |-> [geo |-> [lat |-> 0]], a2 |-> [city |-> "y", geo |-> [lat |-> 1]], status |-> "open", has_opt |-> TRUE]
-InP_23 == [n |-> 1, m |-> 0, s |-> "a", b |-> FALSE, xs |-> <<1>>, d |-> (-5), u |-> 5, a |-> [city |-> "y", geo |-> [lat |-> 2]], status |-> "shut", has_opt |-> FALSE]
-InP_24 == [n |-> 0, m |-> 0, s |-> "a", b |-> TRUE, xs |-> << >>, d |-> (-1), u |-> 29, a |-> [geo |-> [lat |-> (-1)]], a2 |-> [geo |-> [lat |-> (-1)]], status |-> "open", has_opt |-> FALSE]
-InP_25 == [n |-> 1, m |-> 1, s |-> "a", b |-> FALSE, xs |-> <<1, 2>>, d |-> 5, u |-> (-5), a |-> [geo |-> [lat |-> 2]], status |-> "shut", has_opt |-> FALSE]
-InP_26 == [n |-> 2, m |-> 2, s |-> "c", b |-> TRUE, xs |-> <<1, 2>>, d |-> 3, u |-> 5, opt |-> 0, a |-> [geo |-> [lat |-> (-1)]], a2 |-> [city |-> "x", geo |-> [lat |-> 2]], status |-> "shut", has_opt |-> TRUE]
-InP_27 == [n |-> 0, m |-> (-1), s |-> "a", b |-> FALSE, xs |-> <<1>>, d |-> 0, u |-> (-1), a |-> [geo |-> [lat |-> 2]], status |-> "open", has_opt |-> FALSE]
-InP_28 == [n |-> 0, m |-> 2, s |-> "b", b |-> FALSE, xs |-> << >>, d |-> 0, u |-> 5, opt |-> (-1), a |-> [city |-> "y", geo |-> [lat |-> (-1)]], a2 |-> [city |-> "x", geo |-> [lat |-> 0]], status |-> "shut", has_opt |-> TRUE]
-InP_29 == [n |-> (-1), m |-> 0, s |-> "b", b |-> TRUE, xs |-> <<2, (-1)>>, d |-> 0, u |-> 5, a |-> [geo |-> [lat |-> 2]], status |-> "shut", has_opt |-> FALSE]
-InP_30 == [n |-> 1, m |-> (-1), s |-> "a", b |-> FALSE, xs |-> <<1, 2>>, d |-> (-1), u |-> 2, a |-> [geo |-> [lat |-> (-1)]], a2 |-> [geo |-> [lat |-> (-1)]], status |-> "open", has_opt |-> FALSE]
-InP_31 == [n |-> 1, m |-> 1, s |-> "c", b |-> FALSE, xs |-> <<2, (-1)>>, d |-> (-1), u |-> 3, a |-> [city |-> "y", geo |-> [lat |-> 2]], a2 |-> [city |-> "y", geo |-> [lat |-> (-1)]], status |-> "open", has_opt |-> FALSE]
-InP_32 == [n |-> 1, m |-> 1, s |-> "b", b |-> TRUE, xs |-> << >>, d |-> 29, u |-> 3, a |-> [city |-> "x", geo |-> [lat |-> 2]], a2 |-> [city |-> "y", geo |-> [lat |-> 1]], status |-> "open", has_opt |-> FALSE]
-InP_33 == [n |-> 0, m |-> (-1), s |-> "c", b |-> FALSE, xs |-> <<12, 1>>, d |-> (-5), u |-> (-5), a |-> [geo |-> [lat |-> 1]], status |-> "shut", has_opt |-> FALSE]
-InP_34 == [n |-> 2, m |-> 0, s |-> "b", b |-> FALSE, xs |-> <<0>>, d |-> (-1), u |-> (-5), opt |-> 2, a |-> [geo |-> [lat |-> 0]], a2 |-> [city |-> "x", geo |-> [lat |-> 1]], status |-> "open", has_opt |-> TRUE]
-InP_35 == [n |-> 0, m |-> 2, s |-> "b", b |-> FALSE, xs |-> <<12, 1>>, d |-> 3, u |-> 0, a |-> [geo |-> [lat |-> (-1)]], a2 |-> [geo |-> [lat |-> 0]], status |-> "shut", has_opt |-> FALSE]
-InP_36 == [n |-> 1, m |-> (-1), s |-> "b", b |-> FALSE, xs |-> <<12, 1>>, d |-> (-1), u |-> 2, opt |-> 0, a |-> [geo |-> [lat |-> 2]], status |-> "shut", has_opt |-> TRUE]
-InP_37 == [n |-> 0, m |-> 0, s |-> "b", b |-> TRUE, xs |-> <<12, 1>>, d |-> 2, u |-> 3, opt |-> 1, a |-> [geo |-> [lat |-> 2]], a2 |-> [city |-> "y", geo |-> [lat |-> (-1)]], status |-> "shut", has_opt |-> TRUE]
-InP_38 == [n |-> 2, m |-> (-1), s |-> "a", b |-> FALSE, xs |-> <<1>>, d |-> 29, u |-> (-1), opt |-> 1, a |-> [geo |-> [lat |-> 1]], a2 |-> [geo |-> [lat |-> 0]], status |-> "open", has_opt |-> TRUE]
-InP_39 == [n |-> 0, m |-> 1, s |-> "c", b |-> TRUE, xs |-> <<0>>, d |-> 5, u |-> 3, a |-> [geo |-> [lat |-> 1]], a2 |-> [city |-> "x", geo |-> [lat |-> 0]], status |-> "open", has_opt |-> FALSE]
-InP_40 == [n |-> (-1), m |-> 2, s |-> "c", b |-> TRUE, xs |-> <<0>>, d |-> 3, u |-> 3, opt |-> 2, a |-> [geo |-> [lat |-> 0]], status |-> "shut", has_opt |-> TRUE]
-InP_41 == [n |-> 2, m |-> 0, s |-> "a", b |-> TRUE, xs |-> <<2, (-1)>>, d |-> 2, u |-> 29, a |-> [city |-> "x", geo |-> [lat |-> 2]], a2 |-> [geo |-> [lat |-> 1]], status |-> "shut", has_opt |-> FALSE]
-InP_42 == [n |-> 1, m |-> (-1), s |-> "b", b |-> TRUE, xs |-> <<1>>, d |-> (-1), u |-> 29, a |-> [city |-> "y", geo |-> [lat |-> 1]], status |-> "shut", has_opt |-> FALSE]
-InP_43 == [n |-> 1, m |-> 2, s |-> "a", b |-> FALSE, xs |-> <<12, 1>>, d |-> 5, u |-> 2, opt |-> 0, a |-> [city |-> "x", geo |-> [lat |-> 0]], status |-> "open", has_opt |-> TRUE]
-InP_44 == [n |-> 0, m |-> 0, s |-> "a", b |-> TRUE, xs |-> <<1>>, d |-> 3, u |-> 0, opt |-> (-1), a |-> [geo |-> [lat |-> 2]], status |-> "shut", has_opt |-> TRUE]
-InP_45 == [n |-> (-1), m |-> 0, s |-> "c", b |-> TRUE, xs |-> << >>, d |-> 0, u |-> 0, opt |-> 2, a |-> [city |-> "x", geo |-> [lat |-> 1]], status |-> "shut", has_opt |-> TRUE]
-InP_46 == [n |-> 1, m |-> 2, s |-> "c", b |-> TRUE, xs |-> <<0>>, d |-> 29, u |-> 0, opt |-> 1, a |-> [city |-> "y", geo |-> [lat |-> (-1)]], status |-> "open", has_opt |-> TRUE]
-InP_47 == [n |-> 2, m |-> 1, s |-> "c", b |-> FALSE, xs |-> <<0>>, d |-> (-1), u |-> 3, opt |-> 2, a |-> [city |-> "y", geo |-> [lat |-> 0]], a2 |-> [geo |-> [lat |-> 0]], status |-> "shut", has_opt |-> TRUE]
-InP_48 == [n |-> (-1), m |-> 1, s |-> "a", b |-> FALSE, xs |-> <<12, 1>>, d |-> 3, u |-> 29, opt |-> 1, a |-> [geo |-> [lat |-> 2]], status |-> "open", has_opt |-> TRUE]
+\* us.exists(a, a * 2.0 == 0.5)
+R111(o, u_38) == u_38
+ASSUME (\E u_38 \in BOOLEAN : (R111(In_1, u_38) = FALSE))
+ASSUME (\E u_38 \in BOOLEAN : (R111(In_2, u_38) = FALSE))
+ASSUME (\E u_38 \in BOOLEAN : (R111(In_3, u_38) = FALSE))
+ASSUME (\E u_38 \in BOOLEAN : (R111(In_4, u_38) = FALSE))
+ASSUME (\E u_38 \in BOOLEAN : (R111(In_5, u_38) = FALSE))
+ASSUME (\E u_38 \in BOOLEAN : (R111(In_6, u_38) = FALSE))
+ASSUME (\E u_38 \in BOOLEAN : (R111(In_7, u_38) = FALSE))
+ASSUME (\E u_38 \in BOOLEAN : (R111(In_8, u_38) = FALSE))
+ASSUME (\E u_38 \in BOOLEAN : (R111(In_9, u_38) = FALSE))
+ASSUME (\E u_38 \in BOOLEAN : (R111(In_10, u_38) = FALSE))
+ASSUME (\E u_38 \in BOOLEAN : (R111(In_11, u_38) = FALSE))
+ASSUME (\E u_38 \in BOOLEAN : (R111(In_12, u_38) = FALSE))
+ASSUME (\E u_38 \in BOOLEAN : (R111(In_13, u_38) = FALSE))
+ASSUME (\E u_38 \in BOOLEAN : (R111(In_14, u_38) = FALSE))
+ASSUME (\E u_38 \in BOOLEAN : (R111(In_15, u_38) = FALSE))
+ASSUME (\E u_38 \in BOOLEAN : (R111(In_16, u_38) = FALSE))
+ASSUME (\E u_38 \in BOOLEAN : (R111(In_17, u_38) = FALSE))
+ASSUME (\E u_38 \in BOOLEAN : (R111(In_18, u_38) = FALSE))
+ASSUME (\E u_38 \in BOOLEAN : (R111(In_19, u_38) = FALSE))
+ASSUME (\E u_38 \in BOOLEAN : (R111(In_20, u_38) = FALSE))
+ASSUME (\E u_38 \in BOOLEAN : (R111(In_21, u_38) = FALSE))
+ASSUME (\E u_38 \in BOOLEAN : (R111(In_22, u_38) = FALSE))
+ASSUME (\E u_38 \in BOOLEAN : (R111(In_23, u_38) = FALSE))
+ASSUME (\E u_38 \in BOOLEAN : (R111(In_24, u_38) = FALSE))
+ASSUME (\E u_38 \in BOOLEAN : (R111(In_25, u_38) = FALSE))
+ASSUME (\E u_38 \in BOOLEAN : (R111(In_26, u_38) = FALSE))
+ASSUME (\E u_38 \in BOOLEAN : (R111(In_27, u_38) = FALSE))
+ASSUME (\E u_38 \in BOOLEAN : (R111(In_28, u_38) = FALSE))
+ASSUME (\E u_38 \in BOOLEAN : (R111(In_29, u_38) = FALSE))
+ASSUME (\E u_38 \in BOOLEAN : (R111(In_30, u_38) = FALSE))
+ASSUME (\E u_38 \in BOOLEAN : (R111(In_31, u_38) = FALSE))
+ASSUME (\E u_38 \in BOOLEAN : (R111(In_32, u_38) = FALSE))
+ASSUME (\E u_38 \in BOOLEAN : (R111(In_33, u_38) = FALSE))
+ASSUME (\E u_38 \in BOOLEAN : (R111(In_34, u_38) = FALSE))
+ASSUME (\E u_38 \in BOOLEAN : (R111(In_35, u_38) = FALSE))
+ASSUME (\E u_38 \in BOOLEAN : (R111(In_36, u_38) = FALSE))
+ASSUME (\E u_38 \in BOOLEAN : (R111(In_37, u_38) = FALSE))
+ASSUME (\E u_38 \in BOOLEAN : (R111(In_38, u_38) = FALSE))
+ASSUME (\E u_38 \in BOOLEAN : (R111(In_39, u_38) = FALSE))
+ASSUME (\E u_38 \in BOOLEAN : (R111(In_40, u_38) = FALSE))
+ASSUME (\E u_38 \in BOOLEAN : (R111(In_41, u_38) = FALSE))
+ASSUME (\E u_38 \in BOOLEAN : (R111(In_42, u_38) = FALSE))
+ASSUME (\E u_38 \in BOOLEAN : (R111(In_43, u_38) = FALSE))
+ASSUME (\E u_38 \in BOOLEAN : (R111(In_44, u_38) = FALSE))
+ASSUME (\E u_38 \in BOOLEAN : (R111(In_45, u_38) = FALSE))
+ASSUME (\E u_38 \in BOOLEAN : (R111(In_46, u_38) = FALSE))
+ASSUME (\E u_38 \in BOOLEAN : (R111(In_47, u_38) = FALSE))
+ASSUME (\E u_38 \in BOOLEAN : (R111(In_48, u_38) = FALSE))
+
+\* us.exists(a, a == 0.25)
+R112(o, u_39) == u_39
+ASSUME (\E u_39 \in BOOLEAN : (R112(In_1, u_39) = FALSE))
+ASSUME (\E u_39 \in BOOLEAN : (R112(In_2, u_39) = FALSE))
+ASSUME (\E u_39 \in BOOLEAN : (R112(In_3, u_39) = FALSE))
+ASSUME (\E u_39 \in BOOLEAN : (R112(In_4, u_39) = FALSE))
+ASSUME (\E u_39 \in BOOLEAN : (R112(In_5, u_39) = FALSE))
+ASSUME (\E u_39 \in BOOLEAN : (R112(In_6, u_39) = FALSE))
+ASSUME (\E u_39 \in BOOLEAN : (R112(In_7, u_39) = FALSE))
+ASSUME (\E u_39 \in BOOLEAN : (R112(In_8, u_39) = FALSE))
+ASSUME (\E u_39 \in BOOLEAN : (R112(In_9, u_39) = FALSE))
+ASSUME (\E u_39 \in BOOLEAN : (R112(In_10, u_39) = FALSE))
+ASSUME (\E u_39 \in BOOLEAN : (R112(In_11, u_39) = FALSE))
+ASSUME (\E u_39 \in BOOLEAN : (R112(In_12, u_39) = FALSE))
+ASSUME (\E u_39 \in BOOLEAN : (R112(In_13, u_39) = FALSE))
+ASSUME (\E u_39 \in BOOLEAN : (R112(In_14, u_39) = FALSE))
+ASSUME (\E u_39 \in BOOLEAN : (R112(In_15, u_39) = FALSE))
+ASSUME (\E u_39 \in BOOLEAN : (R112(In_16, u_39) = FALSE))
+ASSUME (\E u_39 \in BOOLEAN : (R112(In_17, u_39) = FALSE))
+ASSUME (\E u_39 \in BOOLEAN : (R112(In_18, u_39) = FALSE))
+ASSUME (\E u_39 \in BOOLEAN : (R112(In_19, u_39) = FALSE))
+ASSUME (\E u_39 \in BOOLEAN : (R112(In_20, u_39) = FALSE))
+ASSUME (\E u_39 \in BOOLEAN : (R112(In_21, u_39) = FALSE))
+ASSUME (\E u_39 \in BOOLEAN : (R112(In_22, u_39) = FALSE))
+ASSUME (\E u_39 \in BOOLEAN : (R112(In_23, u_39) = FALSE))
+ASSUME (\E u_39 \in BOOLEAN : (R112(In_24, u_39) = FALSE))
+ASSUME (\E u_39 \in BOOLEAN : (R112(In_25, u_39) = FALSE))
+ASSUME (\E u_39 \in BOOLEAN : (R112(In_26, u_39) = FALSE))
+ASSUME (\E u_39 \in BOOLEAN : (R112(In_27, u_39) = FALSE))
+ASSUME (\E u_39 \in BOOLEAN : (R112(In_28, u_39) = FALSE))
+ASSUME (\E u_39 \in BOOLEAN : (R112(In_29, u_39) = FALSE))
+ASSUME (\E u_39 \in BOOLEAN : (R112(In_30, u_39) = FALSE))
+ASSUME (\E u_39 \in BOOLEAN : (R112(In_31, u_39) = FALSE))
+ASSUME (\E u_39 \in BOOLEAN : (R112(In_32, u_39) = FALSE))
+ASSUME (\E u_39 \in BOOLEAN : (R112(In_33, u_39) = FALSE))
+ASSUME (\E u_39 \in BOOLEAN : (R112(In_34, u_39) = FALSE))
+ASSUME (\E u_39 \in BOOLEAN : (R112(In_35, u_39) = FALSE))
+ASSUME (\E u_39 \in BOOLEAN : (R112(In_36, u_39) = FALSE))
+ASSUME (\E u_39 \in BOOLEAN : (R112(In_37, u_39) = FALSE))
+ASSUME (\E u_39 \in BOOLEAN : (R112(In_38, u_39) = FALSE))
+ASSUME (\E u_39 \in BOOLEAN : (R112(In_39, u_39) = FALSE))
+ASSUME (\E u_39 \in BOOLEAN : (R112(In_40, u_39) = FALSE))
+ASSUME (\E u_39 \in BOOLEAN : (R112(In_41, u_39) = FALSE))
+ASSUME (\E u_39 \in BOOLEAN : (R112(In_42, u_39) = FALSE))
+ASSUME (\E u_39 \in BOOLEAN : (R112(In_43, u_39) = FALSE))
+ASSUME (\E u_39 \in BOOLEAN : (R112(In_44, u_39) = FALSE))
+ASSUME (\E u_39 \in BOOLEAN : (R112(In_45, u_39) = FALSE))
+ASSUME (\E u_39 \in BOOLEAN : (R112(In_46, u_39) = FALSE))
+ASSUME (\E u_39 \in BOOLEAN : (R112(In_47, u_39) = FALSE))
+ASSUME (\E u_39 \in BOOLEAN : (R112(In_48, u_39) = FALSE))
+
+\* 0.25 in us
+R113(o, u_40) == u_40
+ASSUME (\E u_40 \in BOOLEAN : (R113(In_1, u_40) = FALSE))
+ASSUME (\E u_40 \in BOOLEAN : (R113(In_2, u_40) = FALSE))
+ASSUME (\E u_40 \in BOOLEAN : (R113(In_3, u_40) = FALSE))
+ASSUME (\E u_40 \in BOOLEAN : (R113(In_4, u_40) = FALSE))
+ASSUME (\E u_40 \in BOOLEAN : (R113(In_5, u_40) = FALSE))
+ASSUME (\E u_40 \in BOOLEAN : (R113(In_6, u_40) = FALSE))
+ASSUME (\E u_40 \in BOOLEAN : (R113(In_7, u_40) = FALSE))
+ASSUME (\E u_40 \in BOOLEAN : (R113(In_8, u_40) = FALSE))
+ASSUME (\E u_40 \in BOOLEAN : (R113(In_9, u_40) = FALSE))
+ASSUME (\E u_40 \in BOOLEAN : (R113(In_10, u_40) = FALSE))
+ASSUME (\E u_40 \in BOOLEAN : (R113(In_11, u_40) = FALSE))
+ASSUME (\E u_40 \in BOOLEAN : (R113(In_12, u_40) = FALSE))
+ASSUME (\E u_40 \in BOOLEAN : (R113(In_13, u_40) = FALSE))
+ASSUME (\E u_40 \in BOOLEAN : (R113(In_14, u_40) = FALSE))
+ASSUME (\E u_40 \in BOOLEAN : (R113(In_15, u_40) = FALSE))
+ASSUME (\E u_40 \in BOOLEAN : (R113(In_16, u_40) = FALSE))
+ASSUME (\E u_40 \in BOOLEAN : (R113(In_17, u_40) = FALSE))
+ASSUME (\E u_40 \in BOOLEAN : (R113(In_18, u_40) = FALSE))
+ASSUME (\E u_40 \in BOOLEAN : (R113(In_19, u_40) = FALSE))
+ASSUME (\E u_40 \in BOOLEAN : (R113(In_20, u_40) = FALSE))
+ASSUME (\E u_40 \in BOOLEAN : (R113(In_21, u_40) = FALSE))
+ASSUME (\E u_40 \in BOOLEAN : (R113(In_22, u_40) = FALSE))
+ASSUME (\E u_40 \in BOOLEAN : (R113(In_23, u_40) = FALSE))
+ASSUME (\E u_40 \in BOOLEAN : (R113(In_24, u_40) = FALSE))
+ASSUME (\E u_40 \in BOOLEAN : (R113(In_25, u_40) = FALSE))
+ASSUME (\E u_40 \in BOOLEAN : (R113(In_26, u_40) = FALSE))
+ASSUME (\E u_40 \in BOOLEAN : (R113(In_27, u_40) = FALSE))
+ASSUME (\E u_40 \in BOOLEAN : (R113(In_28, u_40) = FALSE))
+ASSUME (\E u_40 \in BOOLEAN : (R113(In_29, u_40) = FALSE))
+ASSUME (\E u_40 \in BOOLEAN : (R113(In_30, u_40) = FALSE))
+ASSUME (\E u_40 \in BOOLEAN : (R113(In_31, u_40) = FALSE))
+ASSUME (\E u_40 \in BOOLEAN : (R113(In_32, u_40) = FALSE))
+ASSUME (\E u_40 \in BOOLEAN : (R113(In_33, u_40) = FALSE))
+ASSUME (\E u_40 \in BOOLEAN : (R113(In_34, u_40) = FALSE))
+ASSUME (\E u_40 \in BOOLEAN : (R113(In_35, u_40) = FALSE))
+ASSUME (\E u_40 \in BOOLEAN : (R113(In_36, u_40) = FALSE))
+ASSUME (\E u_40 \in BOOLEAN : (R113(In_37, u_40) = FALSE))
+ASSUME (\E u_40 \in BOOLEAN : (R113(In_38, u_40) = FALSE))
+ASSUME (\E u_40 \in BOOLEAN : (R113(In_39, u_40) = FALSE))
+ASSUME (\E u_40 \in BOOLEAN : (R113(In_40, u_40) = FALSE))
+ASSUME (\E u_40 \in BOOLEAN : (R113(In_41, u_40) = FALSE))
+ASSUME (\E u_40 \in BOOLEAN : (R113(In_42, u_40) = FALSE))
+ASSUME (\E u_40 \in BOOLEAN : (R113(In_43, u_40) = FALSE))
+ASSUME (\E u_40 \in BOOLEAN : (R113(In_44, u_40) = FALSE))
+ASSUME (\E u_40 \in BOOLEAN : (R113(In_45, u_40) = FALSE))
+ASSUME (\E u_40 \in BOOLEAN : (R113(In_46, u_40) = FALSE))
+ASSUME (\E u_40 \in BOOLEAN : (R113(In_47, u_40) = FALSE))
+ASSUME (\E u_40 \in BOOLEAN : (R113(In_48, u_40) = FALSE))
+
+\* ps.map(l, l.p).exists(a, a * 2.0 == 0.5)
+R114(o, u_41) == u_41
+ASSUME (\E u_41 \in BOOLEAN : (R114(In_1, u_41) = FALSE))
+ASSUME (\E u_41 \in BOOLEAN : (R114(In_2, u_41) = FALSE))
+ASSUME (\E u_41 \in BOOLEAN : (R114(In_3, u_41) = FALSE))
+ASSUME (\E u_41 \in BOOLEAN : (R114(In_4, u_41) = FALSE))
+ASSUME (\E u_41 \in BOOLEAN : (R114(In_5, u_41) = FALSE))
+ASSUME (\E u_41 \in BOOLEAN : (R114(In_6, u_41) = FALSE))
+ASSUME (\E u_41 \in BOOLEAN : (R114(In_7, u_41) = FALSE))
+ASSUME (\E u_41 \in BOOLEAN : (R114(In_8, u_41) = FALSE))
+ASSUME (\E u_41 \in BOOLEAN : (R114(In_9, u_41) = FALSE))
+ASSUME (\E u_41 \in BOOLEAN : (R114(In_10, u_41) = FALSE))
+ASSUME (\E u_41 \in BOOLEAN : (R114(In_11, u_41) = FALSE))
+ASSUME (\E u_41 \in BOOLEAN : (R114(In_12, u_41) = FALSE))
+ASSUME (\E u_41 \in BOOLEAN : (R114(In_13, u_41) = FALSE))
+ASSUME (\E u_41 \in BOOLEAN : (R114(In_14, u_41) = FALSE))
+ASSUME (\E u_41 \in BOOLEAN : (R114(In_15, u_41) = FALSE))
+ASSUME (\E u_41 \in BOOLEAN : (R114(In_16, u_41) = FALSE))
+ASSUME (\E u_41 \in BOOLEAN : (R114(In_17, u_41) = FALSE))
+ASSUME (\E u_41 \in BOOLEAN : (R114(In_18, u_41) = FALSE))
+ASSUME (\E u_41 \in BOOLEAN : (R114(In_19, u_41) = FALSE))
+ASSUME (\E u_41 \in BOOLEAN : (R114(In_20, u_41) = FALSE))
+ASSUME (\E u_41 \in BOOLEAN : (R114(In_21, u_41) = FALSE))
+ASSUME (\E u_41 \in BOOLEAN : (R114(In_22, u_41) = FALSE))
+ASSUME (\E u_41 \in BOOLEAN : (R114(In_23, u_41) = FALSE))
+ASSUME (\E u_41 \in BOOLEAN : (R114(In_24, u_41) = FALSE))
+ASSUME (\E u_41 \in BOOLEAN : (R114(In_25, u_41) = FALSE))
+ASSUME (\E u_41 \in BOOLEAN : (R114(In_26, u_41) = FALSE))
+ASSUME (\E u_41 \in BOOLEAN : (R114(In_27, u_41) = FALSE))
+ASSUME (\E u_41 \in BOOLEAN : (R114(In_28, u_41) = FALSE))
+ASSUME (\E u_41 \in BOOLEAN : (R114(In_29, u_41) = FALSE))
+ASSUME (\E u_41 \in BOOLEAN : (R114(In_30, u_41) = FALSE))
+ASSUME (\E u_41 \in BOOLEAN : (R114(In_31, u_41) = FALSE))
+ASSUME (\E u_41 \in BOOLEAN : (R114(In_32, u_41) = FALSE))
+ASSUME (\E u_41 \in BOOLEAN : (R114(In_33, u_41) = FALSE))
+ASSUME (\E u_41 \in BOOLEAN : (R114(In_34, u_41) = FALSE))
+ASSUME (\E u_41 \in BOOLEAN : (R114(In_35, u_41) = FALSE))
+ASSUME (\E u_41 \in BOOLEAN : (R114(In_36, u_41) = FALSE))
+ASSUME (\E u_41 \in BOOLEAN : (R114(In_37, u_41) = FALSE))
+ASSUME (\E u_41 \in BOOLEAN : (R114(In_38, u_41) = FALSE))
+ASSUME (\E u_41 \in BOOLEAN : (R114(In_39, u_41) = FALSE))
+ASSUME (\E u_41 \in BOOLEAN : (R114(In_40, u_41) = FALSE))
+ASSUME (\E u_41 \in BOOLEAN : (R114(In_41, u_41) = FALSE))
+ASSUME (\E u_41 \in BOOLEAN : (R114(In_42, u_41) = FALSE))
+ASSUME (\E u_41 \in BOOLEAN : (R114(In_43, u_41) = FALSE))
+ASSUME (\E u_41 \in BOOLEAN : (R114(In_44, u_41) = FALSE))
+ASSUME (\E u_41 \in BOOLEAN : (R114(In_45, u_41) = FALSE))
+ASSUME (\E u_41 \in BOOLEAN : (R114(In_46, u_41) = FALSE))
+ASSUME (\E u_41 \in BOOLEAN : (R114(In_47, u_41) = FALSE))
+ASSUME (\E u_41 \in BOOLEAN : (R114(In_48, u_41) = FALSE))
+
+\* us == [0.25]
+R115(o, u_42) == u_42
+ASSUME (\E u_42 \in BOOLEAN : (R115(In_1, u_42) = FALSE))
+ASSUME (\E u_42 \in BOOLEAN : (R115(In_2, u_42) = FALSE))
+ASSUME (\E u_42 \in BOOLEAN : (R115(In_3, u_42) = FALSE))
+ASSUME (\E u_42 \in BOOLEAN : (R115(In_4, u_42) = FALSE))
+ASSUME (\E u_42 \in BOOLEAN : (R115(In_5, u_42) = FALSE))
+ASSUME (\E u_42 \in BOOLEAN : (R115(In_6, u_42) = FALSE))
+ASSUME (\E u_42 \in BOOLEAN : (R115(In_7, u_42) = FALSE))
+ASSUME (\E u_42 \in BOOLEAN : (R115(In_8, u_42) = FALSE))
+ASSUME (\E u_42 \in BOOLEAN : (R115(In_9, u_42) = FALSE))
+ASSUME (\E u_42 \in BOOLEAN : (R115(In_10, u_42) = FALSE))
+ASSUME (\E u_42 \in BOOLEAN : (R115(In_11, u_42) = FALSE))
+ASSUME (\E u_42 \in BOOLEAN : (R115(In_12, u_42) = FALSE))
+ASSUME (\E u_42 \in BOOLEAN : (R115(In_13, u_42) = FALSE))
+ASSUME (\E u_42 \in BOOLEAN : (R115(In_14, u_42) = FALSE))
+ASSUME (\E u_42 \in BOOLEAN : (R115(In_15, u_42) = FALSE))
+ASSUME (\E u_42 \in BOOLEAN : (R115(In_16, u_42) = FALSE))
+ASSUME (\E u_42 \in BOOLEAN : (R115(In_17, u_42) = FALSE))
+ASSUME (\E u_42 \in BOOLEAN : (R115(In_18, u_42) = FALSE))
+ASSUME (\E u_42 \in BOOLEAN : (R115(In_19, u_42) = FALSE))
+ASSUME (\E u_42 \in BOOLEAN : (R115(In_20, u_42) = FALSE))
+ASSUME (\E u_42 \in BOOLEAN : (R115(In_21, u_42) = FALSE))
+ASSUME (\E u_42 \in BOOLEAN : (R115(In_22, u_42) = FALSE))
+ASSUME (\E u_42 \in BOOLEAN : (R115(In_23, u_42) = FALSE))
+ASSUME (\E u_42 \in BOOLEAN : (R115(In_24, u_42) = FALSE))
+ASSUME (\E u_42 \in BOOLEAN : (R115(In_25, u_42) = FALSE))
+ASSUME (\E u_42 \in BOOLEAN : (R115(In_26, u_42) = FALSE))
+ASSUME (\E u_42 \in BOOLEAN : (R115(In_27, u_42) = FALSE))
+ASSUME (\E u_42 \in BOOLEAN : (R115(In_28, u_42) = FALSE))
+ASSUME (\E u_42 \in BOOLEAN : (R115(In_29, u_42) = FALSE))
+ASSUME (\E u_42 \in BOOLEAN : (R115(In_30, u_42) = FALSE))
+ASSUME (\E u_42 \in BOOLEAN : (R115(In_31, u_42) = FALSE))
+ASSUME (\E u_42 \in BOOLEAN : (R115(In_32, u_42) = FALSE))
+ASSUME (\E u_42 \in BOOLEAN : (R115(In_33, u_42) = FALSE))
+ASSUME (\E u_42 \in BOOLEAN : (R115(In_34, u_42) = FALSE))
+ASSUME (\E u_42 \in BOOLEAN : (R115(In_35, u_42) = FALSE))
+ASSUME (\E u_42 \in BOOLEAN : (R115(In_36, u_42) = FALSE))
+ASSUME (\E u_42 \in BOOLEAN : (R115(In_37, u_42) = FALSE))
+ASSUME (\E u_42 \in BOOLEAN : (R115(In_38, u_42) = FALSE))
+ASSUME (\E u_42 \in BOOLEAN : (R115(In_39, u_42) = FALSE))
+ASSUME (\E u_42 \in BOOLEAN : (R115(In_40, u_42) = FALSE))
+ASSUME (\E u_42 \in BOOLEAN : (R115(In_41, u_42) = FALSE))
+ASSUME (\E u_42 \in BOOLEAN : (R115(In_42, u_42) = FALSE))
+ASSUME (\E u_42 \in BOOLEAN : (R115(In_43, u_42) = FALSE))
+ASSUME (\E u_42 \in BOOLEAN : (R115(In_44, u_42) = FALSE))
+ASSUME (\E u_42 \in BOOLEAN : (R115(In_45, u_42) = FALSE))
+ASSUME (\E u_42 \in BOOLEAN : (R115(In_46, u_42) = FALSE))
+ASSUME (\E u_42 \in BOOLEAN : (R115(In_47, u_42) = FALSE))
+ASSUME (\E u_42 \in BOOLEAN : (R115(In_48, u_42) = FALSE))
+
+\* [u, 0.25].exists(v, v == 0.25)
+R116(o, u_43) == u_43
+ASSUME (\E u_43 \in BOOLEAN : (R116(In_1, u_43) = TRUE))
+ASSUME (\E u_43 \in BOOLEAN : (R116(In_2, u_43) = TRUE))
+ASSUME (\E u_43 \in BOOLEAN : (R116(In_3, u_43) = TRUE))
+ASSUME (\E u_43 \in BOOLEAN : (R116(In_4, u_43) = TRUE))
+ASSUME (\E u_43 \in BOOLEAN : (R116(In_5, u_43) = TRUE))
+ASSUME (\E u_43 \in BOOLEAN : (R116(In_6, u_43) = TRUE))
+ASSUME (\E u_43 \in BOOLEAN : (R116(In_7, u_43) = TRUE))
+ASSUME (\E u_43 \in BOOLEAN : (R116(In_8, u_43) = TRUE))
+ASSUME (\E u_43 \in BOOLEAN : (R116(In_9, u_43) = TRUE))
+ASSUME (\E u_43 \in BOOLEAN : (R116(In_10, u_43) = TRUE))
+ASSUME (\E u_43 \in BOOLEAN : (R116(In_11, u_43) = TRUE))
+ASSUME (\E u_43 \in BOOLEAN : (R116(In_12, u_43) = TRUE))
+ASSUME (\E u_43 \in BOOLEAN : (R116(In_13, u_43) = TRUE))
+ASSUME (\E u_43 \in BOOLEAN : (R116(In_14, u_43) = TRUE))
+ASSUME (\E u_43 \in BOOLEAN : (R116(In_15, u_43) = TRUE))
+ASSUME (\E u_43 \in BOOLEAN : (R116(In_16, u_43) = TRUE))
+ASSUME (\E u_43 \in BOOLEAN : (R116(In_17, u_43) = TRUE))
+ASSUME (\E u_43 \in BOOLEAN : (R116(In_18, u_43) = TRUE))
+ASSUME (\E u_43 \in BOOLEAN : (R116(In_19, u_43) = TRUE))
+ASSUME (\E u_43 \in BOOLEAN : (R116(In_20, u_43) = TRUE))
+ASSUME (\E u_43 \in BOOLEAN : (R116(In_21, u_43) = TRUE))
+ASSUME (\E u_43 \in BOOLEAN : (R116(In_22, u_43) = TRUE))
+ASSUME (\E u_43 \in BOOLEAN : (R116(In_23, u_43) = TRUE))
+ASSUME (\E u_43 \in BOOLEAN : (R116(In_24, u_43) = TRUE))
+ASSUME (\E u_43 \in BOOLEAN : (R116(In_25, u_43) = TRUE))
+ASSUME (\E u_43 \in BOOLEAN : (R116(In_26, u_43) = TRUE))
+ASSUME (\E u_43 \in BOOLEAN : (R116(In_27, u_43) = TRUE))
+ASSUME (\E u_43 \in BOOLEAN : (R116(In_28, u_43) = TRUE))
+ASSUME (\E u_43 \in BOOLEAN : (R116(In_29, u_43) = TRUE))
+ASSUME (\E u_43 \in BOOLEAN : (R116(In_30, u_43) = TRUE))
+ASSUME (\E u_43 \in BOOLEAN : (R116(In_31, u_43) = TRUE))
+ASSUME (\E u_43 \in BOOLEAN : (R116(In_32, u_43) = TRUE))
+ASSUME (\E u_43 \in BOOLEAN : (R116(In_33, u_43) = TRUE))
+ASSUME (\E u_43 \in BOOLEAN : (R116(In_34, u_43) = TRUE))
+ASSUME (\E u_43 \in BOOLEAN : (R116(In_35, u_43) = TRUE))
+ASSUME (\E u_43 \in BOOLEAN : (R116(In_36, u_43) = TRUE))
+ASSUME (\E u_43 \in BOOLEAN : (R116(In_37, u_43) = TRUE))
+ASSUME (\E u_43 \in BOOLEAN : (R116(In_38, u_43) = TRUE))
+ASSUME (\E u_43 \in BOOLEAN : (R116(In_39, u_43) = TRUE))
+ASSUME (\E u_43 \in BOOLEAN : (R116(In_40, u_43) = TRUE))
+ASSUME (\E u_43 \in BOOLEAN : (R116(In_41, u_43) = TRUE))
+ASSUME (\E u_43 \in BOOLEAN : (R116(In_42, u_43) = TRUE))
+ASSUME (\E u_43 \in BOOLEAN : (R116(In_43, u_43) = TRUE))
+ASSUME (\E u_43 \in BOOLEAN : (R116(In_44, u_43) = TRUE))
+ASSUME (\E u_43 \in BOOLEAN : (R116(In_45, u_43) = TRUE))
+ASSUME (\E u_43 \in BOOLEAN : (R116(In_46, u_43) = TRUE))
+ASSUME (\E u_43 \in BOOLEAN : (R116(In_47, u_43) = TRUE))
+ASSUME (\E u_43 \in BOOLEAN : (R116(In_48, u_43) = TRUE))
+
+\* us.filter(a, a > 0.0).exists(a, a == 0.25)
+R117(o, u_44) == u_44
+ASSUME (\E u_44 \in BOOLEAN : (R117(In_1, u_44) = FALSE))
+ASSUME (\E u_44 \in BOOLEAN : (R117(In_2, u_44) = FALSE))
+ASSUME (\E u_44 \in BOOLEAN : (R117(In_3, u_44) = FALSE))
+ASSUME (\E u_44 \in BOOLEAN : (R117(In_4, u_44) = FALSE))
+ASSUME (\E u_44 \in BOOLEAN : (R117(In_5, u_44) = FALSE))
+ASSUME (\E u_44 \in BOOLEAN : (R117(In_6, u_44) = FALSE))
+ASSUME (\E u_44 \in BOOLEAN : (R117(In_7, u_44) = FALSE))
+ASSUME (\E u_44 \in BOOLEAN : (R117(In_8, u_44) = FALSE))
+ASSUME (\E u_44 \in BOOLEAN : (R117(In_9, u_44) = FALSE))
+ASSUME (\E u_44 \in BOOLEAN : (R117(In_10, u_44) = FALSE))
+ASSUME (\E u_44 \in BOOLEAN : (R117(In_11, u_44) = FALSE))
+ASSUME (\E u_44 \in BOOLEAN : (R117(In_12, u_44) = FALSE))
+ASSUME (\E u_44 \in BOOLEAN : (R117(In_13, u_44) = FALSE))
+ASSUME (\E u_44 \in BOOLEAN : (R117(In_14, u_44) = FALSE))
+ASSUME (\E u_44 \in BOOLEAN : (R117(In_15, u_44) = FALSE))
+ASSUME (\E u_44 \in BOOLEAN : (R117(In_16, u_44) = FALSE))
+ASSUME (\E u_44 \in BOOLEAN : (R117(In_17, u_44) = FALSE))
+ASSUME (\E u_44 \in BOOLEAN : (R117(In_18, u_44) = FALSE))
+ASSUME (\E u_44 \in BOOLEAN : (R117(In_19, u_44) = FALSE))
+ASSUME (\E u_44 \in BOOLEAN : (R117(In_20, u_44) = FALSE))
+ASSUME (\E u_44 \in BOOLEAN : (R117(In_21, u_44) = FALSE))
+ASSUME (\E u_44 \in BOOLEAN : (R117(In_22, u_44) = FALSE))
+ASSUME (\E u_44 \in BOOLEAN : (R117(In_23, u_44) = FALSE))
+ASSUME (\E u_44 \in BOOLEAN : (R117(In_24, u_44) = FALSE))
+ASSUME (\E u_44 \in BOOLEAN : (R117(In_25, u_44) = FALSE))
+ASSUME (\E u_44 \in BOOLEAN : (R117(In_26, u_44) = FALSE))
+ASSUME (\E u_44 \in BOOLEAN : (R117(In_27, u_44) = FALSE))
+ASSUME (\E u_44 \in BOOLEAN : (R117(In_28, u_44) = FALSE))
+ASSUME (\E u_44 \in BOOLEAN : (R117(In_29, u_44) = FALSE))
+ASSUME (\E u_44 \in BOOLEAN : (R117(In_30, u_44) = FALSE))
+ASSUME (\E u_44 \in BOOLEAN : (R117(In_31, u_44) = FALSE))
+ASSUME (\E u_44 \in BOOLEAN : (R117(In_32, u_44) = FALSE))
+ASSUME (\E u_44 \in BOOLEAN : (R117(In_33, u_44) = FALSE))
+ASSUME (\E u_44 \in BOOLEAN : (R117(In_34, u_44) = FALSE))
+ASSUME (\E u_44 \in BOOLEAN : (R117(In_35, u_44) = FALSE))
+ASSUME (\E u_44 \in BOOLEAN : (R117(In_36, u_44) = FALSE))
+ASSUME (\E u_44 \in BOOLEAN : (R117(In_37, u_44) = FALSE))
+ASSUME (\E u_44 \in BOOLEAN : (R117(In_38, u_44) = FALSE))
+ASSUME (\E u_44 \in BOOLEAN : (R117(In_39, u_44) = FALSE))
+ASSUME (\E u_44 \in BOOLEAN : (R117(In_40, u_44) = FALSE))
+ASSUME (\E u_44 \in BOOLEAN : (R117(In_41, u_44) = FALSE))
+ASSUME (\E u_44 \in BOOLEAN : (R117(In_42, u_44) = FALSE))
+ASSUME (\E u_44 \in BOOLEAN : (R117(In_43, u_44) = FALSE))
+ASSUME (\E u_44 \in BOOLEAN : (R117(In_44, u_44) = FALSE))
+ASSUME (\E u_44 \in BOOLEAN : (R117(In_45, u_44) = FALSE))
+ASSUME (\E u_44 \in BOOLEAN : (R117(In_46, u_44) = FALSE))
+ASSUME (\E u_44 \in BOOLEAN : (R117(In_47, u_44) = FALSE))
+ASSUME (\E u_44 \in BOOLEAN : (R117(In_48, u_44) = FALSE))
+
+\* us + [0.25] == [0.25]
+R118(o, u_45) == u_45
+ASSUME (\E u_45 \in BOOLEAN : (R118(In_1, u_45) = FALSE))
+ASSUME (\E u_45 \in BOOLEAN : (R118(In_2, u_45) = FALSE))
+ASSUME (\E u_45 \in BOOLEAN : (R118(In_3, u_45) = FALSE))
+ASSUME (\E u_45 \in BOOLEAN : (R118(In_4, u_45) = FALSE))
+ASSUME (\E u_45 \in BOOLEAN : (R118(In_5, u_45) = FALSE))
+ASSUME (\E u_45 \in BOOLEAN : (R118(In_6, u_45) = FALSE))
+ASSUME (\E u_45 \in BOOLEAN : (R118(In_7, u_45) = FALSE))
+ASSUME (\E u_45 \in BOOLEAN : (R118(In_8, u_45) = TRUE))
+ASSUME (\E u_45 \in BOOLEAN : (R118(In_9, u_45) = FALSE))
+ASSUME (\E u_45 \in BOOLEAN : (R118(In_10, u_45) = FALSE))
+ASSUME (\E u_45 \in BOOLEAN : (R118(In_11, u_45) = TRUE))
+ASSUME (\E u_45 \in BOOLEAN : (R118(In_12, u_45) = TRUE))
+ASSUME (\E u_45 \in BOOLEAN : (R118(In_13, u_45) = FALSE))
+ASSUME (\E u_45 \in BOOLEAN : (R118(In_14, u_45) = FALSE))
+ASSUME (\E u_45 \in BOOLEAN : (R118(In_15, u_45) = FALSE))
+ASSUME (\E u_45 \in BOOLEAN : (R118(In_16, u_45) = FALSE))
+ASSUME (\E u_45 \in BOOLEAN : (R118(In_17, u_45) = FALSE))
+ASSUME (\E u_45 \in BOOLEAN : (R118(In_18, u_45) = TRUE))
+ASSUME (\E u_45 \in BOOLEAN : (R118(In_19, u_45) = FALSE))
+ASSUME (\E u_45 \in BOOLEAN : (R118(In_20, u_45) = FALSE))
+ASSUME (\E u_45 \in BOOLEAN : (R118(In_21, u_45) = TRUE))
+ASSUME (\E u_45 \in BOOLEAN : (R118(In_22, u_45) = TRUE))
+ASSUME (\E u_45 \in BOOLEAN : (R118(In_23, u_45) = FALSE))
+ASSUME (\E u_45 \in BOOLEAN : (R118(In_24, u_45) = FALSE))
+ASSUME (\E u_45 \in BOOLEAN : (R118(In_25, u_45) = TRUE))
+ASSUME (\E u_45 \in BOOLEAN : (R118(In_26, u_45) = FALSE))
+ASSUME (\E u_45 \in BOOLEAN : (R118(In_27, u_45) = FALSE))
+ASSUME (\E u_45 \in BOOLEAN : (R118(In_28, u_45) = TRUE))
+ASSUME (\E u_45 \in BOOLEAN : (R118(In_29, u_45) = FALSE))
+ASSUME (\E u_45 \in BOOLEAN : (R118(In_30, u_45) = FALSE))
+ASSUME (\E u_45 \in BOOLEAN : (R118(In_31, u_45) = FALSE))
+ASSUME (\E u_45 \in BOOLEAN : (R118(In_32, u_45) = FALSE))
+ASSUME (\E u_45 \in BOOLEAN : (R118(In_33, u_45) = FALSE))
+ASSUME (\E u_45 \in BOOLEAN : (R118(In_34, u_45) = FALSE))
+ASSUME (\E u_45 \in BOOLEAN : (R118(In_35, u_45) = FALSE))
+ASSUME (\E u_45 \in BOOLEAN : (R118(In_36, u_45) = TRUE))
+ASSUME (\E u_45 \in BOOLEAN : (R118(In_37, u_45) = FALSE))
+ASSUME (\E u_45 \in BOOLEAN : (R118(In_38, u_45) = FALSE))
+ASSUME (\E u_45 \in BOOLEAN : (R118(In_39, u_45) = FALSE))
+ASSUME (\E u_45 \in BOOLEAN : (R118(In_40, u_45) = FALSE))
+ASSUME (\E u_45 \in BOOLEAN : (R118(In_41, u_45) = FALSE))
+ASSUME (\E u_45 \in BOOLEAN : (R118(In_42, u_45) = TRUE))
+ASSUME (\E u_45 \in BOOLEAN : (R118(In_43, u_45) = TRUE))
+ASSUME (\E u_45 \in BOOLEAN : (R118(In_44, u_45) = FALSE))
+ASSUME (\E u_45 \in BOOLEAN : (R118(In_45, u_45) = TRUE))
+ASSUME (\E u_45 \in BOOLEAN : (R118(In_46, u_45) = FALSE))
+ASSUME (\E u_45 \in BOOLEAN : (R118(In_47, u_45) = FALSE))
+ASSUME (\E u_45 \in BOOLEAN : (R118(In_48, u_45) = FALSE))
+ASSUME (\E u_45 \in BOOLEAN : (R118(In_45, u_45) = TRUE))
+ASSUME (\E u_45 \in BOOLEAN : (R118(In_48, u_45) = FALSE))
+
+\* us.exists(a, a > 0.3)
+R119(o) == (\E a_7 \in Range(o.us) : (a_7 > 3))
+ASSUME (R119(In_1) = TRUE)
+ASSUME (R119(In_2) = TRUE)
+ASSUME (R119(In_3) = TRUE)
+ASSUME (R119(In_4) = TRUE)
+ASSUME (R119(In_5) = FALSE)
+ASSUME (R119(In_6) = TRUE)
+ASSUME (R119(In_7) = TRUE)
+ASSUME (R119(In_8) = FALSE)
+ASSUME (R119(In_9) = FALSE)
+ASSUME (R119(In_10) = TRUE)
+ASSUME (R119(In_11) = FALSE)
+ASSUME (R119(In_12) = FALSE)
+ASSUME (R119(In_13) = TRUE)
+ASSUME (R119(In_14) = FALSE)
+ASSUME (R119(In_15) = TRUE)
+ASSUME (R119(In_16) = TRUE)
+ASSUME (R119(In_17) = TRUE)
+ASSUME (R119(In_18) = FALSE)
+ASSUME (R119(In_19) = TRUE)
+ASSUME (R119(In_20) = TRUE)
+ASSUME (R119(In_21) = FALSE)
+ASSUME (R119(In_22) = FALSE)
+ASSUME (R119(In_23) = TRUE)
+ASSUME (R119(In_24) = FALSE)
+ASSUME (R119(In_25) = FALSE)
+ASSUME (R119(In_26) = TRUE)
+ASSUME (R119(In_27) = TRUE)
+ASSUME (R119(In_28) = FALSE)
+ASSUME (R119(In_29) = TRUE)
+ASSUME (R119(In_30) = FALSE)
+ASSUME (R119(In_31) = TRUE)
+ASSUME (R119(In_32) = TRUE)
+ASSUME (R119(In_33) = TRUE)
+ASSUME (R119(In_34) = TRUE)
+ASSUME (R119(In_35) = TRUE)
+ASSUME (R119(In_36) = FALSE)
+ASSUME (R119(In_37) = TRUE)
+ASSUME (R119(In_38) = TRUE)
+ASSUME (R119(In_39) = TRUE)
+ASSUME (R119(In_40) = TRUE)
+ASSUME (R119(In_41) = TRUE)
+ASSUME (R119(In_42) = FALSE)
+ASSUME (R119(In_43) = FALSE)
+ASSUME (R119(In_44) = TRUE)
+ASSUME (R119(In_45) = FALSE)
+ASSUME (R119(In_46) = TRUE)
+ASSUME (R119(In_47) = TRUE)
+ASSUME (R119(In_48) = TRUE)
+
+\* 0.5 in us
+R120(o) == InSeq(5, o.us)
+ASSUME (R120(In_1) = TRUE)
+ASSUME (R120(In_2) = FALSE)
+ASSUME (R120(In_3) = TRUE)
+ASSUME (R120(In_4) = TRUE)
+ASSUME (R120(In_5) = FALSE)
+ASSUME (R120(In_6) = FALSE)
+ASSUME (R120(In_7) = TRUE)
+ASSUME (R120(In_8) = FALSE)
+ASSUME (R120(In_9) = FALSE)
+ASSUME (R120(In_10) = TRUE)
+ASSUME (R120(In_11) = FALSE)
+ASSUME (R120(In_12) = FALSE)
+ASSUME (R120(In_13) = TRUE)
+ASSUME (R120(In_14) = FALSE)
+ASSUME (R120(In_15) = FALSE)
+ASSUME (R120(In_16) = TRUE)
+ASSUME (R120(In_17) = TRUE)
+ASSUME (R120(In_18) = FALSE)
+ASSUME (R120(In_19) = TRUE)
+ASSUME (R120(In_20) = FALSE)
+ASSUME (R120(In_21) = FALSE)
+ASSUME (R120(In_22) = FALSE)
+ASSUME (R120(In_23) = TRUE)
+ASSUME (R120(In_24) = FALSE)
+ASSUME (R120(In_25) = FALSE)
+ASSUME (R120(In_26) = FALSE)
+ASSUME (R120(In_27) = TRUE)
+ASSUME (R120(In_28) = FALSE)
+ASSUME (R120(In_29) = TRUE)
+ASSUME (R120(In_30) = FALSE)
+ASSUME (R120(In_31) = FALSE)
+ASSUME (R120(In_32) = TRUE)
+ASSUME (R120(In_33) = FALSE)
+ASSUME (R120(In_34) = FALSE)
+ASSUME (R120(In_35) = FALSE)
+ASSUME (R120(In_36) = FALSE)
+ASSUME (R120(In_37) = FALSE)
+ASSUME (R120(In_38) = TRUE)
+ASSUME (R120(In_39) = TRUE)
+ASSUME (R120(In_40) = TRUE)
+ASSUME (R120(In_41) = FALSE)
+ASSUME (R120(In_42) = FALSE)
+ASSUME (R120(In_43) = FALSE)
+ASSUME (R120(In_44) = FALSE)
+ASSUME (R120(In_45) = FALSE)
+ASSUME (R120(In_46) = FALSE)
+ASSUME (R120(In_47) = FALSE)
+ASSUME (R120(In_48) = FALSE)
+
+\* us == [0.2]
+R121(o) == (o.us = <<2>>)
+ASSUME (R121(In_1) = FALSE)
+ASSUME (R121(In_2) = FALSE)
+ASSUME (R121(In_3) = FALSE)
+ASSUME (R121(In_4) = FALSE)
+ASSUME (R121(In_5) = TRUE)
+ASSUME (R121(In_6) = FALSE)
+ASSUME (R121(In_7) = FALSE)
+ASSUME (R121(In_8) = FALSE)
+ASSUME (R121(In_9) = TRUE)
+ASSUME (R121(In_10) = FALSE)
+ASSUME (R121(In_11) = FALSE)
+ASSUME (R121(In_12) = FALSE)
+ASSUME (R121(In_13) = FALSE)
+ASSUME (R121(In_14) = TRUE)
+ASSUME (R121(In_15) = FALSE)
+ASSUME (R121(In_16) = FALSE)
+ASSUME (R121(In_17) = FALSE)
+ASSUME (R121(In_18) = FALSE)
+ASSUME (R121(In_19) = FALSE)
+ASSUME (R121(In_20) = FALSE)
+ASSUME (R121(In_21) = FALSE)
+ASSUME (R121(In_22) = FALSE)
+ASSUME (R121(In_23) = FALSE)
+ASSUME (R121(In_24) = TRUE)
+ASSUME (R121(In_25) = FALSE)
+ASSUME (R121(In_26) = FALSE)
+ASSUME (R121(In_27) = FALSE)
+ASSUME (R121(In_28) = FALSE)
+ASSUME (R121(In_29) = FALSE)
+ASSUME (R121(In_30) = TRUE)
+ASSUME (R121(In_31) = FALSE)
+ASSUME (R121(In_32) = FALSE)
+ASSUME (R121(In_33) = FALSE)
+ASSUME (R121(In_34) = FALSE)
+ASSUME (R121(In_35) = FALSE)
+ASSUME (R121(In_36) = FALSE)
+ASSUME (R121(In_37) = FALSE)
+ASSUME (R121(In_38) = FALSE)
+ASSUME (R121(In_39) = FALSE)
+ASSUME (R121(In_40) = FALSE)
+ASSUME (R121(In_41) = FALSE)
+ASSUME (R121(In_42) = FALSE)
+ASSUME (R121(In_43) = FALSE)
+ASSUME (R121(In_44) = FALSE)
+ASSUME (R121(In_45) = FALSE)
+ASSUME (R121(In_46) = FALSE)
+ASSUME (R121(In_47) = FALSE)
+ASSUME (R121(In_48) = FALSE)
+
+\* ps.map(l, l.p).exists(a, a == 0.2)
+R122(o) == (\E a_8 \in Range((LET rs_8 == o.ps IN [i_9 \in DOMAIN rs_8 |-> LET l_2 == rs_8[i_9] IN l_2.p])) : (a_8 = 2))
+ASSUME (R122(In_1) = TRUE)
+ASSUME (R122(In_2) = FALSE)
+ASSUME (R122(In_3) = TRUE)
+ASSUME (R122(In_4) = TRUE)
+ASSUME (R122(In_5) = TRUE)
+ASSUME (R122(In_6) = FALSE)
+ASSUME (R122(In_7) = FALSE)
+ASSUME (R122(In_8) = TRUE)
+ASSUME (R122(In_9) = FALSE)
+ASSUME (R122(In_10) = FALSE)
+ASSUME (R122(In_11) = FALSE)
+ASSUME (R122(In_12) = TRUE)
+ASSUME (R122(In_13) = FALSE)
+ASSUME (R122(In_14) = TRUE)
+ASSUME (R122(In_15) = FALSE)
+ASSUME (R122(In_16) = FALSE)
+ASSUME (R122(In_17) = FALSE)
+ASSUME (R122(In_18) = TRUE)
+ASSUME (R122(In_19) = FALSE)
+ASSUME (R122(In_20) = FALSE)
+ASSUME (R122(In_21) = FALSE)
+ASSUME (R122(In_22) = TRUE)
+ASSUME (R122(In_23) = TRUE)
+ASSUME (R122(In_24) = FALSE)
+ASSUME (R122(In_25) = TRUE)
+ASSUME (R122(In_26) = FALSE)
+ASSUME (R122(In_27) = FALSE)
+ASSUME (R122(In_28) = FALSE)
+ASSUME (R122(In_29) = FALSE)
+ASSUME (R122(In_30) = FALSE)
+ASSUME (R122(In_31) = TRUE)
+ASSUME (R122(In_32) = FALSE)
+ASSUME (R122(In_33) = FALSE)
+ASSUME (R122(In_34) = TRUE)
+ASSUME (R122(In_35) = FALSE)
+ASSUME (R122(In_36) = FALSE)
+ASSUME (R122(In_37) = FALSE)
+ASSUME (R122(In_38) = FALSE)
+ASSUME (R122(In_39) = FALSE)
+ASSUME (R122(In_40) = TRUE)
+ASSUME (R122(In_41) = FALSE)
+ASSUME (R122(In_42) = FALSE)
+ASSUME (R122(In_43) = FALSE)
+ASSUME (R122(In_44) = FALSE)
+ASSUME (R122(In_45) = FALSE)
+ASSUME (R122(In_46) = FALSE)
+ASSUME (R122(In_47) = FALSE)
+ASSUME (R122(In_48) = TRUE)
+
+\* 0.25 in ds
+R123(o) == InSeq(25, (LET rs_9 == o.ds IN [i_10 \in DOMAIN rs_9 |-> (rs_9[i_10] * Scale)]))
+ASSUME (R123(In_1) = FALSE)
+ASSUME (R123(In_2) = FALSE)
+ASSUME (R123(In_3) = FALSE)
+ASSUME (R123(In_4) = FALSE)
+ASSUME (R123(In_5) = FALSE)
+ASSUME (R123(In_6) = FALSE)
+ASSUME (R123(In_7) = FALSE)
+ASSUME (R123(In_8) = FALSE)
+ASSUME (R123(In_9) = FALSE)
+ASSUME (R123(In_10) = FALSE)
+ASSUME (R123(In_11) = FALSE)
+ASSUME (R123(In_12) = FALSE)
+ASSUME (R123(In_13) = FALSE)
+ASSUME (R123(In_14) = FALSE)
+ASSUME (R123(In_15) = FALSE)
+ASSUME (R123(In_16) = FALSE)
+ASSUME (R123(In_17) = FALSE)
+ASSUME (R123(In_18) = FALSE)
+ASSUME (R123(In_19) = FALSE)
+ASSUME (R123(In_20) = FALSE)
+ASSUME (R123(In_21) = FALSE)
+ASSUME (R123(In_22) = FALSE)
+ASSUME (R123(In_23) = FALSE)
+ASSUME (R123(In_24) = FALSE)
+ASSUME (R123(In_25) = FALSE)
+ASSUME (R123(In_26) = FALSE)
+ASSUME (R123(In_27) = FALSE)
+ASSUME (R123(In_28) = FALSE)
+ASSUME (R123(In_29) = FALSE)
+ASSUME (R123(In_30) = FALSE)
+ASSUME (R123(In_31) = FALSE)
+ASSUME (R123(In_32) = FALSE)
+ASSUME (R123(In_33) = FALSE)
+ASSUME (R123(In_34) = FALSE)
+ASSUME (R123(In_35) = FALSE)
+ASSUME (R123(In_36) = FALSE)
+ASSUME (R123(In_37) = FALSE)
+ASSUME (R123(In_38) = FALSE)
+ASSUME (R123(In_39) = FALSE)
+ASSUME (R123(In_40) = FALSE)
+ASSUME (R123(In_41) = FALSE)
+ASSUME (R123(In_42) = FALSE)
+ASSUME (R123(In_43) = FALSE)
+ASSUME (R123(In_44) = FALSE)
+ASSUME (R123(In_45) = FALSE)
+ASSUME (R123(In_46) = FALSE)
+ASSUME (R123(In_47) = FALSE)
+ASSUME (R123(In_48) = FALSE)
+
+\* ds == [0.25]
+R124(o) == ((LET rs_10 == o.ds IN [i_11 \in DOMAIN rs_10 |-> (rs_10[i_11] * Scale)]) = <<25>>)
+ASSUME (R124(In_1) = FALSE)
+ASSUME (R124(In_2) = FALSE)
+ASSUME (R124(In_3) = FALSE)
+ASSUME (R124(In_4) = FALSE)
+ASSUME (R124(In_5) = FALSE)
+ASSUME (R124(In_6) = FALSE)
+ASSUME (R124(In_7) = FALSE)
+ASSUME (R124(In_8) = FALSE)
+ASSUME (R124(In_9) = FALSE)
+ASSUME (R124(In_10) = FALSE)
+ASSUME (R124(In_11) = FALSE)
+ASSUME (R124(In_12) = FALSE)
+ASSUME (R124(In_13) = FALSE)
+ASSUME (R124(In_14) = FALSE)
+ASSUME (R124(In_15) = FALSE)
+ASSUME (R124(In_16) = FALSE)
+ASSUME (R124(In_17) = FALSE)
+ASSUME (R124(In_18) = FALSE)
+ASSUME (R124(In_19) = FALSE)
+ASSUME (R124(In_20) = FALSE)
+ASSUME (R124(In_21) = FALSE)
+ASSUME (R124(In_22) = FALSE)
+ASSUME (R124(In_23) = FALSE)
+ASSUME (R124(In_24) = FALSE)
+ASSUME (R124(In_25) = FALSE)
+ASSUME (R124(In_26) = FALSE)
+ASSUME (R124(In_27) = FALSE)
+ASSUME (R124(In_28) = FALSE)
+ASSUME (R124(In_29) = FALSE)
+ASSUME (R124(In_30) = FALSE)
+ASSUME (R124(In_31) = FALSE)
+ASSUME (R124(In_32) = FALSE)
+ASSUME (R124(In_33) = FALSE)
+ASSUME (R124(In_34) = FALSE)
+ASSUME (R124(In_35) = FALSE)
+ASSUME (R124(In_36) = FALSE)
+ASSUME (R124(In_37) = FALSE)
+ASSUME (R124(In_38) = FALSE)
+ASSUME (R124(In_39) = FALSE)
+ASSUME (R124(In_40) = FALSE)
+ASSUME (R124(In_41) = FALSE)
+ASSUME (R124(In_42) = FALSE)
+ASSUME (R124(In_43) = FALSE)
+ASSUME (R124(In_44) = FALSE)
+ASSUME (R124(In_45) = FALSE)
+ASSUME (R124(In_46) = FALSE)
+ASSUME (R124(In_47) = FALSE)
+ASSUME (R124(In_48) = FALSE)
+
+\* ds == [0.2]
+R125(o) == (o.ds = <<2>>)
+ASSUME (R125(In_1) = FALSE)
+ASSUME (R125(In_2) = FALSE)
+ASSUME (R125(In_3) = FALSE)
+ASSUME (R125(In_4) = TRUE)
+ASSUME (R125(In_5) = FALSE)
+ASSUME (R125(In_6) = FALSE)
+ASSUME (R125(In_7) = FALSE)
+ASSUME (R125(In_8) = FALSE)
+ASSUME (R125(In_9) = FALSE)
+ASSUME (R125(In_10) = FALSE)
+ASSUME (R125(In_11) = TRUE)
+ASSUME (R125(In_12) = FALSE)
+ASSUME (R125(In_13) = TRUE)
+ASSUME (R125(In_14) = TRUE)
+ASSUME (R125(In_15) = FALSE)
+ASSUME (R125(In_16) = FALSE)
+ASSUME (R125(In_17) = FALSE)
+ASSUME (R125(In_18) = FALSE)
+ASSUME (R125(In_19) = FALSE)
+ASSUME (R125(In_20) = TRUE)
+ASSUME (R125(In_21) = TRUE)
+ASSUME (R125(In_22) = FALSE)
+ASSUME (R125(In_23) = FALSE)
+ASSUME (R125(In_24) = FALSE)
+ASSUME (R125(In_25) = FALSE)
+ASSUME (R125(In_26) = TRUE)
+ASSUME (R125(In_27) = FALSE)
+ASSUME (R125(In_28) = FALSE)
+ASSUME (R125(In_29) = TRUE)
+ASSUME (R125(In_30) = TRUE)
+ASSUME (R125(In_31) = FALSE)
+ASSUME (R125(In_32) = FALSE)
+ASSUME (R125(In_33) = FALSE)
+ASSUME (R125(In_34) = FALSE)
+ASSUME (R125(In_35) = FALSE)
+ASSUME (R125(In_36) = FALSE)
+ASSUME (R125(In_37) = FALSE)
+ASSUME (R125(In_38) = FALSE)
+ASSUME (R125(In_39) = FALSE)
+ASSUME (R125(In_40) = FALSE)
+ASSUME (R125(In_41) = FALSE)
+ASSUME (R125(In_42) = FALSE)
+ASSUME (R125(In_43) = FALSE)
+ASSUME (R125(In_44) = FALSE)
+ASSUME (R125(In_45) = FALSE)
+ASSUME (R125(In_46) = TRUE)
+ASSUME (R125(In_47) = FALSE)
+ASSUME (R125(In_48) = FALSE)
+
+\* [d, 0.25].exists(v, v == 0.25)
+R126(o) == (\E v_16 \in Range(<<(o.d * Scale), 25>>) : (v_16 = 25))
+ASSUME (R126(In_1) = TRUE)
+ASSUME (R126(In_2) = TRUE)
+ASSUME (R126(In_3) = TRUE)
+ASSUME (R126(In_4) = TRUE)
+ASSUME (R126(In_5) = TRUE)
+ASSUME (R126(In_6) = TRUE)
+ASSUME (R126(In_7) = TRUE)
+ASSUME (R126(In_8) = TRUE)
+ASSUME (R126(In_9) = TRUE)
+ASSUME (R126(In_10) = TRUE)
+ASSUME (R126(In_11) = TRUE)
+ASSUME (R126(In_12) = TRUE)
+ASSUME (R126(In_13) = TRUE)
+ASSUME (R126(In_14) = TRUE)
+ASSUME (R126(In_15) = TRUE)
+ASSUME (R126(In_16) = TRUE)
+ASSUME (R126(In_17) = TRUE)
+ASSUME (R126(In_18) = TRUE)
+ASSUME (R126(In_19) = TRUE)
+ASSUME (R126(In_20) = TRUE)
+ASSUME (R126(In_21) = TRUE)
+ASSUME (R126(In_22) = TRUE)
+ASSUME (R126(In_23) = TRUE)
+ASSUME (R126(In_24) = TRUE)
+ASSUME (R126(In_25) = TRUE)
+ASSUME (R126(In_26) = TRUE)
+ASSUME (R126(In_27) = TRUE)
+ASSUME (R126(In_28) = TRUE)
+ASSUME (R126(In_29) = TRUE)
+ASSUME (R126(In_30) = TRUE)
+ASSUME (R126(In_31) = TRUE)
+ASSUME (R126(In_32) = TRUE)
+ASSUME (R126(In_33) = TRUE)
+ASSUME (R126(In_34) = TRUE)
+ASSUME (R126(In_35) = TRUE)
+ASSUME (R126(In_36) = TRUE)
+ASSUME (R126(In_37) = TRUE)
+ASSUME (R126(In_38) = TRUE)
+ASSUME (R126(In_39) = TRUE)
+ASSUME (R126(In_40) = TRUE)
+ASSUME (R126(In_41) = TRUE)
+ASSUME (R126(In_42) = TRUE)
+ASSUME (R126(In_43) = TRUE)
+ASSUME (R126(In_44) = TRUE)
+ASSUME (R126(In_45) = TRUE)
+ASSUME (R126(In_46) = TRUE)
+ASSUME (R126(In_47) = TRUE)
+ASSUME (R126(In_48) = TRUE)
+
+\* ds.map(v, v * 0.5).exists(w, w == 0.25)
+R127(o) == (\E w_2 \in Range((LET rs_11 == o.ds IN [i_12 \in DOMAIN rs_11 |-> LET v_17 == rs_11[i_12] IN (v_17 * 5)])) : (w_2 = 25))
+ASSUME (R127(In_1) = TRUE)
+ASSUME (R127(In_2) = TRUE)
+ASSUME (R127(In_3) = FALSE)
+ASSUME (R127(In_4) = FALSE)
+ASSUME (R127(In_5) = TRUE)
+ASSUME (R127(In_6) = TRUE)
+ASSUME (R127(In_7) = TRUE)
+ASSUME (R127(In_8) = FALSE)
+ASSUME (R127(In_9) = TRUE)
+ASSUME (R127(In_10) = FALSE)
+ASSUME (R127(In_11) = FALSE)
+ASSUME (R127(In_12) = TRUE)
+ASSUME (R127(In_13) = FALSE)
+ASSUME (R127(In_14) = FALSE)
+ASSUME (R127(In_15) = TRUE)
+ASSUME (R127(In_16) = TRUE)
+ASSUME (R127(In_17) = TRUE)
+ASSUME (R127(In_18) = FALSE)
+ASSUME (R127(In_19) = TRUE)
+ASSUME (R127(In_20) = FALSE)
+ASSUME (R127(In_21) = FALSE)
+ASSUME (R127(In_22) = TRUE)
+ASSUME (R127(In_23) = FALSE)
+ASSUME (R127(In_24) = TRUE)
+ASSUME (R127(In_25) = FALSE)
+ASSUME (R127(In_26) = FALSE)
+ASSUME (R127(In_27) = TRUE)
+ASSUME (R127(In_28) = FALSE)
+ASSUME (R127(In_29) = FALSE)
+ASSUME (R127(In_30) = FALSE)
+ASSUME (R127(In_31) = TRUE)
+ASSUME (R127(In_32) = FALSE)
+ASSUME (R127(In_33) = FALSE)
+ASSUME (R127(In_34) = TRUE)
+ASSUME (R127(In_35) = TRUE)
+ASSUME (R127(In_36) = TRUE)
+ASSUME (R127(In_37) = FALSE)
+ASSUME (R127(In_38) = TRUE)
+ASSUME (R127(In_39) = TRUE)
+ASSUME (R127(In_40) = TRUE)
+ASSUME (R127(In_41) = TRUE)
+ASSUME (R127(In_42) = FALSE)
+ASSUME (R127(In_43) = FALSE)
+ASSUME (R127(In_44) = FALSE)
+ASSUME (R127(In_45) = TRUE)
+ASSUME (R127(In_46) = FALSE)
+ASSUME (R127(In_47) = FALSE)
+ASSUME (R127(In_48) = FALSE)
+
+\* [0.05, 0.1].sum() == 0.15
+R128(o) == (SumSeq(<<5, (1 * Scale)>>) = 15)
+ASSUME (R128(In_1) = TRUE)
+ASSUME (R128(In_2) = TRUE)
+ASSUME (R128(In_3) = TRUE)
+ASSUME (R128(In_4) = TRUE)
+ASSUME (R128(In_5) = TRUE)
+ASSUME (R128(In_6) = TRUE)
+ASSUME (R128(In_7) = TRUE)
+ASSUME (R128(In_8) = TRUE)
+ASSUME (R128(In_9) = TRUE)
+ASSUME (R128(In_10) = TRUE)
+ASSUME (R128(In_11) = TRUE)
+ASSUME (R128(In_12) = TRUE)
+ASSUME (R128(In_13) = TRUE)
+ASSUME (R128(In_14) = TRUE)
+ASSUME (R128(In_15) = TRUE)
+ASSUME (R128(In_16) = TRUE)
+ASSUME (R128(In_17) = TRUE)
+ASSUME (R128(In_18) = TRUE)
+ASSUME (R128(In_19) = TRUE)
+ASSUME (R128(In_20) = TRUE)
+ASSUME (R128(In_21) = TRUE)
+ASSUME (R128(In_22) = TRUE)
+ASSUME (R128(In_23) = TRUE)
+ASSUME (R128(In_24) = TRUE)
+ASSUME (R128(In_25) = TRUE)
+ASSUME (R128(In_26) = TRUE)
+ASSUME (R128(In_27) = TRUE)
+ASSUME (R128(In_28) = TRUE)
+ASSUME (R128(In_29) = TRUE)
+ASSUME (R128(In_30) = TRUE)
+ASSUME (R128(In_31) = TRUE)
+ASSUME (R128(In_32) = TRUE)
+ASSUME (R128(In_33) = TRUE)
+ASSUME (R128(In_34) = TRUE)
+ASSUME (R128(In_35) = TRUE)
+ASSUME (R128(In_36) = TRUE)
+ASSUME (R128(In_37) = TRUE)
+ASSUME (R128(In_38) = TRUE)
+ASSUME (R128(In_39) = TRUE)
+ASSUME (R128(In_40) = TRUE)
+ASSUME (R128(In_41) = TRUE)
+ASSUME (R128(In_42) = TRUE)
+ASSUME (R128(In_43) = TRUE)
+ASSUME (R128(In_44) = TRUE)
+ASSUME (R128(In_45) = TRUE)
+ASSUME (R128(In_46) = TRUE)
+ASSUME (R128(In_47) = TRUE)
+ASSUME (R128(In_48) = TRUE)
+
+\* ds + [0.25] == [0.2, 0.25]
+R129(o) == (((LET rs_12 == o.ds IN [i_13 \in DOMAIN rs_12 |-> (rs_12[i_13] * Scale)]) \o <<25>>) = <<(2 * Scale), 25>>)
+ASSUME (R129(In_1) = FALSE)
+ASSUME (R129(In_2) = FALSE)
+ASSUME (R129(In_3) = FALSE)
+ASSUME (R129(In_4) = TRUE)
+ASSUME (R129(In_5) = FALSE)
+ASSUME (R129(In_6) = FALSE)
+ASSUME (R129(In_7) = FALSE)
+ASSUME (R129(In_8) = FALSE)
+ASSUME (R129(In_9) = FALSE)
+ASSUME (R129(In_10) = FALSE)
+ASSUME (R129(In_11) = TRUE)
+ASSUME (R129(In_12) = FALSE)
+ASSUME (R129(In_13) = TRUE)
+ASSUME (R129(In_14) = TRUE)
+ASSUME (R129(In_15) = FALSE)
+ASSUME (R129(In_16) = FALSE)
+ASSUME (R129(In_17) = FALSE)
+ASSUME (R129(In_18) = FALSE)
+ASSUME (R129(In_19) = FALSE)
+ASSUME (R129(In_20) = TRUE)
+ASSUME (R129(In_21) = TRUE)
+ASSUME (R129(In_22) = FALSE)
+ASSUME (R129(In_23) = FALSE)
+ASSUME (R129(In_24) = FALSE)
+ASSUME (R129(In_25) = FALSE)
+ASSUME (R129(In_26) = TRUE)
+ASSUME (R129(In_27) = FALSE)
+ASSUME (R129(In_28) = FALSE)
+ASSUME (R129(In_29) = TRUE)
+ASSUME (R129(In_30) = TRUE)
+ASSUME (R129(In_31) = FALSE)
+ASSUME (R129(In_32) = FALSE)
+ASSUME (R129(In_33) = FALSE)
+ASSUME (R129(In_34) = FALSE)
+ASSUME (R129(In_35) = FALSE)
+ASSUME (R129(In_36) = FALSE)
+ASSUME (R129(In_37) = FALSE)
+ASSUME (R129(In_38) = FALSE)
+ASSUME (R129(In_39) = FALSE)
+ASSUME (R129(In_40) = FALSE)
+ASSUME (R129(In_41) = FALSE)
+ASSUME (R129(In_42) = FALSE)
+ASSUME (R129(In_43) = FALSE)
+ASSUME (R129(In_44) = FALSE)
+ASSUME (R129(In_45) = FALSE)
+ASSUME (R129(In_46) = TRUE)
+ASSUME (R129(In_47) = FALSE)
+ASSUME (R129(In_48) = FALSE)
+
+\* (b ? ds : [0.25]) == [0.25]
+R130(o) == ((IF o.b THEN (LET rs_13 == o.ds IN [i_14 \in DOMAIN rs_13 |-> (rs_13[i_14] * Scale)]) ELSE <<25>>) = <<25>>)
+ASSUME (R130(In_1) = TRUE)
+ASSUME (R130(In_2) = TRUE)
+ASSUME (R130(In_3) = TRUE)
+ASSUME (R130(In_4) = TRUE)
+ASSUME (R130(In_5) = TRUE)
+ASSUME (R130(In_6) = TRUE)
+ASSUME (R130(In_7) = FALSE)
+ASSUME (R130(In_8) = TRUE)
+ASSUME (R130(In_9) = FALSE)
+ASSUME (R130(In_10) = FALSE)
+ASSUME (R130(In_11) = TRUE)
+ASSUME (R130(In_12) = TRUE)
+ASSUME (R130(In_13) = FALSE)
+ASSUME (R130(In_14) = TRUE)
+ASSUME (R130(In_15) = TRUE)
+ASSUME (R130(In_16) = TRUE)
+ASSUME (R130(In_17) = TRUE)
+ASSUME (R130(In_18) = TRUE)
+ASSUME (R130(In_19) = TRUE)
+ASSUME (R130(In_20) = TRUE)
+ASSUME (R130(In_21) = TRUE)
+ASSUME (R130(In_22) = FALSE)
+ASSUME (R130(In_23) = TRUE)
+ASSUME (R130(In_24) = FALSE)
+ASSUME (R130(In_25) = TRUE)
+ASSUME (R130(In_26) = FALSE)
+ASSUME (R130(In_27) = TRUE)
+ASSUME (R130(In_28) = TRUE)
+ASSUME (R130(In_29) = FALSE)
+ASSUME (R130(In_30) = TRUE)
+ASSUME (R130(In_31) = TRUE)
+ASSUME (R130(In_32) = FALSE)
+ASSUME (R130(In_33) = TRUE)
+ASSUME (R130(In_34) = TRUE)
+ASSUME (R130(In_35) = TRUE)
+ASSUME (R130(In_36) = TRUE)
+ASSUME (R130(In_37) = FALSE)
+ASSUME (R130(In_38) = TRUE)
+ASSUME (R130(In_39) = FALSE)
+ASSUME (R130(In_40) = FALSE)
+ASSUME (R130(In_41) = FALSE)
+ASSUME (R130(In_42) = FALSE)
+ASSUME (R130(In_43) = TRUE)
+ASSUME (R130(In_44) = FALSE)
+ASSUME (R130(In_45) = FALSE)
+ASSUME (R130(In_46) = FALSE)
+ASSUME (R130(In_47) = TRUE)
+ASSUME (R130(In_48) = TRUE)
+
+\* ds.map(v, v * 0.5) == [0.25]
+R131(o) == ((LET rs_14 == o.ds IN [i_15 \in DOMAIN rs_14 |-> LET v_18 == rs_14[i_15] IN (v_18 * 5)]) = <<25>>)
+ASSUME (R131(In_1) = FALSE)
+ASSUME (R131(In_2) = FALSE)
+ASSUME (R131(In_3) = FALSE)
+ASSUME (R131(In_4) = FALSE)
+ASSUME (R131(In_5) = FALSE)
+ASSUME (R131(In_6) = FALSE)
+ASSUME (R131(In_7) = FALSE)
+ASSUME (R131(In_8) = FALSE)
+ASSUME (R131(In_9) = FALSE)
+ASSUME (R131(In_10) = FALSE)
+ASSUME (R131(In_11) = FALSE)
+ASSUME (R131(In_12) = FALSE)
+ASSUME (R131(In_13) = FALSE)
+ASSUME (R131(In_14) = FALSE)
+ASSUME (R131(In_15) = FALSE)
+ASSUME (R131(In_16) = FALSE)
+ASSUME (R131(In_17) = FALSE)
+ASSUME (R131(In_18) = FALSE)
+ASSUME (R131(In_19) = FALSE)
+ASSUME (R131(In_20) = FALSE)
+ASSUME (R131(In_21) = FALSE)
+ASSUME (R131(In_22) = FALSE)
+ASSUME (R131(In_23) = FALSE)
+ASSUME (R131(In_24) = FALSE)
+ASSUME (R131(In_25) = FALSE)
+ASSUME (R131(In_26) = FALSE)
+ASSUME (R131(In_27) = FALSE)
+ASSUME (R131(In_28) = FALSE)
+ASSUME (R131(In_29) = FALSE)
+ASSUME (R131(In_30) = FALSE)
+ASSUME (R131(In_31) = FALSE)
+ASSUME (R131(In_32) = FALSE)
+ASSUME (R131(In_33) = FALSE)
+ASSUME (R131(In_34) = FALSE)
+ASSUME (R131(In_35) = FALSE)
+ASSUME (R131(In_36) = FALSE)
+ASSUME (R131(In_37) = FALSE)
+ASSUME (R131(In_38) = FALSE)
+ASSUME (R131(In_39) = FALSE)
+ASSUME (R131(In_40) = FALSE)
+ASSUME (R131(In_41) = FALSE)
+ASSUME (R131(In_42) = FALSE)
+ASSUME (R131(In_43) = FALSE)
+ASSUME (R131(In_44) = FALSE)
+ASSUME (R131(In_45) = FALSE)
+ASSUME (R131(In_46) = FALSE)
+ASSUME (R131(In_47) = FALSE)
+ASSUME (R131(In_48) = FALSE)
+
+\* [0.05] + ds == [0.05, 0.2]
+R132(o) == ((<<5>> \o (LET rs_15 == o.ds IN [i_16 \in DOMAIN rs_15 |-> (rs_15[i_16] * Scale)])) = <<5, (2 * Scale)>>)
+ASSUME (R132(In_1) = FALSE)
+ASSUME (R132(In_2) = FALSE)
+ASSUME (R132(In_3) = FALSE)
+ASSUME (R132(In_4) = TRUE)
+ASSUME (R132(In_5) = FALSE)
+ASSUME (R132(In_6) = FALSE)
+ASSUME (R132(In_7) = FALSE)
+ASSUME (R132(In_8) = FALSE)
+ASSUME (R132(In_9) = FALSE)
+ASSUME (R132(In_10) = FALSE)
+ASSUME (R132(In_11) = TRUE)
+ASSUME (R132(In_12) = FALSE)
+ASSUME (R132(In_13) = TRUE)
+ASSUME (R132(In_14) = TRUE)
+ASSUME (R132(In_15) = FALSE)
+ASSUME (R132(In_16) = FALSE)
+ASSUME (R132(In_17) = FALSE)
+ASSUME (R132(In_18) = FALSE)
+ASSUME (R132(In_19) = FALSE)
+ASSUME (R132(In_20) = TRUE)
+ASSUME (R132(In_21) = TRUE)
+ASSUME (R132(In_22) = FALSE)
+ASSUME (R132(In_23) = FALSE)
+ASSUME (R132(In_24) = FALSE)
+ASSUME (R132(In_25) = FALSE)
+ASSUME (R132(In_26) = TRUE)
+ASSUME (R132(In_27) = FALSE)
+ASSUME (R132(In_28) = FALSE)
+ASSUME (R132(In_29) = TRUE)
+ASSUME (R132(In_30) = TRUE)
+ASSUME (R132(In_31) = FALSE)
+ASSUME (R132(In_32) = FALSE)
+ASSUME (R132(In_33) = FALSE)
+ASSUME (R132(In_34) = FALSE)
+ASSUME (R132(In_35) = FALSE)
+ASSUME (R132(In_36) = FALSE)
+ASSUME (R132(In_37) = FALSE)
+ASSUME (R132(In_38) = FALSE)
+ASSUME (R132(In_39) = FALSE)
+ASSUME (R132(In_40) = FALSE)
+ASSUME (R132(In_41) = FALSE)
+ASSUME (R132(In_42) = FALSE)
+ASSUME (R132(In_43) = FALSE)
+ASSUME (R132(In_44) = FALSE)
+ASSUME (R132(In_45) = FALSE)
+ASSUME (R132(In_46) = TRUE)
+ASSUME (R132(In_47) = FALSE)
+ASSUME (R132(In_48) = FALSE)
+
+\* d in ds
+R133(o) == InSeq(o.d, o.ds)
+ASSUME (R133(In_1) = FALSE)
+ASSUME (R133(In_2) = FALSE)
+ASSUME (R133(In_3) = FALSE)
+ASSUME (R133(In_4) = FALSE)
+ASSUME (R133(In_5) = FALSE)
+ASSUME (R133(In_6) = FALSE)
+ASSUME (R133(In_7) = FALSE)
+ASSUME (R133(In_8) = TRUE)
+ASSUME (R133(In_9) = FALSE)
+ASSUME (R133(In_10) = FALSE)
+ASSUME (R133(In_11) = FALSE)
+ASSUME (R133(In_12) = FALSE)
+ASSUME (R133(In_13) = FALSE)
+ASSUME (R133(In_14) = FALSE)
+ASSUME (R133(In_15) = TRUE)
+ASSUME (R133(In_16) = FALSE)
+ASSUME (R133(In_17) = FALSE)
+ASSUME (R133(In_18) = FALSE)
+ASSUME (R133(In_19) = FALSE)
+ASSUME (R133(In_20) = FALSE)
+ASSUME (R133(In_21) = FALSE)
+ASSUME (R133(In_22) = FALSE)
+ASSUME (R133(In_23) = FALSE)
+ASSUME (R133(In_24) = TRUE)
+ASSUME (R133(In_25) = FALSE)
+ASSUME (R133(In_26) = FALSE)
+ASSUME (R133(In_27) = FALSE)
+ASSUME (R133(In_28) = FALSE)
+ASSUME (R133(In_29) = FALSE)
+ASSUME (R133(In_30) = FALSE)
+ASSUME (R133(In_31) = TRUE)
+ASSUME (R133(In_32) = FALSE)
+ASSUME (R133(In_33) = FALSE)
+ASSUME (R133(In_34) = TRUE)
+ASSUME (R133(In_35) = FALSE)
+ASSUME (R133(In_36) = FALSE)
+ASSUME (R133(In_37) = FALSE)
+ASSUME (R133(In_38) = FALSE)
+ASSUME (R133(In_39) = TRUE)
+ASSUME (R133(In_40) = FALSE)
+ASSUME (R133(In_41) = TRUE)
+ASSUME (R133(In_42) = FALSE)
+ASSUME (R133(In_43) = FALSE)
+ASSUME (R133(In_44) = FALSE)
+ASSUME (R133(In_45) = FALSE)
+ASSUME (R133(In_46) = FALSE)
+ASSUME (R133(In_47) = FALSE)
+ASSUME (R133(In_48) = FALSE)
+
+\* decimal(n) in ds
+R134(o) == InSeq((o.n * Scale), o.ds)
+ASSUME (R134(In_1) = FALSE)
+ASSUME (R134(In_2) = FALSE)
+ASSUME (R134(In_3) = FALSE)
+ASSUME (R134(In_4) = FALSE)
+ASSUME (R134(In_5) = FALSE)
+ASSUME (R134(In_6) = FALSE)
+ASSUME (R134(In_7) = FALSE)
+ASSUME (R134(In_8) = FALSE)
+ASSUME (R134(In_9) = FALSE)
+ASSUME (R134(In_10) = FALSE)
+ASSUME (R134(In_11) = FALSE)
+ASSUME (R134(In_12) = FALSE)
+ASSUME (R134(In_13) = FALSE)
+ASSUME (R134(In_14) = FALSE)
+ASSUME (R134(In_15) = FALSE)
+ASSUME (R134(In_16) = FALSE)
+ASSUME (R134(In_17) = FALSE)
+ASSUME (R134(In_18) = FALSE)
+ASSUME (R134(In_19) = FALSE)
+ASSUME (R134(In_20) = FALSE)
+ASSUME (R134(In_21) = FALSE)
+ASSUME (R134(In_22) = FALSE)
+ASSUME (R134(In_23) = FALSE)
+ASSUME (R134(In_24) = FALSE)
+ASSUME (R134(In_25) = FALSE)
+ASSUME (R134(In_26) = FALSE)
+ASSUME (R134(In_27) = FALSE)
+ASSUME (R134(In_28) = FALSE)
+ASSUME (R134(In_29) = FALSE)
+ASSUME (R134(In_30) = FALSE)
+ASSUME (R134(In_31) = FALSE)
+ASSUME (R134(In_32) = FALSE)
+ASSUME (R134(In_33) = FALSE)
+ASSUME (R134(In_34) = FALSE)
+ASSUME (R134(In_35) = FALSE)
+ASSUME (R134(In_36) = FALSE)
+ASSUME (R134(In_37) = FALSE)
+ASSUME (R134(In_38) = FALSE)
+ASSUME (R134(In_39) = FALSE)
+ASSUME (R134(In_40) = FALSE)
+ASSUME (R134(In_41) = FALSE)
+ASSUME (R134(In_42) = FALSE)
+ASSUME (R134(In_43) = FALSE)
+ASSUME (R134(In_44) = FALSE)
+ASSUME (R134(In_45) = FALSE)
+ASSUME (R134(In_46) = FALSE)
+ASSUME (R134(In_47) = FALSE)
+ASSUME (R134(In_48) = FALSE)
+
+InP_1 == [n |-> (-1), m |-> (-1), s |-> "c", b |-> FALSE, xs |-> <<0>>, d |-> 0, u |-> 29, a |-> [city |-> "x", geo |-> [lat |-> 1]], a2 |-> [geo |-> [lat |-> 0]], status |-> "shut", us |-> <<2, 5>>, ds |-> <<2, 5>>, ps |-> <<[p |-> 2]>>, has_opt |-> FALSE]
+InP_2 == [n |-> 0, m |-> 1, s |-> "b", b |-> FALSE, xs |-> <<2, (-1)>>, d |-> 3, u |-> (-5), opt |-> 1, a |-> [city |-> "x", geo |-> [lat |-> 1]], status |-> "open", us |-> <<29>>, ds |-> <<2, 5>>, ps |-> <<[p |-> 5], [p |-> (-1)]>>, has_opt |-> TRUE]
+InP_3 == [n |-> 0, m |-> (-1), s |-> "c", b |-> FALSE, xs |-> <<1, 2>>, d |-> 5, u |-> (-5), a |-> [geo |-> [lat |-> 2]], a2 |-> [city |-> "y", geo |-> [lat |-> 0]], status |-> "shut", us |-> <<5, (-1)>>, ds |-> << >>, ps |-> <<[p |-> 2]>>, has_opt |-> FALSE]
+InP_4 == [n |-> 1, m |-> (-1), s |-> "c", b |-> FALSE, xs |-> <<0>>, d |-> 3, u |-> 29, opt |-> 2, a |-> [geo |-> [lat |-> 2]], a2 |-> [geo |-> [lat |-> (-1)]], status |-> "shut", us |-> <<2, 5>>, ds |-> <<2>>, ps |-> <<[p |-> 2]>>, has_opt |-> TRUE]
+InP_5 == [n |-> 1, m |-> 0, s |-> "b", b |-> FALSE, xs |-> <<12, 1>>, d |-> 2, u |-> 29, a |-> [city |-> "y", geo |-> [lat |-> 2]], status |-> "shut", us |-> <<2>>, ds |-> <<5, (-1)>>, ps |-> <<[p |-> 2]>>, has_opt |-> FALSE]
+InP_6 == [n |-> (-1), m |-> 2, s |-> "a", b |-> FALSE, xs |-> <<0>>, d |-> 3, u |-> 5, opt |-> 2, a |-> [city |-> "x", geo |-> [lat |-> 1]], status |-> "shut", us |-> <<29>>, ds |-> <<2, 5>>, ps |-> << >>, has_opt |-> TRUE]
+InP_7 == [n |-> (-1), m |-> (-1), s |-> "a", b |-> TRUE, xs |-> <<2, (-1)>>, d |-> 29, u |-> 3, opt |-> 1, a |-> [city |-> "y", geo |-> [lat |-> 2]], status |-> "shut", us |-> <<5, (-1)>>, ds |-> <<2, 5>>, ps |-> << >>, has_opt |-> TRUE]
+InP_8 == [n |-> (-1), m |-> 2, s |-> "b", b |-> FALSE, xs |-> <<1, 2>>, d |-> 29, u |-> 0, opt |-> 2, a |-> [geo |-> [lat |-> (-1)]], a2 |-> [geo |-> [lat |-> 2]], status |-> "open", us |-> << >>, ds |-> <<29>>, ps |-> <<[p |-> 2]>>, has_opt |-> TRUE]
+InP_9 == [n |-> (-1), m |-> 1, s |-> "a", b |-> TRUE, xs |-> <<1>>, d |-> 29, u |-> 0, opt |-> 0, a |-> [geo |-> [lat |-> 2]], a2 |-> [city |-> "y", geo |-> [lat |-> 2]], status |-> "shut", us |-> <<2>>, ds |-> <<5, (-1)>>, ps |-> << >>, has_opt |-> TRUE]
+InP_10 == [n |-> 1, m |-> 0, s |-> "a", b |-> TRUE, xs |-> << >>, d |-> 29, u |-> (-1), opt |-> (-1), a |-> [city |-> "x", geo |-> [lat |-> 0]], status |-> "open", us |-> <<5, (-1)>>, ds |-> << >>, ps |-> << >>, has_opt |-> TRUE]
+InP_11 == [n |-> 0, m |-> (-1), s |-> "a", b |-> FALSE, xs |-> <<1>>, d |-> 0, u |-> 0, a |-> [geo |-> [lat |-> 0]], a2 |-> [city |-> "x", geo |-> [lat |-> 1]], status |-> "shut", us |-> << >>, ds |-> <<2>>, ps |-> << >>, has_opt |-> FALSE]
+InP_12 == [n |-> 1, m |-> 1, s |-> "b", b |-> FALSE, xs |-> <<0>>, d |-> 3, u |-> 5, opt |-> 0, a |-> [city |-> "x", geo |-> [lat |-> 2]], a2 |-> [geo |-> [lat |-> 1]], status |-> "open", us |-> << >>, ds |-> <<2, 5>>, ps |-> <<[p |-> 2]>>, has_opt |-> TRUE]
+InP_13 == [n |-> (-1), m |-> (-1), s |-> "a", b |-> TRUE, xs |-> <<0>>, d |-> 0, u |-> 29, a |-> [city |-> "x", geo |-> [lat |-> 2]], status |-> "shut", us |-> <<2, 5>>, ds |-> <<2>>, ps |-> <<[p |-> 5], [p |-> (-1)]>>, has_opt |-> FALSE]
+InP_14 == [n |-> 2, m |-> 0, s |-> "c", b |-> FALSE, xs |-> <<2, (-1)>>, d |-> (-5), u |-> 3, opt |-> 1, a |-> [city |-> "x", geo |-> [lat |-> (-1)]], status |-> "shut", us |-> <<2>>, ds |-> <<2>>, ps |-> <<[p |-> 2]>>, has_opt |-> TRUE]
+InP_15 == [n |-> 0, m |-> 2, s |-> "b", b |-> FALSE, xs |-> <<1, 2>>, d |-> 2, u |-> 29, opt |-> (-1), a |-> [geo |-> [lat |-> 1]], status |-> "shut", us |-> <<29>>, ds |-> <<2, 5>>, ps |-> << >>, has_opt |-> TRUE]
+InP_16 == [n |-> (-1), m |-> (-1), s |-> "a", b |-> FALSE, xs |-> <<1>>, d |-> 0, u |-> 2, opt |-> (-1), a |-> [city |-> "y", geo |-> [lat |-> 2]], a2 |-> [geo |-> [lat |-> 0]], status |-> "shut", us |-> <<5, (-1)>>, ds |-> <<5, (-1)>>, ps |-> << >>, has_opt |-> TRUE]
+InP_17 == [n |-> 0, m |-> 1, s |-> "c", b |-> FALSE, xs |-> <<0>>, d |-> (-5), u |-> (-1), opt |-> 2, a |-> [geo |-> [lat |-> (-1)]], status |-> "open", us |-> <<5, (-1)>>, ds |-> <<5, (-1)>>, ps |-> <<[p |-> 5], [p |-> (-1)]>>, has_opt |-> TRUE]
+InP_18 == [n |-> 1, m |-> 0, s |-> "a", b |-> FALSE, xs |-> <<1, 2>>, d |-> 2, u |-> 29, a |-> [geo |-> [lat |-> 2]], status |-> "open", us |-> << >>, ds |-> << >>, ps |-> <<[p |-> 2]>>, has_opt |-> FALSE]
+InP_19 == [n |-> 1, m |-> 0, s |-> "a", b |-> FALSE, xs |-> <<1>>, d |-> 0, u |-> 3, a |-> [city |-> "y", geo |-> [lat |-> 0]], status |-> "open", us |-> <<2, 5>>, ds |-> <<5, (-1)>>, ps |-> << >>, has_opt |-> FALSE]
+InP_20 == [n |-> 0, m |-> 2, s |-> "c", b |-> FALSE, xs |-> <<1>>, d |-> (-5), u |-> 29, a |-> [city |-> "x", geo |-> [lat |-> 1]], a2 |-> [geo |-> [lat |-> 0]], status |-> "shut", us |-> <<29>>, ds |-> <<2>>, ps |-> << >>, has_opt |-> FALSE]
+InP_21 == [n |-> 2, m |-> 2, s |-> "b", b |-> FALSE, xs |-> <<12, 1>>, d |-> 29, u |-> (-5), opt |-> 2, a |-> [city |-> "y", geo |-> [lat |-> (-1)]], a2 |-> [city |-> "y", geo |-> [lat |-> 0]], status |-> "open", us |-> << >>, ds |-> <<2>>, ps |-> <<[p |-> 5], [p |-> (-1)]>>, has_opt |-> TRUE]
+InP_22 == [n |-> (-1), m |-> 2, s |-> "c", b |-> TRUE, xs |-> << >>, d |-> (-5), u |-> 3, opt |-> (-1), a |-> [geo |-> [lat |-> 0]], a2 |-> [city |-> "y", geo |-> [lat |-> 1]], status |-> "open", us |-> << >>, ds |-> <<2, 5>>, ps |-> <<[p |-> 2]>>, has_opt |-> TRUE]
+InP_23 == [n |-> 1, m |-> 0, s |-> "a", b |-> FALSE, xs |-> <<1>>, d |-> (-5), u |-> 5, a |-> [city |-> "y", geo |-> [lat |-> 2]], status |-> "shut", us |-> <<2, 5>>, ds |-> << >>, ps |-> <<[p |-> 2]>>, has_opt |-> FALSE]
+InP_24 == [n |-> 0, m |-> 0, s |-> "a", b |-> TRUE, xs |-> << >>, d |-> (-1), u |-> 29, a |-> [geo |-> [lat |-> (-1)]], a2 |-> [geo |-> [lat |-> (-1)]], status |-> "open", us |-> <<2>>, ds |-> <<5, (-1)>>, ps |-> << >>, has_opt |-> FALSE]
+InP_25 == [n |-> 1, m |-> 1, s |-> "a", b |-> FALSE, xs |-> <<1, 2>>, d |-> 5, u |-> (-5), a |-> [geo |-> [lat |-> 2]], status |-> "shut", us |-> << >>, ds |-> <<29>>, ps |-> <<[p |-> 2]>>, has_opt |-> FALSE]
+InP_26 == [n |-> 2, m |-> 2, s |-> "c", b |-> TRUE, xs |-> <<1, 2>>, d |-> 3, u |-> 5, opt |-> 0, a |-> [geo |-> [lat |-> (-1)]], a2 |-> [city |-> "x", geo |-> [lat |-> 2]], status |-> "shut", us |-> <<29>>, ds |-> <<2>>, ps |-> << >>, has_opt |-> TRUE]
+InP_27 == [n |-> 0, m |-> (-1), s |-> "a", b |-> FALSE, xs |-> <<1>>, d |-> 0, u |-> (-1), a |-> [geo |-> [lat |-> 2]], status |-> "open", us |-> <<5, (-1)>>, ds |-> <<5, (-1)>>, ps |-> << >>, has_opt |-> FALSE]
+InP_28 == [n |-> 0, m |-> 2, s |-> "b", b |-> FALSE, xs |-> << >>, d |-> 0, u |-> 5, opt |-> (-1), a |-> [city |-> "y", geo |-> [lat |-> (-1)]], a2 |-> [city |-> "x", geo |-> [lat |-> 0]], status |-> "shut", us |-> << >>, ds |-> <<29>>, ps |-> << >>, has_opt |-> TRUE]
+InP_29 == [n |-> (-1), m |-> 0, s |-> "b", b |-> TRUE, xs |-> <<2, (-1)>>, d |-> 0, u |-> 5, a |-> [geo |-> [lat |-> 2]], status |-> "shut", us |-> <<2, 5>>, ds |-> <<2>>, ps |-> << >>, has_opt |-> FALSE]
+InP_30 == [n |-> 1, m |-> (-1), s |-> "a", b |-> FALSE, xs |-> <<1, 2>>, d |-> (-1), u |-> 2, a |-> [geo |-> [lat |-> (-1)]], a2 |-> [geo |-> [lat |-> (-1)]], status |-> "open", us |-> <<2>>, ds |-> <<2>>, ps |-> << >>, has_opt |-> FALSE]
+InP_31 == [n |-> 1, m |-> 1, s |-> "c", b |-> FALSE, xs |-> <<2, (-1)>>, d |-> (-1), u |-> 3, a |-> [city |-> "y", geo |-> [lat |-> 2]], a2 |-> [city |-> "y", geo |-> [lat |-> (-1)]], status |-> "open", us |-> <<29>>, ds |-> <<5, (-1)>>, ps |-> <<[p |-> 2]>>, has_opt |-> FALSE]
+InP_32 == [n |-> 1, m |-> 1, s |-> "b", b |-> TRUE, xs |-> << >>, d |-> 29, u |-> 3, a |-> [city |-> "x", geo |-> [lat |-> 2]], a2 |-> [city |-> "y", geo |-> [lat |-> 1]], status |-> "open", us |-> <<5, (-1)>>, ds |-> << >>, ps |-> <<[p |-> 5], [p |-> (-1)]>>, has_opt |-> FALSE]
+InP_33 == [n |-> 0, m |-> (-1), s |-> "c", b |-> FALSE, xs |-> <<12, 1>>, d |-> (-5), u |-> (-5), a |-> [geo |-> [lat |-> 1]], status |-> "shut", us |-> <<29>>, ds |-> << >>, ps |-> << >>, has_opt |-> FALSE]
+InP_34 == [n |-> 2, m |-> 0, s |-> "b", b |-> FALSE, xs |-> <<0>>, d |-> (-1), u |-> (-5), opt |-> 2, a |-> [geo |-> [lat |-> 0]], a2 |-> [city |-> "x", geo |-> [lat |-> 1]], status |-> "open", us |-> <<29>>, ds |-> <<5, (-1)>>, ps |-> <<[p |-> 2]>>, has_opt |-> TRUE]
+InP_35 == [n |-> 0, m |-> 2, s |-> "b", b |-> FALSE, xs |-> <<12, 1>>, d |-> 3, u |-> 0, a |-> [geo |-> [lat |-> (-1)]], a2 |-> [geo |-> [lat |-> 0]], status |-> "shut", us |-> <<29>>, ds |-> <<2, 5>>, ps |-> <<[p |-> 5], [p |-> (-1)]>>, has_opt |-> FALSE]
+InP_36 == [n |-> 1, m |-> (-1), s |-> "b", b |-> FALSE, xs |-> <<12, 1>>, d |-> (-1), u |-> 2, opt |-> 0, a |-> [geo |-> [lat |-> 2]], status |-> "shut", us |-> << >>, ds |-> <<2, 5>>, ps |-> << >>, has_opt |-> TRUE]
+InP_37 == [n |-> 0, m |-> 0, s |-> "b", b |-> TRUE, xs |-> <<12, 1>>, d |-> 2, u |-> 3, opt |-> 1, a |-> [geo |-> [lat |-> 2]], a2 |-> [city |-> "y", geo |-> [lat |-> (-1)]], status |-> "shut", us |-> <<29>>, ds |-> <<29>>, ps |-> << >>, has_opt |-> TRUE]
+InP_38 == [n |-> 2, m |-> (-1), s |-> "a", b |-> FALSE, xs |-> <<1>>, d |-> 29, u |-> (-1), opt |-> 1, a |-> [geo |-> [lat |-> 1]], a2 |-> [geo |-> [lat |-> 0]], status |-> "open", us |-> <<2, 5>>, ds |-> <<2, 5>>, ps |-> << >>, has_opt |-> TRUE]
+InP_39 == [n |-> 0, m |-> 1, s |-> "c", b |-> TRUE, xs |-> <<0>>, d |-> 5, u |-> 3, a |-> [geo |-> [lat |-> 1]], a2 |-> [city |-> "x", geo |-> [lat |-> 0]], status |-> "open", us |-> <<2, 5>>, ds |-> <<5, (-1)>>, ps |-> <<[p |-> 5], [p |-> (-1)]>>, has_opt |-> FALSE]
+InP_40 == [n |-> (-1), m |-> 2, s |-> "c", b |-> TRUE, xs |-> <<0>>, d |-> 3, u |-> 3, opt |-> 2, a |-> [geo |-> [lat |-> 0]], status |-> "shut", us |-> <<5, (-1)>>, ds |-> <<2, 5>>, ps |-> <<[p |-> 2]>>, has_opt |-> TRUE]
+InP_41 == [n |-> 2, m |-> 0, s |-> "a", b |-> TRUE, xs |-> <<2, (-1)>>, d |-> 2, u |-> 29, a |-> [city |-> "x", geo |-> [lat |-> 2]], a2 |-> [geo |-> [lat |-> 1]], status |-> "shut", us |-> <<29>>, ds |-> <<2, 5>>, ps |-> << >>, has_opt |-> FALSE]
+InP_42 == [n |-> 1, m |-> (-1), s |-> "b", b |-> TRUE, xs |-> <<1>>, d |-> (-1), u |-> 29, a |-> [city |-> "y", geo |-> [lat |-> 1]], status |-> "shut", us |-> << >>, ds |-> <<29>>, ps |-> <<[p |-> 5], [p |-> (-1)]>>, has_opt |-> FALSE]
+InP_43 == [n |-> 1, m |-> 2, s |-> "a", b |-> FALSE, xs |-> <<12, 1>>, d |-> 5, u |-> 2, opt |-> 0, a |-> [city |-> "x", geo |-> [lat |-> 0]], status |-> "open", us |-> << >>, ds |-> <<29>>, ps |-> << >>, has_opt |-> TRUE]
+InP_44 == [n |-> 0, m |-> 0, s |-> "a", b |-> TRUE, xs |-> <<1>>, d |-> 3, u |-> 0, opt |-> (-1), a |-> [geo |-> [lat |-> 2]], status |-> "shut", us |-> <<29>>, ds |-> << >>, ps |-> << >>, has_opt |-> TRUE]
+InP_45 == [n |-> (-1), m |-> 0, s |-> "c", b |-> TRUE, xs |-> << >>, d |-> 0, u |-> 0, opt |-> 2, a |-> [city |-> "x", geo |-> [lat |-> 1]], status |-> "shut", us |-> << >>, ds |-> <<2, 5>>, ps |-> <<[p |-> 5], [p |-> (-1)]>>, has_opt |-> TRUE]
+InP_46 == [n |-> 1, m |-> 2, s |-> "c", b |-> TRUE, xs |-> <<0>>, d |-> 29, u |-> 0, opt |-> 1, a |-> [city |-> "y", geo |-> [lat |-> (-1)]], status |-> "open", us |-> <<29>>, ds |-> <<2>>, ps |-> << >>, has_opt |-> TRUE]
+InP_47 == [n |-> 2, m |-> 1, s |-> "c", b |-> FALSE, xs |-> <<0>>, d |-> (-1), u |-> 3, opt |-> 2, a |-> [city |-> "y", geo |-> [lat |-> 0]], a2 |-> [geo |-> [lat |-> 0]], status |-> "shut", us |-> <<29>>, ds |-> << >>, ps |-> << >>, has_opt |-> TRUE]
+InP_48 == [n |-> (-1), m |-> 1, s |-> "a", b |-> FALSE, xs |-> <<12, 1>>, d |-> 3, u |-> 29, opt |-> 1, a |-> [geo |-> [lat |-> 2]], status |-> "open", us |-> <<29>>, ds |-> << >>, ps |-> <<[p |-> 2]>>, has_opt |-> TRUE]
 
 \* with opt's presence flag: opt > 0
-P1(o, ev, st, u_38) == (IF o.has_opt THEN (o.opt > 0) ELSE u_38)
-ASSUME (\E u_38 \in BOOLEAN : (P1(InP_1, Ev_1, "shut", u_38) = FALSE))
-ASSUME (\A u_38 \in BOOLEAN : (P1(InP_2, Ev_2, "open", u_38) = TRUE))
-ASSUME (\E u_38 \in BOOLEAN : (P1(InP_3, Ev_3, "shut", u_38) = FALSE))
-ASSUME (\A u_38 \in BOOLEAN : (P1(InP_4, Ev_4, "shut", u_38) = TRUE))
-ASSUME (\E u_38 \in BOOLEAN : (P1(InP_5, Ev_5, "shut", u_38) = FALSE))
-ASSUME (\A u_38 \in BOOLEAN : (P1(InP_6, Ev_6, "shut", u_38) = TRUE))
-ASSUME (\A u_38 \in BOOLEAN : (P1(InP_7, Ev_7, "shut", u_38) = TRUE))
-ASSUME (\A u_38 \in BOOLEAN : (P1(InP_8, Ev_8, "open", u_38) = TRUE))
-ASSUME (\A u_38 \in BOOLEAN : (P1(InP_9, Ev_9, "shut", u_38) = FALSE))
-ASSUME (\A u_38 \in BOOLEAN : (P1(InP_10, Ev_10, "open", u_38) = FALSE))
-ASSUME (\E u_38 \in BOOLEAN : (P1(InP_11, Ev_11, "shut", u_38) = FALSE))
-ASSUME (\A u_38 \in BOOLEAN : (P1(InP_12, Ev_12, "open", u_38) = FALSE))
-ASSUME (\E u_38 \in BOOLEAN : (P1(InP_13, Ev_13, "shut", u_38) = FALSE))
-ASSUME (\A u_38 \in BOOLEAN : (P1(InP_14, Ev_14, "shut", u_38) = TRUE))
-ASSUME (\A u_38 \in BOOLEAN : (P1(InP_15, Ev_15, "shut", u_38) = FALSE))
-ASSUME (\A u_38 \in BOOLEAN : (P1(InP_16, Ev_16, "shut", u_38) = FALSE))
-ASSUME (\A u_38 \in BOOLEAN : (P1(InP_17, Ev_17, "open", u_38) = TRUE))
-ASSUME (\E u_38 \in BOOLEAN : (P1(InP_18, Ev_18, "open", u_38) = FALSE))
-ASSUME (\E u_38 \in BOOLEAN : (P1(InP_19, Ev_19, "open", u_38) = FALSE))
-ASSUME (\E u_38 \in BOOLEAN : (P1(InP_20, Ev_20, "shut", u_38) = FALSE))
-ASSUME (\A u_38 \in BOOLEAN : (P1(InP_21, Ev_21, "open", u_38) = TRUE))
-ASSUME (\A u_38 \in BOOLEAN : (P1(InP_22, Ev_22, "open", u_38) = FALSE))
-ASSUME (\E u_38 \in BOOLEAN : (P1(InP_23, Ev_23, "shut", u_38) = FALSE))
-ASSUME (\E u_38 \in BOOLEAN : (P1(InP_24, Ev_24, "open", u_38) = FALSE))
-ASSUME (\E u_38 \in BOOLEAN : (P1(InP_25, Ev_25, "shut", u_38) = FALSE))
-ASSUME (\A u_38 \in BOOLEAN : (P1(InP_26, Ev_26, "shut", u_38) = FALSE))
-ASSUME (\E u_38 \in BOOLEAN : (P1(InP_27, Ev_27, "open", u_38) = FALSE))
-ASSUME (\A u_38 \in BOOLEAN : (P1(InP_28, Ev_28, "shut", u_38) = FALSE))
-ASSUME (\E u_38 \in BOOLEAN : (P1(InP_29, Ev_29, "shut", u_38) = FALSE))
-ASSUME (\E u_38 \in BOOLEAN : (P1(InP_30, Ev_30, "open", u_38) = FALSE))
-ASSUME (\E u_38 \in BOOLEAN : (P1(InP_31, Ev_31, "open", u_38) = FALSE))
-ASSUME (\E u_38 \in BOOLEAN : (P1(InP_32, Ev_32, "open", u_38) = FALSE))
-ASSUME (\E u_38 \in BOOLEAN : (P1(InP_33, Ev_33, "shut", u_38) = FALSE))
-ASSUME (\A u_38 \in BOOLEAN : (P1(InP_34, Ev_34, "open", u_38) = TRUE))
-ASSUME (\E u_38 \in BOOLEAN : (P1(InP_35, Ev_35, "shut", u_38) = FALSE))
-ASSUME (\A u_38 \in BOOLEAN : (P1(InP_36, Ev_36, "shut", u_38) = FALSE))
-ASSUME (\A u_38 \in BOOLEAN : (P1(InP_37, Ev_37, "shut", u_38) = TRUE))
-ASSUME (\A u_38 \in BOOLEAN : (P1(InP_38, Ev_38, "open", u_38) = TRUE))
-ASSUME (\E u_38 \in BOOLEAN : (P1(InP_39, Ev_39, "open", u_38) = FALSE))
-ASSUME (\A u_38 \in BOOLEAN : (P1(InP_40, Ev_40, "shut", u_38) = TRUE))
-ASSUME (\E u_38 \in BOOLEAN : (P1(InP_41, Ev_41, "shut", u_38) = FALSE))
-ASSUME (\E u_38 \in BOOLEAN : (P1(InP_42, Ev_42, "shut", u_38) = FALSE))
-ASSUME (\A u_38 \in BOOLEAN : (P1(InP_43, Ev_43, "open", u_38) = FALSE))
-ASSUME (\A u_38 \in BOOLEAN : (P1(InP_44, Ev_44, "shut", u_38) = FALSE))
-ASSUME (\A u_38 \in BOOLEAN : (P1(InP_45, Ev_45, "shut", u_38) = TRUE))
-ASSUME (\A u_38 \in BOOLEAN : (P1(InP_46, Ev_46, "open", u_38) = TRUE))
-ASSUME (\A u_38 \in BOOLEAN : (P1(InP_47, Ev_47, "shut", u_38) = TRUE))
-ASSUME (\A u_38 \in BOOLEAN : (P1(InP_48, Ev_48, "open", u_38) = TRUE))
+P1(o, ev, st, u_46) == (IF o.has_opt THEN (o.opt > 0) ELSE u_46)
+ASSUME (\E u_46 \in BOOLEAN : (P1(InP_1, Ev_1, "shut", u_46) = FALSE))
+ASSUME (\A u_46 \in BOOLEAN : (P1(InP_2, Ev_2, "open", u_46) = TRUE))
+ASSUME (\E u_46 \in BOOLEAN : (P1(InP_3, Ev_3, "shut", u_46) = FALSE))
+ASSUME (\A u_46 \in BOOLEAN : (P1(InP_4, Ev_4, "shut", u_46) = TRUE))
+ASSUME (\E u_46 \in BOOLEAN : (P1(InP_5, Ev_5, "shut", u_46) = FALSE))
+ASSUME (\A u_46 \in BOOLEAN : (P1(InP_6, Ev_6, "shut", u_46) = TRUE))
+ASSUME (\A u_46 \in BOOLEAN : (P1(InP_7, Ev_7, "shut", u_46) = TRUE))
+ASSUME (\A u_46 \in BOOLEAN : (P1(InP_8, Ev_8, "open", u_46) = TRUE))
+ASSUME (\A u_46 \in BOOLEAN : (P1(InP_9, Ev_9, "shut", u_46) = FALSE))
+ASSUME (\A u_46 \in BOOLEAN : (P1(InP_10, Ev_10, "open", u_46) = FALSE))
+ASSUME (\E u_46 \in BOOLEAN : (P1(InP_11, Ev_11, "shut", u_46) = FALSE))
+ASSUME (\A u_46 \in BOOLEAN : (P1(InP_12, Ev_12, "open", u_46) = FALSE))
+ASSUME (\E u_46 \in BOOLEAN : (P1(InP_13, Ev_13, "shut", u_46) = FALSE))
+ASSUME (\A u_46 \in BOOLEAN : (P1(InP_14, Ev_14, "shut", u_46) = TRUE))
+ASSUME (\A u_46 \in BOOLEAN : (P1(InP_15, Ev_15, "shut", u_46) = FALSE))
+ASSUME (\A u_46 \in BOOLEAN : (P1(InP_16, Ev_16, "shut", u_46) = FALSE))
+ASSUME (\A u_46 \in BOOLEAN : (P1(InP_17, Ev_17, "open", u_46) = TRUE))
+ASSUME (\E u_46 \in BOOLEAN : (P1(InP_18, Ev_18, "open", u_46) = FALSE))
+ASSUME (\E u_46 \in BOOLEAN : (P1(InP_19, Ev_19, "open", u_46) = FALSE))
+ASSUME (\E u_46 \in BOOLEAN : (P1(InP_20, Ev_20, "shut", u_46) = FALSE))
+ASSUME (\A u_46 \in BOOLEAN : (P1(InP_21, Ev_21, "open", u_46) = TRUE))
+ASSUME (\A u_46 \in BOOLEAN : (P1(InP_22, Ev_22, "open", u_46) = FALSE))
+ASSUME (\E u_46 \in BOOLEAN : (P1(InP_23, Ev_23, "shut", u_46) = FALSE))
+ASSUME (\E u_46 \in BOOLEAN : (P1(InP_24, Ev_24, "open", u_46) = FALSE))
+ASSUME (\E u_46 \in BOOLEAN : (P1(InP_25, Ev_25, "shut", u_46) = FALSE))
+ASSUME (\A u_46 \in BOOLEAN : (P1(InP_26, Ev_26, "shut", u_46) = FALSE))
+ASSUME (\E u_46 \in BOOLEAN : (P1(InP_27, Ev_27, "open", u_46) = FALSE))
+ASSUME (\A u_46 \in BOOLEAN : (P1(InP_28, Ev_28, "shut", u_46) = FALSE))
+ASSUME (\E u_46 \in BOOLEAN : (P1(InP_29, Ev_29, "shut", u_46) = FALSE))
+ASSUME (\E u_46 \in BOOLEAN : (P1(InP_30, Ev_30, "open", u_46) = FALSE))
+ASSUME (\E u_46 \in BOOLEAN : (P1(InP_31, Ev_31, "open", u_46) = FALSE))
+ASSUME (\E u_46 \in BOOLEAN : (P1(InP_32, Ev_32, "open", u_46) = FALSE))
+ASSUME (\E u_46 \in BOOLEAN : (P1(InP_33, Ev_33, "shut", u_46) = FALSE))
+ASSUME (\A u_46 \in BOOLEAN : (P1(InP_34, Ev_34, "open", u_46) = TRUE))
+ASSUME (\E u_46 \in BOOLEAN : (P1(InP_35, Ev_35, "shut", u_46) = FALSE))
+ASSUME (\A u_46 \in BOOLEAN : (P1(InP_36, Ev_36, "shut", u_46) = FALSE))
+ASSUME (\A u_46 \in BOOLEAN : (P1(InP_37, Ev_37, "shut", u_46) = TRUE))
+ASSUME (\A u_46 \in BOOLEAN : (P1(InP_38, Ev_38, "open", u_46) = TRUE))
+ASSUME (\E u_46 \in BOOLEAN : (P1(InP_39, Ev_39, "open", u_46) = FALSE))
+ASSUME (\A u_46 \in BOOLEAN : (P1(InP_40, Ev_40, "shut", u_46) = TRUE))
+ASSUME (\E u_46 \in BOOLEAN : (P1(InP_41, Ev_41, "shut", u_46) = FALSE))
+ASSUME (\E u_46 \in BOOLEAN : (P1(InP_42, Ev_42, "shut", u_46) = FALSE))
+ASSUME (\A u_46 \in BOOLEAN : (P1(InP_43, Ev_43, "open", u_46) = FALSE))
+ASSUME (\A u_46 \in BOOLEAN : (P1(InP_44, Ev_44, "shut", u_46) = FALSE))
+ASSUME (\A u_46 \in BOOLEAN : (P1(InP_45, Ev_45, "shut", u_46) = TRUE))
+ASSUME (\A u_46 \in BOOLEAN : (P1(InP_46, Ev_46, "open", u_46) = TRUE))
+ASSUME (\A u_46 \in BOOLEAN : (P1(InP_47, Ev_47, "shut", u_46) = TRUE))
+ASSUME (\A u_46 \in BOOLEAN : (P1(InP_48, Ev_48, "open", u_46) = TRUE))
 
 \* with opt's presence flag: has(self.opt)
-P2(o, ev, st, u_39) == (IF o.has_opt THEN TRUE ELSE u_39)
-ASSUME (\E u_39 \in BOOLEAN : (P2(InP_1, Ev_1, "shut", u_39) = FALSE))
-ASSUME (\A u_39 \in BOOLEAN : (P2(InP_2, Ev_2, "open", u_39) = TRUE))
-ASSUME (\E u_39 \in BOOLEAN : (P2(InP_3, Ev_3, "shut", u_39) = FALSE))
-ASSUME (\A u_39 \in BOOLEAN : (P2(InP_4, Ev_4, "shut", u_39) = TRUE))
-ASSUME (\E u_39 \in BOOLEAN : (P2(InP_5, Ev_5, "shut", u_39) = FALSE))
-ASSUME (\A u_39 \in BOOLEAN : (P2(InP_6, Ev_6, "shut", u_39) = TRUE))
-ASSUME (\A u_39 \in BOOLEAN : (P2(InP_7, Ev_7, "shut", u_39) = TRUE))
-ASSUME (\A u_39 \in BOOLEAN : (P2(InP_8, Ev_8, "open", u_39) = TRUE))
-ASSUME (\A u_39 \in BOOLEAN : (P2(InP_9, Ev_9, "shut", u_39) = TRUE))
-ASSUME (\A u_39 \in BOOLEAN : (P2(InP_10, Ev_10, "open", u_39) = TRUE))
-ASSUME (\E u_39 \in BOOLEAN : (P2(InP_11, Ev_11, "shut", u_39) = FALSE))
-ASSUME (\A u_39 \in BOOLEAN : (P2(InP_12, Ev_12, "open", u_39) = TRUE))
-ASSUME (\E u_39 \in BOOLEAN : (P2(InP_13, Ev_13, "shut", u_39) = FALSE))
-ASSUME (\A u_39 \in BOOLEAN : (P2(InP_14, Ev_14, "shut", u_39) = TRUE))
-ASSUME (\A u_39 \in BOOLEAN : (P2(InP_15, Ev_15, "shut", u_39) = TRUE))
-ASSUME (\A u_39 \in BOOLEAN : (P2(InP_16, Ev_16, "shut", u_39) = TRUE))
-ASSUME (\A u_39 \in BOOLEAN : (P2(InP_17, Ev_17, "open", u_39) = TRUE))
-ASSUME (\E u_39 \in BOOLEAN : (P2(InP_18, Ev_18, "open", u_39) = FALSE))
-ASSUME (\E u_39 \in BOOLEAN : (P2(InP_19, Ev_19, "open", u_39) = FALSE))
-ASSUME (\E u_39 \in BOOLEAN : (P2(InP_20, Ev_20, "shut", u_39) = FALSE))
-ASSUME (\A u_39 \in BOOLEAN : (P2(InP_21, Ev_21, "open", u_39) = TRUE))
-ASSUME (\A u_39 \in BOOLEAN : (P2(InP_22, Ev_22, "open", u_39) = TRUE))
-ASSUME (\E u_39 \in BOOLEAN : (P2(InP_23, Ev_23, "shut", u_39) = FALSE))
-ASSUME (\E u_39 \in BOOLEAN : (P2(InP_24, Ev_24, "open", u_39) = FALSE))
-ASSUME (\E u_39 \in BOOLEAN : (P2(InP_25, Ev_25, "shut", u_39) = FALSE))
-ASSUME (\A u_39 \in BOOLEAN : (P2(InP_26, Ev_26, "shut", u_39) = TRUE))
-ASSUME (\E u_39 \in BOOLEAN : (P2(InP_27, Ev_27, "open", u_39) = FALSE))
-ASSUME (\A u_39 \in BOOLEAN : (P2(InP_28, Ev_28, "shut", u_39) = TRUE))
-ASSUME (\E u_39 \in BOOLEAN : (P2(InP_29, Ev_29, "shut", u_39) = FALSE))
-ASSUME (\E u_39 \in BOOLEAN : (P2(InP_30, Ev_30, "open", u_39) = FALSE))
-ASSUME (\E u_39 \in BOOLEAN : (P2(InP_31, Ev_31, "open", u_39) = FALSE))
-ASSUME (\E u_39 \in BOOLEAN : (P2(InP_32, Ev_32, "open", u_39) = FALSE))
-ASSUME (\E u_39 \in BOOLEAN : (P2(InP_33, Ev_33, "shut", u_39) = FALSE))
-ASSUME (\A u_39 \in BOOLEAN : (P2(InP_34, Ev_34, "open", u_39) = TRUE))
-ASSUME (\E u_39 \in BOOLEAN : (P2(InP_35, Ev_35, "shut", u_39) = FALSE))
-ASSUME (\A u_39 \in BOOLEAN : (P2(InP_36, Ev_36, "shut", u_39) = TRUE))
-ASSUME (\A u_39 \in BOOLEAN : (P2(InP_37, Ev_37, "shut", u_39) = TRUE))
-ASSUME (\A u_39 \in BOOLEAN : (P2(InP_38, Ev_38, "open", u_39) = TRUE))
-ASSUME (\E u_39 \in BOOLEAN : (P2(InP_39, Ev_39, "open", u_39) = FALSE))
-ASSUME (\A u_39 \in BOOLEAN : (P2(InP_40, Ev_40, "shut", u_39) = TRUE))
-ASSUME (\E u_39 \in BOOLEAN : (P2(InP_41, Ev_41, "shut", u_39) = FALSE))
-ASSUME (\E u_39 \in BOOLEAN : (P2(InP_42, Ev_42, "shut", u_39) = FALSE))
-ASSUME (\A u_39 \in BOOLEAN : (P2(InP_43, Ev_43, "open", u_39) = TRUE))
-ASSUME (\A u_39 \in BOOLEAN : (P2(InP_44, Ev_44, "shut", u_39) = TRUE))
-ASSUME (\A u_39 \in BOOLEAN : (P2(InP_45, Ev_45, "shut", u_39) = TRUE))
-ASSUME (\A u_39 \in BOOLEAN : (P2(InP_46, Ev_46, "open", u_39) = TRUE))
-ASSUME (\A u_39 \in BOOLEAN : (P2(InP_47, Ev_47, "shut", u_39) = TRUE))
-ASSUME (\A u_39 \in BOOLEAN : (P2(InP_48, Ev_48, "open", u_39) = TRUE))
+P2(o, ev, st, u_47) == (IF o.has_opt THEN TRUE ELSE u_47)
+ASSUME (\E u_47 \in BOOLEAN : (P2(InP_1, Ev_1, "shut", u_47) = FALSE))
+ASSUME (\A u_47 \in BOOLEAN : (P2(InP_2, Ev_2, "open", u_47) = TRUE))
+ASSUME (\E u_47 \in BOOLEAN : (P2(InP_3, Ev_3, "shut", u_47) = FALSE))
+ASSUME (\A u_47 \in BOOLEAN : (P2(InP_4, Ev_4, "shut", u_47) = TRUE))
+ASSUME (\E u_47 \in BOOLEAN : (P2(InP_5, Ev_5, "shut", u_47) = FALSE))
+ASSUME (\A u_47 \in BOOLEAN : (P2(InP_6, Ev_6, "shut", u_47) = TRUE))
+ASSUME (\A u_47 \in BOOLEAN : (P2(InP_7, Ev_7, "shut", u_47) = TRUE))
+ASSUME (\A u_47 \in BOOLEAN : (P2(InP_8, Ev_8, "open", u_47) = TRUE))
+ASSUME (\A u_47 \in BOOLEAN : (P2(InP_9, Ev_9, "shut", u_47) = TRUE))
+ASSUME (\A u_47 \in BOOLEAN : (P2(InP_10, Ev_10, "open", u_47) = TRUE))
+ASSUME (\E u_47 \in BOOLEAN : (P2(InP_11, Ev_11, "shut", u_47) = FALSE))
+ASSUME (\A u_47 \in BOOLEAN : (P2(InP_12, Ev_12, "open", u_47) = TRUE))
+ASSUME (\E u_47 \in BOOLEAN : (P2(InP_13, Ev_13, "shut", u_47) = FALSE))
+ASSUME (\A u_47 \in BOOLEAN : (P2(InP_14, Ev_14, "shut", u_47) = TRUE))
+ASSUME (\A u_47 \in BOOLEAN : (P2(InP_15, Ev_15, "shut", u_47) = TRUE))
+ASSUME (\A u_47 \in BOOLEAN : (P2(InP_16, Ev_16, "shut", u_47) = TRUE))
+ASSUME (\A u_47 \in BOOLEAN : (P2(InP_17, Ev_17, "open", u_47) = TRUE))
+ASSUME (\E u_47 \in BOOLEAN : (P2(InP_18, Ev_18, "open", u_47) = FALSE))
+ASSUME (\E u_47 \in BOOLEAN : (P2(InP_19, Ev_19, "open", u_47) = FALSE))
+ASSUME (\E u_47 \in BOOLEAN : (P2(InP_20, Ev_20, "shut", u_47) = FALSE))
+ASSUME (\A u_47 \in BOOLEAN : (P2(InP_21, Ev_21, "open", u_47) = TRUE))
+ASSUME (\A u_47 \in BOOLEAN : (P2(InP_22, Ev_22, "open", u_47) = TRUE))
+ASSUME (\E u_47 \in BOOLEAN : (P2(InP_23, Ev_23, "shut", u_47) = FALSE))
+ASSUME (\E u_47 \in BOOLEAN : (P2(InP_24, Ev_24, "open", u_47) = FALSE))
+ASSUME (\E u_47 \in BOOLEAN : (P2(InP_25, Ev_25, "shut", u_47) = FALSE))
+ASSUME (\A u_47 \in BOOLEAN : (P2(InP_26, Ev_26, "shut", u_47) = TRUE))
+ASSUME (\E u_47 \in BOOLEAN : (P2(InP_27, Ev_27, "open", u_47) = FALSE))
+ASSUME (\A u_47 \in BOOLEAN : (P2(InP_28, Ev_28, "shut", u_47) = TRUE))
+ASSUME (\E u_47 \in BOOLEAN : (P2(InP_29, Ev_29, "shut", u_47) = FALSE))
+ASSUME (\E u_47 \in BOOLEAN : (P2(InP_30, Ev_30, "open", u_47) = FALSE))
+ASSUME (\E u_47 \in BOOLEAN : (P2(InP_31, Ev_31, "open", u_47) = FALSE))
+ASSUME (\E u_47 \in BOOLEAN : (P2(InP_32, Ev_32, "open", u_47) = FALSE))
+ASSUME (\E u_47 \in BOOLEAN : (P2(InP_33, Ev_33, "shut", u_47) = FALSE))
+ASSUME (\A u_47 \in BOOLEAN : (P2(InP_34, Ev_34, "open", u_47) = TRUE))
+ASSUME (\E u_47 \in BOOLEAN : (P2(InP_35, Ev_35, "shut", u_47) = FALSE))
+ASSUME (\A u_47 \in BOOLEAN : (P2(InP_36, Ev_36, "shut", u_47) = TRUE))
+ASSUME (\A u_47 \in BOOLEAN : (P2(InP_37, Ev_37, "shut", u_47) = TRUE))
+ASSUME (\A u_47 \in BOOLEAN : (P2(InP_38, Ev_38, "open", u_47) = TRUE))
+ASSUME (\E u_47 \in BOOLEAN : (P2(InP_39, Ev_39, "open", u_47) = FALSE))
+ASSUME (\A u_47 \in BOOLEAN : (P2(InP_40, Ev_40, "shut", u_47) = TRUE))
+ASSUME (\E u_47 \in BOOLEAN : (P2(InP_41, Ev_41, "shut", u_47) = FALSE))
+ASSUME (\E u_47 \in BOOLEAN : (P2(InP_42, Ev_42, "shut", u_47) = FALSE))
+ASSUME (\A u_47 \in BOOLEAN : (P2(InP_43, Ev_43, "open", u_47) = TRUE))
+ASSUME (\A u_47 \in BOOLEAN : (P2(InP_44, Ev_44, "shut", u_47) = TRUE))
+ASSUME (\A u_47 \in BOOLEAN : (P2(InP_45, Ev_45, "shut", u_47) = TRUE))
+ASSUME (\A u_47 \in BOOLEAN : (P2(InP_46, Ev_46, "open", u_47) = TRUE))
+ASSUME (\A u_47 \in BOOLEAN : (P2(InP_47, Ev_47, "shut", u_47) = TRUE))
+ASSUME (\A u_47 \in BOOLEAN : (P2(InP_48, Ev_48, "open", u_47) = TRUE))
 
 \* with opt's presence flag: n > 0 || opt > 0
-P3(o, ev, st, u_40) == ((o.n > 0) \/ (IF o.has_opt THEN (o.opt > 0) ELSE u_40))
-ASSUME (\E u_40 \in BOOLEAN : (P3(InP_1, Ev_1, "shut", u_40) = FALSE))
-ASSUME (\A u_40 \in BOOLEAN : (P3(InP_2, Ev_2, "open", u_40) = TRUE))
-ASSUME (\E u_40 \in BOOLEAN : (P3(InP_3, Ev_3, "shut", u_40) = FALSE))
-ASSUME (\A u_40 \in BOOLEAN : (P3(InP_4, Ev_4, "shut", u_40) = TRUE))
-ASSUME (\E u_40 \in BOOLEAN : (P3(InP_5, Ev_5, "shut", u_40) = TRUE))
-ASSUME (\A u_40 \in BOOLEAN : (P3(InP_6, Ev_6, "shut", u_40) = TRUE))
-ASSUME (\A u_40 \in BOOLEAN : (P3(InP_7, Ev_7, "shut", u_40) = TRUE))
-ASSUME (\A u_40 \in BOOLEAN : (P3(InP_8, Ev_8, "open", u_40) = TRUE))
-ASSUME (\A u_40 \in BOOLEAN : (P3(InP_9, Ev_9, "shut", u_40) = FALSE))
-ASSUME (\A u_40 \in BOOLEAN : (P3(InP_10, Ev_10, "open", u_40) = TRUE))
-ASSUME (\E u_40 \in BOOLEAN : (P3(InP_11, Ev_11, "shut", u_40) = FALSE))
-ASSUME (\A u_40 \in BOOLEAN : (P3(InP_12, Ev_12, "open", u_40) = TRUE))
-ASSUME (\E u_40 \in BOOLEAN : (P3(InP_13, Ev_13, "shut", u_40) = FALSE))
-ASSUME (\A u_40 \in BOOLEAN : (P3(InP_14, Ev_14, "shut", u_40) = TRUE))
-ASSUME (\A u_40 \in BOOLEAN : (P3(InP_15, Ev_15, "shut", u_40) = FALSE))
-ASSUME (\A u_40 \in BOOLEAN : (P3(InP_16, Ev_16, "shut", u_40) = FALSE))
-ASSUME (\A u_40 \in BOOLEAN : (P3(InP_17, Ev_17, "open", u_40) = TRUE))
-ASSUME (\E u_40 \in BOOLEAN : (P3(InP_18, Ev_18, "open", u_40) = TRUE))
-ASSUME (\E u_40 \in BOOLEAN : (P3(InP_19, Ev_19, "open", u_40) = TRUE))
-ASSUME (\E u_40 \in BOOLEAN : (P3(InP_20, Ev_20, "shut", u_40) = FALSE))
-ASSUME (\A u_40 \in BOOLEAN : (P3(InP_21, Ev_21, "open", u_40) = TRUE))
-ASSUME (\A u_40 \in BOOLEAN : (P3(InP_22, Ev_22, "open", u_40) = FALSE))
-ASSUME (\E u_40 \in BOOLEAN : (P3(InP_23, Ev_23, "shut", u_40) = TRUE))
-ASSUME (\E u_40 \in BOOLEAN : (P3(InP_24, Ev_24, "open", u_40) = FALSE))
-ASSUME (\E u_40 \in BOOLEAN : (P3(InP_25, Ev_25, "shut", u_40) = TRUE))
-ASSUME (\A u_40 \in BOOLEAN : (P3(InP_26, Ev_26, "shut", u_40) = TRUE))
-ASSUME (\E u_40 \in BOOLEAN : (P3(InP_27, Ev_27, "open", u_40) = FALSE))
-ASSUME (\A u_40 \in BOOLEAN : (P3(InP_28, Ev_28, "shut", u_40) = FALSE))
-ASSUME (\E u_40 \in BOOLEAN : (P3(InP_29, Ev_29, "shut", u_40) = FALSE))
-ASSUME (\E u_40 \in BOOLEAN : (P3(InP_30, Ev_30, "open", u_40) = TRUE))
-ASSUME (\E u_40 \in BOOLEAN : (P3(InP_31, Ev_31, "open", u_40) = TRUE))
-ASSUME (\E u_40 \in BOOLEAN : (P3(InP_32, Ev_32, "open", u_40) = TRUE))
-ASSUME (\E u_40 \in BOOLEAN : (P3(InP_33, Ev_33, "shut", u_40) = FALSE))
-ASSUME (\A u_40 \in BOOLEAN : (P3(InP_34, Ev_34, "open", u_40) = TRUE))
-ASSUME (\E u_40 \in BOOLEAN : (P3(InP_35, Ev_35, "shut", u_40) = FALSE))
-ASSUME (\A u_40 \in BOOLEAN : (P3(InP_36, Ev_36, "shut", u_40) = TRUE))
-ASSUME (\A u_40 \in BOOLEAN : (P3(InP_37, Ev_37, "shut", u_40) = TRUE))
-ASSUME (\A u_40 \in BOOLEAN : (P3(InP_38, Ev_38, "open", u_40) = TRUE))
-ASSUME (\E u_40 \in BOOLEAN : (P3(InP_39, Ev_39, "open", u_40) = FALSE))
-ASSUME (\A u_40 \in BOOLEAN : (P3(InP_40, Ev_40, "shut", u_40) = TRUE))
-ASSUME (\E u_40 \in BOOLEAN : (P3(InP_41, Ev_41, "shut", u_40) = TRUE))
-ASSUME (\E u_40 \in BOOLEAN : (P3(InP_42, Ev_42, "shut", u_40) = TRUE))
-ASSUME (\A u_40 \in BOOLEAN : (P3(InP_43, Ev_43, "open", u_40) = TRUE))
-ASSUME (\A u_40 \in BOOLEAN : (P3(InP_44, Ev_44, "shut", u_40) = FALSE))
-ASSUME (\A u_40 \in BOOLEAN : (P3(InP_45, Ev_45, "shut", u_40) = TRUE))
-ASSUME (\A u_40 \in BOOLEAN : (P3(InP_46, Ev_46, "open", u_40) = TRUE))
-ASSUME (\A u_40 \in BOOLEAN : (P3(InP_47, Ev_47, "shut", u_40) = TRUE))
-ASSUME (\A u_40 \in BOOLEAN : (P3(InP_48, Ev_48, "open", u_40) = TRUE))
+P3(o, ev, st, u_48) == ((o.n > 0) \/ (IF o.has_opt THEN (o.opt > 0) ELSE u_48))
+ASSUME (\E u_48 \in BOOLEAN : (P3(InP_1, Ev_1, "shut", u_48) = FALSE))
+ASSUME (\A u_48 \in BOOLEAN : (P3(InP_2, Ev_2, "open", u_48) = TRUE))
+ASSUME (\E u_48 \in BOOLEAN : (P3(InP_3, Ev_3, "shut", u_48) = FALSE))
+ASSUME (\A u_48 \in BOOLEAN : (P3(InP_4, Ev_4, "shut", u_48) = TRUE))
+ASSUME (\E u_48 \in BOOLEAN : (P3(InP_5, Ev_5, "shut", u_48) = TRUE))
+ASSUME (\A u_48 \in BOOLEAN : (P3(InP_6, Ev_6, "shut", u_48) = TRUE))
+ASSUME (\A u_48 \in BOOLEAN : (P3(InP_7, Ev_7, "shut", u_48) = TRUE))
+ASSUME (\A u_48 \in BOOLEAN : (P3(InP_8, Ev_8, "open", u_48) = TRUE))
+ASSUME (\A u_48 \in BOOLEAN : (P3(InP_9, Ev_9, "shut", u_48) = FALSE))
+ASSUME (\A u_48 \in BOOLEAN : (P3(InP_10, Ev_10, "open", u_48) = TRUE))
+ASSUME (\E u_48 \in BOOLEAN : (P3(InP_11, Ev_11, "shut", u_48) = FALSE))
+ASSUME (\A u_48 \in BOOLEAN : (P3(InP_12, Ev_12, "open", u_48) = TRUE))
+ASSUME (\E u_48 \in BOOLEAN : (P3(InP_13, Ev_13, "shut", u_48) = FALSE))
+ASSUME (\A u_48 \in BOOLEAN : (P3(InP_14, Ev_14, "shut", u_48) = TRUE))
+ASSUME (\A u_48 \in BOOLEAN : (P3(InP_15, Ev_15, "shut", u_48) = FALSE))
+ASSUME (\A u_48 \in BOOLEAN : (P3(InP_16, Ev_16, "shut", u_48) = FALSE))
+ASSUME (\A u_48 \in BOOLEAN : (P3(InP_17, Ev_17, "open", u_48) = TRUE))
+ASSUME (\E u_48 \in BOOLEAN : (P3(InP_18, Ev_18, "open", u_48) = TRUE))
+ASSUME (\E u_48 \in BOOLEAN : (P3(InP_19, Ev_19, "open", u_48) = TRUE))
+ASSUME (\E u_48 \in BOOLEAN : (P3(InP_20, Ev_20, "shut", u_48) = FALSE))
+ASSUME (\A u_48 \in BOOLEAN : (P3(InP_21, Ev_21, "open", u_48) = TRUE))
+ASSUME (\A u_48 \in BOOLEAN : (P3(InP_22, Ev_22, "open", u_48) = FALSE))
+ASSUME (\E u_48 \in BOOLEAN : (P3(InP_23, Ev_23, "shut", u_48) = TRUE))
+ASSUME (\E u_48 \in BOOLEAN : (P3(InP_24, Ev_24, "open", u_48) = FALSE))
+ASSUME (\E u_48 \in BOOLEAN : (P3(InP_25, Ev_25, "shut", u_48) = TRUE))
+ASSUME (\A u_48 \in BOOLEAN : (P3(InP_26, Ev_26, "shut", u_48) = TRUE))
+ASSUME (\E u_48 \in BOOLEAN : (P3(InP_27, Ev_27, "open", u_48) = FALSE))
+ASSUME (\A u_48 \in BOOLEAN : (P3(InP_28, Ev_28, "shut", u_48) = FALSE))
+ASSUME (\E u_48 \in BOOLEAN : (P3(InP_29, Ev_29, "shut", u_48) = FALSE))
+ASSUME (\E u_48 \in BOOLEAN : (P3(InP_30, Ev_30, "open", u_48) = TRUE))
+ASSUME (\E u_48 \in BOOLEAN : (P3(InP_31, Ev_31, "open", u_48) = TRUE))
+ASSUME (\E u_48 \in BOOLEAN : (P3(InP_32, Ev_32, "open", u_48) = TRUE))
+ASSUME (\E u_48 \in BOOLEAN : (P3(InP_33, Ev_33, "shut", u_48) = FALSE))
+ASSUME (\A u_48 \in BOOLEAN : (P3(InP_34, Ev_34, "open", u_48) = TRUE))
+ASSUME (\E u_48 \in BOOLEAN : (P3(InP_35, Ev_35, "shut", u_48) = FALSE))
+ASSUME (\A u_48 \in BOOLEAN : (P3(InP_36, Ev_36, "shut", u_48) = TRUE))
+ASSUME (\A u_48 \in BOOLEAN : (P3(InP_37, Ev_37, "shut", u_48) = TRUE))
+ASSUME (\A u_48 \in BOOLEAN : (P3(InP_38, Ev_38, "open", u_48) = TRUE))
+ASSUME (\E u_48 \in BOOLEAN : (P3(InP_39, Ev_39, "open", u_48) = FALSE))
+ASSUME (\A u_48 \in BOOLEAN : (P3(InP_40, Ev_40, "shut", u_48) = TRUE))
+ASSUME (\E u_48 \in BOOLEAN : (P3(InP_41, Ev_41, "shut", u_48) = TRUE))
+ASSUME (\E u_48 \in BOOLEAN : (P3(InP_42, Ev_42, "shut", u_48) = TRUE))
+ASSUME (\A u_48 \in BOOLEAN : (P3(InP_43, Ev_43, "open", u_48) = TRUE))
+ASSUME (\A u_48 \in BOOLEAN : (P3(InP_44, Ev_44, "shut", u_48) = FALSE))
+ASSUME (\A u_48 \in BOOLEAN : (P3(InP_45, Ev_45, "shut", u_48) = TRUE))
+ASSUME (\A u_48 \in BOOLEAN : (P3(InP_46, Ev_46, "open", u_48) = TRUE))
+ASSUME (\A u_48 \in BOOLEAN : (P3(InP_47, Ev_47, "shut", u_48) = TRUE))
+ASSUME (\A u_48 \in BOOLEAN : (P3(InP_48, Ev_48, "open", u_48) = TRUE))
 
 \* with opt's presence flag: opt > 0 ? n > 0 : m > 0
-P4(o, ev, st, u_41) == (IF o.has_opt THEN (IF (o.opt > 0) THEN (o.n > 0) ELSE (o.m > 0)) ELSE u_41)
-ASSUME (\E u_41 \in BOOLEAN : (P4(InP_1, Ev_1, "shut", u_41) = FALSE))
-ASSUME (\A u_41 \in BOOLEAN : (P4(InP_2, Ev_2, "open", u_41) = FALSE))
-ASSUME (\E u_41 \in BOOLEAN : (P4(InP_3, Ev_3, "shut", u_41) = FALSE))
-ASSUME (\A u_41 \in BOOLEAN : (P4(InP_4, Ev_4, "shut", u_41) = TRUE))
-ASSUME (\E u_41 \in BOOLEAN : (P4(InP_5, Ev_5, "shut", u_41) = FALSE))
-ASSUME (\A u_41 \in BOOLEAN : (P4(InP_6, Ev_6, "shut", u_41) = FALSE))
-ASSUME (\A u_41 \in BOOLEAN : (P4(InP_7, Ev_7, "shut", u_41) = FALSE))
-ASSUME (\A u_41 \in BOOLEAN : (P4(InP_8, Ev_8, "open", u_41) = FALSE))
-ASSUME (\A u_41 \in BOOLEAN : (P4(InP_9, Ev_9, "shut", u_41) = TRUE))
-ASSUME (\A u_41 \in BOOLEAN : (P4(InP_10, Ev_10, "open", u_41) = FALSE))
-ASSUME (\E u_41 \in BOOLEAN : (P4(InP_11, Ev_11, "shut", u_41) = FALSE))
-ASSUME (\A u_41 \in BOOLEAN : (P4(InP_12, Ev_12, "open", u_41) = TRUE))
-ASSUME (\E u_41 \in BOOLEAN : (P4(InP_13, Ev_13, "shut", u_41) = FALSE))
-ASSUME (\A u_41 \in BOOLEAN : (P4(InP_14, Ev_14, "shut", u_41) = TRUE))
-ASSUME (\A u_41 \in BOOLEAN : (P4(InP_15, Ev_15, "shut", u_41) = TRUE))
-ASSUME (\A u_41 \in BOOLEAN : (P4(InP_16, Ev_16, "shut", u_41) = FALSE))
-ASSUME (\A u_41 \in BOOLEAN : (P4(InP_17, Ev_17, "open", u_41) = FALSE))
-ASSUME (\E u_41 \in BOOLEAN : (P4(InP_18, Ev_18, "open", u_41) = FALSE))
-ASSUME (\E u_41 \in BOOLEAN : (P4(InP_19, Ev_19, "open", u_41) = FALSE))
-ASSUME (\E u_41 \in BOOLEAN : (P4(InP_20, Ev_20, "shut", u_41) = FALSE))
-ASSUME (\A u_41 \in BOOLEAN : (P4(InP_21, Ev_21, "open", u_41) = TRUE))
-ASSUME (\A u_41 \in BOOLEAN : (P4(InP_22, Ev_22, "open", u_41) = TRUE))
-ASSUME (\E u_41 \in BOOLEAN : (P4(InP_23, Ev_23, "shut", u_41) = FALSE))
-ASSUME (\E u_41 \in BOOLEAN : (P4(InP_24, Ev_24, "open", u_41) = FALSE))
-ASSUME (\E u_41 \in BOOLEAN : (P4(InP_25, Ev_25, "shut", u_41) = FALSE))
-ASSUME (\A u_41 \in BOOLEAN : (P4(InP_26, Ev_26, "shut", u_41) = TRUE))
-ASSUME (\E u_41 \in BOOLEAN : (P4(InP_27, Ev_27, "open", u_41) = FALSE))
-ASSUME (\A u_41 \in BOOLEAN : (P4(InP_28, Ev_28, "shut", u_41) = TRUE))
-ASSUME (\E u_41 \in BOOLEAN : (P4(InP_29, Ev_29, "shut", u_41) = FALSE))
-ASSUME (\E u_41 \in BOOLEAN : (P4(InP_30, Ev_30, "open", u_41) = FALSE))
-ASSUME (\E u_41 \in BOOLEAN : (P4(InP_31, Ev_31, "open", u_41) = FALSE))
-ASSUME (\E u_41 \in BOOLEAN : (P4(InP_32, Ev_32, "open", u_41) = FALSE))
-ASSUME (\E u_41 \in BOOLEAN : (P4(InP_33, Ev_33, "shut", u_41) = FALSE))
-ASSUME (\A u_41 \in BOOLEAN : (P4(InP_34, Ev_34, "open", u_41) = TRUE))
-ASSUME (\E u_41 \in BOOLEAN : (P4(InP_35, Ev_35, "shut", u_41) = FALSE))
-ASSUME (\A u_41 \in BOOLEAN : (P4(InP_36, Ev_36, "shut", u_41) = FALSE))
-ASSUME (\A u_41 \in BOOLEAN : (P4(InP_37, Ev_37, "shut", u_41) = FALSE))
-ASSUME (\A u_41 \in BOOLEAN : (P4(InP_38, Ev_38, "open", u_41) = TRUE))
-ASSUME (\E u_41 \in BOOLEAN : (P4(InP_39, Ev_39, "open", u_41) = FALSE))
-ASSUME (\A u_41 \in BOOLEAN : (P4(InP_40, Ev_40, "shut", u_41) = FALSE))
-ASSUME (\E u_41 \in BOOLEAN : (P4(InP_41, Ev_41, "shut", u_41) = FALSE))
-ASSUME (\E u_41 \in BOOLEAN : (P4(InP_42, Ev_42, "shut", u_41) = FALSE))
-ASSUME (\A u_41 \in BOOLEAN : (P4(InP_43, Ev_43, "open", u_41) = TRUE))
-ASSUME (\A u_41 \in BOOLEAN : (P4(InP_44, Ev_44, "shut", u_41) = FALSE))
-ASSUME (\A u_41 \in BOOLEAN : (P4(InP_45, Ev_45, "shut", u_41) = FALSE))
-ASSUME (\A u_41 \in BOOLEAN : (P4(InP_46, Ev_46, "open", u_41) = TRUE))
-ASSUME (\A u_41 \in BOOLEAN : (P4(InP_47, Ev_47, "shut", u_41) = TRUE))
-ASSUME (\A u_41 \in BOOLEAN : (P4(InP_48, Ev_48, "open", u_41) = FALSE))
+P4(o, ev, st, u_49) == (IF o.has_opt THEN (IF (o.opt > 0) THEN (o.n > 0) ELSE (o.m > 0)) ELSE u_49)
+ASSUME (\E u_49 \in BOOLEAN : (P4(InP_1, Ev_1, "shut", u_49) = FALSE))
+ASSUME (\A u_49 \in BOOLEAN : (P4(InP_2, Ev_2, "open", u_49) = FALSE))
+ASSUME (\E u_49 \in BOOLEAN : (P4(InP_3, Ev_3, "shut", u_49) = FALSE))
+ASSUME (\A u_49 \in BOOLEAN : (P4(InP_4, Ev_4, "shut", u_49) = TRUE))
+ASSUME (\E u_49 \in BOOLEAN : (P4(InP_5, Ev_5, "shut", u_49) = FALSE))
+ASSUME (\A u_49 \in BOOLEAN : (P4(InP_6, Ev_6, "shut", u_49) = FALSE))
+ASSUME (\A u_49 \in BOOLEAN : (P4(InP_7, Ev_7, "shut", u_49) = FALSE))
+ASSUME (\A u_49 \in BOOLEAN : (P4(InP_8, Ev_8, "open", u_49) = FALSE))
+ASSUME (\A u_49 \in BOOLEAN : (P4(InP_9, Ev_9, "shut", u_49) = TRUE))
+ASSUME (\A u_49 \in BOOLEAN : (P4(InP_10, Ev_10, "open", u_49) = FALSE))
+ASSUME (\E u_49 \in BOOLEAN : (P4(InP_11, Ev_11, "shut", u_49) = FALSE))
+ASSUME (\A u_49 \in BOOLEAN : (P4(InP_12, Ev_12, "open", u_49) = TRUE))
+ASSUME (\E u_49 \in BOOLEAN : (P4(InP_13, Ev_13, "shut", u_49) = FALSE))
+ASSUME (\A u_49 \in BOOLEAN : (P4(InP_14, Ev_14, "shut", u_49) = TRUE))
+ASSUME (\A u_49 \in BOOLEAN : (P4(InP_15, Ev_15, "shut", u_49) = TRUE))
+ASSUME (\A u_49 \in BOOLEAN : (P4(InP_16, Ev_16, "shut", u_49) = FALSE))
+ASSUME (\A u_49 \in BOOLEAN : (P4(InP_17, Ev_17, "open", u_49) = FALSE))
+ASSUME (\E u_49 \in BOOLEAN : (P4(InP_18, Ev_18, "open", u_49) = FALSE))
+ASSUME (\E u_49 \in BOOLEAN : (P4(InP_19, Ev_19, "open", u_49) = FALSE))
+ASSUME (\E u_49 \in BOOLEAN : (P4(InP_20, Ev_20, "shut", u_49) = FALSE))
+ASSUME (\A u_49 \in BOOLEAN : (P4(InP_21, Ev_21, "open", u_49) = TRUE))
+ASSUME (\A u_49 \in BOOLEAN : (P4(InP_22, Ev_22, "open", u_49) = TRUE))
+ASSUME (\E u_49 \in BOOLEAN : (P4(InP_23, Ev_23, "shut", u_49) = FALSE))
+ASSUME (\E u_49 \in BOOLEAN : (P4(InP_24, Ev_24, "open", u_49) = FALSE))
+ASSUME (\E u_49 \in BOOLEAN : (P4(InP_25, Ev_25, "shut", u_49) = FALSE))
+ASSUME (\A u_49 \in BOOLEAN : (P4(InP_26, Ev_26, "shut", u_49) = TRUE))
+ASSUME (\E u_49 \in BOOLEAN : (P4(InP_27, Ev_27, "open", u_49) = FALSE))
+ASSUME (\A u_49 \in BOOLEAN : (P4(InP_28, Ev_28, "shut", u_49) = TRUE))
+ASSUME (\E u_49 \in BOOLEAN : (P4(InP_29, Ev_29, "shut", u_49) = FALSE))
+ASSUME (\E u_49 \in BOOLEAN : (P4(InP_30, Ev_30, "open", u_49) = FALSE))
+ASSUME (\E u_49 \in BOOLEAN : (P4(InP_31, Ev_31, "open", u_49) = FALSE))
+ASSUME (\E u_49 \in BOOLEAN : (P4(InP_32, Ev_32, "open", u_49) = FALSE))
+ASSUME (\E u_49 \in BOOLEAN : (P4(InP_33, Ev_33, "shut", u_49) = FALSE))
+ASSUME (\A u_49 \in BOOLEAN : (P4(InP_34, Ev_34, "open", u_49) = TRUE))
+ASSUME (\E u_49 \in BOOLEAN : (P4(InP_35, Ev_35, "shut", u_49) = FALSE))
+ASSUME (\A u_49 \in BOOLEAN : (P4(InP_36, Ev_36, "shut", u_49) = FALSE))
+ASSUME (\A u_49 \in BOOLEAN : (P4(InP_37, Ev_37, "shut", u_49) = FALSE))
+ASSUME (\A u_49 \in BOOLEAN : (P4(InP_38, Ev_38, "open", u_49) = TRUE))
+ASSUME (\E u_49 \in BOOLEAN : (P4(InP_39, Ev_39, "open", u_49) = FALSE))
+ASSUME (\A u_49 \in BOOLEAN : (P4(InP_40, Ev_40, "shut", u_49) = FALSE))
+ASSUME (\E u_49 \in BOOLEAN : (P4(InP_41, Ev_41, "shut", u_49) = FALSE))
+ASSUME (\E u_49 \in BOOLEAN : (P4(InP_42, Ev_42, "shut", u_49) = FALSE))
+ASSUME (\A u_49 \in BOOLEAN : (P4(InP_43, Ev_43, "open", u_49) = TRUE))
+ASSUME (\A u_49 \in BOOLEAN : (P4(InP_44, Ev_44, "shut", u_49) = FALSE))
+ASSUME (\A u_49 \in BOOLEAN : (P4(InP_45, Ev_45, "shut", u_49) = FALSE))
+ASSUME (\A u_49 \in BOOLEAN : (P4(InP_46, Ev_46, "open", u_49) = TRUE))
+ASSUME (\A u_49 \in BOOLEAN : (P4(InP_47, Ev_47, "shut", u_49) = TRUE))
+ASSUME (\A u_49 \in BOOLEAN : (P4(InP_48, Ev_48, "open", u_49) = FALSE))
 
 \* with opt's presence flag: !(opt > 0) || b
-P5(o, ev, st, u_42) == ((~((IF o.has_opt THEN (o.opt > 0) ELSE u_42))) \/ o.b)
-ASSUME (\E u_42 \in BOOLEAN : (P5(InP_1, Ev_1, "shut", u_42) = FALSE))
-ASSUME (\A u_42 \in BOOLEAN : (P5(InP_2, Ev_2, "open", u_42) = FALSE))
-ASSUME (\E u_42 \in BOOLEAN : (P5(InP_3, Ev_3, "shut", u_42) = FALSE))
-ASSUME (\A u_42 \in BOOLEAN : (P5(InP_4, Ev_4, "shut", u_42) = FALSE))
-ASSUME (\E u_42 \in BOOLEAN : (P5(InP_5, Ev_5, "shut", u_42) = FALSE))
-ASSUME (\A u_42 \in BOOLEAN : (P5(InP_6, Ev_6, "shut", u_42) = FALSE))
-ASSUME (\A u_42 \in BOOLEAN : (P5(InP_7, Ev_7, "shut", u_42) = TRUE))
-ASSUME (\A u_42 \in BOOLEAN : (P5(InP_8, Ev_8, "open", u_42) = FALSE))
-ASSUME (\A u_42 \in BOOLEAN : (P5(InP_9, Ev_9, "shut", u_42) = TRUE))
-ASSUME (\A u_42 \in BOOLEAN : (P5(InP_10, Ev_10, "open", u_42) = TRUE))
-ASSUME (\E u_42 \in BOOLEAN : (P5(InP_11, Ev_11, "shut", u_42) = FALSE))
-ASSUME (\A u_42 \in BOOLEAN : (P5(InP_12, Ev_12, "open", u_42) = TRUE))
-ASSUME (\E u_42 \in BOOLEAN : (P5(InP_13, Ev_13, "shut", u_42) = TRUE))
-ASSUME (\A u_42 \in BOOLEAN : (P5(InP_14, Ev_14, "shut", u_42) = FALSE))
-ASSUME (\A u_42 \in BOOLEAN : (P5(InP_15, Ev_15, "shut", u_42) = TRUE))
-ASSUME (\A u_42 \in BOOLEAN : (P5(InP_16, Ev_16, "shut", u_42) = TRUE))
-ASSUME (\A u_42 \in BOOLEAN : (P5(InP_17, Ev_17, "open", u_42) = FALSE))
-ASSUME (\E u_42 \in BOOLEAN : (P5(InP_18, Ev_18, "open", u_42) = FALSE))
-ASSUME (\E u_42 \in BOOLEAN : (P5(InP_19, Ev_19, "open", u_42) = FALSE))
-ASSUME (\E u_42 \in BOOLEAN : (P5(InP_20, Ev_20, "shut", u_42) = FALSE))
-ASSUME (\A u_42 \in BOOLEAN : (P5(InP_21, Ev_21, "open", u_42) = FALSE))
-ASSUME (\A u_42 \in BOOLEAN : (P5(InP_22, Ev_22, "open", u_42) = TRUE))
-ASSUME (\E u_42 \in BOOLEAN : (P5(InP_23, Ev_23, "shut", u_42) = FALSE))
-ASSUME (\E u_42 \in BOOLEAN : (P5(InP_24, Ev_24, "open", u_42) = TRUE))
-ASSUME (\E u_42 \in BOOLEAN : (P5(InP_25, Ev_25, "shut", u_42) = FALSE))
-ASSUME (\A u_42 \in BOOLEAN : (P5(InP_26, Ev_26, "shut", u_42) = TRUE))
-ASSUME (\E u_42 \in BOOLEAN : (P5(InP_27, Ev_27, "open", u_42) = FALSE))
-ASSUME (\A u_42 \in BOOLEAN : (P5(InP_28, Ev_28, "shut", u_42) = TRUE))
-ASSUME (\E u_42 \in BOOLEAN : (P5(InP_29, Ev_29, "shut", u_42) = TRUE))
-ASSUME (\E u_42 \in BOOLEAN : (P5(InP_30, Ev_30, "open", u_42) = FALSE))
-ASSUME (\E u_42 \in BOOLEAN : (P5(InP_31, Ev_31, "open", u_42) = FALSE))
-ASSUME (\E u_42 \in BOOLEAN : (P5(InP_32, Ev_32, "open", u_42) = TRUE))
-ASSUME (\E u_42 \in BOOLEAN : (P5(InP_33, Ev_33, "shut", u_42) = FALSE))
-ASSUME (\A u_42 \in BOOLEAN : (P5(InP_34, Ev_34, "open", u_42) = FALSE))
-ASSUME (\E u_42 \in BOOLEAN : (P5(InP_35, Ev_35, "shut", u_42) = FALSE))
-ASSUME (\A u_42 \in BOOLEAN : (P5(InP_36, Ev_36, "shut", u_42) = TRUE))
-ASSUME (\A u_42 \in BOOLEAN : (P5(InP_37, Ev_37, "shut", u_42) = TRUE))
-ASSUME (\A u_42 \in BOOLEAN : (P5(InP_38, Ev_38, "open", u_42) = FALSE))
-ASSUME (\E u_42 \in BOOLEAN : (P5(InP_39, Ev_39, "open", u_42) = TRUE))
-ASSUME (\A u_42 \in BOOLEAN : (P5(InP_40, Ev_40, "shut", u_42) = TRUE))
-ASSUME (\E u_42 \in BOOLEAN : (P5(InP_41, Ev_41, "shut", u_42) = TRUE))
-ASSUME (\E u_42 \in BOOLEAN : (P5(InP_42, Ev_42, "shut", u_42) = TRUE))
-ASSUME (\A u_42 \in BOOLEAN : (P5(InP_43, Ev_43, "open", u_42) = TRUE))
-ASSUME (\A u_42 \in BOOLEAN : (P5(InP_44, Ev_44, "shut", u_42) = TRUE))
-ASSUME (\A u_42 \in BOOLEAN : (P5(InP_45, Ev_45, "shut", u_42) = TRUE))
-ASSUME (\A u_42 \in BOOLEAN : (P5(InP_46, Ev_46, "open", u_42) = TRUE))
-ASSUME (\A u_42 \in BOOLEAN : (P5(InP_47, Ev_47, "shut", u_42) = FALSE))
-ASSUME (\A u_42 \in BOOLEAN : (P5(InP_48, Ev_48, "open", u_42) = FALSE))
+P5(o, ev, st, u_50) == ((~((IF o.has_opt THEN (o.opt > 0) ELSE u_50))) \/ o.b)
+ASSUME (\E u_50 \in BOOLEAN : (P5(InP_1, Ev_1, "shut", u_50) = FALSE))
+ASSUME (\A u_50 \in BOOLEAN : (P5(InP_2, Ev_2, "open", u_50) = FALSE))
+ASSUME (\E u_50 \in BOOLEAN : (P5(InP_3, Ev_3, "shut", u_50) = FALSE))
+ASSUME (\A u_50 \in BOOLEAN : (P5(InP_4, Ev_4, "shut", u_50) = FALSE))
+ASSUME (\E u_50 \in BOOLEAN : (P5(InP_5, Ev_5, "shut", u_50) = FALSE))
+ASSUME (\A u_50 \in BOOLEAN : (P5(InP_6, Ev_6, "shut", u_50) = FALSE))
+ASSUME (\A u_50 \in BOOLEAN : (P5(InP_7, Ev_7, "shut", u_50) = TRUE))
+ASSUME (\A u_50 \in BOOLEAN : (P5(InP_8, Ev_8, "open", u_50) = FALSE))
+ASSUME (\A u_50 \in BOOLEAN : (P5(InP_9, Ev_9, "shut", u_50) = TRUE))
+ASSUME (\A u_50 \in BOOLEAN : (P5(InP_10, Ev_10, "open", u_50) = TRUE))
+ASSUME (\E u_50 \in BOOLEAN : (P5(InP_11, Ev_11, "shut", u_50) = FALSE))
+ASSUME (\A u_50 \in BOOLEAN : (P5(InP_12, Ev_12, "open", u_50) = TRUE))
+ASSUME (\E u_50 \in BOOLEAN : (P5(InP_13, Ev_13, "shut", u_50) = TRUE))
+ASSUME (\A u_50 \in BOOLEAN : (P5(InP_14, Ev_14, "shut", u_50) = FALSE))
+ASSUME (\A u_50 \in BOOLEAN : (P5(InP_15, Ev_15, "shut", u_50) = TRUE))
+ASSUME (\A u_50 \in BOOLEAN : (P5(InP_16, Ev_16, "shut", u_50) = TRUE))
+ASSUME (\A u_50 \in BOOLEAN : (P5(InP_17, Ev_17, "open", u_50) = FALSE))
+ASSUME (\E u_50 \in BOOLEAN : (P5(InP_18, Ev_18, "open", u_50) = FALSE))
+ASSUME (\E u_50 \in BOOLEAN : (P5(InP_19, Ev_19, "open", u_50) = FALSE))
+ASSUME (\E u_50 \in BOOLEAN : (P5(InP_20, Ev_20, "shut", u_50) = FALSE))
+ASSUME (\A u_50 \in BOOLEAN : (P5(InP_21, Ev_21, "open", u_50) = FALSE))
+ASSUME (\A u_50 \in BOOLEAN : (P5(InP_22, Ev_22, "open", u_50) = TRUE))
+ASSUME (\E u_50 \in BOOLEAN : (P5(InP_23, Ev_23, "shut", u_50) = FALSE))
+ASSUME (\E u_50 \in BOOLEAN : (P5(InP_24, Ev_24, "open", u_50) = TRUE))
+ASSUME (\E u_50 \in BOOLEAN : (P5(InP_25, Ev_25, "shut", u_50) = FALSE))
+ASSUME (\A u_50 \in BOOLEAN : (P5(InP_26, Ev_26, "shut", u_50) = TRUE))
+ASSUME (\E u_50 \in BOOLEAN : (P5(InP_27, Ev_27, "open", u_50) = FALSE))
+ASSUME (\A u_50 \in BOOLEAN : (P5(InP_28, Ev_28, "shut", u_50) = TRUE))
+ASSUME (\E u_50 \in BOOLEAN : (P5(InP_29, Ev_29, "shut", u_50) = TRUE))
+ASSUME (\E u_50 \in BOOLEAN : (P5(InP_30, Ev_30, "open", u_50) = FALSE))
+ASSUME (\E u_50 \in BOOLEAN : (P5(InP_31, Ev_31, "open", u_50) = FALSE))
+ASSUME (\E u_50 \in BOOLEAN : (P5(InP_32, Ev_32, "open", u_50) = TRUE))
+ASSUME (\E u_50 \in BOOLEAN : (P5(InP_33, Ev_33, "shut", u_50) = FALSE))
+ASSUME (\A u_50 \in BOOLEAN : (P5(InP_34, Ev_34, "open", u_50) = FALSE))
+ASSUME (\E u_50 \in BOOLEAN : (P5(InP_35, Ev_35, "shut", u_50) = FALSE))
+ASSUME (\A u_50 \in BOOLEAN : (P5(InP_36, Ev_36, "shut", u_50) = TRUE))
+ASSUME (\A u_50 \in BOOLEAN : (P5(InP_37, Ev_37, "shut", u_50) = TRUE))
+ASSUME (\A u_50 \in BOOLEAN : (P5(InP_38, Ev_38, "open", u_50) = FALSE))
+ASSUME (\E u_50 \in BOOLEAN : (P5(InP_39, Ev_39, "open", u_50) = TRUE))
+ASSUME (\A u_50 \in BOOLEAN : (P5(InP_40, Ev_40, "shut", u_50) = TRUE))
+ASSUME (\E u_50 \in BOOLEAN : (P5(InP_41, Ev_41, "shut", u_50) = TRUE))
+ASSUME (\E u_50 \in BOOLEAN : (P5(InP_42, Ev_42, "shut", u_50) = TRUE))
+ASSUME (\A u_50 \in BOOLEAN : (P5(InP_43, Ev_43, "open", u_50) = TRUE))
+ASSUME (\A u_50 \in BOOLEAN : (P5(InP_44, Ev_44, "shut", u_50) = TRUE))
+ASSUME (\A u_50 \in BOOLEAN : (P5(InP_45, Ev_45, "shut", u_50) = TRUE))
+ASSUME (\A u_50 \in BOOLEAN : (P5(InP_46, Ev_46, "open", u_50) = TRUE))
+ASSUME (\A u_50 \in BOOLEAN : (P5(InP_47, Ev_47, "shut", u_50) = FALSE))
+ASSUME (\A u_50 \in BOOLEAN : (P5(InP_48, Ev_48, "open", u_50) = FALSE))
 
 \* with opt's presence flag: has(self.opt) && opt == 1
-P6(o, ev, st, u_43, u_44) == ((IF o.has_opt THEN TRUE ELSE u_43) /\ (IF o.has_opt THEN (o.opt = 1) ELSE u_44))
-ASSUME (\E u_43 \in BOOLEAN, u_44 \in BOOLEAN : (P6(InP_1, Ev_1, "shut", u_43, u_44) = FALSE))
-ASSUME (\A u_43 \in BOOLEAN, u_44 \in BOOLEAN : (P6(InP_2, Ev_2, "open", u_43, u_44) = TRUE))
-ASSUME (\E u_43 \in BOOLEAN, u_44 \in BOOLEAN : (P6(InP_3, Ev_3, "shut", u_43, u_44) = FALSE))
-ASSUME (\A u_43 \in BOOLEAN, u_44 \in BOOLEAN : (P6(InP_4, Ev_4, "shut", u_43, u_44) = FALSE))
-ASSUME (\E u_43 \in BOOLEAN, u_44 \in BOOLEAN : (P6(InP_5, Ev_5, "shut", u_43, u_44) = FALSE))
-ASSUME (\A u_43 \in BOOLEAN, u_44 \in BOOLEAN : (P6(InP_6, Ev_6, "shut", u_43, u_44) = FALSE))
-ASSUME (\A u_43 \in BOOLEAN, u_44 \in BOOLEAN : (P6(InP_7, Ev_7, "shut", u_43, u_44) = TRUE))
-ASSUME (\A u_43 \in BOOLEAN, u_44 \in BOOLEAN : (P6(InP_8, Ev_8, "open", u_43, u_44) = FALSE))
-ASSUME (\A u_43 \in BOOLEAN, u_44 \in BOOLEAN : (P6(InP_9, Ev_9, "shut", u_43, u_44) = FALSE))
-ASSUME (\A u_43 \in BOOLEAN, u_44 \in BOOLEAN : (P6(InP_10, Ev_10, "open", u_43, u_44) = FALSE))
-ASSUME (\E u_43 \in BOOLEAN, u_44 \in BOOLEAN : (P6(InP_11, Ev_11, "shut", u_43, u_44) = FALSE))
-ASSUME (\A u_43 \in BOOLEAN, u_44 \in BOOLEAN : (P6(InP_12, Ev_12, "open", u_43, u_44) = FALSE))
-ASSUME (\E u_43 \in BOOLEAN, u_44 \in BOOLEAN : (P6(InP_13, Ev_13, "shut", u_43, u_44) = FALSE))
-ASSUME (\A u_43 \in BOOLEAN, u_44 \in BOOLEAN : (P6(InP_14, Ev_14, "shut", u_43, u_44) = TRUE))
-ASSUME (\A u_43 \in BOOLEAN, u_44 \in BOOLEAN : (P6(InP_15, Ev_15, "shut", u_43, u_44) = FALSE))
-ASSUME (\A u_43 \in BOOLEAN, u_44 \in BOOLEAN : (P6(InP_16, Ev_16, "shut", u_43, u_44) = FALSE))
-ASSUME (\A u_43 \in BOOLEAN, u_44 \in BOOLEAN : (P6(InP_17, Ev_17, "open", u_43, u_44) = FALSE))
-ASSUME (\E u_43 \in BOOLEAN, u_44 \in BOOLEAN : (P6(InP_18, Ev_18, "open", u_43, u_44) = FALSE))
-ASSUME (\E u_43 \in BOOLEAN, u_44 \in BOOLEAN : (P6(InP_19, Ev_19, "open", u_43, u_44) = FALSE))
-ASSUME (\E u_43 \in BOOLEAN, u_44 \in BOOLEAN : (P6(InP_20, Ev_20, "shut", u_43, u_44) = FALSE))
-ASSUME (\A u_43 \in BOOLEAN, u_44 \in BOOLEAN : (P6(InP_21, Ev_21, "open", u_43, u_44) = FALSE))
-ASSUME (\A u_43 \in BOOLEAN, u_44 \in BOOLEAN : (P6(InP_22, Ev_22, "open", u_43, u_44) = FALSE))
-ASSUME (\E u_43 \in BOOLEAN, u_44 \in BOOLEAN : (P6(InP_23, Ev_23, "shut", u_43, u_44) = FALSE))
-ASSUME (\E u_43 \in BOOLEAN, u_44 \in BOOLEAN : (P6(InP_24, Ev_24, "open", u_43, u_44) = FALSE))
-ASSUME (\E u_43 \in BOOLEAN, u_44 \in BOOLEAN : (P6(InP_25, Ev_25, "shut", u_43, u_44) = FALSE))
-ASSUME (\A u_43 \in BOOLEAN, u_44 \in BOOLEAN : (P6(InP_26, Ev_26, "shut", u_43, u_44) = FALSE))
-ASSUME (\E u_43 \in BOOLEAN, u_44 \in BOOLEAN : (P6(InP_27, Ev_27, "open", u_43, u_44) = FALSE))
-ASSUME (\A u_43 \in BOOLEAN, u_44 \in BOOLEAN : (P6(InP_28, Ev_28, "shut", u_43, u_44) = FALSE))
-ASSUME (\E u_43 \in BOOLEAN, u_44 \in BOOLEAN : (P6(InP_29, Ev_29, "shut", u_43, u_44) = FALSE))
-ASSUME (\E u_43 \in BOOLEAN, u_44 \in BOOLEAN : (P6(InP_30, Ev_30, "open", u_43, u_44) = FALSE))
-ASSUME (\E u_43 \in BOOLEAN, u_44 \in BOOLEAN : (P6(InP_31, Ev_31, "open", u_43, u_44) = FALSE))
-ASSUME (\E u_43 \in BOOLEAN, u_44 \in BOOLEAN : (P6(InP_32, Ev_32, "open", u_43, u_44) = FALSE))
-ASSUME (\E u_43 \in BOOLEAN, u_44 \in BOOLEAN : (P6(InP_33, Ev_33, "shut", u_43, u_44) = FALSE))
-ASSUME (\A u_43 \in BOOLEAN, u_44 \in BOOLEAN : (P6(InP_34, Ev_34, "open", u_43, u_44) = FALSE))
-ASSUME (\E u_43 \in BOOLEAN, u_44 \in BOOLEAN : (P6(InP_35, Ev_35, "shut", u_43, u_44) = FALSE))
-ASSUME (\A u_43 \in BOOLEAN, u_44 \in BOOLEAN : (P6(InP_36, Ev_36, "shut", u_43, u_44) = FALSE))
-ASSUME (\A u_43 \in BOOLEAN, u_44 \in BOOLEAN : (P6(InP_37, Ev_37, "shut", u_43, u_44) = TRUE))
-ASSUME (\A u_43 \in BOOLEAN, u_44 \in BOOLEAN : (P6(InP_38, Ev_38, "open", u_43, u_44) = TRUE))
-ASSUME (\E u_43 \in BOOLEAN, u_44 \in BOOLEAN : (P6(InP_39, Ev_39, "open", u_43, u_44) = FALSE))
-ASSUME (\A u_43 \in BOOLEAN, u_44 \in BOOLEAN : (P6(InP_40, Ev_40, "shut", u_43, u_44) = FALSE))
-ASSUME (\E u_43 \in BOOLEAN, u_44 \in BOOLEAN : (P6(InP_41, Ev_41, "shut", u_43, u_44) = FALSE))
-ASSUME (\E u_43 \in BOOLEAN, u_44 \in BOOLEAN : (P6(InP_42, Ev_42, "shut", u_43, u_44) = FALSE))
-ASSUME (\A u_43 \in BOOLEAN, u_44 \in BOOLEAN : (P6(InP_43, Ev_43, "open", u_43, u_44) = FALSE))
-ASSUME (\A u_43 \in BOOLEAN, u_44 \in BOOLEAN : (P6(InP_44, Ev_44, "shut", u_43, u_44) = FALSE))
-ASSUME (\A u_43 \in BOOLEAN, u_44 \in BOOLEAN : (P6(InP_45, Ev_45, "shut", u_43, u_44) = FALSE))
-ASSUME (\A u_43 \in BOOLEAN, u_44 \in BOOLEAN : (P6(InP_46, Ev_46, "open", u_43, u_44) = TRUE))
-ASSUME (\A u_43 \in BOOLEAN, u_44 \in BOOLEAN : (P6(InP_47, Ev_47, "shut", u_43, u_44) = FALSE))
-ASSUME (\A u_43 \in BOOLEAN, u_44 \in BOOLEAN : (P6(InP_48, Ev_48, "open", u_43, u_44) = TRUE))
+P6(o, ev, st, u_51, u_52) == ((IF o.has_opt THEN TRUE ELSE u_51) /\ (IF o.has_opt THEN (o.opt = 1) ELSE u_52))
+ASSUME (\E u_51 \in BOOLEAN, u_52 \in BOOLEAN : (P6(InP_1, Ev_1, "shut", u_51, u_52) = FALSE))
+ASSUME (\A u_51 \in BOOLEAN, u_52 \in BOOLEAN : (P6(InP_2, Ev_2, "open", u_51, u_52) = TRUE))
+ASSUME (\E u_51 \in BOOLEAN, u_52 \in BOOLEAN : (P6(InP_3, Ev_3, "shut", u_51, u_52) = FALSE))
+ASSUME (\A u_51 \in BOOLEAN, u_52 \in BOOLEAN : (P6(InP_4, Ev_4, "shut", u_51, u_52) = FALSE))
+ASSUME (\E u_51 \in BOOLEAN, u_52 \in BOOLEAN : (P6(InP_5, Ev_5, "shut", u_51, u_52) = FALSE))
+ASSUME (\A u_51 \in BOOLEAN, u_52 \in BOOLEAN : (P6(InP_6, Ev_6, "shut", u_51, u_52) = FALSE))
+ASSUME (\A u_51 \in BOOLEAN, u_52 \in BOOLEAN : (P6(InP_7, Ev_7, "shut", u_51, u_52) = TRUE))
+ASSUME (\A u_51 \in BOOLEAN, u_52 \in BOOLEAN : (P6(InP_8, Ev_8, "open", u_51, u_52) = FALSE))
+ASSUME (\A u_51 \in BOOLEAN, u_52 \in BOOLEAN : (P6(InP_9, Ev_9, "shut", u_51, u_52) = FALSE))
+ASSUME (\A u_51 \in BOOLEAN, u_52 \in BOOLEAN : (P6(InP_10, Ev_10, "open", u_51, u_52) = FALSE))
+ASSUME (\E u_51 \in BOOLEAN, u_52 \in BOOLEAN : (P6(InP_11, Ev_11, "shut", u_51, u_52) = FALSE))
+ASSUME (\A u_51 \in BOOLEAN, u_52 \in BOOLEAN : (P6(InP_12, Ev_12, "open", u_51, u_52) = FALSE))
+ASSUME (\E u_51 \in BOOLEAN, u_52 \in BOOLEAN : (P6(InP_13, Ev_13, "shut", u_51, u_52) = FALSE))
+ASSUME (\A u_51 \in BOOLEAN, u_52 \in BOOLEAN : (P6(InP_14, Ev_14, "shut", u_51, u_52) = TRUE))
+ASSUME (\A u_51 \in BOOLEAN, u_52 \in BOOLEAN : (P6(InP_15, Ev_15, "shut", u_51, u_52) = FALSE))
+ASSUME (\A u_51 \in BOOLEAN, u_52 \in BOOLEAN : (P6(InP_16, Ev_16, "shut", u_51, u_52) = FALSE))
+ASSUME (\A u_51 \in BOOLEAN, u_52 \in BOOLEAN : (P6(InP_17, Ev_17, "open", u_51, u_52) = FALSE))
+ASSUME (\E u_51 \in BOOLEAN, u_52 \in BOOLEAN : (P6(InP_18, Ev_18, "open", u_51, u_52) = FALSE))
+ASSUME (\E u_51 \in BOOLEAN, u_52 \in BOOLEAN : (P6(InP_19, Ev_19, "open", u_51, u_52) = FALSE))
+ASSUME (\E u_51 \in BOOLEAN, u_52 \in BOOLEAN : (P6(InP_20, Ev_20, "shut", u_51, u_52) = FALSE))
+ASSUME (\A u_51 \in BOOLEAN, u_52 \in BOOLEAN : (P6(InP_21, Ev_21, "open", u_51, u_52) = FALSE))
+ASSUME (\A u_51 \in BOOLEAN, u_52 \in BOOLEAN : (P6(InP_22, Ev_22, "open", u_51, u_52) = FALSE))
+ASSUME (\E u_51 \in BOOLEAN, u_52 \in BOOLEAN : (P6(InP_23, Ev_23, "shut", u_51, u_52) = FALSE))
+ASSUME (\E u_51 \in BOOLEAN, u_52 \in BOOLEAN : (P6(InP_24, Ev_24, "open", u_51, u_52) = FALSE))
+ASSUME (\E u_51 \in BOOLEAN, u_52 \in BOOLEAN : (P6(InP_25, Ev_25, "shut", u_51, u_52) = FALSE))
+ASSUME (\A u_51 \in BOOLEAN, u_52 \in BOOLEAN : (P6(InP_26, Ev_26, "shut", u_51, u_52) = FALSE))
+ASSUME (\E u_51 \in BOOLEAN, u_52 \in BOOLEAN : (P6(InP_27, Ev_27, "open", u_51, u_52) = FALSE))
+ASSUME (\A u_51 \in BOOLEAN, u_52 \in BOOLEAN : (P6(InP_28, Ev_28, "shut", u_51, u_52) = FALSE))
+ASSUME (\E u_51 \in BOOLEAN, u_52 \in BOOLEAN : (P6(InP_29, Ev_29, "shut", u_51, u_52) = FALSE))
+ASSUME (\E u_51 \in BOOLEAN, u_52 \in BOOLEAN : (P6(InP_30, Ev_30, "open", u_51, u_52) = FALSE))
+ASSUME (\E u_51 \in BOOLEAN, u_52 \in BOOLEAN : (P6(InP_31, Ev_31, "open", u_51, u_52) = FALSE))
+ASSUME (\E u_51 \in BOOLEAN, u_52 \in BOOLEAN : (P6(InP_32, Ev_32, "open", u_51, u_52) = FALSE))
+ASSUME (\E u_51 \in BOOLEAN, u_52 \in BOOLEAN : (P6(InP_33, Ev_33, "shut", u_51, u_52) = FALSE))
+ASSUME (\A u_51 \in BOOLEAN, u_52 \in BOOLEAN : (P6(InP_34, Ev_34, "open", u_51, u_52) = FALSE))
+ASSUME (\E u_51 \in BOOLEAN, u_52 \in BOOLEAN : (P6(InP_35, Ev_35, "shut", u_51, u_52) = FALSE))
+ASSUME (\A u_51 \in BOOLEAN, u_52 \in BOOLEAN : (P6(InP_36, Ev_36, "shut", u_51, u_52) = FALSE))
+ASSUME (\A u_51 \in BOOLEAN, u_52 \in BOOLEAN : (P6(InP_37, Ev_37, "shut", u_51, u_52) = TRUE))
+ASSUME (\A u_51 \in BOOLEAN, u_52 \in BOOLEAN : (P6(InP_38, Ev_38, "open", u_51, u_52) = TRUE))
+ASSUME (\E u_51 \in BOOLEAN, u_52 \in BOOLEAN : (P6(InP_39, Ev_39, "open", u_51, u_52) = FALSE))
+ASSUME (\A u_51 \in BOOLEAN, u_52 \in BOOLEAN : (P6(InP_40, Ev_40, "shut", u_51, u_52) = FALSE))
+ASSUME (\E u_51 \in BOOLEAN, u_52 \in BOOLEAN : (P6(InP_41, Ev_41, "shut", u_51, u_52) = FALSE))
+ASSUME (\E u_51 \in BOOLEAN, u_52 \in BOOLEAN : (P6(InP_42, Ev_42, "shut", u_51, u_52) = FALSE))
+ASSUME (\A u_51 \in BOOLEAN, u_52 \in BOOLEAN : (P6(InP_43, Ev_43, "open", u_51, u_52) = FALSE))
+ASSUME (\A u_51 \in BOOLEAN, u_52 \in BOOLEAN : (P6(InP_44, Ev_44, "shut", u_51, u_52) = FALSE))
+ASSUME (\A u_51 \in BOOLEAN, u_52 \in BOOLEAN : (P6(InP_45, Ev_45, "shut", u_51, u_52) = FALSE))
+ASSUME (\A u_51 \in BOOLEAN, u_52 \in BOOLEAN : (P6(InP_46, Ev_46, "open", u_51, u_52) = TRUE))
+ASSUME (\A u_51 \in BOOLEAN, u_52 \in BOOLEAN : (P6(InP_47, Ev_47, "shut", u_51, u_52) = FALSE))
+ASSUME (\A u_51 \in BOOLEAN, u_52 \in BOOLEAN : (P6(InP_48, Ev_48, "open", u_51, u_52) = TRUE))
 
 \* with opt's presence flag: xs.all(v, v > opt)
-P7(o, ev, st, u_45) == (IF o.has_opt THEN (\A v_16 \in Range(o.xs) : (v_16 > o.opt)) ELSE u_45)
-ASSUME (\E u_45 \in BOOLEAN : (P7(InP_1, Ev_1, "shut", u_45) = FALSE))
-ASSUME (\A u_45 \in BOOLEAN : (P7(InP_2, Ev_2, "open", u_45) = FALSE))
-ASSUME (\E u_45 \in BOOLEAN : (P7(InP_3, Ev_3, "shut", u_45) = FALSE))
-ASSUME (\A u_45 \in BOOLEAN : (P7(InP_4, Ev_4, "shut", u_45) = FALSE))
-ASSUME (\E u_45 \in BOOLEAN : (P7(InP_5, Ev_5, "shut", u_45) = FALSE))
-ASSUME (\A u_45 \in BOOLEAN : (P7(InP_6, Ev_6, "shut", u_45) = FALSE))
-ASSUME (\A u_45 \in BOOLEAN : (P7(InP_7, Ev_7, "shut", u_45) = FALSE))
-ASSUME (\A u_45 \in BOOLEAN : (P7(InP_8, Ev_8, "open", u_45) = FALSE))
-ASSUME (\A u_45 \in BOOLEAN : (P7(InP_9, Ev_9, "shut", u_45) = TRUE))
-ASSUME (\A u_45 \in BOOLEAN : (P7(InP_10, Ev_10, "open", u_45) = TRUE))
-ASSUME (\E u_45 \in BOOLEAN : (P7(InP_11, Ev_11, "shut", u_45) = FALSE))
-ASSUME (\A u_45 \in BOOLEAN : (P7(InP_12, Ev_12, "open", u_45) = FALSE))
-ASSUME (\E u_45 \in BOOLEAN : (P7(InP_13, Ev_13, "shut", u_45) = FALSE))
-ASSUME (\A u_45 \in BOOLEAN : (P7(InP_14, Ev_14, "shut", u_45) = FALSE))
-ASSUME (\A u_45 \in BOOLEAN : (P7(InP_15, Ev_15, "shut", u_45) = TRUE))
-ASSUME (\A u_45 \in BOOLEAN : (P7(InP_16, Ev_16, "shut", u_45) = TRUE))
-ASSUME (\A u_45 \in BOOLEAN : (P7(InP_17, Ev_17, "open", u_45) = FALSE))
-ASSUME (\E u_45 \in BOOLEAN : (P7(InP_18, Ev_18, "open", u_45) = FALSE))
-ASSUME (\E u_45 \in BOOLEAN : (P7(InP_19, Ev_19, "open", u_45) = FALSE))
-ASSUME (\E u_45 \in BOOLEAN : (P7(InP_20, Ev_20, "shut", u_45) = FALSE))
-ASSUME (\A u_45 \in BOOLEAN : (P7(InP_21, Ev_21, "open", u_45) = FALSE))
-ASSUME (\A u_45 \in BOOLEAN : (P7(InP_22, Ev_22, "open", u_45) = TRUE))
-ASSUME (\E u_45 \in BOOLEAN : (P7(InP_23, Ev_23, "shut", u_45) = FALSE))
-ASSUME (\E u_45 \in BOOLEAN : (P7(InP_24, Ev_24, "open", u_45) = TRUE))
-ASSUME (\E u_45 \in BOOLEAN : (P7(InP_25, Ev_25, "shut", u_45) = FALSE))
-ASSUME (\A u_45 \in BOOLEAN : (P7(InP_26, Ev_26, "shut", u_45) = TRUE))
-ASSUME (\E u_45 \in BOOLEAN : (P7(InP_27, Ev_27, "open", u_45) = FALSE))
-ASSUME (\A u_45 \in BOOLEAN : (P7(InP_28, Ev_28, "shut", u_45) = TRUE))
-ASSUME (\E u_45 \in BOOLEAN : (P7(InP_29, Ev_29, "shut", u_45) = FALSE))
-ASSUME (\E u_45 \in BOOLEAN : (P7(InP_30, Ev_30, "open", u_45) = FALSE))
-ASSUME (\E u_45 \in BOOLEAN : (P7(InP_31, Ev_31, "open", u_45) = FALSE))
-ASSUME (\E u_45 \in BOOLEAN : (P7(InP_32, Ev_32, "open", u_45) = TRUE))
-ASSUME (\E u_45 \in BOOLEAN : (P7(InP_33, Ev_33, "shut", u_45) = FALSE))
-ASSUME (\A u_45 \in BOOLEAN : (P7(InP_34, Ev_34, "open", u_45) = FALSE))
-ASSUME (\E u_45 \in BOOLEAN : (P7(InP_35, Ev_35, "shut", u_45) = FALSE))
-ASSUME (\A u_45 \in BOOLEAN : (P7(InP_36, Ev_36, "shut", u_45) = TRUE))
-ASSUME (\A u_45 \in BOOLEAN : (P7(InP_37, Ev_37, "shut", u_45) = FALSE))
-ASSUME (\A u_45 \in BOOLEAN : (P7(InP_38, Ev_38, "open", u_45) = FALSE))
-ASSUME (\E u_45 \in BOOLEAN : (P7(InP_39, Ev_39, "open", u_45) = FALSE))
-ASSUME (\A u_45 \in BOOLEAN : (P7(InP_40, Ev_40, "shut", u_45) = FALSE))
-ASSUME (\E u_45 \in BOOLEAN : (P7(InP_41, Ev_41, "shut", u_45) = FALSE))
-ASSUME (\E u_45 \in BOOLEAN : (P7(InP_42, Ev_42, "shut", u_45) = FALSE))
-ASSUME (\A u_45 \in BOOLEAN : (P7(InP_43, Ev_43, "open", u_45) = TRUE))
-ASSUME (\A u_45 \in BOOLEAN : (P7(InP_44, Ev_44, "shut", u_45) = TRUE))
-ASSUME (\A u_45 \in BOOLEAN : (P7(InP_45, Ev_45, "shut", u_45) = TRUE))
-ASSUME (\A u_45 \in BOOLEAN : (P7(InP_46, Ev_46, "open", u_45) = FALSE))
-ASSUME (\A u_45 \in BOOLEAN : (P7(InP_47, Ev_47, "shut", u_45) = FALSE))
-ASSUME (\A u_45 \in BOOLEAN : (P7(InP_48, Ev_48, "open", u_45) = FALSE))
+P7(o, ev, st, u_53) == (IF o.has_opt THEN (\A v_19 \in Range(o.xs) : (v_19 > o.opt)) ELSE u_53)
+ASSUME (\E u_53 \in BOOLEAN : (P7(InP_1, Ev_1, "shut", u_53) = FALSE))
+ASSUME (\A u_53 \in BOOLEAN : (P7(InP_2, Ev_2, "open", u_53) = FALSE))
+ASSUME (\E u_53 \in BOOLEAN : (P7(InP_3, Ev_3, "shut", u_53) = FALSE))
+ASSUME (\A u_53 \in BOOLEAN : (P7(InP_4, Ev_4, "shut", u_53) = FALSE))
+ASSUME (\E u_53 \in BOOLEAN : (P7(InP_5, Ev_5, "shut", u_53) = FALSE))
+ASSUME (\A u_53 \in BOOLEAN : (P7(InP_6, Ev_6, "shut", u_53) = FALSE))
+ASSUME (\A u_53 \in BOOLEAN : (P7(InP_7, Ev_7, "shut", u_53) = FALSE))
+ASSUME (\A u_53 \in BOOLEAN : (P7(InP_8, Ev_8, "open", u_53) = FALSE))
+ASSUME (\A u_53 \in BOOLEAN : (P7(InP_9, Ev_9, "shut", u_53) = TRUE))
+ASSUME (\A u_53 \in BOOLEAN : (P7(InP_10, Ev_10, "open", u_53) = TRUE))
+ASSUME (\E u_53 \in BOOLEAN : (P7(InP_11, Ev_11, "shut", u_53) = FALSE))
+ASSUME (\A u_53 \in BOOLEAN : (P7(InP_12, Ev_12, "open", u_53) = FALSE))
+ASSUME (\E u_53 \in BOOLEAN : (P7(InP_13, Ev_13, "shut", u_53) = FALSE))
+ASSUME (\A u_53 \in BOOLEAN : (P7(InP_14, Ev_14, "shut", u_53) = FALSE))
+ASSUME (\A u_53 \in BOOLEAN : (P7(InP_15, Ev_15, "shut", u_53) = TRUE))
+ASSUME (\A u_53 \in BOOLEAN : (P7(InP_16, Ev_16, "shut", u_53) = TRUE))
+ASSUME (\A u_53 \in BOOLEAN : (P7(InP_17, Ev_17, "open", u_53) = FALSE))
+ASSUME (\E u_53 \in BOOLEAN : (P7(InP_18, Ev_18, "open", u_53) = FALSE))
+ASSUME (\E u_53 \in BOOLEAN : (P7(InP_19, Ev_19, "open", u_53) = FALSE))
+ASSUME (\E u_53 \in BOOLEAN : (P7(InP_20, Ev_20, "shut", u_53) = FALSE))
+ASSUME (\A u_53 \in BOOLEAN : (P7(InP_21, Ev_21, "open", u_53) = FALSE))
+ASSUME (\A u_53 \in BOOLEAN : (P7(InP_22, Ev_22, "open", u_53) = TRUE))
+ASSUME (\E u_53 \in BOOLEAN : (P7(InP_23, Ev_23, "shut", u_53) = FALSE))
+ASSUME (\E u_53 \in BOOLEAN : (P7(InP_24, Ev_24, "open", u_53) = TRUE))
+ASSUME (\E u_53 \in BOOLEAN : (P7(InP_25, Ev_25, "shut", u_53) = FALSE))
+ASSUME (\A u_53 \in BOOLEAN : (P7(InP_26, Ev_26, "shut", u_53) = TRUE))
+ASSUME (\E u_53 \in BOOLEAN : (P7(InP_27, Ev_27, "open", u_53) = FALSE))
+ASSUME (\A u_53 \in BOOLEAN : (P7(InP_28, Ev_28, "shut", u_53) = TRUE))
+ASSUME (\E u_53 \in BOOLEAN : (P7(InP_29, Ev_29, "shut", u_53) = FALSE))
+ASSUME (\E u_53 \in BOOLEAN : (P7(InP_30, Ev_30, "open", u_53) = FALSE))
+ASSUME (\E u_53 \in BOOLEAN : (P7(InP_31, Ev_31, "open", u_53) = FALSE))
+ASSUME (\E u_53 \in BOOLEAN : (P7(InP_32, Ev_32, "open", u_53) = TRUE))
+ASSUME (\E u_53 \in BOOLEAN : (P7(InP_33, Ev_33, "shut", u_53) = FALSE))
+ASSUME (\A u_53 \in BOOLEAN : (P7(InP_34, Ev_34, "open", u_53) = FALSE))
+ASSUME (\E u_53 \in BOOLEAN : (P7(InP_35, Ev_35, "shut", u_53) = FALSE))
+ASSUME (\A u_53 \in BOOLEAN : (P7(InP_36, Ev_36, "shut", u_53) = TRUE))
+ASSUME (\A u_53 \in BOOLEAN : (P7(InP_37, Ev_37, "shut", u_53) = FALSE))
+ASSUME (\A u_53 \in BOOLEAN : (P7(InP_38, Ev_38, "open", u_53) = FALSE))
+ASSUME (\E u_53 \in BOOLEAN : (P7(InP_39, Ev_39, "open", u_53) = FALSE))
+ASSUME (\A u_53 \in BOOLEAN : (P7(InP_40, Ev_40, "shut", u_53) = FALSE))
+ASSUME (\E u_53 \in BOOLEAN : (P7(InP_41, Ev_41, "shut", u_53) = FALSE))
+ASSUME (\E u_53 \in BOOLEAN : (P7(InP_42, Ev_42, "shut", u_53) = FALSE))
+ASSUME (\A u_53 \in BOOLEAN : (P7(InP_43, Ev_43, "open", u_53) = TRUE))
+ASSUME (\A u_53 \in BOOLEAN : (P7(InP_44, Ev_44, "shut", u_53) = TRUE))
+ASSUME (\A u_53 \in BOOLEAN : (P7(InP_45, Ev_45, "shut", u_53) = TRUE))
+ASSUME (\A u_53 \in BOOLEAN : (P7(InP_46, Ev_46, "open", u_53) = FALSE))
+ASSUME (\A u_53 \in BOOLEAN : (P7(InP_47, Ev_47, "shut", u_53) = FALSE))
+ASSUME (\A u_53 \in BOOLEAN : (P7(InP_48, Ev_48, "open", u_53) = FALSE))
 
 \* with opt's presence flag: opt > 0 && xs.exists(v, v == opt)
-P8(o, ev, st, u_46, u_47) == ((IF o.has_opt THEN (o.opt > 0) ELSE u_46) /\ (IF o.has_opt THEN (\E v_17 \in Range(o.xs) : (v_17 = o.opt)) ELSE u_47))
-ASSUME (\E u_46 \in BOOLEAN, u_47 \in BOOLEAN : (P8(InP_1, Ev_1, "shut", u_46, u_47) = FALSE))
-ASSUME (\A u_46 \in BOOLEAN, u_47 \in BOOLEAN : (P8(InP_2, Ev_2, "open", u_46, u_47) = FALSE))
-ASSUME (\E u_46 \in BOOLEAN, u_47 \in BOOLEAN : (P8(InP_3, Ev_3, "shut", u_46, u_47) = FALSE))
-ASSUME (\A u_46 \in BOOLEAN, u_47 \in BOOLEAN : (P8(InP_4, Ev_4, "shut", u_46, u_47) = FALSE))
-ASSUME (\E u_46 \in BOOLEAN, u_47 \in BOOLEAN : (P8(InP_5, Ev_5, "shut", u_46, u_47) = FALSE))
-ASSUME (\A u_46 \in BOOLEAN, u_47 \in BOOLEAN : (P8(InP_6, Ev_6, "shut", u_46, u_47) = FALSE))
-ASSUME (\A u_46 \in BOOLEAN, u_47 \in BOOLEAN : (P8(InP_7, Ev_7, "shut", u_46, u_47) = FALSE))
-ASSUME (\A u_46 \in BOOLEAN, u_47 \in BOOLEAN : (P8(InP_8, Ev_8, "open", u_46, u_47) = TRUE))
-ASSUME (\A u_46 \in BOOLEAN, u_47 \in BOOLEAN : (P8(InP_9, Ev_9, "shut", u_46, u_47) = FALSE))
-ASSUME (\A u_46 \in BOOLEAN, u_47 \in BOOLEAN : (P8(InP_10, Ev_10, "open", u_46, u_47) = FALSE))
-ASSUME (\E u_46 \in BOOLEAN, u_47 \in BOOLEAN : (P8(InP_11, Ev_11, "shut", u_46, u_47) = FALSE))
-ASSUME (\A u_46 \in BOOLEAN, u_47 \in BOOLEAN : (P8(InP_12, Ev_12, "open", u_46, u_47) = FALSE))
-ASSUME (\E u_46 \in BOOLEAN, u_47 \in BOOLEAN : (P8(InP_13, Ev_13, "shut", u_46, u_47) = FALSE))
-ASSUME (\A u_46 \in BOOLEAN, u_47 \in BOOLEAN : (P8(InP_14, Ev_14, "shut", u_46, u_47) = FALSE))
-ASSUME (\A u_46 \in BOOLEAN, u_47 \in BOOLEAN : (P8(InP_15, Ev_15, "shut", u_46, u_47) = FALSE))
-ASSUME (\A u_46 \in BOOLEAN, u_47 \in BOOLEAN : (P8(InP_16, Ev_16, "shut", u_46, u_47) = FALSE))
-ASSUME (\A u_46 \in BOOLEAN, u_47 \in BOOLEAN : (P8(InP_17, Ev_17, "open", u_46, u_47) = FALSE))
-ASSUME (\E u_46 \in BOOLEAN, u_47 \in BOOLEAN : (P8(InP_18, Ev_18, "open", u_46, u_47) = FALSE))
-ASSUME (\E u_46 \in BOOLEAN, u_47 \in BOOLEAN : (P8(InP_19, Ev_19, "open", u_46, u_47) = FALSE))
-ASSUME (\E u_46 \in BOOLEAN, u_47 \in BOOLEAN : (P8(InP_20, Ev_20, "shut", u_46, u_47) = FALSE))
-ASSUME (\A u_46 \in BOOLEAN, u_47 \in BOOLEAN : (P8(InP_21, Ev_21, "open", u_46, u_47) = FALSE))
-ASSUME (\A u_46 \in BOOLEAN, u_47 \in BOOLEAN : (P8(InP_22, Ev_22, "open", u_46, u_47) = FALSE))
-ASSUME (\E u_46 \in BOOLEAN, u_47 \in BOOLEAN : (P8(InP_23, Ev_23, "shut", u_46, u_47) = FALSE))
-ASSUME (\E u_46 \in BOOLEAN, u_47 \in BOOLEAN : (P8(InP_24, Ev_24, "open", u_46, u_47) = FALSE))
-ASSUME (\E u_46 \in BOOLEAN, u_47 \in BOOLEAN : (P8(InP_25, Ev_25, "shut", u_46, u_47) = FALSE))
-ASSUME (\A u_46 \in BOOLEAN, u_47 \in BOOLEAN : (P8(InP_26, Ev_26, "shut", u_46, u_47) = FALSE))
-ASSUME (\E u_46 \in BOOLEAN, u_47 \in BOOLEAN : (P8(InP_27, Ev_27, "open", u_46, u_47) = FALSE))
-ASSUME (\A u_46 \in BOOLEAN, u_47 \in BOOLEAN : (P8(InP_28, Ev_28, "shut", u_46, u_47) = FALSE))
-ASSUME (\E u_46 \in BOOLEAN, u_47 \in BOOLEAN : (P8(InP_29, Ev_29, "shut", u_46, u_47) = FALSE))
-ASSUME (\E u_46 \in BOOLEAN, u_47 \in BOOLEAN : (P8(InP_30, Ev_30, "open", u_46, u_47) = FALSE))
-ASSUME (\E u_46 \in BOOLEAN, u_47 \in BOOLEAN : (P8(InP_31, Ev_31, "open", u_46, u_47) = FALSE))
-ASSUME (\E u_46 \in BOOLEAN, u_47 \in BOOLEAN : (P8(InP_32, Ev_32, "open", u_46, u_47) = FALSE))
-ASSUME (\E u_46 \in BOOLEAN, u_47 \in BOOLEAN : (P8(InP_33, Ev_33, "shut", u_46, u_47) = FALSE))
-ASSUME (\A u_46 \in BOOLEAN, u_47 \in BOOLEAN : (P8(InP_34, Ev_34, "open", u_46, u_47) = FALSE))
-ASSUME (\E u_46 \in BOOLEAN, u_47 \in BOOLEAN : (P8(InP_35, Ev_35, "shut", u_46, u_47) = FALSE))
-ASSUME (\A u_46 \in BOOLEAN, u_47 \in BOOLEAN : (P8(InP_36, Ev_36, "shut", u_46, u_47) = FALSE))
-ASSUME (\A u_46 \in BOOLEAN, u_47 \in BOOLEAN : (P8(InP_37, Ev_37, "shut", u_46, u_47) = TRUE))
-ASSUME (\A u_46 \in BOOLEAN, u_47 \in BOOLEAN : (P8(InP_38, Ev_38, "open", u_46, u_47) = TRUE))
-ASSUME (\E u_46 \in BOOLEAN, u_47 \in BOOLEAN : (P8(InP_39, Ev_39, "open", u_46, u_47) = FALSE))
-ASSUME (\A u_46 \in BOOLEAN, u_47 \in BOOLEAN : (P8(InP_40, Ev_40, "shut", u_46, u_47) = FALSE))
-ASSUME (\E u_46 \in BOOLEAN, u_47 \in BOOLEAN : (P8(InP_41, Ev_41, "shut", u_46, u_47) = FALSE))
-ASSUME (\E u_46 \in BOOLEAN, u_47 \in BOOLEAN : (P8(InP_42, Ev_42, "shut", u_46, u_47) = FALSE))
-ASSUME (\A u_46 \in BOOLEAN, u_47 \in BOOLEAN : (P8(InP_43, Ev_43, "open", u_46, u_47) = FALSE))
-ASSUME (\A u_46 \in BOOLEAN, u_47 \in BOOLEAN : (P8(InP_44, Ev_44, "shut", u_46, u_47) = FALSE))
-ASSUME (\A u_46 \in BOOLEAN, u_47 \in BOOLEAN : (P8(InP_45, Ev_45, "shut", u_46, u_47) = FALSE))
-ASSUME (\A u_46 \in BOOLEAN, u_47 \in BOOLEAN : (P8(InP_46, Ev_46, "open", u_46, u_47) = FALSE))
-ASSUME (\A u_46 \in BOOLEAN, u_47 \in BOOLEAN : (P8(InP_47, Ev_47, "shut", u_46, u_47) = FALSE))
-ASSUME (\A u_46 \in BOOLEAN, u_47 \in BOOLEAN : (P8(InP_48, Ev_48, "open", u_46, u_47) = TRUE))
+P8(o, ev, st, u_54, u_55) == ((IF o.has_opt THEN (o.opt > 0) ELSE u_54) /\ (IF o.has_opt THEN (\E v_20 \in Range(o.xs) : (v_20 = o.opt)) ELSE u_55))
+ASSUME (\E u_54 \in BOOLEAN, u_55 \in BOOLEAN : (P8(InP_1, Ev_1, "shut", u_54, u_55) = FALSE))
+ASSUME (\A u_54 \in BOOLEAN, u_55 \in BOOLEAN : (P8(InP_2, Ev_2, "open", u_54, u_55) = FALSE))
+ASSUME (\E u_54 \in BOOLEAN, u_55 \in BOOLEAN : (P8(InP_3, Ev_3, "shut", u_54, u_55) = FALSE))
+ASSUME (\A u_54 \in BOOLEAN, u_55 \in BOOLEAN : (P8(InP_4, Ev_4, "shut", u_54, u_55) = FALSE))
+ASSUME (\E u_54 \in BOOLEAN, u_55 \in BOOLEAN : (P8(InP_5, Ev_5, "shut", u_54, u_55) = FALSE))
+ASSUME (\A u_54 \in BOOLEAN, u_55 \in BOOLEAN : (P8(InP_6, Ev_6, "shut", u_54, u_55) = FALSE))
+ASSUME (\A u_54 \in BOOLEAN, u_55 \in BOOLEAN : (P8(InP_7, Ev_7, "shut", u_54, u_55) = FALSE))
+ASSUME (\A u_54 \in BOOLEAN, u_55 \in BOOLEAN : (P8(InP_8, Ev_8, "open", u_54, u_55) = TRUE))
+ASSUME (\A u_54 \in BOOLEAN, u_55 \in BOOLEAN : (P8(InP_9, Ev_9, "shut", u_54, u_55) = FALSE))
+ASSUME (\A u_54 \in BOOLEAN, u_55 \in BOOLEAN : (P8(InP_10, Ev_10, "open", u_54, u_55) = FALSE))
+ASSUME (\E u_54 \in BOOLEAN, u_55 \in BOOLEAN : (P8(InP_11, Ev_11, "shut", u_54, u_55) = FALSE))
+ASSUME (\A u_54 \in BOOLEAN, u_55 \in BOOLEAN : (P8(InP_12, Ev_12, "open", u_54, u_55) = FALSE))
+ASSUME (\E u_54 \in BOOLEAN, u_55 \in BOOLEAN : (P8(InP_13, Ev_13, "shut", u_54, u_55) = FALSE))
+ASSUME (\A u_54 \in BOOLEAN, u_55 \in BOOLEAN : (P8(InP_14, Ev_14, "shut", u_54, u_55) = FALSE))
+ASSUME (\A u_54 \in BOOLEAN, u_55 \in BOOLEAN : (P8(InP_15, Ev_15, "shut", u_54, u_55) = FALSE))
+ASSUME (\A u_54 \in BOOLEAN, u_55 \in BOOLEAN : (P8(InP_16, Ev_16, "shut", u_54, u_55) = FALSE))
+ASSUME (\A u_54 \in BOOLEAN, u_55 \in BOOLEAN : (P8(InP_17, Ev_17, "open", u_54, u_55) = FALSE))
+ASSUME (\E u_54 \in BOOLEAN, u_55 \in BOOLEAN : (P8(InP_18, Ev_18, "open", u_54, u_55) = FALSE))
+ASSUME (\E u_54 \in BOOLEAN, u_55 \in BOOLEAN : (P8(InP_19, Ev_19, "open", u_54, u_55) = FALSE))
+ASSUME (\E u_54 \in BOOLEAN, u_55 \in BOOLEAN : (P8(InP_20, Ev_20, "shut", u_54, u_55) = FALSE))
+ASSUME (\A u_54 \in BOOLEAN, u_55 \in BOOLEAN : (P8(InP_21, Ev_21, "open", u_54, u_55) = FALSE))
+ASSUME (\A u_54 \in BOOLEAN, u_55 \in BOOLEAN : (P8(InP_22, Ev_22, "open", u_54, u_55) = FALSE))
+ASSUME (\E u_54 \in BOOLEAN, u_55 \in BOOLEAN : (P8(InP_23, Ev_23, "shut", u_54, u_55) = FALSE))
+ASSUME (\E u_54 \in BOOLEAN, u_55 \in BOOLEAN : (P8(InP_24, Ev_24, "open", u_54, u_55) = FALSE))
+ASSUME (\E u_54 \in BOOLEAN, u_55 \in BOOLEAN : (P8(InP_25, Ev_25, "shut", u_54, u_55) = FALSE))
+ASSUME (\A u_54 \in BOOLEAN, u_55 \in BOOLEAN : (P8(InP_26, Ev_26, "shut", u_54, u_55) = FALSE))
+ASSUME (\E u_54 \in BOOLEAN, u_55 \in BOOLEAN : (P8(InP_27, Ev_27, "open", u_54, u_55) = FALSE))
+ASSUME (\A u_54 \in BOOLEAN, u_55 \in BOOLEAN : (P8(InP_28, Ev_28, "shut", u_54, u_55) = FALSE))
+ASSUME (\E u_54 \in BOOLEAN, u_55 \in BOOLEAN : (P8(InP_29, Ev_29, "shut", u_54, u_55) = FALSE))
+ASSUME (\E u_54 \in BOOLEAN, u_55 \in BOOLEAN : (P8(InP_30, Ev_30, "open", u_54, u_55) = FALSE))
+ASSUME (\E u_54 \in BOOLEAN, u_55 \in BOOLEAN : (P8(InP_31, Ev_31, "open", u_54, u_55) = FALSE))
+ASSUME (\E u_54 \in BOOLEAN, u_55 \in BOOLEAN : (P8(InP_32, Ev_32, "open", u_54, u_55) = FALSE))
+ASSUME (\E u_54 \in BOOLEAN, u_55 \in BOOLEAN : (P8(InP_33, Ev_33, "shut", u_54, u_55) = FALSE))
+ASSUME (\A u_54 \in BOOLEAN, u_55 \in BOOLEAN : (P8(InP_34, Ev_34, "open", u_54, u_55) = FALSE))
+ASSUME (\E u_54 \in BOOLEAN, u_55 \in BOOLEAN : (P8(InP_35, Ev_35, "shut", u_54, u_55) = FALSE))
+ASSUME (\A u_54 \in BOOLEAN, u_55 \in BOOLEAN : (P8(InP_36, Ev_36, "shut", u_54, u_55) = FALSE))
+ASSUME (\A u_54 \in BOOLEAN, u_55 \in BOOLEAN : (P8(InP_37, Ev_37, "shut", u_54, u_55) = TRUE))
+ASSUME (\A u_54 \in BOOLEAN, u_55 \in BOOLEAN : (P8(InP_38, Ev_38, "open", u_54, u_55) = TRUE))
+ASSUME (\E u_54 \in BOOLEAN, u_55 \in BOOLEAN : (P8(InP_39, Ev_39, "open", u_54, u_55) = FALSE))
+ASSUME (\A u_54 \in BOOLEAN, u_55 \in BOOLEAN : (P8(InP_40, Ev_40, "shut", u_54, u_55) = FALSE))
+ASSUME (\E u_54 \in BOOLEAN, u_55 \in BOOLEAN : (P8(InP_41, Ev_41, "shut", u_54, u_55) = FALSE))
+ASSUME (\E u_54 \in BOOLEAN, u_55 \in BOOLEAN : (P8(InP_42, Ev_42, "shut", u_54, u_55) = FALSE))
+ASSUME (\A u_54 \in BOOLEAN, u_55 \in BOOLEAN : (P8(InP_43, Ev_43, "open", u_54, u_55) = FALSE))
+ASSUME (\A u_54 \in BOOLEAN, u_55 \in BOOLEAN : (P8(InP_44, Ev_44, "shut", u_54, u_55) = FALSE))
+ASSUME (\A u_54 \in BOOLEAN, u_55 \in BOOLEAN : (P8(InP_45, Ev_45, "shut", u_54, u_55) = FALSE))
+ASSUME (\A u_54 \in BOOLEAN, u_55 \in BOOLEAN : (P8(InP_46, Ev_46, "open", u_54, u_55) = FALSE))
+ASSUME (\A u_54 \in BOOLEAN, u_55 \in BOOLEAN : (P8(InP_47, Ev_47, "shut", u_54, u_55) = FALSE))
+ASSUME (\A u_54 \in BOOLEAN, u_55 \in BOOLEAN : (P8(InP_48, Ev_48, "open", u_54, u_55) = TRUE))
 
 \* with opt's presence flag: self.opt + n == 1
-P9(o, ev, st, u_48) == (IF o.has_opt THEN ((o.opt + o.n) = 1) ELSE u_48)
-ASSUME (\E u_48 \in BOOLEAN : (P9(InP_1, Ev_1, "shut", u_48) = FALSE))
-ASSUME (\A u_48 \in BOOLEAN : (P9(InP_2, Ev_2, "open", u_48) = TRUE))
-ASSUME (\E u_48 \in BOOLEAN : (P9(InP_3, Ev_3, "shut", u_48) = FALSE))
-ASSUME (\A u_48 \in BOOLEAN : (P9(InP_4, Ev_4, "shut", u_48) = FALSE))
-ASSUME (\E u_48 \in BOOLEAN : (P9(InP_5, Ev_5, "shut", u_48) = FALSE))
-ASSUME (\A u_48 \in BOOLEAN : (P9(InP_6, Ev_6, "shut", u_48) = TRUE))
-ASSUME (\A u_48 \in BOOLEAN : (P9(InP_7, Ev_7, "shut", u_48) = FALSE))
-ASSUME (\A u_48 \in BOOLEAN : (P9(InP_8, Ev_8, "open", u_48) = TRUE))
-ASSUME (\A u_48 \in BOOLEAN : (P9(InP_9, Ev_9, "shut", u_48) = FALSE))
-ASSUME (\A u_48 \in BOOLEAN : (P9(InP_10, Ev_10, "open", u_48) = FALSE))
-ASSUME (\E u_48 \in BOOLEAN : (P9(InP_11, Ev_11, "shut", u_48) = FALSE))
-ASSUME (\A u_48 \in BOOLEAN : (P9(InP_12, Ev_12, "open", u_48) = TRUE))
-ASSUME (\E u_48 \in BOOLEAN : (P9(InP_13, Ev_13, "shut", u_48) = FALSE))
-ASSUME (\A u_48 \in BOOLEAN : (P9(InP_14, Ev_14, "shut", u_48) = FALSE))
-ASSUME (\A u_48 \in BOOLEAN : (P9(InP_15, Ev_15, "shut", u_48) = FALSE))
-ASSUME (\A u_48 \in BOOLEAN : (P9(InP_16, Ev_16, "shut", u_48) = FALSE))
-ASSUME (\A u_48 \in BOOLEAN : (P9(InP_17, Ev_17, "open", u_48) = FALSE))
-ASSUME (\E u_48 \in BOOLEAN : (P9(InP_18, Ev_18, "open", u_48) = FALSE))
-ASSUME (\E u_48 \in BOOLEAN : (P9(InP_19, Ev_19, "open", u_48) = FALSE))
-ASSUME (\E u_48 \in BOOLEAN : (P9(InP_20, Ev_20, "shut", u_48) = FALSE))
-ASSUME (\A u_48 \in BOOLEAN : (P9(InP_21, Ev_21, "open", u_48) = FALSE))
-ASSUME (\A u_48 \in BOOLEAN : (P9(InP_22, Ev_22, "open", u_48) = FALSE))
-ASSUME (\E u_48 \in BOOLEAN : (P9(InP_23, Ev_23, "shut", u_48) = FALSE))
-ASSUME (\E u_48 \in BOOLEAN : (P9(InP_24, Ev_24, "open", u_48) = FALSE))
-ASSUME (\E u_48 \in BOOLEAN : (P9(InP_25, Ev_25, "shut", u_48) = FALSE))
-ASSUME (\A u_48 \in BOOLEAN : (P9(InP_26, Ev_26, "shut", u_48) = FALSE))
-ASSUME (\E u_48 \in BOOLEAN : (P9(InP_27, Ev_27, "open", u_48) = FALSE))
-ASSUME (\A u_48 \in BOOLEAN : (P9(InP_28, Ev_28, "shut", u_48) = FALSE))
-ASSUME (\E u_48 \in BOOLEAN : (P9(InP_29, Ev_29, "shut", u_48) = FALSE))
-ASSUME (\E u_48 \in BOOLEAN : (P9(InP_30, Ev_30, "open", u_48) = FALSE))
-ASSUME (\E u_48 \in BOOLEAN : (P9(InP_31, Ev_31, "open", u_48) = FALSE))
-ASSUME (\E u_48 \in BOOLEAN : (P9(InP_32, Ev_32, "open", u_48) = FALSE))
-ASSUME (\E u_48 \in BOOLEAN : (P9(InP_33, Ev_33, "shut", u_48) = FALSE))
-ASSUME (\A u_48 \in BOOLEAN : (P9(InP_34, Ev_34, "open", u_48) = FALSE))
-ASSUME (\E u_48 \in BOOLEAN : (P9(InP_35, Ev_35, "shut", u_48) = FALSE))
-ASSUME (\A u_48 \in BOOLEAN : (P9(InP_36, Ev_36, "shut", u_48) = TRUE))
-ASSUME (\A u_48 \in BOOLEAN : (P9(InP_37, Ev_37, "shut", u_48) = TRUE))
-ASSUME (\A u_48 \in BOOLEAN : (P9(InP_38, Ev_38, "open", u_48) = FALSE))
-ASSUME (\E u_48 \in BOOLEAN : (P9(InP_39, Ev_39, "open", u_48) = FALSE))
-ASSUME (\A u_48 \in BOOLEAN : (P9(InP_40, Ev_40, "shut", u_48) = TRUE))
-ASSUME (\E u_48 \in BOOLEAN : (P9(InP_41, Ev_41, "shut", u_48) = FALSE))
-ASSUME (\E u_48 \in BOOLEAN : (P9(InP_42, Ev_42, "shut", u_48) = FALSE))
-ASSUME (\A u_48 \in BOOLEAN : (P9(InP_43, Ev_43, "open", u_48) = TRUE))
-ASSUME (\A u_48 \in BOOLEAN : (P9(InP_44, Ev_44, "shut", u_48) = FALSE))
-ASSUME (\A u_48 \in BOOLEAN : (P9(InP_45, Ev_45, "shut", u_48) = TRUE))
-ASSUME (\A u_48 \in BOOLEAN : (P9(InP_46, Ev_46, "open", u_48) = FALSE))
-ASSUME (\A u_48 \in BOOLEAN : (P9(InP_47, Ev_47, "shut", u_48) = FALSE))
-ASSUME (\A u_48 \in BOOLEAN : (P9(InP_48, Ev_48, "open", u_48) = FALSE))
+P9(o, ev, st, u_56) == (IF o.has_opt THEN ((o.opt + o.n) = 1) ELSE u_56)
+ASSUME (\E u_56 \in BOOLEAN : (P9(InP_1, Ev_1, "shut", u_56) = FALSE))
+ASSUME (\A u_56 \in BOOLEAN : (P9(InP_2, Ev_2, "open", u_56) = TRUE))
+ASSUME (\E u_56 \in BOOLEAN : (P9(InP_3, Ev_3, "shut", u_56) = FALSE))
+ASSUME (\A u_56 \in BOOLEAN : (P9(InP_4, Ev_4, "shut", u_56) = FALSE))
+ASSUME (\E u_56 \in BOOLEAN : (P9(InP_5, Ev_5, "shut", u_56) = FALSE))
+ASSUME (\A u_56 \in BOOLEAN : (P9(InP_6, Ev_6, "shut", u_56) = TRUE))
+ASSUME (\A u_56 \in BOOLEAN : (P9(InP_7, Ev_7, "shut", u_56) = FALSE))
+ASSUME (\A u_56 \in BOOLEAN : (P9(InP_8, Ev_8, "open", u_56) = TRUE))
+ASSUME (\A u_56 \in BOOLEAN : (P9(InP_9, Ev_9, "shut", u_56) = FALSE))
+ASSUME (\A u_56 \in BOOLEAN : (P9(InP_10, Ev_10, "open", u_56) = FALSE))
+ASSUME (\E u_56 \in BOOLEAN : (P9(InP_11, Ev_11, "shut", u_56) = FALSE))
+ASSUME (\A u_56 \in BOOLEAN : (P9(InP_12, Ev_12, "open", u_56) = TRUE))
+ASSUME (\E u_56 \in BOOLEAN : (P9(InP_13, Ev_13, "shut", u_56) = FALSE))
+ASSUME (\A u_56 \in BOOLEAN : (P9(InP_14, Ev_14, "shut", u_56) = FALSE))
+ASSUME (\A u_56 \in BOOLEAN : (P9(InP_15, Ev_15, "shut", u_56) = FALSE))
+ASSUME (\A u_56 \in BOOLEAN : (P9(InP_16, Ev_16, "shut", u_56) = FALSE))
+ASSUME (\A u_56 \in BOOLEAN : (P9(InP_17, Ev_17, "open", u_56) = FALSE))
+ASSUME (\E u_56 \in BOOLEAN : (P9(InP_18, Ev_18, "open", u_56) = FALSE))
+ASSUME (\E u_56 \in BOOLEAN : (P9(InP_19, Ev_19, "open", u_56) = FALSE))
+ASSUME (\E u_56 \in BOOLEAN : (P9(InP_20, Ev_20, "shut", u_56) = FALSE))
+ASSUME (\A u_56 \in BOOLEAN : (P9(InP_21, Ev_21, "open", u_56) = FALSE))
+ASSUME (\A u_56 \in BOOLEAN : (P9(InP_22, Ev_22, "open", u_56) = FALSE))
+ASSUME (\E u_56 \in BOOLEAN : (P9(InP_23, Ev_23, "shut", u_56) = FALSE))
+ASSUME (\E u_56 \in BOOLEAN : (P9(InP_24, Ev_24, "open", u_56) = FALSE))
+ASSUME (\E u_56 \in BOOLEAN : (P9(InP_25, Ev_25, "shut", u_56) = FALSE))
+ASSUME (\A u_56 \in BOOLEAN : (P9(InP_26, Ev_26, "shut", u_56) = FALSE))
+ASSUME (\E u_56 \in BOOLEAN : (P9(InP_27, Ev_27, "open", u_56) = FALSE))
+ASSUME (\A u_56 \in BOOLEAN : (P9(InP_28, Ev_28, "shut", u_56) = FALSE))
+ASSUME (\E u_56 \in BOOLEAN : (P9(InP_29, Ev_29, "shut", u_56) = FALSE))
+ASSUME (\E u_56 \in BOOLEAN : (P9(InP_30, Ev_30, "open", u_56) = FALSE))
+ASSUME (\E u_56 \in BOOLEAN : (P9(InP_31, Ev_31, "open", u_56) = FALSE))
+ASSUME (\E u_56 \in BOOLEAN : (P9(InP_32, Ev_32, "open", u_56) = FALSE))
+ASSUME (\E u_56 \in BOOLEAN : (P9(InP_33, Ev_33, "shut", u_56) = FALSE))
+ASSUME (\A u_56 \in BOOLEAN : (P9(InP_34, Ev_34, "open", u_56) = FALSE))
+ASSUME (\E u_56 \in BOOLEAN : (P9(InP_35, Ev_35, "shut", u_56) = FALSE))
+ASSUME (\A u_56 \in BOOLEAN : (P9(InP_36, Ev_36, "shut", u_56) = TRUE))
+ASSUME (\A u_56 \in BOOLEAN : (P9(InP_37, Ev_37, "shut", u_56) = TRUE))
+ASSUME (\A u_56 \in BOOLEAN : (P9(InP_38, Ev_38, "open", u_56) = FALSE))
+ASSUME (\E u_56 \in BOOLEAN : (P9(InP_39, Ev_39, "open", u_56) = FALSE))
+ASSUME (\A u_56 \in BOOLEAN : (P9(InP_40, Ev_40, "shut", u_56) = TRUE))
+ASSUME (\E u_56 \in BOOLEAN : (P9(InP_41, Ev_41, "shut", u_56) = FALSE))
+ASSUME (\E u_56 \in BOOLEAN : (P9(InP_42, Ev_42, "shut", u_56) = FALSE))
+ASSUME (\A u_56 \in BOOLEAN : (P9(InP_43, Ev_43, "open", u_56) = TRUE))
+ASSUME (\A u_56 \in BOOLEAN : (P9(InP_44, Ev_44, "shut", u_56) = FALSE))
+ASSUME (\A u_56 \in BOOLEAN : (P9(InP_45, Ev_45, "shut", u_56) = TRUE))
+ASSUME (\A u_56 \in BOOLEAN : (P9(InP_46, Ev_46, "open", u_56) = FALSE))
+ASSUME (\A u_56 \in BOOLEAN : (P9(InP_47, Ev_47, "shut", u_56) = FALSE))
+ASSUME (\A u_56 \in BOOLEAN : (P9(InP_48, Ev_48, "open", u_56) = FALSE))
 
 \* with opt's presence flag: !has(self.opt) || opt >= 0
-P10(o, ev, st, u_49, u_50) == ((~((IF o.has_opt THEN TRUE ELSE u_49))) \/ (IF o.has_opt THEN (o.opt >= 0) ELSE u_50))
-ASSUME (\E u_49 \in BOOLEAN, u_50 \in BOOLEAN : (P10(InP_1, Ev_1, "shut", u_49, u_50) = TRUE))
-ASSUME (\A u_49 \in BOOLEAN, u_50 \in BOOLEAN : (P10(InP_2, Ev_2, "open", u_49, u_50) = TRUE))
-ASSUME (\E u_49 \in BOOLEAN, u_50 \in BOOLEAN : (P10(InP_3, Ev_3, "shut", u_49, u_50) = TRUE))
-ASSUME (\A u_49 \in BOOLEAN, u_50 \in BOOLEAN : (P10(InP_4, Ev_4, "shut", u_49, u_50) = TRUE))
-ASSUME (\E u_49 \in BOOLEAN, u_50 \in BOOLEAN : (P10(InP_5, Ev_5, "shut", u_49, u_50) = TRUE))
-ASSUME (\A u_49 \in BOOLEAN, u_50 \in BOOLEAN : (P10(InP_6, Ev_6, "shut", u_49, u_50) = TRUE))
-ASSUME (\A u_49 \in BOOLEAN, u_50 \in BOOLEAN : (P10(InP_7, Ev_7, "shut", u_49, u_50) = TRUE))
-ASSUME (\A u_49 \in BOOLEAN, u_50 \in BOOLEAN : (P10(InP_8, Ev_8, "open", u_49, u_50) = TRUE))
-ASSUME (\A u_49 \in BOOLEAN, u_50 \in BOOLEAN : (P10(InP_9, Ev_9, "shut", u_49, u_50) = TRUE))
-ASSUME (\A u_49 \in BOOLEAN, u_50 \in BOOLEAN : (P10(InP_10, Ev_10, "open", u_49, u_50) = FALSE))
-ASSUME (\E u_49 \in BOOLEAN, u_50 \in BOOLEAN : (P10(InP_11, Ev_11, "shut", u_49, u_50) = TRUE))
-ASSUME (\A u_49 \in BOOLEAN, u_50 \in BOOLEAN : (P10(InP_12, Ev_12, "open", u_49, u_50) = TRUE))
-ASSUME (\E u_49 \in BOOLEAN, u_50 \in BOOLEAN : (P10(InP_13, Ev_13, "shut", u_49, u_50) = TRUE))
-ASSUME (\A u_49 \in BOOLEAN, u_50 \in BOOLEAN : (P10(InP_14, Ev_14, "shut", u_49, u_50) = TRUE))
-ASSUME (\A u_49 \in BOOLEAN, u_50 \in BOOLEAN : (P10(InP_15, Ev_15, "shut", u_49, u_50) = FALSE))
-ASSUME (\A u_49 \in BOOLEAN, u_50 \in BOOLEAN : (P10(InP_16, Ev_16, "shut", u_49, u_50) = FALSE))
-ASSUME (\A u_49 \in BOOLEAN, u_50 \in BOOLEAN : (P10(InP_17, Ev_17, "open", u_49, u_50) = TRUE))
-ASSUME (\E u_49 \in BOOLEAN, u_50 \in BOOLEAN : (P10(InP_18, Ev_18, "open", u_49, u_50) = TRUE))
-ASSUME (\E u_49 \in BOOLEAN, u_50 \in BOOLEAN : (P10(InP_19, Ev_19, "open", u_49, u_50) = TRUE))
-ASSUME (\E u_49 \in BOOLEAN, u_50 \in BOOLEAN : (P10(InP_20, Ev_20, "shut", u_49, u_50) = TRUE))
-ASSUME (\A u_49 \in BOOLEAN, u_50 \in BOOLEAN : (P10(InP_21, Ev_21, "open", u_49, u_50) = TRUE))
-ASSUME (\A u_49 \in BOOLEAN, u_50 \in BOOLEAN : (P10(InP_22, Ev_22, "open", u_49, u_50) = FALSE))
-ASSUME (\E u_49 \in BOOLEAN, u_50 \in BOOLEAN : (P10(InP_23, Ev_23, "shut", u_49, u_50) = TRUE))
-ASSUME (\E u_49 \in BOOLEAN, u_50 \in BOOLEAN : (P10(InP_24, Ev_24, "open", u_49, u_50) = TRUE))
-ASSUME (\E u_49 \in BOOLEAN, u_50 \in BOOLEAN : (P10(InP_25, Ev_25, "shut", u_49, u_50) = TRUE))
-ASSUME (\A u_49 \in BOOLEAN, u_50 \in BOOLEAN : (P10(InP_26, Ev_26, "shut", u_49, u_50) = TRUE))
-ASSUME (\E u_49 \in BOOLEAN, u_50 \in BOOLEAN : (P10(InP_27, Ev_27, "open", u_49, u_50) = TRUE))
-ASSUME (\A u_49 \in BOOLEAN, u_50 \in BOOLEAN : (P10(InP_28, Ev_28, "shut", u_49, u_50) = FALSE))
-ASSUME (\E u_49 \in BOOLEAN, u_50 \in BOOLEAN : (P10(InP_29, Ev_29, "shut", u_49, u_50) = TRUE))
-ASSUME (\E u_49 \in BOOLEAN, u_50 \in BOOLEAN : (P10(InP_30, Ev_30, "open", u_49, u_50) = TRUE))
-ASSUME (\E u_49 \in BOOLEAN, u_50 \in BOOLEAN : (P10(InP_31, Ev_31, "open", u_49, u_50) = TRUE))
-ASSUME (\E u_49 \in BOOLEAN, u_50 \in BOOLEAN : (P10(InP_32, Ev_32, "open", u_49, u_50) = TRUE))
-ASSUME (\E u_49 \in BOOLEAN, u_50 \in BOOLEAN : (P10(InP_33, Ev_33, "shut", u_49, u_50) = TRUE))
-ASSUME (\A u_49 \in BOOLEAN, u_50 \in BOOLEAN : (P10(InP_34, Ev_34, "open", u_49, u_50) = TRUE))
-ASSUME (\E u_49 \in BOOLEAN, u_50 \in BOOLEAN : (P10(InP_35, Ev_35, "shut", u_49, u_50) = TRUE))
-ASSUME (\A u_49 \in BOOLEAN, u_50 \in BOOLEAN : (P10(InP_36, Ev_36, "shut", u_49, u_50) = TRUE))
-ASSUME (\A u_49 \in BOOLEAN, u_50 \in BOOLEAN : (P10(InP_37, Ev_37, "shut", u_49, u_50) = TRUE))
-ASSUME (\A u_49 \in BOOLEAN, u_50 \in BOOLEAN : (P10(InP_38, Ev_38, "open", u_49, u_50) = TRUE))
-ASSUME (\E u_49 \in BOOLEAN, u_50 \in BOOLEAN : (P10(InP_39, Ev_39, "open", u_49, u_50) = TRUE))
-ASSUME (\A u_49 \in BOOLEAN, u_50 \in BOOLEAN : (P10(InP_40, Ev_40, "shut", u_49, u_50) = TRUE))
-ASSUME (\E u_49 \in BOOLEAN, u_50 \in BOOLEAN : (P10(InP_41, Ev_41, "shut", u_49, u_50) = TRUE))
-ASSUME (\E u_49 \in BOOLEAN, u_50 \in BOOLEAN : (P10(InP_42, Ev_42, "shut", u_49, u_50) = TRUE))
-ASSUME (\A u_49 \in BOOLEAN, u_50 \in BOOLEAN : (P10(InP_43, Ev_43, "open", u_49, u_50) = TRUE))
-ASSUME (\A u_49 \in BOOLEAN, u_50 \in BOOLEAN : (P10(InP_44, Ev_44, "shut", u_49, u_50) = FALSE))
-ASSUME (\A u_49 \in BOOLEAN, u_50 \in BOOLEAN : (P10(InP_45, Ev_45, "shut", u_49, u_50) = TRUE))
-ASSUME (\A u_49 \in BOOLEAN, u_50 \in BOOLEAN : (P10(InP_46, Ev_46, "open", u_49, u_50) = TRUE))
-ASSUME (\A u_49 \in BOOLEAN, u_50 \in BOOLEAN : (P10(InP_47, Ev_47, "shut", u_49, u_50) = TRUE))
-ASSUME (\A u_49 \in BOOLEAN, u_50 \in BOOLEAN : (P10(InP_48, Ev_48, "open", u_49, u_50) = TRUE))
+P10(o, ev, st, u_57, u_58) == ((~((IF o.has_opt THEN TRUE ELSE u_57))) \/ (IF o.has_opt THEN (o.opt >= 0) ELSE u_58))
+ASSUME (\E u_57 \in BOOLEAN, u_58 \in BOOLEAN : (P10(InP_1, Ev_1, "shut", u_57, u_58) = TRUE))
+ASSUME (\A u_57 \in BOOLEAN, u_58 \in BOOLEAN : (P10(InP_2, Ev_2, "open", u_57, u_58) = TRUE))
+ASSUME (\E u_57 \in BOOLEAN, u_58 \in BOOLEAN : (P10(InP_3, Ev_3, "shut", u_57, u_58) = TRUE))
+ASSUME (\A u_57 \in BOOLEAN, u_58 \in BOOLEAN : (P10(InP_4, Ev_4, "shut", u_57, u_58) = TRUE))
+ASSUME (\E u_57 \in BOOLEAN, u_58 \in BOOLEAN : (P10(InP_5, Ev_5, "shut", u_57, u_58) = TRUE))
+ASSUME (\A u_57 \in BOOLEAN, u_58 \in BOOLEAN : (P10(InP_6, Ev_6, "shut", u_57, u_58) = TRUE))
+ASSUME (\A u_57 \in BOOLEAN, u_58 \in BOOLEAN : (P10(InP_7, Ev_7, "shut", u_57, u_58) = TRUE))
+ASSUME (\A u_57 \in BOOLEAN, u_58 \in BOOLEAN : (P10(InP_8, Ev_8, "open", u_57, u_58) = TRUE))
+ASSUME (\A u_57 \in BOOLEAN, u_58 \in BOOLEAN : (P10(InP_9, Ev_9, "shut", u_57, u_58) = TRUE))
+ASSUME (\A u_57 \in BOOLEAN, u_58 \in BOOLEAN : (P10(InP_10, Ev_10, "open", u_57, u_58) = FALSE))
+ASSUME (\E u_57 \in BOOLEAN, u_58 \in BOOLEAN : (P10(InP_11, Ev_11, "shut", u_57, u_58) = TRUE))
+ASSUME (\A u_57 \in BOOLEAN, u_58 \in BOOLEAN : (P10(InP_12, Ev_12, "open", u_57, u_58) = TRUE))
+ASSUME (\E u_57 \in BOOLEAN, u_58 \in BOOLEAN : (P10(InP_13, Ev_13, "shut", u_57, u_58) = TRUE))
+ASSUME (\A u_57 \in BOOLEAN, u_58 \in BOOLEAN : (P10(InP_14, Ev_14, "shut", u_57, u_58) = TRUE))
+ASSUME (\A u_57 \in BOOLEAN, u_58 \in BOOLEAN : (P10(InP_15, Ev_15, "shut", u_57, u_58) = FALSE))
+ASSUME (\A u_57 \in BOOLEAN, u_58 \in BOOLEAN : (P10(InP_16, Ev_16, "shut", u_57, u_58) = FALSE))
+ASSUME (\A u_57 \in BOOLEAN, u_58 \in BOOLEAN : (P10(InP_17, Ev_17, "open", u_57, u_58) = TRUE))
+ASSUME (\E u_57 \in BOOLEAN, u_58 \in BOOLEAN : (P10(InP_18, Ev_18, "open", u_57, u_58) = TRUE))
+ASSUME (\E u_57 \in BOOLEAN, u_58 \in BOOLEAN : (P10(InP_19, Ev_19, "open", u_57, u_58) = TRUE))
+ASSUME (\E u_57 \in BOOLEAN, u_58 \in BOOLEAN : (P10(InP_20, Ev_20, "shut", u_57, u_58) = TRUE))
+ASSUME (\A u_57 \in BOOLEAN, u_58 \in BOOLEAN : (P10(InP_21, Ev_21, "open", u_57, u_58) = TRUE))
+ASSUME (\A u_57 \in BOOLEAN, u_58 \in BOOLEAN : (P10(InP_22, Ev_22, "open", u_57, u_58) = FALSE))
+ASSUME (\E u_57 \in BOOLEAN, u_58 \in BOOLEAN : (P10(InP_23, Ev_23, "shut", u_57, u_58) = TRUE))
+ASSUME (\E u_57 \in BOOLEAN, u_58 \in BOOLEAN : (P10(InP_24, Ev_24, "open", u_57, u_58) = TRUE))
+ASSUME (\E u_57 \in BOOLEAN, u_58 \in BOOLEAN : (P10(InP_25, Ev_25, "shut", u_57, u_58) = TRUE))
+ASSUME (\A u_57 \in BOOLEAN, u_58 \in BOOLEAN : (P10(InP_26, Ev_26, "shut", u_57, u_58) = TRUE))
+ASSUME (\E u_57 \in BOOLEAN, u_58 \in BOOLEAN : (P10(InP_27, Ev_27, "open", u_57, u_58) = TRUE))
+ASSUME (\A u_57 \in BOOLEAN, u_58 \in BOOLEAN : (P10(InP_28, Ev_28, "shut", u_57, u_58) = FALSE))
+ASSUME (\E u_57 \in BOOLEAN, u_58 \in BOOLEAN : (P10(InP_29, Ev_29, "shut", u_57, u_58) = TRUE))
+ASSUME (\E u_57 \in BOOLEAN, u_58 \in BOOLEAN : (P10(InP_30, Ev_30, "open", u_57, u_58) = TRUE))
+ASSUME (\E u_57 \in BOOLEAN, u_58 \in BOOLEAN : (P10(InP_31, Ev_31, "open", u_57, u_58) = TRUE))
+ASSUME (\E u_57 \in BOOLEAN, u_58 \in BOOLEAN : (P10(InP_32, Ev_32, "open", u_57, u_58) = TRUE))
+ASSUME (\E u_57 \in BOOLEAN, u_58 \in BOOLEAN : (P10(InP_33, Ev_33, "shut", u_57, u_58) = TRUE))
+ASSUME (\A u_57 \in BOOLEAN, u_58 \in BOOLEAN : (P10(InP_34, Ev_34, "open", u_57, u_58) = TRUE))
+ASSUME (\E u_57 \in BOOLEAN, u_58 \in BOOLEAN : (P10(InP_35, Ev_35, "shut", u_57, u_58) = TRUE))
+ASSUME (\A u_57 \in BOOLEAN, u_58 \in BOOLEAN : (P10(InP_36, Ev_36, "shut", u_57, u_58) = TRUE))
+ASSUME (\A u_57 \in BOOLEAN, u_58 \in BOOLEAN : (P10(InP_37, Ev_37, "shut", u_57, u_58) = TRUE))
+ASSUME (\A u_57 \in BOOLEAN, u_58 \in BOOLEAN : (P10(InP_38, Ev_38, "open", u_57, u_58) = TRUE))
+ASSUME (\E u_57 \in BOOLEAN, u_58 \in BOOLEAN : (P10(InP_39, Ev_39, "open", u_57, u_58) = TRUE))
+ASSUME (\A u_57 \in BOOLEAN, u_58 \in BOOLEAN : (P10(InP_40, Ev_40, "shut", u_57, u_58) = TRUE))
+ASSUME (\E u_57 \in BOOLEAN, u_58 \in BOOLEAN : (P10(InP_41, Ev_41, "shut", u_57, u_58) = TRUE))
+ASSUME (\E u_57 \in BOOLEAN, u_58 \in BOOLEAN : (P10(InP_42, Ev_42, "shut", u_57, u_58) = TRUE))
+ASSUME (\A u_57 \in BOOLEAN, u_58 \in BOOLEAN : (P10(InP_43, Ev_43, "open", u_57, u_58) = TRUE))
+ASSUME (\A u_57 \in BOOLEAN, u_58 \in BOOLEAN : (P10(InP_44, Ev_44, "shut", u_57, u_58) = FALSE))
+ASSUME (\A u_57 \in BOOLEAN, u_58 \in BOOLEAN : (P10(InP_45, Ev_45, "shut", u_57, u_58) = TRUE))
+ASSUME (\A u_57 \in BOOLEAN, u_58 \in BOOLEAN : (P10(InP_46, Ev_46, "open", u_57, u_58) = TRUE))
+ASSUME (\A u_57 \in BOOLEAN, u_58 \in BOOLEAN : (P10(InP_47, Ev_47, "shut", u_57, u_58) = TRUE))
+ASSUME (\A u_57 \in BOOLEAN, u_58 \in BOOLEAN : (P10(InP_48, Ev_48, "open", u_57, u_58) = TRUE))
 
 \* effect on n: n + 1
 E1(o, ev, st) == (o.n + 1)
@@ -6675,7 +7901,7 @@ ASSUME E6(In_47, Ev_47, "shut") = 1
 ASSUME E6(In_48, Ev_48, "open") = 2
 
 \* effect on n: xs.map(v, v * 2).sum()
-E7(o, ev, st) == SumSeq((LET rs_7 == o.xs IN [i_8 \in DOMAIN rs_7 |-> LET v_18 == rs_7[i_8] IN (v_18 * 2)]))
+E7(o, ev, st) == SumSeq((LET rs_16 == o.xs IN [i_17 \in DOMAIN rs_16 |-> LET v_21 == rs_16[i_17] IN (v_21 * 2)]))
 ASSUME E7(In_1, Ev_1, "shut") = 0
 ASSUME E7(In_2, Ev_2, "open") = 2
 ASSUME E7(In_3, Ev_3, "shut") = 6
@@ -7245,7 +8471,7 @@ ASSUME E20(In_47, Ev_47, "shut") = <<0, 2>>
 ASSUME E20(In_48, Ev_48, "open") = <<12, 1, (-1)>>
 
 \* effect on xs: xs.filter(v, v > 0)
-E21(o, ev, st) == SelectSeq(o.xs, LAMBDA v_19 : (v_19 > 0))
+E21(o, ev, st) == SelectSeq(o.xs, LAMBDA v_22 : (v_22 > 0))
 ASSUME E21(In_1, Ev_1, "shut") = << >>
 ASSUME E21(In_2, Ev_2, "open") = <<2>>
 ASSUME E21(In_3, Ev_3, "shut") = <<1, 2>>
@@ -7347,7 +8573,7 @@ ASSUME E22(In_47, Ev_47, "shut") = <<1, 2>>
 ASSUME E22(In_48, Ev_48, "open") = <<1, (-1)>>
 
 \* effect on xs: xs.map(v, v + event.k)
-E23(o, ev, st) == (LET rs_8 == o.xs IN [i_9 \in DOMAIN rs_8 |-> LET v_20 == rs_8[i_9] IN (v_20 + ev.k)])
+E23(o, ev, st) == (LET rs_17 == o.xs IN [i_18 \in DOMAIN rs_17 |-> LET v_23 == rs_17[i_18] IN (v_23 + ev.k)])
 ASSUME E23(In_1, Ev_1, "shut") = <<2>>
 ASSUME E23(In_2, Ev_2, "open") = <<4, 1>>
 ASSUME E23(In_3, Ev_3, "shut") = <<1, 2>>
@@ -7653,6 +8879,273 @@ ASSUME E28(In_47, Ev_47, "shut") = [city |-> "y", geo |-> [lat |-> 0]]
 ASSUME E28(In_48, Ev_48, "open") = [geo |-> [lat |-> 2]]
 
 \* effect on a: event.at
+\* not exactly TLA+: the field takes any value of its domain
+
+\* effect on ds: [d, 0.2]
+E30(o, ev, st) == <<o.d, 2>>
+ASSUME E30(In_1, Ev_1, "shut") = <<0, 2>>
+ASSUME E30(In_2, Ev_2, "open") = <<3, 2>>
+ASSUME E30(In_3, Ev_3, "shut") = <<5, 2>>
+ASSUME E30(In_4, Ev_4, "shut") = <<3, 2>>
+ASSUME E30(In_5, Ev_5, "shut") = <<2, 2>>
+ASSUME E30(In_6, Ev_6, "shut") = <<3, 2>>
+ASSUME E30(In_7, Ev_7, "shut") = <<29, 2>>
+ASSUME E30(In_8, Ev_8, "open") = <<29, 2>>
+ASSUME E30(In_9, Ev_9, "shut") = <<29, 2>>
+ASSUME E30(In_10, Ev_10, "open") = <<29, 2>>
+ASSUME E30(In_11, Ev_11, "shut") = <<0, 2>>
+ASSUME E30(In_12, Ev_12, "open") = <<3, 2>>
+ASSUME E30(In_13, Ev_13, "shut") = <<0, 2>>
+ASSUME E30(In_14, Ev_14, "shut") = <<(-5), 2>>
+ASSUME E30(In_15, Ev_15, "shut") = <<2, 2>>
+ASSUME E30(In_16, Ev_16, "shut") = <<0, 2>>
+ASSUME E30(In_17, Ev_17, "open") = <<(-5), 2>>
+ASSUME E30(In_18, Ev_18, "open") = <<2, 2>>
+ASSUME E30(In_19, Ev_19, "open") = <<0, 2>>
+ASSUME E30(In_20, Ev_20, "shut") = <<(-5), 2>>
+ASSUME E30(In_21, Ev_21, "open") = <<29, 2>>
+ASSUME E30(In_22, Ev_22, "open") = <<(-5), 2>>
+ASSUME E30(In_23, Ev_23, "shut") = <<(-5), 2>>
+ASSUME E30(In_24, Ev_24, "open") = <<(-1), 2>>
+ASSUME E30(In_25, Ev_25, "shut") = <<5, 2>>
+ASSUME E30(In_26, Ev_26, "shut") = <<3, 2>>
+ASSUME E30(In_27, Ev_27, "open") = <<0, 2>>
+ASSUME E30(In_28, Ev_28, "shut") = <<0, 2>>
+ASSUME E30(In_29, Ev_29, "shut") = <<0, 2>>
+ASSUME E30(In_30, Ev_30, "open") = <<(-1), 2>>
+ASSUME E30(In_31, Ev_31, "open") = <<(-1), 2>>
+ASSUME E30(In_32, Ev_32, "open") = <<29, 2>>
+ASSUME E30(In_33, Ev_33, "shut") = <<(-5), 2>>
+ASSUME E30(In_34, Ev_34, "open") = <<(-1), 2>>
+ASSUME E30(In_35, Ev_35, "shut") = <<3, 2>>
+ASSUME E30(In_36, Ev_36, "shut") = <<(-1), 2>>
+ASSUME E30(In_37, Ev_37, "shut") = <<2, 2>>
+ASSUME E30(In_38, Ev_38, "open") = <<29, 2>>
+ASSUME E30(In_39, Ev_39, "open") = <<5, 2>>
+ASSUME E30(In_40, Ev_40, "shut") = <<3, 2>>
+ASSUME E30(In_41, Ev_41, "shut") = <<2, 2>>
+ASSUME E30(In_42, Ev_42, "shut") = <<(-1), 2>>
+ASSUME E30(In_43, Ev_43, "open") = <<5, 2>>
+ASSUME E30(In_44, Ev_44, "shut") = <<3, 2>>
+ASSUME E30(In_45, Ev_45, "shut") = <<0, 2>>
+ASSUME E30(In_46, Ev_46, "open") = <<29, 2>>
+ASSUME E30(In_47, Ev_47, "shut") = <<(-1), 2>>
+ASSUME E30(In_48, Ev_48, "open") = <<3, 2>>
+
+\* effect on us: us + [0.2]
+E31(o, ev, st) == (o.us \o <<2>>)
+ASSUME E31(In_1, Ev_1, "shut") = <<2, 5, 2>>
+ASSUME E31(In_2, Ev_2, "open") = <<29, 2>>
+ASSUME E31(In_3, Ev_3, "shut") = <<5, (-1), 2>>
+ASSUME E31(In_4, Ev_4, "shut") = <<2, 5, 2>>
+ASSUME E31(In_5, Ev_5, "shut") = <<2, 2>>
+ASSUME E31(In_6, Ev_6, "shut") = <<29, 2>>
+ASSUME E31(In_7, Ev_7, "shut") = <<5, (-1), 2>>
+ASSUME E31(In_8, Ev_8, "open") = <<2>>
+ASSUME E31(In_9, Ev_9, "shut") = <<2, 2>>
+ASSUME E31(In_10, Ev_10, "open") = <<5, (-1), 2>>
+ASSUME E31(In_11, Ev_11, "shut") = <<2>>
+ASSUME E31(In_12, Ev_12, "open") = <<2>>
+ASSUME E31(In_13, Ev_13, "shut") = <<2, 5, 2>>
+ASSUME E31(In_14, Ev_14, "shut") = <<2, 2>>
+ASSUME E31(In_15, Ev_15, "shut") = <<29, 2>>
+ASSUME E31(In_16, Ev_16, "shut") = <<5, (-1), 2>>
+ASSUME E31(In_17, Ev_17, "open") = <<5, (-1), 2>>
+ASSUME E31(In_18, Ev_18, "open") = <<2>>
+ASSUME E31(In_19, Ev_19, "open") = <<2, 5, 2>>
+ASSUME E31(In_20, Ev_20, "shut") = <<29, 2>>
+ASSUME E31(In_21, Ev_21, "open") = <<2>>
+ASSUME E31(In_22, Ev_22, "open") = <<2>>
+ASSUME E31(In_23, Ev_23, "shut") = <<2, 5, 2>>
+ASSUME E31(In_24, Ev_24, "open") = <<2, 2>>
+ASSUME E31(In_25, Ev_25, "shut") = <<2>>
+ASSUME E31(In_26, Ev_26, "shut") = <<29, 2>>
+ASSUME E31(In_27, Ev_27, "open") = <<5, (-1), 2>>
+ASSUME E31(In_28, Ev_28, "shut") = <<2>>
+ASSUME E31(In_29, Ev_29, "shut") = <<2, 5, 2>>
+ASSUME E31(In_30, Ev_30, "open") = <<2, 2>>
+ASSUME E31(In_31, Ev_31, "open") = <<29, 2>>
+ASSUME E31(In_32, Ev_32, "open") = <<5, (-1), 2>>
+ASSUME E31(In_33, Ev_33, "shut") = <<29, 2>>
+ASSUME E31(In_34, Ev_34, "open") = <<29, 2>>
+ASSUME E31(In_35, Ev_35, "shut") = <<29, 2>>
+ASSUME E31(In_36, Ev_36, "shut") = <<2>>
+ASSUME E31(In_37, Ev_37, "shut") = <<29, 2>>
+ASSUME E31(In_38, Ev_38, "open") = <<2, 5, 2>>
+ASSUME E31(In_39, Ev_39, "open") = <<2, 5, 2>>
+ASSUME E31(In_40, Ev_40, "shut") = <<5, (-1), 2>>
+ASSUME E31(In_41, Ev_41, "shut") = <<29, 2>>
+ASSUME E31(In_42, Ev_42, "shut") = <<2>>
+ASSUME E31(In_43, Ev_43, "open") = <<2>>
+ASSUME E31(In_44, Ev_44, "shut") = <<29, 2>>
+ASSUME E31(In_45, Ev_45, "shut") = <<2>>
+ASSUME E31(In_46, Ev_46, "open") = <<29, 2>>
+ASSUME E31(In_47, Ev_47, "shut") = <<29, 2>>
+ASSUME E31(In_48, Ev_48, "open") = <<29, 2>>
+
+\* effect on ds: ds.filter(v, v > 0.0)
+E32(o, ev, st) == SelectSeq(o.ds, LAMBDA v_24 : (v_24 > 0))
+ASSUME E32(In_1, Ev_1, "shut") = <<2, 5>>
+ASSUME E32(In_2, Ev_2, "open") = <<2, 5>>
+ASSUME E32(In_3, Ev_3, "shut") = << >>
+ASSUME E32(In_4, Ev_4, "shut") = <<2>>
+ASSUME E32(In_5, Ev_5, "shut") = <<5>>
+ASSUME E32(In_6, Ev_6, "shut") = <<2, 5>>
+ASSUME E32(In_7, Ev_7, "shut") = <<2, 5>>
+ASSUME E32(In_8, Ev_8, "open") = <<29>>
+ASSUME E32(In_9, Ev_9, "shut") = <<5>>
+ASSUME E32(In_10, Ev_10, "open") = << >>
+ASSUME E32(In_11, Ev_11, "shut") = <<2>>
+ASSUME E32(In_12, Ev_12, "open") = <<2, 5>>
+ASSUME E32(In_13, Ev_13, "shut") = <<2>>
+ASSUME E32(In_14, Ev_14, "shut") = <<2>>
+ASSUME E32(In_15, Ev_15, "shut") = <<2, 5>>
+ASSUME E32(In_16, Ev_16, "shut") = <<5>>
+ASSUME E32(In_17, Ev_17, "open") = <<5>>
+ASSUME E32(In_18, Ev_18, "open") = << >>
+ASSUME E32(In_19, Ev_19, "open") = <<5>>
+ASSUME E32(In_20, Ev_20, "shut") = <<2>>
+ASSUME E32(In_21, Ev_21, "open") = <<2>>
+ASSUME E32(In_22, Ev_22, "open") = <<2, 5>>
+ASSUME E32(In_23, Ev_23, "shut") = << >>
+ASSUME E32(In_24, Ev_24, "open") = <<5>>
+ASSUME E32(In_25, Ev_25, "shut") = <<29>>
+ASSUME E32(In_26, Ev_26, "shut") = <<2>>
+ASSUME E32(In_27, Ev_27, "open") = <<5>>
+ASSUME E32(In_28, Ev_28, "shut") = <<29>>
+ASSUME E32(In_29, Ev_29, "shut") = <<2>>
+ASSUME E32(In_30, Ev_30, "open") = <<2>>
+ASSUME E32(In_31, Ev_31, "open") = <<5>>
+ASSUME E32(In_32, Ev_32, "open") = << >>
+ASSUME E32(In_33, Ev_33, "shut") = << >>
+ASSUME E32(In_34, Ev_34, "open") = <<5>>
+ASSUME E32(In_35, Ev_35, "shut") = <<2, 5>>
+ASSUME E32(In_36, Ev_36, "shut") = <<2, 5>>
+ASSUME E32(In_37, Ev_37, "shut") = <<29>>
+ASSUME E32(In_38, Ev_38, "open") = <<2, 5>>
+ASSUME E32(In_39, Ev_39, "open") = <<5>>
+ASSUME E32(In_40, Ev_40, "shut") = <<2, 5>>
+ASSUME E32(In_41, Ev_41, "shut") = <<2, 5>>
+ASSUME E32(In_42, Ev_42, "shut") = <<29>>
+ASSUME E32(In_43, Ev_43, "open") = <<29>>
+ASSUME E32(In_44, Ev_44, "shut") = << >>
+ASSUME E32(In_45, Ev_45, "shut") = <<2, 5>>
+ASSUME E32(In_46, Ev_46, "open") = <<2>>
+ASSUME E32(In_47, Ev_47, "shut") = << >>
+ASSUME E32(In_48, Ev_48, "open") = << >>
+
+\* effect on ds: [n]
+E33(o, ev, st) == (LET rs_18 == <<o.n>> IN [i_19 \in DOMAIN rs_18 |-> (rs_18[i_19] * Scale)])
+ASSUME E33(In_1, Ev_1, "shut") = <<(-10)>>
+ASSUME E33(In_2, Ev_2, "open") = <<0>>
+ASSUME E33(In_3, Ev_3, "shut") = <<0>>
+ASSUME E33(In_4, Ev_4, "shut") = <<10>>
+ASSUME E33(In_5, Ev_5, "shut") = <<10>>
+ASSUME E33(In_6, Ev_6, "shut") = <<(-10)>>
+ASSUME E33(In_7, Ev_7, "shut") = <<(-10)>>
+ASSUME E33(In_8, Ev_8, "open") = <<(-10)>>
+ASSUME E33(In_9, Ev_9, "shut") = <<(-10)>>
+ASSUME E33(In_10, Ev_10, "open") = <<10>>
+ASSUME E33(In_11, Ev_11, "shut") = <<0>>
+ASSUME E33(In_12, Ev_12, "open") = <<10>>
+ASSUME E33(In_13, Ev_13, "shut") = <<(-10)>>
+ASSUME E33(In_14, Ev_14, "shut") = <<20>>
+ASSUME E33(In_15, Ev_15, "shut") = <<0>>
+ASSUME E33(In_16, Ev_16, "shut") = <<(-10)>>
+ASSUME E33(In_17, Ev_17, "open") = <<0>>
+ASSUME E33(In_18, Ev_18, "open") = <<10>>
+ASSUME E33(In_19, Ev_19, "open") = <<10>>
+ASSUME E33(In_20, Ev_20, "shut") = <<0>>
+ASSUME E33(In_21, Ev_21, "open") = <<20>>
+ASSUME E33(In_22, Ev_22, "open") = <<(-10)>>
+ASSUME E33(In_23, Ev_23, "shut") = <<10>>
+ASSUME E33(In_24, Ev_24, "open") = <<0>>
+ASSUME E33(In_25, Ev_25, "shut") = <<10>>
+ASSUME E33(In_26, Ev_26, "shut") = <<20>>
+ASSUME E33(In_27, Ev_27, "open") = <<0>>
+ASSUME E33(In_28, Ev_28, "shut") = <<0>>
+ASSUME E33(In_29, Ev_29, "shut") = <<(-10)>>
+ASSUME E33(In_30, Ev_30, "open") = <<10>>
+ASSUME E33(In_31, Ev_31, "open") = <<10>>
+ASSUME E33(In_32, Ev_32, "open") = <<10>>
+ASSUME E33(In_33, Ev_33, "shut") = <<0>>
+ASSUME E33(In_34, Ev_34, "open") = <<20>>
+ASSUME E33(In_35, Ev_35, "shut") = <<0>>
+ASSUME E33(In_36, Ev_36, "shut") = <<10>>
+ASSUME E33(In_37, Ev_37, "shut") = <<0>>
+ASSUME E33(In_38, Ev_38, "open") = <<20>>
+ASSUME E33(In_39, Ev_39, "open") = <<0>>
+ASSUME E33(In_40, Ev_40, "shut") = <<(-10)>>
+ASSUME E33(In_41, Ev_41, "shut") = <<20>>
+ASSUME E33(In_42, Ev_42, "shut") = <<10>>
+ASSUME E33(In_43, Ev_43, "open") = <<10>>
+ASSUME E33(In_44, Ev_44, "shut") = <<0>>
+ASSUME E33(In_45, Ev_45, "shut") = <<(-10)>>
+ASSUME E33(In_46, Ev_46, "open") = <<10>>
+ASSUME E33(In_47, Ev_47, "shut") = <<20>>
+ASSUME E33(In_48, Ev_48, "open") = <<(-10)>>
+
+\* effect on us: ds
+E34(o, ev, st) == o.ds
+ASSUME E34(In_1, Ev_1, "shut") = <<2, 5>>
+ASSUME E34(In_2, Ev_2, "open") = <<2, 5>>
+ASSUME E34(In_3, Ev_3, "shut") = << >>
+ASSUME E34(In_4, Ev_4, "shut") = <<2>>
+ASSUME E34(In_5, Ev_5, "shut") = <<5, (-1)>>
+ASSUME E34(In_6, Ev_6, "shut") = <<2, 5>>
+ASSUME E34(In_7, Ev_7, "shut") = <<2, 5>>
+ASSUME E34(In_8, Ev_8, "open") = <<29>>
+ASSUME E34(In_9, Ev_9, "shut") = <<5, (-1)>>
+ASSUME E34(In_10, Ev_10, "open") = << >>
+ASSUME E34(In_11, Ev_11, "shut") = <<2>>
+ASSUME E34(In_12, Ev_12, "open") = <<2, 5>>
+ASSUME E34(In_13, Ev_13, "shut") = <<2>>
+ASSUME E34(In_14, Ev_14, "shut") = <<2>>
+ASSUME E34(In_15, Ev_15, "shut") = <<2, 5>>
+ASSUME E34(In_16, Ev_16, "shut") = <<5, (-1)>>
+ASSUME E34(In_17, Ev_17, "open") = <<5, (-1)>>
+ASSUME E34(In_18, Ev_18, "open") = << >>
+ASSUME E34(In_19, Ev_19, "open") = <<5, (-1)>>
+ASSUME E34(In_20, Ev_20, "shut") = <<2>>
+ASSUME E34(In_21, Ev_21, "open") = <<2>>
+ASSUME E34(In_22, Ev_22, "open") = <<2, 5>>
+ASSUME E34(In_23, Ev_23, "shut") = << >>
+ASSUME E34(In_24, Ev_24, "open") = <<5, (-1)>>
+ASSUME E34(In_25, Ev_25, "shut") = <<29>>
+ASSUME E34(In_26, Ev_26, "shut") = <<2>>
+ASSUME E34(In_27, Ev_27, "open") = <<5, (-1)>>
+ASSUME E34(In_28, Ev_28, "shut") = <<29>>
+ASSUME E34(In_29, Ev_29, "shut") = <<2>>
+ASSUME E34(In_30, Ev_30, "open") = <<2>>
+ASSUME E34(In_31, Ev_31, "open") = <<5, (-1)>>
+ASSUME E34(In_32, Ev_32, "open") = << >>
+ASSUME E34(In_33, Ev_33, "shut") = << >>
+ASSUME E34(In_34, Ev_34, "open") = <<5, (-1)>>
+ASSUME E34(In_35, Ev_35, "shut") = <<2, 5>>
+ASSUME E34(In_36, Ev_36, "shut") = <<2, 5>>
+ASSUME E34(In_37, Ev_37, "shut") = <<29>>
+ASSUME E34(In_38, Ev_38, "open") = <<2, 5>>
+ASSUME E34(In_39, Ev_39, "open") = <<5, (-1)>>
+ASSUME E34(In_40, Ev_40, "shut") = <<2, 5>>
+ASSUME E34(In_41, Ev_41, "shut") = <<2, 5>>
+ASSUME E34(In_42, Ev_42, "shut") = <<29>>
+ASSUME E34(In_43, Ev_43, "open") = <<29>>
+ASSUME E34(In_44, Ev_44, "shut") = << >>
+ASSUME E34(In_45, Ev_45, "shut") = <<2, 5>>
+ASSUME E34(In_46, Ev_46, "open") = <<2>>
+ASSUME E34(In_47, Ev_47, "shut") = << >>
+ASSUME E34(In_48, Ev_48, "open") = << >>
+
+\* effect on ds: ds + [0.25]
+\* not exactly TLA+: the field takes any value of its domain
+
+\* effect on ds: ds.map(v, v * 0.5)
+\* not exactly TLA+: the field takes any value of its domain
+
+\* effect on us: [0.25]
+\* not exactly TLA+: the field takes any value of its domain
+
+\* effect on ds: us
 \* not exactly TLA+: the field takes any value of its domain
 
 VARIABLE x_v

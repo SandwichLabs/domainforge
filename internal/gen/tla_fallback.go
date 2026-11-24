@@ -152,13 +152,19 @@ func (m *tlaModule) fieldEstimate(o *model.Object, f *model.Field, k int64, seen
 		elem = big.NewInt(int64(m.b.strs + len(m.vals.order) + len(m.strs)))
 	case ft.Primitive == "boolean":
 		elem = big.NewInt(2)
-	case ft.Primitive == "integer" || ft.Primitive == "number" || ft.Primitive == "decimal":
+	case ft.Primitive == "integer" || ft.Primitive == "number" || ft.Primitive == "decimal" ||
+		m.ticksOn() && (ft.Primitive == "date" || ft.Primitive == "datetime" || ft.Primitive == "duration"):
+		// Timestamps and durations are integers of ticks too (with
+		// time_ticks; Opaque, one value, without).
 		span := m.intsSpan()
 		if name := m.intsOf[tlaPair{o, f.Name}]; name != "" {
 			c := int64(m.narrowConsts[name])
 			if nb := c + (c+1)*max(k, 1); nb < span {
 				span = nb
 			}
+		}
+		if sc := declaredScale(f); ft.Primitive == "decimal" && sc >= 0 && sc < m.scale {
+			span += int64(m.b.intMax) - int64(m.b.intMin) + 1 // its own multiples (multiplesOf)
 		}
 		elem = big.NewInt(max(span, 1))
 	case ft.Primitive == "":

@@ -1,6 +1,7 @@
 package gen
 
 import (
+	"maps"
 	"math"
 	"math/big"
 	"slices"
@@ -109,9 +110,11 @@ type tlaTr struct {
 	// anything finer than the grid, is not exact (gen.tla_rounding):
 	// undeclared places never produce a trusted verdict.
 	loose map[int64]bool
-	// mapUnits and mapLoose carry a map comprehension's body units out of
-	// macro.
+	// mapUnits carries a map comprehension's body units out of macro.
 	mapUnits int
+	// boundUnits are the units of the comprehension variables in scope
+	// (their range's elements: a map's body units, a list literal's).
+	boundUnits map[string]int
 	// divs are the conditions (divisor /= 0) of the divisions translated
 	// so far that may divide by zero: the nearest spine boolean is exact
 	// when they hold, and the unknown otherwise (CEL errs).
@@ -153,7 +156,7 @@ func (m *tlaModule) translate(vars []model.ExprVar, src string, env tlaEnv) tlaR
 		return m.unknownResult("it does not type-check")
 	}
 	t := &tlaTr{m: m, a: a, byID: map[int64]ast.Expr{}, env: env, bound: map[string]string{}, whole: map[int64]string{}, spine: true,
-		countOK: map[int64]bool{}, units: map[int64]int{}, loose: map[int64]bool{}}
+		countOK: map[int64]bool{}, units: map[int64]int{}, loose: map[int64]bool{}, boundUnits: map[string]int{}}
 	ast.PreOrderVisit(a.Expr(), ast.NewExprVisitor(func(e ast.Expr) { t.byID[e.ID()] = e }))
 	t.markLoose()
 	if env.atoms {
@@ -326,12 +329,16 @@ func (t *tlaTr) trNode(e ast.Expr) (string, string) {
 	case ast.LiteralKind:
 		return t.literal(e)
 	case ast.IdentKind:
+		if k, ok := t.boundUnits[e.AsIdent()]; ok && t.bound[e.AsIdent()] != "" {
+			t.units[e.ID()] = k
+		}
 		return t.ident(e.AsIdent())
 	case ast.SelectKind:
 		return t.sel(e)
 	case ast.ListKind:
 		var items []string
-		for _, el := range e.AsList().Elements() {
+		els := e.AsList().Elements()
+		for _, el := range els {
 			s, why := t.value(el)
 			if why != "" {
 				return "", why
@@ -340,6 +347,24 @@ func (t *tlaTr) trNode(e ast.Expr) (string, string) {
 		}
 		if len(items) == 0 {
 			return "<< >>", ""
+		}
+		if levels := decList(t.typeOf(e)); levels > 0 {
+			// Decimal items in one unit, the finest of them.
+			k := 0
+			for _, el := range els {
+				k = max(k, t.k(el))
+			}
+			for i, el := range els {
+				if t.loose[el.ID()] && k > t.k(el) {
+					return "", whyRounding
+				}
+				if k > t.k(el) {
+					t.arithmetic()
+					t.m.checkMagnitudeAt(t, el, k)
+				}
+				items[i] = t.rescale(items[i], levels-1, k-t.k(el))
+			}
+			t.units[e.ID()] = k
 		}
 		return "<<" + strings.Join(items, ", ") + ">>", ""
 	case ast.CallKind:
@@ -488,38 +513,138 @@ func scaleBy(x string, d int) string {
 
 // markLoose marks every expression that reads a loose field (a number,
 // or a decimal with no declared scale the module can hold), from the
-// checked types alone.
+// checked types alone: a comprehension's variable over a loose range is
+// loose in its body (us.exists(a, a == 0.25), ps.map(l, l.p).exists(…)),
+// and a variable shadows a field of its name.
 func (t *tlaTr) markLoose() {
-	ast.PostOrderVisit(t.a.Expr(), ast.NewExprVisitor(func(e ast.Expr) {
-		var f *model.Field
-		switch e.Kind() {
-		case ast.IdentKind:
-			if _, bound := t.bound[e.AsIdent()]; !bound && t.env.self != nil {
-				f = model.FieldNamed(t.env.self, e.AsIdent())
-			}
-		case ast.SelectKind:
-			if o := t.m.objectOf(t.typeOf(e.AsSelect().Operand())); o != nil {
-				f = model.FieldNamed(o, e.AsSelect().FieldName())
-			} else if op := e.AsSelect().Operand(); op.Kind() == ast.IdentKind {
-				switch {
-				case op.AsIdent() == model.VarSelf && t.env.self != nil:
-					f = model.FieldNamed(t.env.self, e.AsSelect().FieldName())
-				case op.AsIdent() == model.VarEvent && t.env.event != nil:
-					f = model.FieldNamed(t.env.event, e.AsSelect().FieldName())
-				}
-			}
+	t.looseWalk(t.a.Expr(), nil, 0)
+}
+
+// looseWalk marks e and what under it reads a loose field, binders the
+// comprehension variables in scope (true: over a loose range).
+func (t *tlaTr) looseWalk(e ast.Expr, binders map[string]bool, depth int) bool {
+	if depth > 4*expr.MaxNesting {
+		t.loose[e.ID()] = true // past any real nesting: assume the worst
+		return true
+	}
+	loose := false
+	switch e.Kind() {
+	case ast.IdentKind:
+		if l, ok := binders[e.AsIdent()]; ok {
+			loose = l
+		} else if t.env.self != nil {
+			loose = t.looseRead(model.FieldNamed(t.env.self, e.AsIdent()))
 		}
-		if f != nil && t.m.looseField(f) {
-			t.loose[e.ID()] = true
-			return
-		}
+	case ast.SelectKind:
+		loose = t.looseRead(t.selectedField(e, binders))
+	case ast.ComprehensionKind:
+		loose = t.looseComprehension(e.AsComprehension(), binders, depth)
+	}
+	if e.Kind() != ast.ComprehensionKind {
 		for _, c := range exprChildren(e) {
-			if t.loose[c.ID()] {
-				t.loose[e.ID()] = true
-				return
+			if t.looseWalk(c, binders, depth+1) {
+				loose = true
 			}
 		}
-	}))
+	}
+	if loose {
+		t.loose[e.ID()] = true
+	}
+	return loose
+}
+
+func (t *tlaTr) looseRead(f *model.Field) bool { return f != nil && t.m.looseField(f) }
+
+// selectedField is the field a selection reads, when known: of an object
+// type, or of self or event written by name (not a variable's).
+func (t *tlaTr) selectedField(e ast.Expr, binders map[string]bool) *model.Field {
+	sel := e.AsSelect()
+	if o := t.m.objectOf(t.typeOf(sel.Operand())); o != nil {
+		return model.FieldNamed(o, sel.FieldName())
+	}
+	op := sel.Operand()
+	if op.Kind() != ast.IdentKind {
+		return nil
+	}
+	if _, bound := binders[op.AsIdent()]; bound {
+		return nil
+	}
+	switch {
+	case op.AsIdent() == model.VarSelf && t.env.self != nil:
+		return model.FieldNamed(t.env.self, sel.FieldName())
+	case op.AsIdent() == model.VarEvent && t.env.event != nil:
+		return model.FieldNamed(t.env.event, sel.FieldName())
+	}
+	return nil
+}
+
+// looseComprehension walks a comprehension: its variables are loose when
+// its range is.
+func (t *tlaTr) looseComprehension(c ast.ComprehensionExpr, binders map[string]bool, depth int) bool {
+	r := t.looseWalk(c.IterRange(), binders, depth+1)
+	inner := maps.Clone(binders)
+	if inner == nil {
+		inner = map[string]bool{}
+	}
+	inner[c.IterVar()] = r
+	if c.HasIterVar2() {
+		inner[c.IterVar2()] = r
+	}
+	inner[c.AccuVar()] = false
+	loose := r
+	for _, x := range []ast.Expr{c.AccuInit(), c.LoopCondition(), c.LoopStep(), c.Result()} {
+		if t.looseWalk(x, inner, depth+1) {
+			loose = true
+		}
+	}
+	return loose
+}
+
+// decList is how many list levels ty has above a decimal (0 for a
+// decimal), or -1 when it is no decimal nor list of them.
+func decList(ty *types.Type) int {
+	for n := 0; ty != nil && n <= 8; n++ {
+		if isDecimal(ty) {
+			return n
+		}
+		if ty.Kind() != types.ListKind || len(ty.Parameters()) != 1 {
+			return -1
+		}
+		ty = ty.Parameters()[0]
+	}
+	return -1
+}
+
+// rescale writes x, a decimal or a list (levels deep) of decimals, d
+// units finer: each value times Scale^d.
+func (t *tlaTr) rescale(x string, levels, d int) string {
+	if d <= 0 {
+		return x
+	}
+	if levels <= 0 {
+		return scaleBy(x, d)
+	}
+	rs, i := t.m.names.take("rs"), t.m.names.take("i")
+	return "(LET " + rs + " == " + x + " IN [" + i + " \\in DOMAIN " + rs + " |-> " + t.rescale(rs+"["+i+"]", levels-1, d) + "])"
+}
+
+// align brings two decimal values (or lists of them, of one type) a and
+// b, translated as x and y, to the larger of their units, which it
+// returns. A loose one meets nothing finer than its grid: a CEL value
+// off the grid could, and the verdict would be trusted.
+func (t *tlaTr) align(a, b ast.Expr, x, y string) (string, string, int, string) {
+	levels := decList(t.typeOf(a))
+	ka, kb := t.k(a), t.k(b)
+	if t.loose[a.ID()] && kb > ka || t.loose[b.ID()] && ka > kb {
+		return "", "", 0, whyRounding
+	}
+	k := max(ka, kb)
+	if ka != kb {
+		t.arithmetic()
+		t.m.checkMagnitudeAt(t, a, k)
+		t.m.checkMagnitudeAt(t, b, k)
+	}
+	return t.rescale(x, levels, k-ka), t.rescale(y, max(levels, decList(t.typeOf(b))), k-kb), k, ""
 }
 
 // exprChildren are an expression's direct sub-expressions.
@@ -862,15 +987,10 @@ func (t *tlaTr) conditional(e ast.Expr, args []ast.Expr) (string, string) {
 	if why != "" {
 		return "", why
 	}
-	if isDecimal(t.typeOf(e)) {
-		ka, kb := t.k(args[1]), t.k(args[2])
-		if t.loose[args[1].ID()] && kb > ka || t.loose[args[2].ID()] && ka > kb {
-			return "", whyRounding
-		}
-		k := max(ka, kb)
-		a, b = scaleBy(a, k-ka), scaleBy(b, k-kb)
-		if ka != kb {
-			t.arithmetic()
+	if decList(t.typeOf(e)) >= 0 {
+		var k int
+		if a, b, k, why = t.align(args[1], args[2], a, b); why != "" {
+			return "", why
 		}
 		t.units[e.ID()] = k
 	}
@@ -1091,10 +1211,12 @@ func (t *tlaTr) numbers(a, b ast.Expr) (string, string, string) {
 	if ua < ub {
 		x = scaleBy(x, ub-ua)
 		t.arithmetic()
+		t.m.checkMagnitudeAt(t, a, ub)
 	}
 	if ub < ua {
 		y = scaleBy(y, ua-ub)
 		t.arithmetic()
+		t.m.checkMagnitudeAt(t, b, ua)
 	}
 	t.meet(a, b)
 	t.meet(b, a)
@@ -1224,6 +1346,13 @@ func (t *tlaTr) arith(e ast.Expr, fn string, args []ast.Expr) (string, string) {
 		y, why := t.value(args[1])
 		if why != "" {
 			return "", why
+		}
+		if decList(ty) > 0 {
+			var k int
+			if x, y, k, why = t.align(args[0], args[1], x, y); why != "" {
+				return "", why
+			}
+			t.units[e.ID()] = k
 		}
 		return "(" + x + " \\o " + y + ")", ""
 	case ty.Kind() == types.UintKind && fn == operators.Subtract:
@@ -1483,6 +1612,11 @@ func (t *tlaTr) equality(a, b ast.Expr, not bool) (string, string) {
 	if why != "" {
 		return "", why
 	}
+	if decList(ta) > 0 {
+		if x, y, _, why = t.align(a, b, x, y); why != "" {
+			return "", why
+		}
+	}
 	return "(" + x + op + y + ")", ""
 }
 
@@ -1506,37 +1640,62 @@ func (t *tlaTr) in(x, l ast.Expr) (string, string) {
 		return "", why
 	}
 	if l.Kind() == ast.ListKind {
-		var items []string
-		els := l.AsList().Elements()
-		k := t.k(x)
-		for _, el := range els {
-			s, why := t.value(el)
-			if why != "" {
-				return "", why
-			}
-			items = append(items, s)
-			k = max(k, t.k(el))
-		}
-		if isDecimal(t.typeOf(x)) {
-			if t.loose[x.ID()] && k > t.k(x) {
-				return "", whyRounding
-			}
-			xs = scaleBy(xs, k-t.k(x))
-			for i, el := range els {
-				items[i] = scaleBy(items[i], k-t.k(el))
-				t.meet(el, x)
-			}
-			if k != t.k(x) {
-				t.arithmetic()
-			}
-		}
-		return "(" + xs + " \\in {" + strings.Join(items, ", ") + "})", ""
+		return t.inLiteral(x, xs, l.AsList().Elements())
 	}
 	ls, why := t.value(l)
 	if why != "" {
 		return "", why
 	}
+	if decList(t.typeOf(x)) >= 0 {
+		// The list's elements in the element's units, or the element in
+		// theirs: whichever is finer.
+		kx, kl := t.k(x), t.k(l)
+		if t.loose[x.ID()] && kl > kx || t.loose[l.ID()] && kx > kl {
+			return "", whyRounding
+		}
+		if kx != kl {
+			t.arithmetic()
+			t.m.checkMagnitudeAt(t, x, max(kx, kl))
+			t.m.checkMagnitudeAt(t, l, max(kx, kl))
+		}
+		xs = t.rescale(xs, decList(t.typeOf(x)), kl-kx)
+		ls = t.rescale(ls, decList(lt), kx-kl)
+	}
 	return "InSeq(" + xs + ", " + ls + ")", ""
+}
+
+// inLiteral is x in a list literal (x translated as xs): a set, decimals
+// in the finest units of x and the items.
+func (t *tlaTr) inLiteral(x ast.Expr, xs string, els []ast.Expr) (string, string) {
+	var items []string
+	k := t.k(x)
+	for _, el := range els {
+		s, why := t.value(el)
+		if why != "" {
+			return "", why
+		}
+		items = append(items, s)
+		k = max(k, t.k(el))
+	}
+	if levels := decList(t.typeOf(x)); levels >= 0 {
+		if t.loose[x.ID()] && k > t.k(x) {
+			return "", whyRounding
+		}
+		t.m.checkMagnitudeAt(t, x, k)
+		xs = t.rescale(xs, levels, k-t.k(x))
+		for i, el := range els {
+			if t.loose[el.ID()] && k > t.k(el) {
+				return "", whyRounding
+			}
+			t.m.checkMagnitudeAt(t, el, k)
+			items[i] = t.rescale(items[i], levels, k-t.k(el))
+			t.meet(el, x)
+		}
+		if k != t.k(x) {
+			t.arithmetic()
+		}
+	}
+	return "(" + xs + " \\in {" + strings.Join(items, ", ") + "})", ""
 }
 
 // comprehension translates a macro CEL expanded, recovered from the macro
@@ -1571,9 +1730,23 @@ func (t *tlaTr) comprehension(e ast.Expr) (string, string) {
 		return "", why
 	}
 	t.mapUnits = -1
+	ku, hadU := t.boundUnits[comp.IterVar()]
+	if decList(rt) > 0 {
+		t.boundUnits[comp.IterVar()] = t.k(rng)
+	} else {
+		delete(t.boundUnits, comp.IterVar())
+	}
 	out, why := t.macro(call.FunctionName(), comp.IterVar(), r, len(args), expanded)
+	if hadU {
+		t.boundUnits[comp.IterVar()] = ku
+	} else {
+		delete(t.boundUnits, comp.IterVar())
+	}
 	if why == "" && t.mapUnits >= 0 && call.FunctionName() == operators.Map {
 		t.units[e.ID()] = t.mapUnits
+	}
+	if why == "" && call.FunctionName() == operators.Filter && decList(rt) > 0 {
+		t.units[e.ID()] = t.k(rng)
 	}
 	return out, why
 }

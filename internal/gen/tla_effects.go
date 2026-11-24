@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"cel.dev/cel-go/common/ast"
+	"cel.dev/cel-go/common/types"
 
 	"github.com/SandwichLabs/domainforge/internal/contract"
 	"github.com/SandwichLabs/domainforge/internal/decimal"
@@ -45,7 +46,7 @@ func (m *tlaModule) translateValue(vars []model.ExprVar, src string, env tlaEnv,
 	}
 	env.present = nil // an effect that reads an optional field is not exact (it errs when the field is absent)
 	t := &tlaTr{m: m, a: a, byID: map[int64]ast.Expr{}, env: env, bound: map[string]string{}, whole: map[int64]string{},
-		units: map[int64]int{}, loose: map[int64]bool{}}
+		units: map[int64]int{}, loose: map[int64]bool{}, boundUnits: map[string]int{}}
 	ast.PreOrderVisit(a.Expr(), ast.NewExprVisitor(func(e ast.Expr) { t.byID[e.ID()] = e }))
 	t.markLoose()
 	root := a.Expr()
@@ -60,13 +61,22 @@ func (m *tlaModule) translateValue(vars []model.ExprVar, src string, env tlaEnv,
 		return tlaValue{reasons: []string{why}}
 	}
 	ft := model.FieldExprType(m.g.r, o, f.Type)
+	levels := 0
+	for ft.Kind == model.ExprList && ft.Elem != nil {
+		ft, levels = *ft.Elem, levels+1
+	}
 	if ft.Kind == model.ExprDouble || ft.Kind == model.ExprDecimal {
 		if m.scale < 0 || m.offGrid(f) || m.unmodelledNumber(f) {
 			return tlaValue{reasons: []string{whyDecimal}}
 		}
 		switch k := t.k(root); {
-		case numKind(t.typeOf(root)) == numInt || k == 0:
-			text = "(" + text + " * Scale)" // an int set into a decimal: in its units
+		case numKind(elemType(t.typeOf(root))) == numInt || k == 0:
+			// An int (or ints) set into a decimal: in its units.
+			if levels == 0 {
+				text = "(" + text + " * Scale)"
+			} else {
+				text = t.rescale(text, levels, 1)
+			}
 		case k > 1:
 			// More places than the field's grid: CEL errs past a declared
 			// scale, and the grid cannot hold the value otherwise.
@@ -482,4 +492,12 @@ func (m *tlaModule) withInit(c *model.Context, f *model.Flow, in *model.Instance
 		written[k] = true
 	}
 	return out, written
+}
+
+// elemType is a list type's innermost element type, or ty itself.
+func elemType(ty *types.Type) *types.Type {
+	for n := 0; ty != nil && ty.Kind() == types.ListKind && len(ty.Parameters()) == 1 && n < 8; n++ {
+		ty = ty.Parameters()[0]
+	}
+	return ty
 }

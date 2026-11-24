@@ -70,13 +70,14 @@ func (t *tlaTr) timeLiteral(fn string, args []ast.Expr) (string, string, bool) {
 		if ts.Year() > 9999 || ts.Year() < 1 {
 			return "", whyDyn, true
 		}
-		since := ts.Sub(tlaEpoch)
-		if since/time.Second > 1<<40 || since/time.Second < -(1<<40) {
-			t.m.inRange(int64(since/time.Second), "the timestamp "+string(s))
-			return "", "", true
+		// Seconds since the epoch, without time.Duration (which saturates
+		// past 292 years: 1700 and 2500 are whole days too).
+		n, whole := sinceEpoch(ts, t.m.b.ticks)
+		if !whole {
+			return "", whyTicks, true
 		}
-		d = since
 		day = ts.Hour() == 0 && ts.Minute() == 0 && ts.Second() == 0 && ts.Nanosecond() == 0
+		return t.timeTicks(n, day, string(s))
 	case "duration":
 		x, err := time.ParseDuration(string(s))
 		if err != nil {
@@ -89,8 +90,22 @@ func (t *tlaTr) timeLiteral(fn string, args []ast.Expr) (string, string, bool) {
 	if d%tick != 0 {
 		return "", whyTicks, true
 	}
-	n := int64(d / tick)
-	if !t.m.inRange(n, "the time literal "+strconv.Quote(string(s))) {
+	return t.timeTicks(int64(d/tick), day, string(s))
+}
+
+// sinceEpoch is ts in ticks of tick seconds since tlaEpoch, and whether it
+// is a whole number of them.
+func sinceEpoch(ts time.Time, tick int64) (int64, bool) {
+	sec := ts.Unix() - tlaEpoch.Unix()
+	if ts.Nanosecond() != 0 || sec%tick != 0 {
+		return 0, false
+	}
+	return sec / tick, true
+}
+
+// timeTicks writes a time literal's n ticks, recorded with its neighbours.
+func (t *tlaTr) timeTicks(n int64, day bool, s string) (string, string, bool) {
+	if !t.m.inRange(n, "the time literal "+strconv.Quote(s)) {
 		return "", "", true
 	}
 	t.nums = append(t.nums, n)
@@ -141,6 +156,9 @@ func (t *tlaTr) timeGetter(fn string, args []ast.Expr) (string, string, bool) {
 		if div == "" {
 			return "", whyTime, true
 		}
+		if t.m.b.ticks > 1 {
+			t.m.checkMagnitudeTimes(t, args[0], t.m.b.ticks, "a duration in seconds ("+fn+")")
+		}
 		return "TDiv(" + paren(x) + " * " + sec + ", " + div + ")", "", true
 	}
 	t.m.usesCivil = true
@@ -187,16 +205,18 @@ func (m *tlaModule) timeValue(f *model.Field, v any) (string, bool) {
 		return "", false
 	}
 	var d time.Duration
+	var ts time.Time
+	isTS := false
 	switch x := v.(type) {
 	case time.Time:
-		d = x.UTC().Sub(tlaEpoch)
+		ts, isTS = x, true
 	case time.Duration:
 		d = x
 	case string:
-		if ts, err := time.Parse(time.RFC3339Nano, x); err == nil {
-			d = ts.UTC().Sub(tlaEpoch)
-		} else if ts, err := time.Parse(time.DateOnly, x); err == nil {
-			d = ts.Sub(tlaEpoch)
+		if p, err := time.Parse(time.RFC3339Nano, x); err == nil {
+			ts, isTS = p, true
+		} else if p, err := time.Parse(time.DateOnly, x); err == nil {
+			ts, isTS = p, true
 		} else if dd, err := time.ParseDuration(x); err == nil {
 			d = dd
 		} else {
@@ -205,11 +225,19 @@ func (m *tlaModule) timeValue(f *model.Field, v any) (string, bool) {
 	default:
 		return "", false
 	}
-	tick := time.Duration(m.b.ticks) * time.Second
-	if d%tick != 0 {
-		return "", false
+	var n int64
+	if isTS {
+		var whole bool
+		if n, whole = sinceEpoch(ts.UTC(), m.b.ticks); !whole {
+			return "", false
+		}
+	} else {
+		tick := time.Duration(m.b.ticks) * time.Second
+		if d%tick != 0 {
+			return "", false
+		}
+		n = int64(d / tick)
 	}
-	n := int64(d / tick)
 	if !tlcRange(n) {
 		return "", false
 	}

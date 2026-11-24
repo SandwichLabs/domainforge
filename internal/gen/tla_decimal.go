@@ -79,14 +79,61 @@ func (m *tlaModule) unmodelledNumber(f *model.Field) bool {
 	return m.scale < 0 || m.b.scale < 0 && declaredScale(f) < 0
 }
 
-// multiplesOf narrows a declared decimal field's domain d to the values it
-// can hold: multiples of 10^(scale - its scale).
-func (m *tlaModule) multiplesOf(f *model.Field, d string) string {
-	s := declaredScale(f)
-	if s < 0 || s >= m.scale || d == "Opaque" {
-		return d
+// multiplesOf is the set of a declared decimal field whose scale sc is
+// below the module's: the multiples of 10^-sc it holds, Ints of them
+// within its bounds (a scale-1 field at scale 2 ranges over 0.1's
+// multiples, {-20, …, 30} for Ints -2..3, not over Ints in hundredths,
+// where only 0 is one), with the literals it meets that are multiples.
+func (m *tlaModule) multiplesOf(o *model.Object, f *model.Field, sc int) string {
+	k := pow10(m.scale - sc).String()
+	d := m.rangeDomOr(o, f, m.scale, true)
+	// Its own units: IntMin..IntMax within its bounds (not Ints, whose
+	// literals are in the module's units: scaled, they could pass TLC's
+	// integers).
+	from, to := "IntMin", "IntMax"
+	lo, hi := m.fieldBounds(f, sc)
+	if lo != nil {
+		from = "Max2(IntMin, " + intLit(lo.Int64()) + ")"
 	}
-	return "{x \\in " + d + " : x % " + pow10(m.scale-s).String() + " = 0}"
+	if hi != nil {
+		to = "Min2(IntMax, " + intLit(hi.Int64()) + ")"
+	}
+	l, h := int64(m.b.intMin), int64(m.b.intMax)
+	if lo != nil && lo.IsInt64() {
+		l = max(l, lo.Int64())
+	}
+	if hi != nil && hi.IsInt64() {
+		h = min(h, hi.Int64())
+	}
+	set := "{x \\in (" + d + " \\cup {x * " + k + " : x \\in " + from + ".." + to + "}) : x % " + k + " = 0}"
+	if l > h {
+		loS, hiS := m.fieldBounds(f, m.scale)
+		if !m.within(loS, hiS) {
+			m.empty(o, f, fmt.Sprintf("its min and max leave none of the integers %d..%d and the expressions' literals", m.b.intMin, m.b.intMax))
+		}
+	}
+	m.asserts = append(m.asserts, "ASSUME "+set+" /= {}")
+	return set
+}
+
+// coarserBound is the largest |value| a declared field with a scale below
+// the module's reaches (its own multiples: IntMax × 10^(S - its scale)),
+// or 0.
+func (m *tlaModule) coarserBound() *big.Int {
+	out := new(big.Int)
+	ints := big.NewInt(int64(max(-m.b.intMin, m.b.intMax, 1)))
+	for _, c := range m.g.p.Contexts {
+		for _, o := range c.Objects {
+			for _, f := range o.Fields {
+				if sc := declaredScale(f); sc >= 0 && sc < m.scale {
+					if v := new(big.Int).Mul(ints, pow10(m.scale-sc)); v.Cmp(out) > 0 {
+						out = v
+					}
+				}
+			}
+		}
+	}
+	return out
 }
 
 // checkMagnitude records an exact decimal expression whose largest value
@@ -94,12 +141,31 @@ func (m *tlaModule) multiplesOf(f *model.Field, d string) string {
 // product of the bounds can pass 2^31-1, and the module is then refused
 // (gen.tla_out_of_range) rather than TLC stopping on an overflow.
 func (m *tlaModule) checkMagnitude(t *tlaTr, e ast.Expr) {
-	m.magnitudes = append(m.magnitudes, tlaMag{t: t, e: e})
+	m.magnitudes = append(m.magnitudes, tlaMag{t: t, e: e, at: -1, mul: 1})
 }
 
+// checkMagnitudeAt records e's value written in units k (an operand a
+// comparison, a list or a conditional rescales to a finer one).
+func (m *tlaModule) checkMagnitudeAt(t *tlaTr, e ast.Expr, k int) {
+	if k > t.k(e) {
+		m.magnitudes = append(m.magnitudes, tlaMag{t: t, e: e, at: k, mul: 1})
+	}
+}
+
+// checkMagnitudeTimes records e's value times mul (a duration's ticks
+// written in seconds), named what.
+func (m *tlaModule) checkMagnitudeTimes(t *tlaTr, e ast.Expr, mul int64, what string) {
+	m.magnitudes = append(m.magnitudes, tlaMag{t: t, e: e, at: -1, mul: mul, what: what})
+}
+
+// tlaMag is an expression whose largest value is checked: in units at (its
+// own when -1), times mul.
 type tlaMag struct {
-	t *tlaTr
-	e ast.Expr
+	t    *tlaTr
+	e    ast.Expr
+	at   int
+	mul  int64
+	what string
 }
 
 // magnitudeProblems adds to outRange each recorded expression whose value
@@ -114,9 +180,22 @@ func (m *tlaModule) magnitudeProblems() {
 			bound = a
 		}
 	}
+	if c := m.coarserBound(); c.Cmp(bound) > 0 {
+		bound = c
+	}
 	for _, mg := range m.magnitudes {
-		if v := mg.t.mag(mg.e, bound, 0); v.Cmp(big.NewInt(tlcMax)) > 0 {
-			if l := "a decimal value up to " + v.String() + " (in units of 10^-" + fmt.Sprint(mg.t.k(mg.e)*max(m.scale, 0)) + ")"; len(m.outRange) < 4 && !slices.Contains(m.outRange, l) {
+		k := mg.t.k(mg.e)
+		v := mg.t.mag(mg.e, bound, 0)
+		if mg.at >= 0 {
+			v, k = mg.t.magAt(mg.e, mg.at, bound, 0), mg.at
+		}
+		v.Mul(v, big.NewInt(mg.mul))
+		if v.Cmp(big.NewInt(tlcMax)) > 0 {
+			l := "a decimal value up to " + v.String() + " (in units of 10^-" + fmt.Sprint(k*max(m.scale, 0)) + ")"
+			if mg.what != "" {
+				l = mg.what + " up to " + v.String()
+			}
+			if len(m.outRange) < 4 && !slices.Contains(m.outRange, l) {
 				m.outRange = append(m.outRange, l)
 			}
 		}
