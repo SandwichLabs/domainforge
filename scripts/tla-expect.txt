@@ -50,9 +50,10 @@ checkout/Ordering_Order_lifecycle.witness.cfg violated Reachable_Paid states=433
 checkout/Ordering_Order_lifecycle.witness.cfg violated Reachable_Placed states=217 depth=2
 checkout/Ordering_Order_lifecycle.witness.cfg violated Reachable_Refunded states=542 depth=4
 checkout/Ordering_Order_lifecycle.witness.cfg violated Reachable_Shipped states=541 depth=4
-checkout/Ordering_Order_rules.cfg holds TypeOK states=15  # two parts (issue #59): R-001 is all unknown and reads no field (Money.amount leaves the record), R-002's lines and total: 1 + 14; 1884 as one product
-checkout/Ordering_Order_rules.witness.cfg violated Satisfiable_R001 states=- depth=1  # optimistic: R-001 computes with decimals (price.amount * double(quantity), summed) where CEL's doubles may round: gen.tla_rounding, an unknown; Satisfiable_All is gen check's, derived from R001 and R002
-checkout/Ordering_Order_rules.witness.cfg violated Satisfiable_R002 states=- depth=1  # R-002 itself translates (no unknown of its own); the module stays marked optimistic for R-001
+checkout/Ordering_Order_rules.cfg holds TypeOK states=15996  # one part (issue #59 items 4-5): R-001 is exact now (Money.amount has scale 2, so price.amount * double(quantity), summed, is integer arithmetic at 2 places), so Money.amount is back in the record and R-001 joins R-002 (lines, total); wide for * and SumSeq; trustworthy
+checkout/Ordering_Order_rules.witness.cfg violated Satisfiable_All states=- depth=1  # R-001 and R-002 at once, in the module again (one group)
+checkout/Ordering_Order_rules.witness.cfg violated Satisfiable_R001 states=- depth=1  # exact (issue #59 items 4-5): a total equal to the sum of its lines exists
+checkout/Ordering_Order_rules.witness.cfg violated Satisfiable_R002 states=- depth=1
 checkout/Ordering_PlaceOrder.cfg holds NeverStuck states=41616  # CapturePayment's one payment is taken by the payment and the order together, or its failure path declines the payment and cancels the order (REQ-039 G3)
 checkout/Ordering_PlaceOrder.cfg holds TypeOK states=41616
 checkout/Ordering_PlaceOrder.witness.cfg violated Reachable_done states=31105 depth=3  # two steps now: one payment, seen by both (REQ-039 G3)

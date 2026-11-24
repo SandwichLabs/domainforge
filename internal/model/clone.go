@@ -77,6 +77,7 @@ func cloneField(f *Field) *Field {
 	ff.Enum = slices.Clone(f.Enum)
 	ff.Min, ff.Max = clonePtr(f.Min), clonePtr(f.Max)
 	ff.MinLength, ff.MaxLength = clonePtr(f.MinLength), clonePtr(f.MaxLength)
+	ff.Scale = clonePtr(f.Scale)
 	ff.Sources = cloneSources(f.Sources)
 	return &ff
 }

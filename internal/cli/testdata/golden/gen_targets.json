@@ -69,7 +69,7 @@
         "state": "up_to_date",
         "files": 1,
         "changes": 0,
-        "hash": "9846089afdf0"
+        "hash": "cb13f479ce45"
       },
       {
         "name": "jsonschema",
@@ -103,7 +103,7 @@
         "state": "up_to_date",
         "files": 12,
         "changes": 0,
-        "hash": "9fdd199e61c8"
+        "hash": "9a601186c2fc"
       },
       {
         "name": "tla",
@@ -135,6 +135,11 @@
           },
           {
             "key": "decimal_scale",
+            "value": "off",
+            "source": "default"
+          },
+          {
+            "key": "time_ticks",
             "value": "off",
             "source": "default"
           },

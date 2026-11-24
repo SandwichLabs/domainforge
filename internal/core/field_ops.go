@@ -23,6 +23,7 @@ type FieldAddIn struct {
 	Enum        []string `json:"enum,omitempty" flag:"enum" split:"," jsonschema:"allowed values, comma-separated: draft,placed"`
 	Min         string   `json:"min,omitempty" flag:"min" jsonschema:"numbers: the smallest value allowed, e.g. 1"`
 	Max         string   `json:"max,omitempty" flag:"max" jsonschema:"numbers: the largest value allowed, e.g. 99"`
+	Scale       string   `json:"scale,omitempty" flag:"scale" jsonschema:"decimals: the most digits after the point (0 to 18), e.g. 2 for cents; a value with more is refused, never rounded"`
 	MinLength   string   `json:"min_length,omitempty" flag:"min-length" jsonschema:"text and lists: the fewest characters or items allowed"`
 	MaxLength   string   `json:"max_length,omitempty" flag:"max-length" jsonschema:"text and lists: the most characters or items allowed"`
 	Pattern     string   `json:"pattern,omitempty" flag:"pattern" jsonschema:"text: a regular expression (RE2 syntax) the value must match"`
@@ -43,7 +44,7 @@ func ObjectFieldAdd() Op[FieldAddIn, EditOut] {
 			if in.Custom && in.Schema != "" {
 				return Result[EditOut]{}, usage(CodeBadValue, "a field is either mapped (schema) or custom, not both", "")
 			}
-			cons, err := parseConstraints(constraintsIn{&in.Min, &in.Max, &in.MinLength, &in.MaxLength, &in.Pattern, &in.Format})
+			cons, err := parseConstraints(constraintsIn{&in.Min, &in.Max, &in.MinLength, &in.MaxLength, &in.Pattern, &in.Format, &in.Scale})
 			if err != nil {
 				return Result[EditOut]{}, err
 			}
@@ -114,6 +115,7 @@ type FieldEditIn struct {
 	Enum        *[]string `json:"enum,omitempty" flag:"enum" split:"," jsonschema:"allowed values, comma-separated; empty clears"`
 	Min         *string   `json:"min,omitempty" flag:"min" jsonschema:"numbers: the smallest value allowed; empty clears"`
 	Max         *string   `json:"max,omitempty" flag:"max" jsonschema:"numbers: the largest value allowed; empty clears"`
+	Scale       *string   `json:"scale,omitempty" flag:"scale" jsonschema:"decimals: the most digits after the point (0 to 18); empty clears"`
 	MinLength   *string   `json:"min_length,omitempty" flag:"min-length" jsonschema:"text and lists: the fewest characters or items allowed; empty clears"`
 	MaxLength   *string   `json:"max_length,omitempty" flag:"max-length" jsonschema:"text and lists: the most characters or items allowed; empty clears"`
 	Pattern     *string   `json:"pattern,omitempty" flag:"pattern" jsonschema:"text: a regular expression (RE2 syntax) the value must match; empty clears"`
@@ -130,7 +132,7 @@ func ObjectFieldEdit() Op[FieldEditIn, EditOut] {
 			if err != nil {
 				return Result[EditOut]{}, err
 			}
-			cons, err := parseConstraints(constraintsIn{in.Min, in.Max, in.MinLength, in.MaxLength, in.Pattern, in.Format})
+			cons, err := parseConstraints(constraintsIn{in.Min, in.Max, in.MinLength, in.MaxLength, in.Pattern, in.Format, in.Scale})
 			if err != nil {
 				return Result[EditOut]{}, err
 			}
@@ -164,8 +166,8 @@ func ObjectFieldEdit() Op[FieldEditIn, EditOut] {
 // type in canonical form.
 func (in FieldEditIn) check() (string, error) {
 	if in.Type == nil && in.Required == nil && in.Identity == nil && in.Description == nil && in.Schema == nil && in.Custom == nil && in.Enum == nil &&
-		in.Min == nil && in.Max == nil && in.MinLength == nil && in.MaxLength == nil && in.Pattern == nil && in.Format == nil {
-		return "", usage(CodeNothingToChange, "give at least one of type, required, identity, description, schema, custom, enum, min, max, min_length, max_length, pattern, format", "")
+		in.Min == nil && in.Max == nil && in.Scale == nil && in.MinLength == nil && in.MaxLength == nil && in.Pattern == nil && in.Format == nil {
+		return "", usage(CodeNothingToChange, "give at least one of type, required, identity, description, schema, custom, enum, min, max, scale, min_length, max_length, pattern, format", "")
 	}
 	if in.Custom != nil && *in.Custom && in.Schema != nil && strings.TrimSpace(*in.Schema) != "" {
 		return "", usage(CodeBadValue, "a field is either mapped (schema) or custom, not both", "")
@@ -301,13 +303,14 @@ func ObjectFieldMv() Op[FieldMvIn, EditOut] {
 // constraintsIn are a field's constraint options as given: nil is not
 // given, empty clears (on edit; on add, empty is not given).
 type constraintsIn struct {
-	min, max, minLength, maxLength, pattern, format *string
+	min, max, minLength, maxLength, pattern, format, scale *string
 }
 
 // constraints are parsed constraint options; set says which were given.
 type constraints struct {
 	min, max             *float64
 	minLength, maxLength *int
+	scale                *int
 	pattern, format      *string
 	set                  map[string]bool
 }
@@ -348,6 +351,7 @@ func parseConstraints(in constraintsIn) (constraints, error) {
 	for _, err := range []error{
 		num("min", in.min, &c.min), num("max", in.max, &c.max),
 		count("min_length", in.minLength, &c.minLength), count("max_length", in.maxLength, &c.maxLength),
+		count("scale", in.scale, &c.scale),
 	} {
 		if err != nil {
 			return c, err
@@ -369,6 +373,9 @@ func (c constraints) apply(f *model.Field) {
 	}
 	if c.set["max"] {
 		f.Max = c.max
+	}
+	if c.set["scale"] {
+		f.Scale = c.scale
 	}
 	if c.set["min_length"] {
 		f.MinLength = c.minLength

@@ -246,8 +246,8 @@ func TestFieldExprType(t *testing.T) {
 	money := model.ExprType{Kind: model.ExprObject, Object: "Ordering.Money"}
 	cases := map[string]model.ExprType{
 		"string": str, "text": str, "uuid": str, "uri": str, "email": str,
-		"integer": {Kind: model.ExprInt}, "number": dbl, "decimal": dbl, "boolean": {Kind: model.ExprBool},
-		"date": {Kind: model.ExprTimestamp}, "datetime": {Kind: model.ExprTimestamp}, "duration": {Kind: model.ExprDuration},
+		"integer": {Kind: model.ExprInt}, "number": dbl, "decimal": {Kind: model.ExprDecimal}, "boolean": {Kind: model.ExprBool},
+		"date": {Kind: model.ExprTimestamp, Date: true}, "datetime": {Kind: model.ExprTimestamp}, "duration": {Kind: model.ExprDuration},
 		"ref Customer":     str,
 		"list ref Order":   {Kind: model.ExprList, Elem: &str},
 		"Money":            money,

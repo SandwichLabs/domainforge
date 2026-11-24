@@ -63,11 +63,14 @@ func (c fzCase) doc() string {
 	}
 	b.WriteString("}\n      - name: Thing\n        kind: aggregate\n        fields:\n")
 	for _, f := range c.fields {
-		ty := map[string]string{"int": "integer", "intenum": "integer", "dec": "decimal", "bool": "boolean", "str": "string",
+		ty := map[string]string{"int": "integer", "intenum": "integer", "dec": "decimal", "decs": "decimal", "bool": "boolean", "str": "string",
 			"strenum": "string", "list": "list integer", "slist": "list string", "opt": "integer", "item": "Item", "items": "list Item"}[f.kind]
 		fmt.Fprintf(&b, "          - {name: %s, type: %s", f.name, ty)
 		if f.kind != "opt" {
 			b.WriteString(", required: true")
+		}
+		if f.kind == "decs" {
+			b.WriteString(", scale: 1") // exact: arithmetic on it translates
 		}
 		if f.lo != "" {
 			b.WriteString(", min: " + f.lo)
@@ -318,7 +321,7 @@ func (d fzDomain) values(f fzField, listMax int) []any {
 			n, _ := strconv.ParseInt(e, 10, 64)
 			vs = append(vs, n)
 		}
-	case "dec":
+	case "dec", "decs":
 		for _, n := range within(d.ints, fzBound(f.lo, 1, true), fzBound(f.hi, 1, false)) {
 			vs = append(vs, decValue(n))
 		}
@@ -688,7 +691,7 @@ func fzRecord(c fzCase, d fzDomain, state map[string]string) map[string]any {
 			}
 			continue
 		}
-		if n, ok := x.(int64); ok && f.kind == "dec" {
+		if n, ok := x.(int64); ok && (f.kind == "dec" || f.kind == "decs") {
 			x = decValue(n)
 		}
 		out[f.name] = x
@@ -816,7 +819,7 @@ func (z fzSizer) size(name, text string) (int64, bool) {
 	switch f.kind {
 	case "int", "list":
 		n = z.ints(text, fzBound(f.lo, 0, true), fzBound(f.hi, 0, false))
-	case "dec":
+	case "dec", "decs":
 		n = z.ints(text, fzBound(f.lo, 1, true), fzBound(f.hi, 1, false))
 	case "item", "items":
 		n = 1
@@ -992,7 +995,9 @@ func fzSeeds() []fzCase {
 			"tag == kind", "kind != 'cafe' && kind != 'y'", "tag != 's2'"),
 		base("integer against an integer enum", []fzField{i("n", "", ""), {name: "level", kind: "intenum", enum: []string{"7", "9"}}}, "n == level"),
 		base("decimal enum and double(level)", []fzField{{name: "price", kind: "dec"}, {name: "level", kind: "intenum", enum: []string{"7", "9"}}, {name: "d", kind: "dec"}},
-			"price > 1.0", "price < 0.5", "double(level) == d"),
+			"price > 1.0", "price < 0.5", "decimal(level) == d"),
+		base("exact decimals (scale 1)", []fzField{{name: "d", kind: "decs"}, {name: "e", kind: "decs"}},
+			"d * 3.0 == 0.6", "d + e == 0.3", "d * 2.0 == 0.05", "decimals.divide(1, d, 0) > 2.0", "decimals.round(d * e, 1, 'half_even') == 0.0"),
 		base("two units in one atom", []fzField{i("a", "", ""), {name: "d", kind: "dec"}}, "(a > 3) == (d > 1.5)"),
 		base("min 0.15 at scale 1", []fzField{{name: "d", kind: "dec", lo: "0.15", hi: "0.3"}}, "d < 0.3", "d > 0.1"),
 		base("a bound not in Ints", []fzField{i("a", "2", "50"), i("b", "", "")}, "a > 2 && a < 50", "b == 7"),
@@ -1021,7 +1026,7 @@ func fzSeeds() []fzCase {
 // grammar of depth at most 3.
 func fzRandom(r *rand.Rand) fzCase {
 	c := fzCase{intMin: -1 - r.IntN(2), intMax: 1 + r.IntN(2), listMax: 1 + r.IntN(2), strs: 1 + r.IntN(2)}
-	kinds := []string{"int", "int", "int", "intenum", "dec", "bool", "str", "strenum", "list", "slist", "opt", "item", "items"}
+	kinds := []string{"int", "int", "int", "intenum", "dec", "decs", "bool", "str", "strenum", "list", "slist", "opt", "item", "items"}
 	if r.IntN(4) == 0 {
 		c.itemLo = strconv.Itoa(r.IntN(3) - 1)
 	}
@@ -1062,6 +1067,23 @@ func fzRandom(r *rand.Rand) fzCase {
 type fzGrammar struct {
 	r *rand.Rand
 	c *fzCase
+}
+
+// decimalAtom is an atom over a decimal: one without a declared scale
+// compared with a literal or an int, else one with a declared scale in
+// sums, products, finer literals, rounding and division, exact in TLA+.
+func (g fzGrammar) decimalAtom() string {
+	if d := g.pick("dec"); d != "" {
+		return []string{d + " > " + []string{"0.5", "1.5", "0.0", "0.25"}[g.r.IntN(4)], "decimal(" + cmpOr(g.pick("int"), "1") + ") == " + d}[g.r.IntN(2)]
+	}
+	d := g.pick("decs")
+	if d == "" {
+		return ""
+	}
+	e := cmpOr(g.pick("decs", "int"), "1")
+	return []string{d + " + 0.1 " + g.cmp() + " " + e, d + " * " + e + " " + g.cmp() + " 0.25", d + " * " + d + " < 0.05",
+		"decimals.round(" + d + " * 1.5, 1) == 0.3", "decimals.divide(" + d + ", 2, 1, 'half_even') " + g.cmp() + " 0.1",
+		"decimals.divide(" + e + ", " + d + ", 0) > 1.0", "0.1 + 0.2 == " + d}[g.r.IntN(7)]
 }
 
 func (g fzGrammar) pick(kinds ...string) string {
@@ -1188,8 +1210,8 @@ func (g fzGrammar) boolean(depth int) string {
 				return a
 			}
 		case 8:
-			if d := g.pick("dec"); d != "" {
-				return []string{d + " > " + []string{"0.5", "1.5", "0.0", "0.25"}[g.r.IntN(4)], "double(" + cmpOr(g.pick("int"), "1") + ") == " + d}[g.r.IntN(2)]
+			if a := g.decimalAtom(); a != "" {
+				return a
 			}
 		case 9:
 			if a := g.itemAtom(); a != "" {

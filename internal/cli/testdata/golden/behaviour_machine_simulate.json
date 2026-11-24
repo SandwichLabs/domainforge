@@ -32,7 +32,7 @@
     "object": {
       "status": "placed",
       "total": {
-        "amount": 25,
+        "amount": "25",
         "currency": "EUR"
       }
     },

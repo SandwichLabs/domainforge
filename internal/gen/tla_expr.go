@@ -11,6 +11,8 @@ import (
 	"cel.dev/cel-go/common/operators"
 	"cel.dev/cel-go/common/types"
 
+	"github.com/SandwichLabs/domainforge/internal/decimal"
+	"github.com/SandwichLabs/domainforge/internal/expr"
 	"github.com/SandwichLabs/domainforge/internal/model"
 )
 
@@ -96,6 +98,24 @@ type tlaTr struct {
 	// that number as an integer (double(n), 2.0), so a product with it
 	// stays exact.
 	whole map[int64]string
+	// units maps an exact decimal expression to its units: k means
+	// integers in units of 10^-(k × the module's scale) (a field and a
+	// literal at the scale are 1, an int 0, a product the sum); absent is
+	// 1 for a decimal or double, 0 for an int.
+	units map[int64]int
+	// loose marks an expression that reads a decimal field with no
+	// declared scale (or a number): its values are explored only on the
+	// module's grid, a bound, so arithmetic on it, or a comparison with
+	// anything finer than the grid, is not exact (gen.tla_rounding):
+	// undeclared places never produce a trusted verdict.
+	loose map[int64]bool
+	// mapUnits and mapLoose carry a map comprehension's body units out of
+	// macro.
+	mapUnits int
+	// divs are the conditions (divisor /= 0) of the divisions translated
+	// so far that may divide by zero: the nearest spine boolean is exact
+	// when they hold, and the unknown otherwise (CEL errs).
+	divs []string
 	// spine is set while the node being translated sits on the boolean
 	// spine: the root, an operand of &&, || or !, a branch of a boolean
 	// conditional. Only there may a failing boolean become an unknown
@@ -133,8 +153,9 @@ func (m *tlaModule) translate(vars []model.ExprVar, src string, env tlaEnv) tlaR
 		return m.unknownResult("it does not type-check")
 	}
 	t := &tlaTr{m: m, a: a, byID: map[int64]ast.Expr{}, env: env, bound: map[string]string{}, whole: map[int64]string{}, spine: true,
-		countOK: map[int64]bool{}}
+		countOK: map[int64]bool{}, units: map[int64]int{}, loose: map[int64]bool{}}
 	ast.PreOrderVisit(a.Expr(), ast.NewExprVisitor(func(e ast.Expr) { t.byID[e.ID()] = e }))
+	t.markLoose()
 	if env.atoms {
 		m.readHook = t.onRead
 		defer func() { m.readHook = nil }()
@@ -175,17 +196,22 @@ func (t *tlaTr) reason(r string) {
 // the failure goes up, and the whole comprehension becomes the unknown at
 // the nearest boolean outside every binder.
 func (t *tlaTr) boolOf(e ast.Expr) (string, string) {
-	mark, pmark, amark := len(t.nums), len(t.present), len(t.atoms)
+	mark, pmark, amark, dmark := len(t.nums), len(t.present), len(t.atoms), len(t.divs)
 	s, why := t.tr(e)
 	if t.binders > 0 || !t.spine {
 		return s, why
 	}
-	if why == "" && len(t.present) > pmark {
-		// Exact once every optional field it reads is known written;
-		// before, the unknown it would have been.
-		cond := conj(t.present[pmark:]...)
-		t.present = t.present[:pmark]
-		t.reason(whyPresence)
+	if why == "" && (len(t.present) > pmark || len(t.divs) > dmark) {
+		// Exact once every optional field it reads is known written and
+		// no divisor is zero; else the unknown it would have been.
+		cond := conj(append(slices.Clone(t.present[pmark:]), t.divs[dmark:]...)...)
+		if len(t.present) > pmark {
+			t.reason(whyPresence)
+		}
+		if len(t.divs) > dmark {
+			t.reason(whyZeroDivision)
+		}
+		t.present, t.divs = t.present[:pmark], t.divs[:dmark]
 		u := t.m.unknown()
 		t.res.unknowns = append(t.res.unknowns, u)
 		if t.res.conds == nil {
@@ -198,7 +224,7 @@ func (t *tlaTr) boolOf(e ast.Expr) (string, string) {
 		return s, why
 	}
 	t.nums = t.nums[:mark] // literals of a part that is not translated do not count
-	t.present = t.present[:pmark]
+	t.present, t.divs = t.present[:pmark], t.divs[:dmark]
 	t.atoms = t.atoms[:amark] // nor its atoms: what it reads is not read
 	t.reason(why)
 	u := t.m.unknown()
@@ -229,20 +255,23 @@ func (t *tlaTr) typeOf(e ast.Expr) *types.Type {
 
 // Reasons a part is not translated.
 const (
-	whyDecimal   = "decimals and doubles (set decimal_scale to translate them as scaled integers)"
-	whyString    = "string functions or ordering"
-	whyTime      = "timestamps and durations"
-	whyDyn       = "values whose type is not known (dyn), maps or null"
-	whyIndex     = "list indexing"
-	whyDivision  = "division by anything but a non-zero integer literal"
-	whyLiteral   = "a string literal longer than 64 bytes, or past 32 in the module"
-	whyRecursive = "a value of a recursive object type"
-	whyWhole     = "the whole object (self) where its fields are separate variables"
-	whyMacro     = "a comprehension other than all, exists, exists_one, map or filter over a list"
-	whyUint      = "unsigned subtraction, which is an error in CEL below zero"
-	whyPresence  = "a field that is not required which an effect sets: exact once it is known written"
-	whyOptional  = "a field that is not required, which a value may leave out (reading it then is an error, which blocks a guard and fails a rule)"
-	whyRounding  = "decimal arithmetic CEL's binary doubles may round (a sum, difference or product that is not of whole numbers, a sum() of doubles), or a literal or decimal enum value finer than decimal_scale"
+	whyDecimal      = "decimals and doubles (set decimal_scale to translate them as scaled integers)"
+	whyString       = "string functions or ordering"
+	whyTime         = "timestamps and durations"
+	whyDyn          = "values whose type is not known (dyn), maps or null"
+	whyIndex        = "list indexing"
+	whyDivision     = "division by anything but a non-zero integer literal"
+	whyLiteral      = "a string literal longer than 64 bytes, or past 32 in the module"
+	whyRecursive    = "a value of a recursive object type"
+	whyWhole        = "the whole object (self) where its fields are separate variables"
+	whyMacro        = "a comprehension other than all, exists, exists_one, map or filter over a list"
+	whyUint         = "unsigned subtraction, which is an error in CEL below zero"
+	whyPresence     = "a field that is not required which an effect sets: exact once it is known written"
+	whyOptional     = "a field that is not required, which a value may leave out (reading it then is an error, which blocks a guard and fails a rule)"
+	whyZeroDivision = "a decimal division by a value that may be zero (CEL errs): exact when it is not"
+	whyPlacesEffect = "a decimal value with more places than its field holds (CEL errs past a declared scale)"
+	whyPlaces       = "decimal arithmetic past 9 places at the module's scale (past TLC's integers)"
+	whyRounding     = "decimal arithmetic CEL's binary doubles may round (a sum, difference or product that is not of whole numbers, a sum() of doubles), or a literal or decimal enum value finer than decimal_scale"
 )
 
 // required reports whether every value of f's object has f: a required
@@ -379,8 +408,149 @@ func (t *tlaTr) literal(e ast.Expr) (string, string) {
 		}
 		return lit, ""
 	}
+	if d, ok := expr.DecimalLiteral(e.AsLiteral()); ok {
+		return t.decimalLiteral(e, d)
+	}
 	return "", whyDyn
 }
+
+// decimalLiteral writes an exact decimal literal as an integer in units of
+// 10^-(k × scale), k the least that holds its places (1 for one on the
+// module's grid).
+func (t *tlaTr) decimalLiteral(e ast.Expr, d decimal.Decimal) (string, string) {
+	sc := t.m.scale
+	if sc < 0 {
+		return "", whyDecimal
+	}
+	k := 1
+	if p := d.Places(); p > sc {
+		if sc == 0 {
+			return "", whyRounding
+		}
+		k = (p + sc - 1) / sc
+	}
+	if k*sc > tlaMaxPlaces {
+		return "", whyPlaces
+	}
+	c, places := d.Parts()
+	c.Mul(c, pow10(k*sc-places))
+	if !c.IsInt64() || !tlcRange(c.Int64()) {
+		if l := "the literal " + d.String(); !slices.Contains(t.m.outRange, l) {
+			t.m.outRange = append(t.m.outRange, l)
+		}
+		return "", ""
+	}
+	n := c.Int64()
+	t.units[e.ID()] = k
+	if k == 1 {
+		t.nums = append(t.nums, n)
+		t.numeral(n)
+		if d.IsInt() {
+			if w, err := d.Int64(); err == nil {
+				t.whole[e.ID()] = intLit(w)
+			}
+		}
+	}
+	return intLit(n), ""
+}
+
+// tlaMaxPlaces bounds the places an exact decimal expression is written
+// at: 10^9 times a value of the bounds is near TLC's integers.
+const tlaMaxPlaces = 9
+
+func pow10(n int) *big.Int { return new(big.Int).Exp(big.NewInt(10), big.NewInt(int64(n)), nil) }
+
+// k is an expression's units (see units).
+func (t *tlaTr) k(e ast.Expr) int {
+	if k, ok := t.units[e.ID()]; ok {
+		return k
+	}
+	if numKind(t.typeOf(e)) == numInt {
+		return 0
+	}
+	return 1
+}
+
+// scaleBy writes x times Scale^d (x in units k, the result in k + d).
+func scaleBy(x string, d int) string {
+	if d <= 0 {
+		return x
+	}
+	f := "Scale"
+	for i := 1; i < d; i++ {
+		f = "(" + f + " * Scale)"
+	}
+	if !strings.HasPrefix(x, "(") || !strings.HasSuffix(x, ")") {
+		x = paren(x)
+	}
+	return "(" + x + " * " + f + ")"
+}
+
+// markLoose marks every expression that reads a loose field (a number,
+// or a decimal with no declared scale the module can hold), from the
+// checked types alone.
+func (t *tlaTr) markLoose() {
+	ast.PostOrderVisit(t.a.Expr(), ast.NewExprVisitor(func(e ast.Expr) {
+		var f *model.Field
+		switch e.Kind() {
+		case ast.IdentKind:
+			if _, bound := t.bound[e.AsIdent()]; !bound && t.env.self != nil {
+				f = model.FieldNamed(t.env.self, e.AsIdent())
+			}
+		case ast.SelectKind:
+			if o := t.m.objectOf(t.typeOf(e.AsSelect().Operand())); o != nil {
+				f = model.FieldNamed(o, e.AsSelect().FieldName())
+			} else if op := e.AsSelect().Operand(); op.Kind() == ast.IdentKind {
+				switch {
+				case op.AsIdent() == model.VarSelf && t.env.self != nil:
+					f = model.FieldNamed(t.env.self, e.AsSelect().FieldName())
+				case op.AsIdent() == model.VarEvent && t.env.event != nil:
+					f = model.FieldNamed(t.env.event, e.AsSelect().FieldName())
+				}
+			}
+		}
+		if f != nil && t.m.looseField(f) {
+			t.loose[e.ID()] = true
+			return
+		}
+		for _, c := range exprChildren(e) {
+			if t.loose[c.ID()] {
+				t.loose[e.ID()] = true
+				return
+			}
+		}
+	}))
+}
+
+// exprChildren are an expression's direct sub-expressions.
+func exprChildren(e ast.Expr) []ast.Expr {
+	switch e.Kind() {
+	case ast.CallKind:
+		c := e.AsCall()
+		var out []ast.Expr
+		if c.IsMemberFunction() {
+			out = append(out, c.Target())
+		}
+		return append(out, c.Args()...)
+	case ast.ListKind:
+		return e.AsList().Elements()
+	case ast.MapKind:
+		var out []ast.Expr
+		for _, en := range e.AsMap().Entries() {
+			out = append(out, en.AsMapEntry().Key(), en.AsMapEntry().Value())
+		}
+		return out
+	case ast.SelectKind:
+		return []ast.Expr{e.AsSelect().Operand()}
+	case ast.ComprehensionKind:
+		c := e.AsComprehension()
+		return []ast.Expr{c.IterRange(), c.AccuInit(), c.LoopCondition(), c.LoopStep(), c.Result()}
+	}
+	return nil
+}
+
+// isDecimal reports whether ty is CEL's exact decimal.
+func isDecimal(ty *types.Type) bool { return expr.IsDecimalType(ty) }
 
 // unreadable says why a read of f is an unknown: it may be absent, or its
 // enum is finer than the scale. "" when it reads.
@@ -390,6 +560,8 @@ func (m *tlaModule) unreadable(f *model.Field) string {
 		return whyOptional
 	case m.offGrid(f):
 		return whyRounding
+	case m.unmodelledNumber(f):
+		return whyDecimal
 	}
 	return ""
 }
@@ -543,6 +715,10 @@ func numKind(ty *types.Type) int {
 		return numInt
 	case types.DoubleKind:
 		return numDec
+	case types.OpaqueKind:
+		if isDecimal(ty) {
+			return numDec
+		}
 	}
 	return numNone
 }
@@ -554,6 +730,9 @@ func (t *tlaTr) call(e ast.Expr) (string, string) {
 		args = append([]ast.Expr{c.Target()}, args...)
 	}
 	fn := c.FunctionName()
+	if op, ok := expr.PrivateOperator(fn); ok {
+		fn = op // the decimal rewrite's private function stands for the operator
+	}
 	switch fn {
 	case operators.LogicalAnd, operators.LogicalOr:
 		op := " /\\ "
@@ -614,8 +793,18 @@ func (t *tlaTr) call(e ast.Expr) (string, string) {
 		return t.in(args[0], args[1])
 	case operators.Index, operators.OptIndex, operators.OptSelect:
 		return "", whyIndex
-	case "size", "int", "double", "sum":
+	case "size", "int", "double", "sum", "decimal":
 		return t.builtin(e, fn, args)
+	case expr.RoundFn, expr.DivideFn:
+		return t.rounding(e, fn, args)
+	case "timestamp", "duration":
+		if s, why, ok := t.timeLiteral(fn, args); ok {
+			return s, why
+		}
+	case "getFullYear", "getMonth", "getDate", "getDayOfMonth", "getDayOfWeek", "getHours", "getMinutes", "getSeconds":
+		if s, why, ok := t.timeGetter(fn, args); ok {
+			return s, why
+		}
 	}
 	return t.unsupported(e, fn, args)
 }
@@ -632,6 +821,9 @@ func (t *tlaTr) negate(e ast.Expr, args []ast.Expr) (string, string) {
 	}
 	if w, ok := t.whole[args[0].ID()]; ok {
 		t.whole[e.ID()] = "(-" + paren(w) + ")"
+	}
+	if k, ok := t.units[args[0].ID()]; ok {
+		t.units[e.ID()] = k
 	}
 	if args[0].Kind() == ast.LiteralKind && len(t.nums) > 0 {
 		t.nums[len(t.nums)-1] = -t.nums[len(t.nums)-1] // -5 is the literal, not 5
@@ -670,6 +862,18 @@ func (t *tlaTr) conditional(e ast.Expr, args []ast.Expr) (string, string) {
 	if why != "" {
 		return "", why
 	}
+	if isDecimal(t.typeOf(e)) {
+		ka, kb := t.k(args[1]), t.k(args[2])
+		if t.loose[args[1].ID()] && kb > ka || t.loose[args[2].ID()] && ka > kb {
+			return "", whyRounding
+		}
+		k := max(ka, kb)
+		a, b = scaleBy(a, k-ka), scaleBy(b, k-kb)
+		if ka != kb {
+			t.arithmetic()
+		}
+		t.units[e.ID()] = k
+	}
 	return "(IF " + cond + " THEN " + a + " ELSE " + b + ")", ""
 }
 
@@ -705,45 +909,107 @@ func (t *tlaTr) builtin(e ast.Expr, fn string, args []ast.Expr) (string, string)
 		}
 		return "Len(" + x + ")", ""
 	case "int":
-		if len(args) != 1 {
-			return "", whyDyn
-		}
-		x, why := t.value(args[0])
-		if why != "" {
-			return "", why
-		}
-		switch numKind(t.typeOf(args[0])) {
-		case numInt:
-			return x, ""
-		case numDec:
-			if t.m.scale < 0 {
-				return "", whyDecimal
-			}
-			t.arithmetic()
-			return "TDiv(" + x + ", Scale)", ""
-		}
-		return "", whyType(t.typeOf(args[0]))
+		return t.toInt(args)
+	case "decimal":
+		return t.toDecimal(e, args)
 	case "double":
-		if len(args) != 1 || t.m.scale < 0 {
-			return "", whyDecimal
-		}
-		x, why := t.value(args[0])
-		if why != "" {
-			return "", why
-		}
-		switch numKind(t.typeOf(args[0])) {
-		case numInt:
-			t.whole[e.ID()] = x
-			t.arithmetic()
-			return "(" + paren(x) + " * Scale)", ""
-		case numDec:
-			return x, ""
-		}
-		return "", whyType(t.typeOf(args[0]))
+		return t.toDouble(e, args)
 	case "sum":
-		return t.sum(args)
+		x, why := t.sum(args)
+		if k, ok := t.units[args[0].ID()]; ok && why == "" {
+			t.units[e.ID()] = k
+		}
+		return x, why
 	}
 	return "", whyDyn
+}
+
+// toInt is int(x): an int as itself, a decimal truncated toward zero.
+func (t *tlaTr) toInt(args []ast.Expr) (string, string) {
+	if len(args) != 1 {
+		return "", whyDyn
+	}
+	x, why := t.value(args[0])
+	if why != "" {
+		return "", why
+	}
+	switch numKind(t.typeOf(args[0])) {
+	case numInt:
+		return x, ""
+	case numDec:
+		if t.m.scale < 0 {
+			return "", whyDecimal
+		}
+		t.arithmetic()
+		switch k := t.k(args[0]); k {
+		case 0:
+			return x, ""
+		case 1:
+			return "TDiv(" + x + ", Scale)", ""
+		default:
+			return "TDiv(" + x + ", " + pow10(k*t.m.scale).String() + ")", ""
+		}
+	}
+	return "", whyType(t.typeOf(args[0]))
+}
+
+// toDecimal is decimal(x): a string literal as its value, an int or a
+// decimal exactly, a double on the grid (a whole number) as itself.
+func (t *tlaTr) toDecimal(e ast.Expr, args []ast.Expr) (string, string) {
+	if len(args) != 1 || t.m.scale < 0 {
+		return "", whyDecimal
+	}
+	if sv, ok := args[0].AsLiteral().(types.String); ok && args[0].Kind() == ast.LiteralKind {
+		d, err := decimal.Parse(string(sv))
+		if err != nil {
+			return "", whyDyn // CEL errs
+		}
+		return t.decimalLiteral(e, d)
+	}
+	x, why := t.value(args[0])
+	if why != "" {
+		return "", why
+	}
+	switch at := t.typeOf(args[0]); {
+	case numKind(at) == numInt:
+		t.units[e.ID()] = 0
+		return x, ""
+	case isDecimal(at):
+		t.units[e.ID()] = t.k(args[0])
+		return x, ""
+	case at.Kind() == types.DoubleKind:
+		// The shortest text of a whole double is that number; any other
+		// double is not exact.
+		if w, ok := t.whole[args[0].ID()]; ok {
+			t.whole[e.ID()] = w
+			return x, ""
+		}
+		return "", whyRounding
+	}
+	return "", whyType(t.typeOf(args[0]))
+}
+
+// toDouble is double(x): an int scaled, a decimal on the grid as itself.
+func (t *tlaTr) toDouble(e ast.Expr, args []ast.Expr) (string, string) {
+	if len(args) != 1 || t.m.scale < 0 {
+		return "", whyDecimal
+	}
+	x, why := t.value(args[0])
+	if why != "" {
+		return "", why
+	}
+	switch numKind(t.typeOf(args[0])) {
+	case numInt:
+		t.whole[e.ID()] = x
+		t.arithmetic()
+		return "(" + paren(x) + " * Scale)", ""
+	case numDec:
+		if t.k(args[0]) != 1 {
+			return "", whyRounding // finer than the grid doubles are written on
+		}
+		return x, ""
+	}
+	return "", whyType(t.typeOf(args[0]))
 }
 
 // sum translates <list>.sum() over integers or scaled decimals.
@@ -755,9 +1021,16 @@ func (t *tlaTr) sum(args []ast.Expr) (string, string) {
 	if ty.Kind() != types.ListKind || len(ty.Parameters()) != 1 {
 		return "", whyDyn
 	}
-	switch numKind(ty.Parameters()[0]) {
-	case numInt:
-	case numDec:
+	switch elem := ty.Parameters()[0]; {
+	case numKind(elem) == numInt:
+	case isDecimal(elem):
+		if t.m.scale < 0 {
+			return "", whyDecimal
+		}
+		if t.loose[args[0].ID()] {
+			return "", whyRounding
+		}
+	case numKind(elem) == numDec:
 		if t.m.scale < 0 {
 			return "", whyDecimal
 		}
@@ -776,6 +1049,20 @@ func (t *tlaTr) sum(args []ast.Expr) (string, string) {
 // numbers translates two numbers for a comparison: an integer beside a
 // double is scaled.
 func (t *tlaTr) numbers(a, b ast.Expr) (string, string, string) {
+	if isTime(t.typeOf(a)) && isTime(t.typeOf(b)) {
+		if !t.m.ticksOn() {
+			return "", "", whyTime
+		}
+		x, why := t.value(a)
+		if why != "" {
+			return "", "", why
+		}
+		y, why := t.value(b)
+		if why != "" {
+			return "", "", why
+		}
+		return x, y, ""
+	}
 	ka, kb := numKind(t.typeOf(a)), numKind(t.typeOf(b))
 	if ka == numNone || kb == numNone {
 		k := t.typeOf(a)
@@ -795,12 +1082,18 @@ func (t *tlaTr) numbers(a, b ast.Expr) (string, string, string) {
 	if why != "" {
 		return "", "", why
 	}
-	if ka == numInt && kb == numDec {
-		x = "(" + paren(x) + " * Scale)"
+	ua, ub := t.k(a), t.k(b)
+	// A value explored only on the grid (loose) meets nothing finer: a
+	// CEL value off the grid could, and the verdict would be trusted.
+	if t.loose[a.ID()] && ub > ua || t.loose[b.ID()] && ua > ub {
+		return "", "", whyRounding
+	}
+	if ua < ub {
+		x = scaleBy(x, ub-ua)
 		t.arithmetic()
 	}
-	if ka == numDec && kb == numInt {
-		y = "(" + paren(y) + " * Scale)"
+	if ub < ua {
+		y = scaleBy(y, ua-ub)
 		t.arithmetic()
 	}
 	t.meet(a, b)
@@ -818,12 +1111,17 @@ func (t *tlaTr) meet(lit, other ast.Expr) {
 	if !ok {
 		return
 	}
+	if t.k(lit) > 1 {
+		return // finer than the grid: rescaled, not a value of the domain
+	}
 	for depth := 0; depth < 4; depth++ {
 		switch numKind(t.typeOf(other)) {
 		case numInt:
 			t.recordRat(r, 0)
 		case numDec:
-			t.recordRat(r, t.m.scale)
+			if t.k(other) == 1 {
+				t.recordRat(r, t.m.scale)
+			}
 		}
 		if other.Kind() != ast.CallKind {
 			return
@@ -833,8 +1131,12 @@ func (t *tlaTr) meet(lit, other ast.Expr) {
 		if c.IsMemberFunction() {
 			args = append([]ast.Expr{c.Target()}, args...)
 		}
-		switch fn := c.FunctionName(); {
-		case (fn == "int" || fn == "double") && len(args) == 1:
+		fn := c.FunctionName()
+		if op, ok := expr.PrivateOperator(fn); ok {
+			fn = op
+		}
+		switch {
+		case (fn == "int" || fn == "double" || fn == "decimal") && len(args) == 1:
 			other = args[0]
 		case fn == operators.Multiply && len(args) == 2:
 			if k, ok := t.litRat(args[1]); ok && k.Sign() != 0 {
@@ -874,7 +1176,13 @@ func (t *tlaTr) litRat(e ast.Expr) (*big.Rat, bool) {
 			return nil, false
 		}
 	default:
-		return nil, false
+		d, ok := expr.DecimalLiteral(e.AsLiteral())
+		if !ok {
+			return nil, false
+		}
+		if r, ok = new(big.Rat).SetString(d.String()); !ok {
+			return nil, false
+		}
 	}
 	if neg {
 		r.Neg(r)
@@ -920,6 +1228,8 @@ func (t *tlaTr) arith(e ast.Expr, fn string, args []ast.Expr) (string, string) {
 		return "(" + x + " \\o " + y + ")", ""
 	case ty.Kind() == types.UintKind && fn == operators.Subtract:
 		return "", whyUint // CEL errors below zero
+	case isTime(ty) && op != "*":
+		return t.timeArith(op, args)
 	case numKind(ty) == numInt:
 		t.arithmetic()
 		x, y, why := t.numbers(args[0], args[1])
@@ -927,6 +1237,8 @@ func (t *tlaTr) arith(e ast.Expr, fn string, args []ast.Expr) (string, string) {
 			return "", why
 		}
 		return "(" + x + " " + op + " " + y + ")", ""
+	case isDecimal(ty):
+		return t.decimalArith(e, op, args)
 	case numKind(ty) == numDec:
 		// CEL's doubles are binary floating point: 0.1 + 0.2 is not 0.3,
 		// nor is 3.0 * 0.1. A sum, difference or product is exact only
@@ -948,6 +1260,155 @@ func (t *tlaTr) arith(e ast.Expr, fn string, args []ast.Expr) (string, string) {
 	return "", whyType(ty)
 }
 
+// decimalArith is +, - or * of CEL's exact decimals: integer arithmetic
+// on the operands in their units, rescaled to the larger for + and -,
+// their units summed for *. Exact, unless an operand is loose (it reads a
+// field explored only on the grid) or a double that is not a whole
+// number (decimal(x) of a binary double).
+func (t *tlaTr) decimalArith(e ast.Expr, op string, args []ast.Expr) (string, string) {
+	if t.m.scale < 0 {
+		return "", whyDecimal
+	}
+	t.arithmetic()
+	var xs [2]string
+	var ks [2]int
+	for i, a := range args[:2] {
+		if t.loose[a.ID()] {
+			return "", whyRounding
+		}
+		x, why := t.value(a)
+		if why != "" {
+			return "", why
+		}
+		if ty := t.typeOf(a); ty.Kind() == types.DoubleKind {
+			if _, whole := t.whole[a.ID()]; !whole {
+				return "", whyRounding
+			}
+		}
+		xs[i], ks[i] = x, t.k(a)
+	}
+	k := max(ks[0], ks[1])
+	if op == "*" {
+		k = ks[0] + ks[1]
+	} else {
+		xs[0], xs[1] = scaleBy(xs[0], k-ks[0]), scaleBy(xs[1], k-ks[1])
+	}
+	if k*max(t.m.scale, 0) > tlaMaxPlaces {
+		return "", whyPlaces
+	}
+	t.units[e.ID()] = k
+	t.m.checkMagnitude(t, e)
+	return "(" + xs[0] + " " + op + " " + xs[1] + ")", ""
+}
+
+// rounding is decimals.round(d, n[, mode]) and decimals.divide(a, b, n[,
+// mode]): integer division rounded by the mode's prelude operator, the
+// result at the least units that hold n places. A divisor that is not a
+// non-zero literal may be zero, where CEL errs: exact when it is not, the
+// spine's unknown otherwise (as a presence flag is).
+func (t *tlaTr) rounding(e ast.Expr, fn string, args []ast.Expr) (string, string) {
+	sc := t.m.scale
+	n, at, mode, ok := roundingArgs(fn, args)
+	switch {
+	case sc < 0:
+		return "", whyDecimal
+	case !ok:
+		return "", whyDyn
+	case n > sc && sc == 0:
+		return "", whyRounding
+	}
+	kOut := 1
+	if n > sc {
+		kOut = (n + sc - 1) / sc
+	}
+	var xs []string
+	var ks []int
+	for _, a := range args[:at] {
+		if t.loose[a.ID()] {
+			return "", whyRounding
+		}
+		x, why := t.value(a)
+		if why != "" {
+			return "", why
+		}
+		xs, ks = append(xs, x), append(ks, t.k(a))
+	}
+	if kOut*sc > tlaMaxPlaces || ks[0]*sc > tlaMaxPlaces+n {
+		return "", whyPlaces
+	}
+	if fn == expr.RoundFn && ks[0]*sc <= n {
+		// No more places than n: nothing to round.
+		t.units[e.ID()] = ks[0]
+		return xs[0], ""
+	}
+	t.arithmetic()
+	t.m.usesRound = true
+	// value × 10^n as an integer, rounded: num / den.
+	num, den := xs[0], pow10(ks[0]*sc-max(n, 0)).String()
+	if fn == expr.DivideFn {
+		var why string
+		if num, den, why = t.divisionTerms(args, xs, ks, n); why != "" {
+			return "", why
+		}
+	}
+	t.units[e.ID()] = kOut
+	t.m.checkMagnitude(t, e)
+	return mulPow(mode+"("+num+", "+den+")", kOut*sc-n), ""
+}
+
+// roundingArgs reads decimals.round's and decimals.divide's places (an
+// int literal), the index of the places, and the mode's operator.
+func roundingArgs(fn string, args []ast.Expr) (n, at int, mode string, ok bool) {
+	at = 1
+	if fn == expr.DivideFn {
+		at = 2
+	}
+	if len(args) <= at {
+		return 0, at, "", false
+	}
+	nl, isInt := args[at].AsLiteral().(types.Int)
+	if args[at].Kind() != ast.LiteralKind || !isInt {
+		return 0, at, "", false
+	}
+	mode = "RoundHalfUp"
+	if len(args) > at+1 {
+		if ms, isStr := args[at+1].AsLiteral().(types.String); isStr && string(ms) == "half_even" {
+			mode = "RoundHalfEven"
+		}
+	}
+	return int(nl), at, mode, true
+}
+
+// divisionTerms are a/b × 10^n as numerator and denominator
+// (A/B × 10^(n + kb·sc − ka·sc)); a divisor that may be zero adds its
+// condition to the spine's (CEL errs there).
+func (t *tlaTr) divisionTerms(args []ast.Expr, xs []string, ks []int, n int) (string, string, string) {
+	sc := t.m.scale
+	num, den := xs[0], xs[1]
+	if args[1].Kind() != ast.LiteralKind {
+		if t.binders > 0 {
+			return "", "", whyDivision
+		}
+		t.divs = append(t.divs, "("+xs[1]+" /= 0)")
+	} else if lit, ok := t.litRat(args[1]); !ok || lit.Sign() == 0 {
+		return "", "", whyDivision
+	}
+	if ex := n + ks[1]*sc - ks[0]*sc; ex >= 0 {
+		num = mulPow(num, ex)
+	} else {
+		den = mulPow(den, -ex)
+	}
+	return num, den, ""
+}
+
+// mulPow writes x × 10^n (n ≥ 0) with a literal factor.
+func mulPow(x string, n int) string {
+	if n <= 0 {
+		return x
+	}
+	return "(" + paren(x) + " * " + pow10(n).String() + ")"
+}
+
 // comparable reports whether values of ty can be compared with = in the
 // module: booleans, integers, strings, scaled decimals, and lists and
 // objects of those (an object's every field then counts as read).
@@ -960,6 +1421,16 @@ func (t *tlaTr) comparable(ty *types.Type) string {
 			return whyDecimal
 		}
 		return ""
+	case types.OpaqueKind:
+		if isDecimal(ty) && t.m.scale >= 0 {
+			return ""
+		}
+		return whyDecimal
+	case types.TimestampKind, types.DurationKind:
+		if t.m.ticksOn() {
+			return ""
+		}
+		return whyTime
 	case types.ListKind:
 		if len(ty.Parameters()) != 1 {
 			return whyDyn
@@ -984,7 +1455,7 @@ func (t *tlaTr) equality(a, b ast.Expr, not bool) (string, string) {
 		op = " /= "
 	}
 	ta, tb := t.typeOf(a), t.typeOf(b)
-	if numKind(ta) != numNone && numKind(tb) != numNone {
+	if numKind(ta) != numNone && numKind(tb) != numNone || isTime(ta) && isTime(tb) {
 		t.allowCounts(a, b)
 		x, y, why := t.numbers(a, b)
 		if why != "" {
@@ -1036,12 +1507,28 @@ func (t *tlaTr) in(x, l ast.Expr) (string, string) {
 	}
 	if l.Kind() == ast.ListKind {
 		var items []string
-		for _, el := range l.AsList().Elements() {
+		els := l.AsList().Elements()
+		k := t.k(x)
+		for _, el := range els {
 			s, why := t.value(el)
 			if why != "" {
 				return "", why
 			}
 			items = append(items, s)
+			k = max(k, t.k(el))
+		}
+		if isDecimal(t.typeOf(x)) {
+			if t.loose[x.ID()] && k > t.k(x) {
+				return "", whyRounding
+			}
+			xs = scaleBy(xs, k-t.k(x))
+			for i, el := range els {
+				items[i] = scaleBy(items[i], k-t.k(el))
+				t.meet(el, x)
+			}
+			if k != t.k(x) {
+				t.arithmetic()
+			}
 		}
 		return "(" + xs + " \\in {" + strings.Join(items, ", ") + "})", ""
 	}
@@ -1083,7 +1570,12 @@ func (t *tlaTr) comprehension(e ast.Expr) (string, string) {
 	if why != "" {
 		return "", why
 	}
-	return t.macro(call.FunctionName(), comp.IterVar(), r, len(args), expanded)
+	t.mapUnits = -1
+	out, why := t.macro(call.FunctionName(), comp.IterVar(), r, len(args), expanded)
+	if why == "" && t.mapUnits >= 0 && call.FunctionName() == operators.Map {
+		t.units[e.ID()] = t.mapUnits
+	}
+	return out, why
 }
 
 // macro translates a comprehension macro over the list r (translated),
@@ -1141,9 +1633,13 @@ func (t *tlaTr) macro(name, v, r string, nargs int, expanded func(int) ast.Expr)
 		}
 		rs, i := t.m.names.take("rs"), t.m.names.take("i")
 		return with(func(b string) (string, string) {
-			body, why := t.value(expanded(nargs - 1))
+			bx := expanded(nargs - 1)
+			body, why := t.value(bx)
 			if why != "" {
 				return "", why
+			}
+			if isDecimal(t.typeOf(bx)) {
+				t.mapUnits = t.k(bx)
 			}
 			return "(LET " + rs + " == " + src + " IN [" + i + " \\in DOMAIN " + rs + " |-> LET " + b + " == " + rs + "[" + i + "] IN " + body + "])", ""
 		})

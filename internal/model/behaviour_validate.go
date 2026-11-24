@@ -16,6 +16,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/SandwichLabs/domainforge/internal/contract"
+	"github.com/SandwichLabs/domainforge/internal/decimal"
 )
 
 // Problem codes for machines, rules and flows (docs/project-format.md,
@@ -37,6 +38,7 @@ const (
 	CodeOverlappingGuards  = "machine.overlapping_guards"
 	CodeBadCommand         = "machine.bad_command" // a transition's command is not an identifier, or names two events in one machine
 	CodeRuleTypeError      = "rule.type_error"
+	CodeNumberEquality     = "rule.number_equality"
 	CodeRuleTestFailed     = "rule.test_failed"
 	CodeRuleUnchecked      = "rule.unchecked"
 	CodeRuleDuplicateID    = "rule.duplicate_id"
@@ -429,6 +431,33 @@ func (v *validator) checkEnumValues(c *Context, o *Object, f *Field, t FieldType
 		o.Name, f.Name, aType(f.Type), strings.Join(bad, ", "), plural(n, "is", "are"), aType(t.Primitive+" value"))
 }
 
+// checkScale reports a scale on anything but a decimal, past MaxScale, or
+// below the places of the field's bounds or enum values.
+func checkScale(o *Object, f *Field, t FieldType, bad func(flag, format string, args ...any)) {
+	switch {
+	case t.Primitive != "decimal":
+		bad("scale", "%s.%s is %s: scale gives a decimal's places", o.Name, f.Name, aType(f.Type))
+		return
+	case *f.Scale > MaxScale:
+		bad("scale", "%s.%s: scale %d is past %d places", o.Name, f.Name, *f.Scale, MaxScale)
+		return
+	}
+	for i, v := range []*float64{f.Min, f.Max} {
+		key := []string{"min", "max"}[i]
+		if v == nil {
+			continue
+		}
+		if d, err := decimal.FromFloat(*v); err == nil && d.Places() > *f.Scale {
+			bad(key, "%s.%s: %s %s has more places than its scale %d", o.Name, f.Name, key, d, *f.Scale)
+		}
+	}
+	for _, e := range f.Enum {
+		if d, err := decimal.Parse(e); err == nil && d.Places() > *f.Scale {
+			bad("scale", "%s.%s: the enum value %s has more places than its scale %d", o.Name, f.Name, e, *f.Scale)
+		}
+	}
+}
+
 func (v *validator) checkFieldConstraints(c *Context, o *Object, f *Field, t FieldType) {
 	loc := fieldLoc(c, o, f)
 	ref := shellQuote(c.Name + "." + o.Name + "." + f.Name)
@@ -450,6 +479,9 @@ func (v *validator) checkFieldConstraints(c *Context, o *Object, f *Field, t Fie
 	}
 	if f.Min != nil && f.Max != nil && *f.Min > *f.Max {
 		bad("min", "%s.%s: min %v is greater than max %v", o.Name, f.Name, *f.Min, *f.Max)
+	}
+	if f.Scale != nil {
+		checkScale(o, f, t, bad)
 	}
 	if (f.MinLength != nil || f.MaxLength != nil) && !text && !t.List {
 		flag := "min-length"
@@ -922,9 +954,7 @@ func (v *validator) checkExpressions(ctx context.Context, opts Options) {
 					if t.Guard == "" {
 						continue
 					}
-					_, issues := sc.Compile(GuardVars(v.r, c, o, t), t.Guard)
-					v.typeErrors(transitionLoc(c, o, m, t), "the guard of "+MachineRef(o, m)+"/"+t.Key(), issues,
-						"domainforge machine transition edit "+shellQuote(c.Name+"."+MachineRef(o, m)+"/"+t.Key())+" --guard '…'")
+					v.checkGuard(sc, c, o, m, t)
 				}
 			}
 		}
@@ -1012,6 +1042,8 @@ func writeTagged(w io.Writer, v any) bool {
 		_, _ = fmt.Fprintf(w, "i%d;", x)
 	case float64:
 		_, _ = fmt.Fprintf(w, "f%x;", math.Float64bits(x))
+	case decimal.Decimal:
+		_, _ = fmt.Fprintf(w, "d%s;", x)
 	case []any:
 		_, _ = fmt.Fprintf(w, "l%d[", len(x))
 		for _, e := range x {
@@ -1063,6 +1095,9 @@ func (v *validator) checkRule(ctx context.Context, sc *Scope, rc *caseRun, c *Co
 	if v.typeErrors(ruleLoc(c, o, r), "rule "+r.ID, issues, "domainforge rule edit "+r.ID+" --expression '…'") {
 		return
 	}
+	if e.DoubleEquality() {
+		v.numberEquality(ruleLoc(c, o, r), "rule "+r.ID)
+	}
 	self := ExprType{Kind: ExprObject, Object: c.Name + "." + o.Name}
 	types := sc.typesKey(vars)
 	for i, t := range r.Tests {
@@ -1078,6 +1113,23 @@ func (v *validator) checkRule(ctx context.Context, sc *Scope, rc *caseRun, c *Co
 				"rule %s: test %s sets %s, which %s does not declare (a typo, or a renamed field?)", r.ID, testLabel(t, i), strings.Join(keys, ", "), o.Name)
 		}
 	}
+}
+
+// checkGuard type-checks a transition's guard.
+func (v *validator) checkGuard(sc *Scope, c *Context, o *Object, m *Machine, t *Transition) {
+	what := "the guard of " + MachineRef(o, m) + "/" + t.Key()
+	ge, issues := sc.Compile(GuardVars(v.r, c, o, t), t.Guard)
+	if !v.typeErrors(transitionLoc(c, o, m, t), what, issues,
+		"domainforge machine transition edit "+shellQuote(c.Name+"."+MachineRef(o, m)+"/"+t.Key())+" --guard '…'") && ge.DoubleEquality() {
+		v.numberEquality(transitionLoc(c, o, m, t), what)
+	}
+}
+
+// numberEquality suggests a decimal field where an expression compares a
+// number (a binary double) with == or !=.
+func (v *validator) numberEquality(loc, what string) {
+	v.add(CodeNumberEquality, contract.SeverityInfo, loc, "domainforge object field edit CONTEXT.OBJECT.FIELD --type decimal",
+		"%s compares a number with == or !=: a number is a binary double, which rarely equals what its text says (0.1 + 0.2 is not 0.3); a decimal field compares exactly", what)
 }
 
 func (v *validator) typeErrors(loc, what string, issues []ExprIssue, hint string) bool {

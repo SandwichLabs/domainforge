@@ -5,10 +5,12 @@ import (
 	"math"
 	"slices"
 	"strings"
+	"time"
 
 	"cel.dev/cel-go/common/ast"
 
 	"github.com/SandwichLabs/domainforge/internal/contract"
+	"github.com/SandwichLabs/domainforge/internal/decimal"
 	"github.com/SandwichLabs/domainforge/internal/model"
 )
 
@@ -42,23 +44,37 @@ func (m *tlaModule) translateValue(vars []model.ExprVar, src string, env tlaEnv,
 		return tlaValue{reasons: []string{"it does not type-check"}}
 	}
 	env.present = nil // an effect that reads an optional field is not exact (it errs when the field is absent)
-	t := &tlaTr{m: m, a: a, byID: map[int64]ast.Expr{}, env: env, bound: map[string]string{}, whole: map[int64]string{}}
+	t := &tlaTr{m: m, a: a, byID: map[int64]ast.Expr{}, env: env, bound: map[string]string{}, whole: map[int64]string{},
+		units: map[int64]int{}, loose: map[int64]bool{}}
 	ast.PreOrderVisit(a.Expr(), ast.NewExprVisitor(func(e ast.Expr) { t.byID[e.ID()] = e }))
+	t.markLoose()
 	root := a.Expr()
 	text, why := t.tr(root) // off the spine: any part that fails fails the whole value
 	if why == "" && len(t.res.unknowns) > 0 {
 		why = whyDyn // never: off the spine nothing becomes an unknown
 	}
+	if why == "" && len(t.divs) > 0 {
+		why = whyZeroDivision // the effect may err: not exact
+	}
 	if why != "" {
 		return tlaValue{reasons: []string{why}}
 	}
 	ft := model.FieldExprType(m.g.r, o, f.Type)
-	if ft.Kind == model.ExprDouble {
-		if m.scale < 0 || m.offGrid(f) {
+	if ft.Kind == model.ExprDouble || ft.Kind == model.ExprDecimal {
+		if m.scale < 0 || m.offGrid(f) || m.unmodelledNumber(f) {
 			return tlaValue{reasons: []string{whyDecimal}}
 		}
-		if numKind(t.typeOf(root)) == numInt {
+		switch k := t.k(root); {
+		case numKind(t.typeOf(root)) == numInt || k == 0:
 			text = "(" + text + " * Scale)" // an int set into a decimal: in its units
+		case k > 1:
+			// More places than the field's grid: CEL errs past a declared
+			// scale, and the grid cannot hold the value otherwise.
+			return tlaValue{reasons: []string{whyPlacesEffect}}
+		case ft.Kind == model.ExprDecimal && t.loose[root.ID()] && root.Kind() != ast.LiteralKind && declaredScale(f) >= 0:
+			// A loose value into a declared field: its places may pass
+			// the scale, where CEL errs.
+			return tlaValue{reasons: []string{whyRounding}}
 		}
 	}
 	for _, n := range t.nums {
@@ -359,11 +375,20 @@ func (m *tlaModule) withValue(o *model.Object, f *model.Field, v any) (string, s
 			return map[bool]string{true: "TRUE", false: "FALSE"}[x], ""
 		}
 	case string:
+		if et.Kind == model.ExprTimestamp || et.Kind == model.ExprDuration {
+			return m.timeWith(f, x)
+		}
 		if et.Kind == model.ExprString {
 			if lit, ok := m.stringLiteral(x); ok {
 				return lit, ""
 			}
 			return "", "a string the module cannot write (not printable ASCII, over 64 bytes, or past its 32 literals)"
+		}
+	case time.Time, time.Duration:
+		return m.timeWith(f, x)
+	case decimal.Decimal:
+		if et.Kind == model.ExprDecimal || et.Kind == model.ExprDouble {
+			return m.decimalWith(f, x)
 		}
 	case int64, float64:
 		fv := toFloat(x)
@@ -377,8 +402,8 @@ func (m *tlaModule) withValue(o *model.Object, f *model.Field, v any) (string, s
 			}
 			m.number(int64(fv))
 			return intLit(int64(fv)), ""
-		case model.ExprDouble:
-			if m.scale < 0 || m.offGrid(f) {
+		case model.ExprDouble, model.ExprDecimal:
+			if m.scale < 0 || m.offGrid(f) || m.unmodelledNumber(f) {
 				return "", "a decimal, with decimals not modelled (decimal_scale off, or the field's enum finer than it)"
 			}
 			n, _, why := m.scaleLiteral(fv)
@@ -390,6 +415,31 @@ func (m *tlaModule) withValue(o *model.Object, f *model.Field, v any) (string, s
 		}
 	}
 	return "", "not a string, number or boolean the module can write (a list or an embedded object)"
+}
+
+// timeWith is a with: timestamp or duration in ticks, or why not.
+func (m *tlaModule) timeWith(f *model.Field, v any) (string, string) {
+	if s, ok := m.timeValue(f, v); ok {
+		return s, ""
+	}
+	return "", "a timestamp or duration the module cannot write (time_ticks off, or not a whole number of ticks)"
+}
+
+// decimalWith is a with: decimal at the module's scale, or why not.
+func (m *tlaModule) decimalWith(f *model.Field, x decimal.Decimal) (string, string) {
+	if m.scale < 0 || m.offGrid(f) || m.unmodelledNumber(f) {
+		return "", "a decimal, with decimals not modelled (decimal_scale off, or the field's enum finer than it)"
+	}
+	if x.Places() > m.scale || (declaredScale(f) >= 0 && x.Places() > declaredScale(f)) {
+		return "", "a decimal finer than the module's scale or the field's"
+	}
+	c, p := x.Parts()
+	c.Mul(c, pow10(m.scale-p))
+	if !c.IsInt64() || !tlcRange(c.Int64()) {
+		return "", "a decimal past TLC's integers at the scale"
+	}
+	m.number(c.Int64())
+	return intLit(c.Int64()), ""
 }
 
 func toFloat(v any) float64 {

@@ -46,7 +46,7 @@
       "code": "model.schema_unknown",
       "severity": "error",
       "message": "schema:currency is not a term in the pinned schema.org release",
-      "location": "contexts/ordering/objects/money.yaml:9 (Money.currency)",
+      "location": "contexts/ordering/objects/money.yaml:10 (Money.currency)",
       "hint": "domainforge schema search \"currency\"",
       "uri": "df://com.example.checkout/ordering/Money/currency#01M7N59SS65CMSFE5AVQRFE72R"
     },

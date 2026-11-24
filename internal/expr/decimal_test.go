@@ -1,0 +1,248 @@
+package expr
+
+import (
+	"context"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/SandwichLabs/domainforge/internal/decimal"
+	"github.com/SandwichLabs/domainforge/internal/model"
+)
+
+// decScope has an object with decimal, int, double and list fields, as a
+// rule over Pricing.Item sees them.
+func decScope(t *testing.T) (*model.Scope, []model.ExprVar) {
+	t.Helper()
+	two := 2
+	sc, err := model.NewScopeFor(New(), map[string][]model.ExprField{
+		"Pricing.Money": {{Name: "amount", Type: model.ExprType{Kind: model.ExprDecimal, Scale: &two}}, {Name: "currency", Type: ty(model.ExprString)}},
+		"Pricing.Line":  {{Name: "price", Type: obj("Pricing.Money")}, {Name: "quantity", Type: ty(model.ExprInt)}},
+	})
+	require.NoError(t, err)
+	return sc, []model.ExprVar{
+		{Name: "d", Type: ty(model.ExprDecimal)}, {Name: "e", Type: ty(model.ExprDecimal)},
+		{Name: "i", Type: ty(model.ExprInt)}, {Name: "x", Type: ty(model.ExprDouble)},
+		{Name: "b", Type: ty(model.ExprBool)}, {Name: "v", Type: ty(model.ExprDyn)},
+		{Name: "ds", Type: list(ty(model.ExprDecimal))}, {Name: "xs", Type: list(ty(model.ExprDouble))},
+		{Name: "lines", Type: list(obj("Pricing.Line"))}, {Name: "total", Type: obj("Pricing.Money")},
+	}
+}
+
+func decVars() map[string]any {
+	return map[string]any{
+		"d": decimal.MustParse("0.2"), "e": decimal.MustParse("0.1"), "i": int64(3), "x": 0.5, "b": true, "v": decimal.MustParse("0.5"),
+		"ds": []any{decimal.MustParse("0.1"), decimal.MustParse("0.2")}, "xs": []any{0.5, 1.5},
+		"lines": []any{
+			map[string]any{"price": map[string]any{"amount": decimal.MustParse("0.10"), "currency": "EUR"}, "quantity": int64(3)},
+			map[string]any{"price": map[string]any{"amount": decimal.MustParse("0.20"), "currency": "EUR"}, "quantity": int64(1)},
+		},
+		"total": map[string]any{"amount": decimal.MustParse("0.5"), "currency": "EUR"},
+	}
+}
+
+// The decision table of project-format.md, Exact decimals: each row as a
+// rule (d = 0.2, e = 0.1, i = 3, x = 0.5).
+func TestDecimal_DecisionTable(t *testing.T) {
+	sc, vars := decScope(t)
+	for src, want := range map[string]bool{
+		"0.1 + 0.2 == 0.3":              true,
+		"1.00 == 1.0":                   true,
+		"1.5 in [1.50, 2.0]":            true,
+		"d + e == 0.3":                  true,
+		"d * 3.0 == 0.6":                true,
+		"d * i == 0.6":                  true,
+		"i * d == 0.6":                  true,
+		"d - e == 0.1":                  true,
+		"-d == -0.2":                    true,
+		"d < i && i >= d":               true,
+		"d * x == 0.1":                  true, // x is 0.5 by its shortest text
+		"d < x":                         true,
+		"x == 0.5":                      true, // a literal beside a double is a double
+		"x in [0.5, 1.5]":               true,
+		"(b ? 0.5 : x) == x":            true,
+		"math.greatest(x, 0.25) == 0.5": true,
+		"math.sqrt(1.0 + 3.0) == 2.0":   true,
+		"0.1 + 0.2 == x + 0.1 - 0.3":    false,
+		"d == decimal(i) - 2.8":         true,
+		"decimals.divide(10.0, 3.0, 4) == 3.3333":                                 true,
+		"decimals.divide(1, 8, 2) == 0.13":                                        true,
+		"decimals.divide(1, 8, 2, 'half_even') == 0.12":                           true,
+		"decimals.round(2.5, 0) == 3.0":                                           true,
+		"decimals.round(-2.5, 0, 'half_even') == -2.0":                            true,
+		"decimals.round(2.345, 2) == 2.35":                                        true,
+		"int(-2.7) == -2":                                                         true,
+		"double(d) == 0.2":                                                        true,
+		"decimal('1.25') == 1.25":                                                 true,
+		"decimal(0.1) == 0.1":                                                     true,
+		"string(1.50) == '1.5'":                                                   true,
+		"ds.sum() == 0.3":                                                         true,
+		"math.abs(-d) == d && math.sign(-d) == -1.0":                              true,
+		"total.amount == lines.map(l, l.price.amount * l.quantity).sum()":         true,
+		"total.amount == lines.map(l, l.price.amount * double(l.quantity)).sum()": true,
+		"dyn(d) == 0.2":                                                           true,
+		"d in [0.2, 0.3]":                                                         true,
+		"1e3 == 1000.0":                                                           true,
+	} {
+		c, iss := sc.Compile(vars, src)
+		require.Empty(t, iss, src)
+		got, err := c.Eval(context.Background(), decVars())
+		require.NoError(t, err, src)
+		assert.Equal(t, want, got, src)
+	}
+}
+
+func TestDecimal_Refused(t *testing.T) {
+	sc, vars := decScope(t)
+	for src, want := range map[string]string{
+		"d / e > 1.0":                            "decimals.divide",
+		"10.0 / 3.0 > 3.0":                       "decimals.divide",
+		"d % e == 0.0":                           "decimals.divide",
+		"d == i":                                 "decimal equals only a decimal",
+		"d == x":                                 "decimal equals only a decimal",
+		"d in [1, 2]":                            "decimal equals only a decimal",
+		"dyn(d) == x":                            "also under dyn()",
+		"decimals.round(d, i) > 0.0":             "int literal",
+		"decimals.round(d, 19) > 0.0":            "int literal",
+		"decimals.round(d, 2, 'up') > 0.0":       "rounding mode",
+		"d > 1" + strings.Repeat("0", 39) + ".0": "decimal",
+	} {
+		_, iss := sc.Compile(vars, src)
+		require.NotEmpty(t, iss, src)
+		assert.Contains(t, iss[0].Message, want, src)
+	}
+}
+
+func TestDecimal_RuntimeErrors(t *testing.T) {
+	sc, vars := decScope(t)
+	for src, want := range map[string]string{
+		"decimals.divide(d, 0, 2) > 0.0": "division by zero",
+		"d * 1e37 * 1e37 > 0.0":          "overflow",
+		"v == x":                         "compares only with a decimal",
+		"x == v":                         "compares only with a decimal",
+		"v in xs":                        "compares only with a decimal",
+	} {
+		c, iss := sc.Compile(vars, src)
+		require.Empty(t, iss, src)
+		_, err := c.Eval(context.Background(), decVars())
+		require.Error(t, err, src)
+		assert.Contains(t, err.Error(), want, src)
+	}
+}
+
+// Payload values reach a decimal exactly; a value finer than the field's
+// scale is refused, never rounded.
+func TestDecimal_PayloadScale(t *testing.T) {
+	sc, vars := decScope(t)
+	c, iss := sc.Compile(vars, "total.amount > 0.0")
+	require.Empty(t, iss)
+	for _, amount := range []any{decimal.MustParse("0.5"), "0.50", int64(1), 0.25} {
+		ok, err := c.Eval(context.Background(), map[string]any{"total": map[string]any{"amount": amount, "currency": "EUR"}})
+		require.NoError(t, err, amount)
+		assert.True(t, ok)
+	}
+	_, err := c.Eval(context.Background(), map[string]any{"total": map[string]any{"amount": "0.005", "currency": "EUR"}})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "scale is 2")
+	_, err = c.Eval(context.Background(), map[string]any{"total": map[string]any{"amount": "1,5", "currency": "EUR"}})
+	require.Error(t, err)
+}
+
+// An effect's value is exact and its type follows the field: a literal
+// into a number field is a double, into a decimal field a decimal.
+func TestDecimal_EffectTypes(t *testing.T) {
+	tenth := 0.1
+	sc, err := New().NewScope(map[string][]model.ExprField{})
+	require.NoError(t, err)
+	vc, ok := sc.(model.ValueCompiler)
+	require.True(t, ok)
+	vars := []model.ExprVar{{Name: "d", Type: ty(model.ExprDecimal)}, {Name: "x", Type: ty(model.ExprDouble)}}
+	for _, c := range []struct {
+		src  string
+		want model.ExprType
+		out  any
+	}{
+		{"0.1 + 0.2", ty(model.ExprDecimal), decimal.MustParse("0.3")},
+		{"0.1 + 0.2", ty(model.ExprDouble), tenth + 0.2},
+		{"d * 2", ty(model.ExprDecimal), decimal.MustParse("0.4")},
+		{"x * 2.0", ty(model.ExprDouble), 1.0},
+		{"d", ty(model.ExprDouble), decimal.MustParse("0.2")},
+	} {
+		e, iss := vc.CompileValue(vars, c.src, c.want)
+		require.Empty(t, iss, c.src)
+		got, err := e.EvalValue(context.Background(), map[string]any{"d": decimal.MustParse("0.2"), "x": 0.5})
+		require.NoError(t, err, c.src)
+		assert.Equal(t, c.out, got, c.src)
+	}
+}
+
+// A decimal operation costs one unit, and a long chain stays within the
+// limits: values are bounded at 38 digits, so each is bounded work.
+func TestDecimal_Cost(t *testing.T) {
+	sc, vars := decScope(t)
+	src := "ds.map(v, v * 1.5 + d).sum() > 0.0"
+	c, iss := sc.Compile(vars, src)
+	require.Empty(t, iss)
+	ds := make([]any, model.MaxPayloadItems)
+	for i := range ds {
+		ds[i] = decimal.MustParse("12345678901234567890.123456789")
+	}
+	ok, err := c.Eval(context.Background(), map[string]any{"ds": ds, "d": decimal.MustParse("0.1")})
+	require.NoError(t, err)
+	assert.True(t, ok)
+}
+
+// An effect that grows a value's places (balance * 1.5 at scale 2)
+// compounds: 1 → 1.5 → 2.25 → 3.375, and the third step errs, blocking
+// the event, rather than rounding the balance (project-format.md, Exact
+// decimals). A date field holds a UTC midnight only.
+func TestDecimal_PlacesGrowthErrs(t *testing.T) {
+	doc := `
+project: {name: Acc, namespace: com.example.acc}
+contexts:
+  - name: A
+    objects:
+      - name: Account
+        kind: aggregate
+        fields:
+          - {name: balance, type: decimal, scale: 2, required: true}
+          - {name: opened, type: date}
+          - {name: status, type: string, required: true}
+        machines:
+          - name: lifecycle
+            field: status
+            states: [{name: Open, initial: true}, {name: Closed, terminal: true}]
+            transitions:
+              - {from: Open, to: Open, event: Grew, effects: {balance: balance * 1.5}}
+              - {from: Open, to: Closed, event: Closed}
+      - {name: Grew, kind: event}
+      - {name: Closed, kind: event}
+`
+	parsed, err := model.ParseDocument([]byte(doc))
+	require.NoError(t, err)
+	p := &model.Project{Name: "Acc", Namespace: "com.example.acc"}
+	_, err = model.ApplyDocument(p, parsed)
+	require.NoError(t, err)
+	c, acc := object(p, "A", "Account")
+	sc, err := model.NewScope(New(), p, model.Resolve(p))
+	require.NoError(t, err)
+	out, err := model.Simulate(context.Background(), p, sc, c, acc, acc.Machines[0], model.SimInput{
+		Object: map[string]any{"balance": int64(1)},
+		Events: []model.SimEvent{{Name: "Grew"}, {Name: "Grew"}, {Name: "Grew"}},
+	})
+	require.NoError(t, err)
+	require.Len(t, out.Steps, 3)
+	assert.Equal(t, model.SimFired, out.Steps[0].Outcome)
+	assert.Equal(t, model.SimFired, out.Steps[1].Outcome)
+	assert.Equal(t, "2.25", out.Steps[1].Changes[0].After, "exact, written as its text")
+	assert.Equal(t, model.SimBlocked, out.Steps[2].Outcome, "3.375 has more places than the scale: the effect errs")
+	assert.Equal(t, map[string]any{"balance": "2.25", "status": "Open"}, out.Object)
+
+	_, err = model.Simulate(context.Background(), p, sc, c, acc, acc.Machines[0], model.SimInput{
+		Object: map[string]any{"balance": int64(1), "opened": "2024-02-29T12:00:00Z"},
+	})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "not a date")
+}

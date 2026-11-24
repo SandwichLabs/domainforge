@@ -34,6 +34,10 @@ const (
 	CodeTLAClamped   = "tla.clamped"    // info: an option was over the platform's cap, so the cap was used
 	CodeTLANoModule  = "tla.no_module"  // --module names no module the target generates (exit 3)
 	CodeTLACheckFail = "tla.check_fail" // a check that could not be completed: the checker's own code is in the message (exit 1)
+	// CodeTLAGroupUnchecked is a warning: a group of rules past the record
+	// cap was checked rule by rule, so its verdict (and every rule at
+	// once's) is unchecked, never a silent pass.
+	CodeTLAGroupUnchecked = "tla.group_unchecked"
 )
 
 // CheckCaps are the most a gen check may take per check, whatever its
@@ -521,6 +525,10 @@ func derive(dv gen.TLADerived, runs []GenCheckRun) GenCheckRun {
 	for _, r := range runs {
 		by[r.Name] = r
 	}
+	if dv.Unchecked != "" {
+		run.Verdict, run.Problem, run.Message = "unchecked", CodeTLAGroupUnchecked, dv.Unchecked
+		return run
+	}
 	run.Verdict = "violated"
 	for _, name := range dv.Of {
 		r := by[name]
@@ -761,6 +769,9 @@ func (ck *checker) findings(m GenCheckModule) []contract.Problem {
 	for _, r := range m.Checks {
 		at := r.Config
 		switch {
+		case r.Derived && r.Problem == CodeTLAGroupUnchecked:
+			out = append(out, contract.Problem{Code: CodeTLAGroupUnchecked, Severity: contract.SeverityWarning, Location: at, URI: r.URI,
+				Message: fmt.Sprintf("%s of %s: %s", r.Name, m.Module, r.Message)})
 		case r.Derived:
 			// what it says, the checks it is derived from said
 		case r.Verdict == "violated" && r.Expect == "holds":

@@ -5,7 +5,6 @@
 \* Unknown booleans (u_1, ...) stand for what is not translated: any value. A property that holds is
 \* trustworthy only in a module with no unknowns; witnesses and liveness in one with unknowns are optimistic.
 \* Transitions change only the state; fields keep their first value.
-\* This module has unknowns: what holds here may not hold for the model, and its witnesses are optimistic.
 ---- MODULE Ordering_Order_rules ----
 \* @df object Ordering.Order
 EXTENDS Integers, Sequences, FiniteSets, TLC
@@ -40,7 +39,8 @@ TMod(a, b) == a - b * TDiv(a, b)
 \* @df object Ordering.Money
 D_Ordering_Money == [amount : Ints, currency : Strings]
 \* @df object Ordering.OrderLine
-D_Ordering_OrderLine == [price : D_Ordering_Money]
+D_Ordering_OrderLine == [quantity : Within(1, 99), price : D_Ordering_Money]
+ASSUME Within(1, 99) /= {}
 \* @df object Ordering.Order
 D_Ordering_Order == [lines : Seqs(D_Ordering_OrderLine), total : D_Ordering_Money]
 
@@ -55,18 +55,18 @@ Next == UNCHANGED self
 Spec == Init /\ [][Next]_vars
 
 \* @df rule R-001: The order total equals the sum of its lines.
-R001(o, u_1) ==
-  u_1
-\* @df rule R-001: violated when some value satisfies it (optimistic: this module has unknowns)
-Satisfiable_R001 == ~(\E u_1 \in BOOLEAN : R001(self, u_1))
+R001(o) ==
+  ((o.total.amount * Scale) = SumSeq((LET rs == o.lines IN [i_2 \in DOMAIN rs |-> LET l == rs[i_2] IN (l.price.amount * (l.quantity * Scale))])))
+\* @df rule R-001: violated when some value satisfies it
+Satisfiable_R001 == ~R001(self)
 
 \* @df rule R-002: Every line is priced in the order's currency.
 R002(o) ==
-  (\A l \in Range(o.lines) : (l.price.currency = o.total.currency))
-\* @df rule R-002: violated when some value satisfies it (optimistic: this module has unknowns)
+  (\A l_2 \in Range(o.lines) : (l_2.price.currency = o.total.currency))
+\* @df rule R-002: violated when some value satisfies it
 Satisfiable_R002 == ~R002(self)
 
-\* @df object Ordering.Order: violated when some value satisfies every rule (optimistic: this module has unknowns)
-Satisfiable_All == ~(\E u_1 \in BOOLEAN : (R001(self, u_1) /\ R002(self)))
+\* @df object Ordering.Order: violated when some value satisfies every rule
+Satisfiable_All == ~(R001(self) /\ R002(self))
 
 ====

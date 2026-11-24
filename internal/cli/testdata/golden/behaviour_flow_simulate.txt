@@ -12,5 +12,5 @@ Ordering.PlaceOrder:
           lifecycle: Placed -> Paid
               guard of Placed:PaymentReceived:Paid: event.amount == total: pass
 Ended done.
-  order: lifecycle Paid {"lines":[{"price":{"amount":10,"currency":"EUR"},"quantity":1}],"status":"paid","total":{"amount":10,"currency":"EUR"}}
-  payment: lifecycle Captured (terminal) {"amount":{"amount":10,"currency":"EUR"},"status":"captured"}
+  order: lifecycle Paid {"lines":[{"price":{"amount":"10","currency":"EUR"},"quantity":1}],"status":"paid","total":{"amount":"10","currency":"EUR"}}
+  payment: lifecycle Captured (terminal) {"amount":{"amount":"10","currency":"EUR"},"status":"captured"}

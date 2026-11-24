@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/SandwichLabs/domainforge/internal/decimal"
 	"github.com/SandwichLabs/domainforge/internal/expr"
 	"github.com/SandwichLabs/domainforge/internal/model"
 )
@@ -42,7 +43,8 @@ contexts:
           - {name: s, type: string, required: true}
           - {name: b, type: boolean, required: true}
           - {name: xs, type: list integer, required: true}
-          - {name: d, type: decimal, required: true}
+          - {name: d, type: decimal, scale: 1, required: true}
+          - {name: u, type: decimal, required: true}
           - {name: opt, type: integer}
           - {name: a, type: Addr, required: true}
           - {name: a2, type: Addr}
@@ -100,8 +102,19 @@ var diffRows = append(rules(
 	"xs.all(v, v > n)", "xs.exists(v, v == m)", "xs.exists_one(v, v > 0)",
 	"xs.map(v, v * 2).sum() == n", "xs.map(v, v > 0, v).sum() > 0", "xs.filter(v, v != n).size() == 1",
 	"xs.all(v, xs.exists(w, w >= v))",
-	"d > 0.5", "d <= 0.2", "double(n) == d", "int(d) == n", "double(n) * 2.0 > d", "int(d) == 2", "double(n) > 1.5",
+	"d > 0.5", "d <= 0.2", "decimal(n) == d", "int(d) == n", "double(n) * 2.0 > d", "int(d) == 2", "double(n) > 1.5",
 	"d + 0.1 == 0.3", "d * 3.0 == 0.6", "-d < 0.0",
+	// Exact decimals (d has scale 1; u has none, so it is explored only on
+	// the grid: arithmetic on it, or a finer literal beside it, is an
+	// unknown, never a trusted verdict).
+	"0.1 + 0.2 == 0.3", "d * d == 0.04", "d * 2.0 == 0.05", "d * 2.0 > 0.05", "d * 2.0 >= -0.05", "d == 0.25",
+	"d + n > 1.5", "n * d <= -0.2", "decimal(n) + d > 1.0", "int(d * 10) == 2", "-d * 2 < 0.0",
+	"decimals.round(d, 0) == 1.0", "decimals.round(d, 0, 'half_even') == 0.0", "decimals.round(-d, 0) == -1.0",
+	"decimals.round(d * 2.5, 1) == 1.3", "decimals.round(d * 2.5, 1, 'half_even') == 1.2",
+	"decimals.divide(d, 2, 1) == 0.1", "decimals.divide(d, 3.0, 2) > 0.06", "decimals.divide(-d, 4, 1, 'half_even') == 0.0",
+	"decimals.divide(1, d, 0) > 2.0", "decimals.divide(n, d, 1) == 5.0 || b",
+	"d in [0.2, 0.25]", "(b ? d : 0.25) > 0.2", "xs.map(v, d * v).sum() > 0.5", "[d, d * 2].exists(v, v > 0.3)",
+	"u > 0.5", "u == 0.25", "u * 2.0 > 0.5", "u + d > 0.5", "decimal(n) == u",
 	// uint: sums and products cannot overflow in the bounds; a difference
 	// below zero is an error.
 	"1u + 2u == 3u", "2u * 2u > 3u", "2u - 3u > 0u", "uint(n) > 0u",
@@ -148,7 +161,8 @@ var presenceRows = []string{
 var effectRows = []struct{ field, src string }{
 	{"n", "n + 1"}, {"n", "m * 2 - n"}, {"n", "n / 2"}, {"n", "-n"}, {"n", "b ? n : m"}, {"n", "size(xs)"},
 	{"n", "xs.map(v, v * 2).sum()"}, {"n", "event.k + n"}, {"m", "n % 2"},
-	{"d", "double(n)"}, {"d", "n"}, {"d", "d"},
+	{"d", "double(n)"}, {"d", "n"}, {"d", "d"}, {"d", "d + 0.1"}, {"d", "d * 2"}, {"d", "-d"},
+	{"d", "decimals.round(d * 1.5, 1)"}, {"d", "d * 1.5"}, {"d", "decimals.divide(d, n, 1)"}, {"u", "u + 0.1"},
 	{"xs", "xs + [n]"}, {"xs", "xs.filter(v, v > 0)"}, {"xs", "[m, n]"}, {"xs", "xs.map(v, v + event.k)"},
 	{"s", `b ? "a" : s`}, {"b", "n > m && b"}, {"b", "!b"}, {"b", `status == "open"`},
 	{"a", "a"}, {"a", "event.at"},
@@ -178,7 +192,7 @@ func diffValue(m *tlaModule, o *model.Object, f *model.Field, v any) string {
 func diffInputs() []map[string]any {
 	ints := []int64{-1, 0, 1, 2}
 	lists := [][]any{{}, {int64(0)}, {int64(1)}, {int64(1), int64(2)}, {int64(2), int64(-1)}, {int64(12), int64(1)}}
-	decs := []float64{0, 0.2, 0.5, 2.9, -0.1}
+	decs := []float64{0, 0.2, 0.5, 2.9, -0.1, 0.3, -0.5}
 	rng := rand.New(rand.NewPCG(1, 2))
 	addr := func() map[string]any {
 		a := map[string]any{"geo": map[string]any{"lat": ints[rng.IntN(len(ints))]}}
@@ -192,7 +206,7 @@ func diffInputs() []map[string]any {
 		in := map[string]any{
 			"n": ints[rng.IntN(len(ints))], "m": ints[rng.IntN(len(ints))],
 			"s": []string{"a", "b", "c"}[rng.IntN(3)], "b": rng.IntN(2) == 1,
-			"xs": lists[rng.IntN(len(lists))], "d": decs[rng.IntN(len(decs))], "a": addr(),
+			"xs": lists[rng.IntN(len(lists))], "d": decs[rng.IntN(len(decs))], "u": decs[rng.IntN(len(decs))], "a": addr(),
 			"status": []string{"open", "shut"}[rng.IntN(2)],
 		}
 		if rng.IntN(2) == 1 {
@@ -406,6 +420,12 @@ func diffRecord(m *tlaModule, o *model.Object, in map[string]any) string {
 				panic(fmt.Sprintf("%v is not exact at the scale", x))
 			}
 			v = intLit(n)
+		case decimal.Decimal:
+			c, p := x.Parts()
+			if p > m.scale {
+				panic(fmt.Sprintf("%v is not exact at the scale", x))
+			}
+			v = intLit(c.Mul(c, pow10(m.scale-p)).Int64())
 		case []any:
 			var items []string
 			for _, it := range x {

@@ -56,6 +56,9 @@ type TLADerived struct {
 	Name   string
 	Of     []string
 	Source *Source
+	// Unchecked, when set, is why the check has no verdict: a group past
+	// the record cap, checked rule by rule (tla.group_unchecked).
+	Unchecked string
 }
 
 // TLACheck is one check a tla module's .cfg names.

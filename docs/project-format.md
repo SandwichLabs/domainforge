@@ -268,8 +268,8 @@ meta:
 - **Keys, in the order they are written:** `name`, `kind`, `aggregate`,
   `description`, `schema`, `requirements`, `sources`, `fields`, `machines`,
   `rules`, `meta`. Each field: `name`, `type`, `required`, `identity`,
-  `description`, `schema`, `custom`, `enum`, `min`, `max`, `min_length`,
-  `max_length`, `pattern`, `format`, `sources`. False booleans and empty
+  `description`, `schema`, `custom`, `enum`, `min`, `max`, `scale`,
+  `min_length`, `max_length`, `pattern`, `format`, `sources`. False booleans and empty
   values are left out (`sources`: [Sources](#sources-citations-and-code-locations)).
 - **Kinds:** `aggregate` (root), `entity` (needs `aggregate: <name>`, the
   aggregate it belongs to, in the same context), `value_object`, `event`
@@ -284,7 +284,8 @@ meta:
     `ref list Order`).
 - **Field options:** `required`, `identity`, `description`, `schema` (a
   schema.org property), `custom: true` (deliberately unmapped), `enum: [..]`,
-  and the constraints `min`, `max`, `min_length`, `max_length`, `pattern`
+  `scale` (a decimal's places, [Exact decimals](#exact-decimals)), and the
+  constraints `min`, `max`, `min_length`, `max_length`, `pattern`
   and `format` (see [Rules](#rules)).
 - **Unmapped fields are fine.** `validate` never flags them.
 
@@ -411,7 +412,9 @@ transitions:
   and not an identity field (`machine.effect_identity`).
 - **Types.** The expression's CEL type must be assignable to the field's
   ([the table below](#rules)): the same type; an `int` where a `double`
-  (`number`, `decimal`) is declared (converted, as payloads are); for an
+  or a `decimal` is declared, a decimal into a `number` and a double into a
+  `decimal` (converted, as payloads are; a value past the field's `scale`
+  errs when it is evaluated); for an
   embedded object, that object's type or a map (`{'amount': 1,
   'currency': 'EUR'}`, checked field by field when it is evaluated); for
   a list, a list whose elements are assignable; `dyn` (checked when it is
@@ -524,7 +527,8 @@ rules:
 |---|---|
 | `string`, `text`, `uuid`, `uri`, `email` | `string` |
 | `integer` | `int` |
-| `number`, `decimal` | `double` |
+| `number` | `double` |
+| `decimal` | `decimal`, exact ([Exact decimals](#exact-decimals)) |
 | `boolean` | `bool` |
 | `date`, `datetime` | `google.protobuf.Timestamp` (payloads: RFC 3339, or `2006-01-02`) |
 | `duration` | `google.protobuf.Duration` (payloads: `1h30m`) |
@@ -532,6 +536,10 @@ rules:
 | an embedded object `X` | the struct type `Context.X`, with `X`'s fields (a map at run time) |
 | `list T` | `list(T)` |
 | a type that does not resolve | `dyn` |
+
+(`decimal` is CEL's exact `decimal`, not a double, and fractional literals
+are decimals unless they meet a double: [Exact decimals](#exact-decimals).
+`number` stays `double`.)
 
 - **Variables:** a rule sees its object's fields by name and the whole
   object as `self`; a guard sees the same, plus `event`, the event's payload
@@ -582,6 +590,140 @@ rules:
   default `internal/expr`), so a front end can swap it. Without one,
   `validate` warns once (`rule.unchecked`), as it does when the time
   budget runs out.
+
+### Exact decimals
+
+Issue #59, items 4 and 5: **exact decimals everywhere**. A `decimal` value
+means its decimal text, so `rule test`, `machine simulate`, `flow
+simulate` and the TLA+ target (generation.md, *Exact decimals and time
+ticks in TLA+*) give one answer, and money never rounds unless the
+expression says where.
+
+**The type.** A `decimal` field (a `Money`'s `amount` too: a value
+object's field is a field like any other) is a CEL value of the type
+`decimal` (`internal/decimal`, plain Go on `math/big`, so it builds for
+`GOOS=js` and the playground evaluates the same way): an exact number `c ×
+10^-s`, at most 38 significant digits and 38 places. Its value is the
+number, not the text: `1.50 == 1.5`. `number` stays a CEL `double`
+(binary floating point, as JSON Schema's `number` is read by most tools);
+`validate` suggests `decimal` where a rule or guard compares a double
+with `==` or `!=` (`rule.number_equality`, info: `0.1 + 0.2` is not `0.3`
+in doubles).
+
+**`scale:`** (a field option, `decimal` only, 0 to 18; written after
+`max`): the most digits after the point the field holds. A payload value
+with more places is refused (the mismatch error a value of the wrong
+type is), an effect that would set one **errs** (it stops the event, as an
+erring guard does), and nothing is ever rounded to fit: `decimals.round`
+says where. Without `scale:` a decimal holds any places up to 38, and an
+exact result past that errs ("decimal overflow"). `min`, `max` or an
+`enum` value with more places than the scale, or a scale on anything but
+a decimal or past 18, is `rule.bad_constraint`. `object field add|edit
+--scale N` sets it (`--scale ''` clears); `apply` and `export` carry it;
+JSON Schema and OpenAPI write it (generation.md: the decimal's pattern
+takes at most N places, `multipleOf: 0.01` with `decimal: number`). The
+checkout example's `Money.amount` has `scale: 2`, as the `commerce` and
+`event-sourced` templates' money fields do.
+
+**Decision table.** `d`, `e` are decimals, `i` an int, `x` a double (a
+`number` field, `double(…)`, a `math` result), `v` a `dyn` holding a value.
+
+| Expression | Type checks? | Result |
+|---|---|---|
+| a fractional literal (`1.25`, `-0.5`, `1e3`, `2.0`) | yes | a `decimal`, read from **its source text** (not the parser's double); **except** where it meets a double, where it is the nearest double, as before. "Meets" is expected-type propagation: an operand of an operator whose other operand is a double, an element of a list (or the right of `in`) beside doubles, a branch of `?:` whose other branch is a double, an argument of a function with a double argument or with no decimal overload (`math.sqrt`, `math.greatest(x, 0.5)`). A subexpression of literals only (`2.0 / 3.0`, `0.1 + 0.2`) is typed as a whole: `ratio >= 2.0 / 3.0`, `x == 0.1 + 0.2`, `x in [0.5, 1.5]`, `b ? 0.5 : x` keep their `number` meaning |
+| `0.1 + 0.2 == 0.3`, `1.00 == 1.0`, `1.5 in [1.50, 2.0]` | yes | `true` |
+| `d + e`, `d - e`, `d * e`, `-d` | yes | exact; past 38 digits or places an error, never a rounding |
+| `d + i`, `i * d`, `d < i`, `i >= d` | yes | `i` exactly (`decimal(i)`) |
+| `d * x`, `x - d`, `d < x` | yes | `x` becomes `decimal(x)`, its shortest text: so checkout's `l.price.amount * double(l.quantity)` is exact |
+| `d == i`, `d == x`, `d in [1, 2]`, `d in xs` (`xs` doubles) | **no** | CEL's `==` takes one type on both sides (`1 == 1.0` is refused too): `d == decimal(i)`, `d == 2.0`, `d in [1.0, 2.0]` |
+| `dyn(d) == x`, `dyn(d) == dyn(x)` | **no** | refused where the checker sees a decimal under `dyn` beside a double |
+| `v == x`, `v in xs` with `v` a decimal at run time | yes | an **error** ("a decimal compares only with a decimal, not a double"), never a silent `false`; `v == 2` (an int) compares exactly |
+| `d / e`, `d % e`, `10.0 / 3.0` | **no** | division rounds, so it says how: the message names `decimals.divide` |
+| `decimals.divide(a, b, n[, mode])` | `a`, `b` decimal or int, `n` an int literal 0 to 18, `mode` a string literal | the exact quotient rounded to `n` places; `b` zero errs. `decimals.divide(10.0, 3.0, 4)` is `3.3333`, `decimals.divide(1, 8, 2)` `0.13`, with `'half_even'` `0.12` |
+| `decimals.round(d, n[, mode])` | as above | `2.345` → `2.35` (`half_even`: `2.34`), `-2.5` at 0 → `-3` (`half_even`: `-2`) |
+| rounding modes | | `half_up` (the default: half away from zero, as `math.round`), `half_even` |
+| `int(d)` | yes | truncated toward zero (`int(-2.7)` is `-2`); past int64 errs |
+| `double(d)`, `string(d)` | yes | the nearest double; the canonical text (`"1.5"`, `"20"`) |
+| `decimal(i)`, `decimal("1.25")`, `decimal(x)` | yes | exact; a bad string errs; `x`'s shortest text (`decimal(0.1)` is `0.1`), NaN and ±Inf err |
+| `<list(decimal)>.sum()`, `math.abs(d)`, `math.sign(d)` | yes | exact (`math.greatest`/`least` take doubles only) |
+| a decimal into a `number` field, a double into a `decimal` field (an effect) | yes | `double(d)`, `decimal(x)` |
+
+**How it is checked.** CEL's operators dispatch on their first operand
+at run time (`int + decimal` would reach `Int.Add`), and an overload of
+`==` across types collides with CEL's own `_==_(A, A)`, so the decimal
+overloads of `+`, `-`, `*`, unary `-` and the comparisons are declarations
+for the type checker only. Checking is two passes (`internal/expr`,
+`checkDecimals`): the first collapses each literal-only subtree with a
+fractional literal into a placeholder, checks, and reads each one's
+expected type (above); the second rewrites the decimal ones' literals in
+place, from their source text, and checks again. Then every operator call
+a decimal or a `dyn` reaches is rewritten into a private bound function
+(`@dec.add`, `@dec.eq`, …: names an expression cannot write) that handles
+every pair of operand types, and decimal literals are folded into
+constants. A decimal operation costs one CEL cost unit, as an int one
+does (a value is at most 38 digits, so each is bounded work); the limits
+are unchanged.
+
+**Payloads.** A `decimal` field's payload value is a number read from
+**its text** exactly (YAML scalars, and JSON, which every payload input
+decodes keeping numbers as text: `0.1` is `0.1`, a whole number past
+int64 is kept as decimal text), or a string of the wire format (`"10.50"`,
+the pattern OpenAPI and JSON Schema write by default). A payload's
+fractional numbers are exact decimals in the model too (a `number` field
+converts them to the nearest double). Files are formatted as before: a
+whole number is an integer however written (`25.0` is `25`), any other
+written with its digits (`10.50` is `10.5`: the value is the number).
+`2` and `2.0` in a decimal field are one rule case, as they are one value.
+
+**Results.** `machine simulate` and `flow simulate` write a decimal value
+(an object's field, a change's before and after) as a **string** of its
+exact text (`"10.5"`, `"20"`), on the CLI and over MCP alike (a JSON
+number loses digits in JavaScript); a decimal field accepts that string
+back as a payload.
+
+**Migration.** The semantics change is deliberate, with this note; there
+is no legacy-double setting.
+
+- **Results that can change**: a rule, guard or effect that computes with
+  decimals and compares for equality, or near a threshold, now gets the
+  exact answer (`price * 3 == 0.3` with a price of `0.1` becomes true; a
+  sum of cents equals its total). A tolerance (`math.abs(a - b) < 0.0001`)
+  still works.
+- **Expressions that stop type-checking** (`rule.type_error`,
+  `machine.guard_type`, `machine.effect_type`: semantic errors, so writes
+  go ahead; the message names the rewrite): equality between a decimal and
+  a double or an int (`double(level) == d` becomes `decimal(level) == d`;
+  `d in [1, 2]` becomes `d in [1.0, 2.0]`), and `/` or `%` with a decimal
+  operand, a literal-only one beside a decimal included (`d > 2.0 / 3.0`:
+  `decimals.divide(2, 3, 4)`). Nothing in `spec/`, the checkout example or
+  the templates does either (checked by a grep of their expressions);
+  hostile's R-045 and R-046 did (`double(level) == d`) and are rewritten.
+- **A run-time error where there was a value**: a decimal under `dyn`
+  compared with a double (above). A decimal field set past its scale by an
+  effect now stops the event.
+- **Expectations that changed, with their reason**: the type error message
+  says `decimal` where it said `double` (`behaviour_rule_add_type_error`,
+  `behaviour_rule_report_type_error`); simulations write decimals as
+  strings (`behaviour_flow_simulate*`, `behaviour_machine_simulate*`, core's
+  `TestWith_Ops`, `TestFlowSimulate_EffectsAndInstances`); `Money.amount`'s
+  `scale: 2` changes the example's schemas (the pattern), its export, its
+  file lines and the generation diffs that show them (`project_export*`,
+  `project_delete_dry_run`, `project_validate_errors`, `gen_targets`,
+  `gen_trace_file`, `check_gen_diff_stale`, `crud_object_mv_dry_run`,
+  `crud_object_rm_needs_yes`, `project_edit_namespace_dry_run`, the TUI's
+  `generate_blocked` frame); the tla target's checkout rules module is
+  exact and trustworthy (`check_gen_check`, generation.md, *Predicted
+  changes*, as measured); the differential rows `d + 0.1 == 0.3` and `d *
+  3.0 == 0.6` (`d` at scale 1, 0.2) flip from false to true in CEL and are
+  exact in TLA+, the `double(n) == d` rows are `decimal(n) == d`, and the
+  rules-domain fuzzer's corpus and seeds (`decimal(level) == d`) ran
+  unchanged otherwise; `TestFieldExprType` (`decimal` is its own kind,
+  `date` a midnight); payloads hold `decimal.Decimal`, not `float64`
+  (`TestBehaviour_SavesAndLoadsBack`, `TestBehaviour_PayloadsReadStrictly`).
+
+**Dates.** A `date` field holds a UTC midnight only (`2024-02-29`): a
+payload value with a time of day is refused, and an effect that would set
+one errs. `datetime` is any instant; both are CEL timestamps, as before.
 
 **Kinds.** `rule list` reports every rule with a kind, computed, not
 stored:
@@ -2408,6 +2550,7 @@ fragment whatever its line is now. The checks:
 | `rule.test_failed` | error | semantic | a rule's test case is not what it expects, or cannot be evaluated |
 | `rule.duplicate_id` | error | semantic | two objects have a rule with one ID (a copied file) |
 | `rule.bad_constraint` | error (warning for an unknown format, or an enum value not of the field's type) | semantic | a field constraint does not suit the field's type, or min > max, or a pattern does not compile |
+| `rule.number_equality` | info | | a rule or guard compares a `number` (a binary double) with `==` or `!=`: `0.1 + 0.2` is not `0.3` in doubles; a `decimal` field compares exactly ([Exact decimals](#exact-decimals)) |
 | `rule.unchecked` | warning | | expressions were not checked (no checker: library callers), or N rule cases were not run because the validation's 30-second budget ran out (or it was cancelled); reported once, and an edit reports the count only when the budget ran out after the change and not before |
 | `flow.unknown_object` | error | semantic | a step's or an instance's aggregate, a step's event, or a failure's or interruption's event, is not an object |
 | `flow.wrong_kind` | warning | | a step's or instance's aggregate is not an aggregate or entity, or an event not an `event` |

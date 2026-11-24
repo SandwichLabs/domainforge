@@ -77,7 +77,7 @@ Would write 17 files:
 
 --- a/contexts/ordering/objects/money.yaml
 +++ b/contexts/ordering/objects/money.yaml
-@@ -11,7 +11,7 @@
+@@ -12,7 +12,7 @@
      required: true
      schema: schema:currency
  meta: # written by DomainForge; do not edit

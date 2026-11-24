@@ -122,6 +122,7 @@ func encodeDocObject(o *DocObject) *yaml.Node {
 			putList(fm, "enum", f.Enum, true)
 			putNumber(fm, "min", f.Min)
 			putNumber(fm, "max", f.Max)
+			putCount(fm, "scale", f.Scale)
 			putCount(fm, "min_length", f.MinLength)
 			putCount(fm, "max_length", f.MaxLength)
 			putOpt(fm, "pattern", f.Pattern)
@@ -310,6 +311,7 @@ func (d decoder) docObject(n *yaml.Node) *DocObject {
 				Description: d.optStr(fv["description"], "description"), Schema: d.optStr(fv["schema"], "schema"),
 				Custom: d.optBool(fv["custom"], "custom"), Enum: d.optStrs(fv["enum"], "enum"),
 				Min: d.optNumber(fv["min"], "min"), Max: d.optNumber(fv["max"], "max"),
+				Scale:     d.optCount(fv["scale"], "scale"),
 				MinLength: d.optCount(fv["min_length"], "min_length"), MaxLength: d.optCount(fv["max_length"], "max_length"),
 				Pattern: d.optStr(fv["pattern"], "pattern"), Format: d.optStr(fv["format"], "format"),
 				Sources: d.docSources(fv["sources"]), Meta: d.docMeta(fv["meta"]), line: f.Line,

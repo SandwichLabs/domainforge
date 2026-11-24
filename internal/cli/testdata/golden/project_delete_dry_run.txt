@@ -3,7 +3,7 @@ Would write 32 files:
   delete  contexts/ordering/context.yaml                   +0 -11
   delete  contexts/ordering/flows/place-order.yaml         +0 -40
   delete  contexts/ordering/objects/customer.yaml          +0 -21
-  delete  contexts/ordering/objects/money.yaml             +0 -17
+  delete  contexts/ordering/objects/money.yaml             +0 -18
   delete  contexts/ordering/objects/order-cancelled.yaml   +0 -4
   delete  contexts/ordering/objects/order-delivered.yaml   +0 -4
   delete  contexts/ordering/objects/order-line.yaml        +0 -31
@@ -119,7 +119,7 @@ Would write 32 files:
 
 --- a/contexts/ordering/objects/money.yaml
 +++ /dev/null
-@@ -1,17 +0,0 @@
+@@ -1,18 +0,0 @@
 -name: Money
 -kind: value_object
 -schema: schema:MonetaryAmount
@@ -128,6 +128,7 @@ Would write 32 files:
 -    type: decimal
 -    required: true
 -    schema: schema:value
+-    scale: 2
 -  - name: currency
 -    type: string
 -    required: true
@@ -538,7 +539,7 @@ Would write 32 files:
 -    {
 -      "path": "gen/openapi.yaml",
 -      "target": "openapi",
--      "sha256": "bf4122a7be3be566000b3f92194edd93f1ce4254dd23c7d1c3330346531dfe04"
+-      "sha256": "447efeeec6cb759deca7670863a50acb7a471a3a5621926baa7e8248ec0542a2"
 -    },
 -    {
 -      "path": "gen/schemas/Customer.json",
@@ -548,7 +549,7 @@ Would write 32 files:
 -    {
 -      "path": "gen/schemas/Money.json",
 -      "target": "jsonschema",
--      "sha256": "fa29c75233a089c2545ec13b5ba91b28e846a67d6770fb9643690332a992a2c5"
+-      "sha256": "0f92748e65bc0a5248ab7d8b8761f4d1b251eb1fff6dd978bbfe3e56110dd541"
 -    },
 -    {
 -      "path": "gen/schemas/Order.json",
@@ -1458,7 +1459,7 @@ Would write 32 files:
 -      properties:
 -        amount:
 -          type: string
--          pattern: "^-?(0|[1-9][0-9]*)(\\.[0-9]+)?$"
+-          pattern: "^-?(0|[1-9][0-9]*)(\\.[0-9]{1,2})?$"
 -          x-domainforge-decimal: true
 -          x-schema-org: "https://schema.org/value"
 -        currency:
@@ -1850,7 +1851,7 @@ Would write 32 files:
 -      properties:
 -        amount:
 -          type: string
--          pattern: "^-?(0|[1-9][0-9]*)(\\.[0-9]+)?$"
+-          pattern: "^-?(0|[1-9][0-9]*)(\\.[0-9]{1,2})?$"
 -          x-domainforge-decimal: true
 -          x-schema-org: "https://schema.org/value"
 -        currency:
@@ -1990,7 +1991,7 @@ Would write 32 files:
 -  "properties": {
 -    "amount": {
 -      "type": "string",
--      "pattern": "^-?(0|[1-9][0-9]*)(\\.[0-9]+)?$",
+-      "pattern": "^-?(0|[1-9][0-9]*)(\\.[0-9]{1,2})?$",
 -      "x-domainforge-decimal": true,
 -      "x-schema-org": "https://schema.org/value"
 -    },

@@ -18,8 +18,8 @@ Ordering.PlaceOrder:
       OrderCancelled to second
           lifecycle: Placed -> Cancelled
 Ended interrupted at step 3 (Settle).
-  order: lifecycle Paid {"lines":[{"price":{"amount":10,"currency":"EUR"},"quantity":1}],"status":"paid","total":{"amount":10,"currency":"EUR"}}
-  payment: lifecycle Captured (terminal) {"amount":{"amount":10,"currency":"EUR"},"status":"captured"}
-  second: lifecycle Cancelled (terminal) {"status":"cancelled","total":{"amount":10,"currency":"EUR"}}
+  order: lifecycle Paid {"lines":[{"price":{"amount":"10","currency":"EUR"},"quantity":1}],"status":"paid","total":{"amount":"10","currency":"EUR"}}
+  payment: lifecycle Captured (terminal) {"amount":{"amount":"10","currency":"EUR"},"status":"captured"}
+  second: lifecycle Cancelled (terminal) {"status":"cancelled","total":{"amount":"10","currency":"EUR"}}
       rule R-001 not checked: the object leaves out lines
       rule R-002 not checked: the object leaves out lines

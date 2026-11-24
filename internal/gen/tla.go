@@ -62,6 +62,7 @@ func tlaTarget() *Target {
 			{Key: "string_values", Doc: "how many symbolic strings a check tries, beside the literals the expressions use (1 to 8)", def: fixed("2"), check: checkInt(1, tlaMaxStrs)},
 			{Key: "list_max", Doc: "the longest list a check tries (0 to 4)", def: fixed("2"), check: checkInt(0, tlaMaxList)},
 			{Key: "decimal_scale", Doc: "decimals and doubles as integers in units of 10^-N (0 to 6), or off: expressions on them are then unknown booleans", def: fixed(tlaScaleOff), check: checkScale},
+			{Key: "time_ticks", Doc: "timestamps and durations as integer ticks of the unit since 2000-01-01T00:00:00Z (UTC), or off: expressions on them are then unknown booleans", Values: []string{"off", "day", "hour", "minute", "second"}, def: fixed("off")},
 			{Key: "flows", Doc: "a module per flow", Values: []string{"false", "true"}, def: fixed("true")},
 			{Key: "witnesses", Doc: "a .witness.cfg per module: one invariant per state (and flow end, and rule) that a check should violate, showing it reachable (satisfiable)", Values: []string{"false", "true"}, def: fixed("true")},
 			{Key: "liveness", Doc: "AlwaysTerminates: under weak fairness every run of a machine with terminal states reaches one (any cycle violates it)", Values: []string{"false", "true"}, def: fixed("true")},
@@ -109,8 +110,12 @@ func tlaRelate(get func(string) string) (string, string) {
 // tlaBounds are a run's settings.
 type tlaBounds struct {
 	intMin, intMax, strs, listMax, scale int // scale -1: off
-	flows, witnesses, liveness           bool
-	runs                                 int // runs of a flow one module interleaves
+	// dec is the module scale: scale, or a larger declared decimal scale
+	// (decimalScale); -1 when decimals are not modelled at all.
+	dec                        int
+	flows, witnesses, liveness bool
+	runs                       int   // runs of a flow one module interleaves
+	ticks                      int64 // seconds per time tick (time_ticks); 0: off
 }
 
 func boundsOf(cfg *Config) tlaBounds {
@@ -126,6 +131,7 @@ func boundsOf(cfg *Config) tlaBounds {
 	if cfg.Get("decimal_scale") == tlaScaleOff {
 		b.scale = -1
 	}
+	b.ticks = tlaTickUnits[cfg.Get("time_ticks")]
 	return b
 }
 
@@ -139,9 +145,19 @@ func (b tlaBounds) describe(effects, havoc bool) []string {
 		change = "Transitions change the state and the fields their effects set; other fields keep their first value."
 	}
 	dec := "decimals and doubles are not modelled"
-	if b.scale >= 0 {
+	switch {
+	case b.dec >= 0 && b.scale < 0:
+		dec = fmt.Sprintf("decimals with a declared scale are integers in units of 10^-%d (%s to %s), exactly; other decimals and doubles are not modelled",
+			b.dec, scaledText(int64(b.intMin), b.dec), scaledText(int64(b.intMax), b.dec))
+	case b.dec > b.scale:
+		dec = fmt.Sprintf("decimals and doubles are integers in units of 10^-%d (%s to %s); a decimal with a declared scale exactly, any other explored only on that grid: a finer value (%s) is never tried",
+			b.dec, scaledText(int64(b.intMin), b.dec), scaledText(int64(b.intMax), b.dec), finer(b.dec))
+	case b.dec >= 0:
 		dec = fmt.Sprintf("decimals and doubles are integers in units of 10^-%d (%s to %s), explored only on that grid: a finer value (%s) is never tried",
-			b.scale, scaledText(int64(b.intMin), b.scale), scaledText(int64(b.intMax), b.scale), finer(b.scale))
+			b.dec, scaledText(int64(b.intMin), b.dec), scaledText(int64(b.intMax), b.dec), finer(b.dec))
+	}
+	if b.ticks > 0 {
+		dec += fmt.Sprintf("; timestamps and durations are integer ticks of %d s from 2000-01-01T00:00:00Z (UTC), explored only on that grid", b.ticks)
 	}
 	return []string{
 		fmt.Sprintf("Bounded check, not a proof: integers %d..%d and the literals the expressions use (with +-1), strings", b.intMin, b.intMax),
@@ -158,6 +174,29 @@ func finer(scale int) string {
 	return "0." + strings.Repeat("0", scale) + "5"
 }
 
+// extraPrelude writes the prelude operators only some modules use: the
+// rounding operators and the civil-date ones.
+func (m *tlaModule) extraPrelude(e *emitter, src *Source) {
+	var ls []string
+	if m.usesRound {
+		ls = append(ls, tlaRoundPrelude...)
+	}
+	if m.usesCivil {
+		ls = append(ls, tlaCivilPrelude...)
+	}
+	for _, l := range ls {
+		e.line(src, "", l)
+	}
+}
+
+// tlaRoundPrelude are the rounding operators of decimals.round and
+// decimals.divide: a / b (b /= 0) rounded half away from zero, and half to
+// even (internal/decimal.RoundDiv in TLA+).
+var tlaRoundPrelude = []string{
+	"RoundHalfUp(a, b) == IF 2 * Abs(TMod(a, b)) >= Abs(b) THEN TDiv(a, b) + (IF (a < 0) = (b < 0) THEN 1 ELSE -1) ELSE TDiv(a, b)",
+	"RoundHalfEven(a, b) == IF 2 * Abs(TMod(a, b)) > Abs(b) \\/ (2 * Abs(TMod(a, b)) = Abs(b) /\\ TMod(TDiv(a, b), 2) /= 0) THEN TDiv(a, b) + (IF (a < 0) = (b < 0) THEN 1 ELSE -1) ELSE TDiv(a, b)",
+}
+
 // tlaLine is one line of a module, with its source.
 type tlaLine struct {
 	src  *Source
@@ -167,18 +206,27 @@ type tlaLine struct {
 // tlaModule is one module being written: its names, the record types it
 // models and which of their fields it reads, and its Strings pool.
 type tlaModule struct {
-	g        *generator
-	b        tlaBounds
-	scale    int
-	names    *tlaNames
-	strs     []string
-	used     map[*model.Object][]string // the fields read, in first-read order
-	recs     map[*model.Object]map[string]string
-	recSets  map[*model.Object]*tlaNames
-	doms     map[*model.Object]string
-	domOrd   []*model.Object
-	unknown  func() string
-	unknowns int // how many unknowns the module has named
+	g     *generator
+	b     tlaBounds
+	scale int
+	// magnitudes are the exact decimal expressions whose values are
+	// checked against TLC's integers (checkMagnitude); usesRound adds the
+	// rounding operators to the prelude.
+	magnitudes []tlaMag
+	usesRound  bool
+	usesCivil  bool // the getters' civil-date operators (tla_time.go)
+	// narrowConsts is each narrowed class's constant count (the fallback's
+	// estimate).
+	narrowConsts map[string]int
+	names        *tlaNames
+	strs         []string
+	used         map[*model.Object][]string // the fields read, in first-read order
+	recs         map[*model.Object]map[string]string
+	recSets      map[*model.Object]*tlaNames
+	doms         map[*model.Object]string
+	domOrd       []*model.Object
+	unknown      func() string
+	unknowns     int // how many unknowns the module has named
 	// unused are the named unknowns no text of the module holds (an
 	// expression or a delivery past the cap, replaced by fewer).
 	unused    int
@@ -238,7 +286,8 @@ func (m *tlaModule) held() int { return m.unknowns - m.unused }
 var tlaPreludeParams = strings.Fields(`a b n i s x S lo hi Initial Max2 Min2`)
 
 func (g *generator) newTLAModule(b tlaBounds) *tlaModule {
-	m := &tlaModule{g: g, b: b, scale: b.scale, names: newTLANames(false, append(slices.Clone(tlaFixed), tlaPreludeParams...)...),
+	b.dec = decimalScale(g.p, b.scale)
+	m := &tlaModule{g: g, b: b, scale: b.dec, names: newTLANames(false, append(slices.Clone(tlaFixed), tlaPreludeParams...)...),
 		used: map[*model.Object][]string{}, recs: map[*model.Object]map[string]string{}, recSets: map[*model.Object]*tlaNames{},
 		doms: map[*model.Object]string{}, vals: newTLAValues(),
 		fieldSets: map[*model.Object]map[string]string{}, typed: map[*model.Object]map[string]bool{}, typeDoms: map[*model.Object]string{},
@@ -308,6 +357,7 @@ func (m *tlaModule) inRange(v int64, what string) bool {
 // rangeProblem says why the module is not written: a value TLC cannot
 // hold. "" when there is none.
 func (m *tlaModule) rangeProblem(src *Source) string {
+	m.magnitudeProblems()
 	if len(m.outRange) == 0 {
 		return ""
 	}
@@ -529,12 +579,14 @@ func (m *tlaModule) comparableObject(o *model.Object, seen map[*model.Object]boo
 		}
 		switch et.Kind {
 		case model.ExprString, model.ExprInt, model.ExprBool:
-		case model.ExprDouble:
-			if m.scale < 0 {
+		case model.ExprDouble, model.ExprDecimal:
+			if m.scale < 0 || m.unmodelledNumber(f) {
 				return whyDecimal
 			}
 		case model.ExprTimestamp, model.ExprDuration:
-			return whyTime
+			if !m.ticksOn() {
+				return whyTime
+			}
 		case model.ExprObject:
 			if t := m.target(o, f); t == nil {
 				return whyDyn
@@ -622,13 +674,7 @@ func (m *tlaModule) elemDom(o *model.Object, f *model.Field, ft model.FieldType)
 			}
 			return m.rangeDom(o, f, 0)
 		case "number", "decimal":
-			if m.scale < 0 || m.offGrid(f) {
-				return "Opaque" // never read: a read is an unknown
-			}
-			if s := m.enumSet(f, scaled(m.scale)); s != "" {
-				return s
-			}
-			return m.rangeDom(o, f, m.scale)
+			return m.numberDom(o, f, scaled(m.scale))
 		case "boolean":
 			if s := m.enumSet(f, func(v string) (string, bool) {
 				b, err := strconv.ParseBool(strings.TrimSpace(v))
@@ -638,7 +684,7 @@ func (m *tlaModule) elemDom(o *model.Object, f *model.Field, ft model.FieldType)
 			}
 			return "BOOLEAN"
 		case "date", "datetime", "duration":
-			return "Opaque"
+			return m.timeDom(o, f, ft)
 		}
 		if s := m.enumSet(f, func(v string) (string, bool) { return m.vals.lit(v), true }); s != "" {
 			return s
@@ -650,6 +696,34 @@ func (m *tlaModule) elemDom(o *model.Object, f *model.Field, ft model.FieldType)
 		return "Opaque"
 	}
 	return m.dom(t)
+}
+
+// numberDom is a number's or decimal's set: its enum, else Ints in units
+// of the scale within its bounds (a declared scale's multiples); Opaque
+// when it is not modelled.
+func (m *tlaModule) numberDom(o *model.Object, f *model.Field, conv func(string) (string, bool)) string {
+	if m.scale < 0 || m.offGrid(f) || m.unmodelledNumber(f) {
+		return "Opaque" // never read: a read is an unknown
+	}
+	if s := m.enumSet(f, conv); s != "" {
+		return s
+	}
+	return m.multiplesOf(f, m.rangeDom(o, f, m.scale))
+}
+
+// timeDom is a timestamp's or duration's set, in ticks (a date's whole
+// days); Opaque with time_ticks off.
+func (m *tlaModule) timeDom(o *model.Object, f *model.Field, ft model.FieldType) string {
+	if !m.ticksOn() {
+		return "Opaque"
+	}
+	d := m.rangeDom(o, f, 0)
+	if ft.Primitive == "date" && m.ticksPerDay() > 1 {
+		// A date is a UTC midnight: whole days of ticks.
+		d = "{x \\in " + d + " : x % " + strconv.FormatInt(m.ticksPerDay(), 10) + " = 0}"
+		m.asserts = append(m.asserts, "ASSUME "+d+" /= {}")
+	}
+	return d
 }
 
 // enumSet is f's enum as a set, or "" when it has none or a value does
@@ -901,6 +975,7 @@ func (m *tlaModule) render(name string, src *Source) rendered {
 	} {
 		e.line(src, "", l)
 	}
+	m.extraPrelude(e, src)
 	if len(m.narrowDef) > 0 {
 		for _, l := range tlaNarrowPrelude {
 			e.line(src, "", l)
@@ -1030,6 +1105,7 @@ func (g *generator) tlaCfg(b tlaBounds, src *Source, checks []tlaLine, notes []s
 	e := newEmitter()
 	proj := g.src.project
 	e.line(proj, "", "\\* "+tlaComment(header(g.p, TargetTLA)))
+	b.dec = decimalScale(g.p, b.scale)
 	for _, l := range b.describe(effects, havoc) {
 		e.line(proj, "", "\\* "+l)
 	}
@@ -1150,6 +1226,7 @@ func (tm tlaMod) skipFinding() (string, contract.Severity) {
 // object with expression rules, each with its .cfg (and .witness.cfg).
 func genTLA(g *generator, cfg *Config) []*File {
 	b := boundsOf(cfg)
+	b.dec = decimalScale(g.p, b.scale)
 	g.tla()
 	files := newTLANames(true, "Integers", "Naturals", "Sequences", "FiniteSets", "TLC", "Reals", "Bags", "TLCExt",
 		"Json", "Randomization", "Functions", "Toolbox", "RealTime")
@@ -1221,6 +1298,9 @@ func (g *generator) report(src *Source, what string, res tlaResult, scale int) {
 		case whyPresence:
 			g.find(CodeTLAOptional, contract.SeverityWarning, src, fmt.Sprintf(
 				"%s reads a field that is not required, which an effect sets: the tla target reads it exactly once an effect (or the instance's with:) has set it, and before that checks that part as an unknown boolean", what))
+		case whyTicks:
+			g.find(CodeTLACoarseTicks, contract.SeverityWarning, src, fmt.Sprintf(
+				"%s meets a timestamp or duration literal that is not a whole number of ticks of time_ticks: the tla target checks that part as an unknown boolean; a finer unit translates it", what))
 		case whyRounding:
 			g.find(CodeTLARounding, contract.SeverityWarning, src, fmt.Sprintf(
 				"%s computes with decimals where CEL's binary doubles may round, or meets a literal or a decimal enum value finer than 10^-%d: the tla target checks that part as an unknown boolean", what, scale))

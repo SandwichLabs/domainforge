@@ -26,6 +26,7 @@ import (
 	"cel.dev/cel-go/common/types/traits"
 	"cel.dev/cel-go/ext"
 
+	"github.com/SandwichLabs/domainforge/internal/decimal"
 	"github.com/SandwichLabs/domainforge/internal/model"
 )
 
@@ -63,8 +64,9 @@ func (Engine) NewScope(objects map[string][]model.ExprField) (model.ExprScope, e
 		}
 		p.fields[name] = m
 	}
-	base, err := cel.NewEnv(
+	opts := []cel.EnvOption{
 		cel.CustomTypeProvider(p),
+		cel.CustomTypeAdapter(p),
 		cel.ParserExpressionSizeLimit(MaxSize),
 		cel.ParserRecursionLimit(MaxNesting),
 		cel.CrossTypeNumericComparisons(true),
@@ -72,7 +74,8 @@ func (Engine) NewScope(objects map[string][]model.ExprField) (model.ExprScope, e
 		ext.Math(),
 		ext.Lists(ext.ListsMaxRangeSize(maxRange)), // lists.range is refused: see growthFunctions
 		sumFunction(),
-	)
+	}
+	base, err := cel.NewEnv(append(opts, decimalFunctions()...)...)
 	if err != nil {
 		return nil, fmt.Errorf("build the expression environment: %w", err)
 	}
@@ -125,7 +128,7 @@ func (s *scope) Compile(vars []model.ExprVar, src string) (model.Expression, []m
 			return fmt.Sprintf("the expression is a %s, not a bool: a rule or guard must be true or false", out)
 		}
 		return ""
-	}, "a rule or guard")
+	}, "a rule or guard", nil)
 	if c == nil {
 		return nil, issues
 	}
@@ -140,25 +143,38 @@ func (s *scope) CompileValue(vars []model.ExprVar, src string, want model.ExprTy
 			return fmt.Sprintf("the expression gives %s; the field holds %s", typeName(out), typeName(celType(want)))
 		}
 		return ""
-	}, "an effect")
+	}, "an effect", celType(want))
 	if c == nil {
 		return nil, issues
 	}
 	return c, nil
 }
 
-func (s *scope) compile(vars []model.ExprVar, src string, check func(*types.Type) string, what string) (*compiled, []model.ExprIssue) {
+// compileSrc type-checks src with the decimal rules (checkDecimals) and
+// words its issues.
+func compileSrc(env *cel.Env, src string, rootWant *types.Type) (*cel.Ast, []model.ExprIssue) {
+	checked, iss, err := checkDecimals(env, src, rootWant)
+	if err != nil {
+		return nil, []model.ExprIssue{{Message: err.Error(), Line: 1, Column: 1}}
+	}
+	if iss != nil && iss.Err() != nil {
+		var out []model.ExprIssue
+		for _, e := range iss.Errors() {
+			out = append(out, model.ExprIssue{Message: decimalHint(e.Message), Line: e.Location.Line(), Column: e.Location.Column() + 1})
+		}
+		return nil, out
+	}
+	return checked, nil
+}
+
+func (s *scope) compile(vars []model.ExprVar, src string, check func(*types.Type) string, what string, rootWant *types.Type) (*compiled, []model.ExprIssue) {
 	env, err := s.env(vars)
 	if err != nil {
 		return nil, []model.ExprIssue{{Message: err.Error()}}
 	}
-	checked, iss := env.Compile(src)
-	if iss != nil && iss.Err() != nil {
-		var out []model.ExprIssue
-		for _, e := range iss.Errors() {
-			out = append(out, model.ExprIssue{Message: e.Message, Line: e.Location.Line(), Column: e.Location.Column() + 1})
-		}
-		return nil, out
+	checked, issues := compileSrc(env, src, rootWant)
+	if issues != nil {
+		return nil, issues
 	}
 	if msg := check(checked.OutputType()); msg != "" {
 		return nil, []model.ExprIssue{{Message: msg, Line: 1, Column: 1}}
@@ -179,7 +195,7 @@ func (s *scope) compile(vars []model.ExprVar, src string, check func(*types.Type
 	for _, v := range vars {
 		types[v.Name] = v.Type
 	}
-	c := &compiled{prg: prg}
+	c := &compiled{prg: prg, doubleEq: doubleEquality(checked.NativeRep())}
 	c.fields, c.deep = analyse(checked.NativeRep(), types)
 	if root := checked.NativeRep().Expr(); root.Kind() == ast.LiteralKind {
 		if v, err := native(root.AsLiteral()); err == nil {
@@ -199,6 +215,10 @@ func typeName(t *types.Type) string {
 		return "an unsigned int"
 	case types.DoubleKind:
 		return "a double (number)"
+	case types.OpaqueKind:
+		if t.IsExactType(DecimalType) {
+			return "a decimal"
+		}
 	case types.StringKind:
 		return "a string"
 	case types.BoolKind:
@@ -229,7 +249,9 @@ func assignable(want model.ExprType, got *types.Type) bool {
 	}
 	switch want.Kind {
 	case model.ExprDouble:
-		return got.IsExactType(types.DoubleType) || got.IsExactType(types.IntType)
+		return got.IsExactType(types.DoubleType) || got.IsExactType(types.IntType) || got.IsExactType(DecimalType)
+	case model.ExprDecimal:
+		return got.IsExactType(DecimalType) || got.IsExactType(types.IntType) || got.IsExactType(types.DoubleType)
 	case model.ExprObject:
 		if got.Kind() == types.MapKind {
 			k := got.Parameters()[0]
@@ -254,7 +276,13 @@ type compiled struct {
 	deep     bool
 	constant any
 	isConst  bool
+	doubleEq bool
 }
+
+// DoubleEquality reports whether the expression compares doubles (a
+// number field) with == or !=: binary doubles rarely equal what the text
+// says, so validate suggests a decimal field.
+func (c *compiled) DoubleEquality() bool { return c.doubleEq }
 
 func (c *compiled) Fields() []string      { return c.fields }
 func (c *compiled) Deep() bool            { return c.deep }
@@ -293,6 +321,8 @@ func nativeAt(v ref.Val, depth int) (any, error) {
 		return int64(x), nil
 	case types.Double:
 		return float64(x), nil
+	case decVal:
+		return x.d, nil
 	case types.Bool:
 		return bool(x), nil
 	case types.Null:
@@ -373,6 +403,8 @@ func celType(t model.ExprType) *types.Type {
 		return types.IntType
 	case model.ExprDouble:
 		return types.DoubleType
+	case model.ExprDecimal:
+		return DecimalType
 	case model.ExprBool:
 		return types.BoolType
 	case model.ExprTimestamp:
@@ -424,6 +456,21 @@ func (p *provider) FindStructFieldType(name, field string) (*types.FieldType, bo
 	return p.Registry.FindStructFieldType(name, field)
 }
 
+// NativeToValue adapts Go values to CEL, a decimal.Decimal (a payload's
+// exact number) to the decimal type.
+func (p *provider) NativeToValue(v any) ref.Val {
+	switch x := v.(type) {
+	case decimal.Decimal:
+		return decVal{x}
+	case map[string]any:
+		// Adapted through p, so the values inside (decimals) are too.
+		return types.NewStringInterfaceMap(p, x)
+	case []any:
+		return types.NewDynamicList(p, x)
+	}
+	return p.Registry.NativeToValue(v)
+}
+
 func (p *provider) NewValue(name string, fields map[string]ref.Val) ref.Val {
 	if _, ok := p.fields[name]; ok {
 		return types.NewErr("%s cannot be constructed in an expression; use a map literal", name)
@@ -457,6 +504,25 @@ func sumFunction() cel.EnvOption {
 		cel.MemberOverload("list_int_sum", []*cel.Type{cel.ListType(cel.IntType)}, cel.IntType, cel.UnaryBinding(sum(types.Int(0)))),
 		cel.MemberOverload("list_double_sum", []*cel.Type{cel.ListType(cel.DoubleType)}, cel.DoubleType, cel.UnaryBinding(sum(types.Double(0)))),
 	)
+}
+
+func doubleEquality(a *ast.AST) bool {
+	found := false
+	ast.PreOrderVisit(a.Expr(), ast.NewExprVisitor(func(e ast.Expr) {
+		if e.Kind() != ast.CallKind {
+			return
+		}
+		c := e.AsCall()
+		if fn := c.FunctionName(); fn != operators.Equals && fn != operators.NotEquals {
+			return
+		}
+		for _, x := range c.Args() {
+			if t := a.GetType(x.ID()); t != nil && t.IsExactType(types.DoubleType) {
+				found = true
+			}
+		}
+	}))
+	return found
 }
 
 // growthFunctions are functions the extensions provide that build values

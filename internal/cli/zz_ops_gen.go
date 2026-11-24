@@ -673,6 +673,7 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 		cmd.Flags().StringSliceVar(&in.Enum, "enum", nil, "allowed values, comma-separated: draft,placed")
 		cmd.Flags().StringVar(&in.Min, "min", "", "numbers: the smallest value allowed, e.g. 1")
 		cmd.Flags().StringVar(&in.Max, "max", "", "numbers: the largest value allowed, e.g. 99")
+		cmd.Flags().StringVar(&in.Scale, "scale", "", "decimals: the most digits after the point (0 to 18), e.g. 2 for cents; a value with more is refused, never rounded")
 		cmd.Flags().StringVar(&in.MinLength, "min-length", "", "text and lists: the fewest characters or items allowed")
 		cmd.Flags().StringVar(&in.MaxLength, "max-length", "", "text and lists: the most characters or items allowed")
 		cmd.Flags().StringVar(&in.Pattern, "pattern", "", "text: a regular expression (RE2 syntax) the value must match")
@@ -692,6 +693,7 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 		var flagEnum []string
 		var flagMin string
 		var flagMax string
+		var flagScale string
 		var flagMinLength string
 		var flagMaxLength string
 		var flagPattern string
@@ -730,6 +732,9 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 				if cmd.Flags().Changed("max") {
 					in.Max = &flagMax
 				}
+				if cmd.Flags().Changed("scale") {
+					in.Scale = &flagScale
+				}
 				if cmd.Flags().Changed("min-length") {
 					in.MinLength = &flagMinLength
 				}
@@ -754,6 +759,7 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 		cmd.Flags().StringSliceVar(&flagEnum, "enum", nil, "allowed values, comma-separated; empty clears")
 		cmd.Flags().StringVar(&flagMin, "min", "", "numbers: the smallest value allowed; empty clears")
 		cmd.Flags().StringVar(&flagMax, "max", "", "numbers: the largest value allowed; empty clears")
+		cmd.Flags().StringVar(&flagScale, "scale", "", "decimals: the most digits after the point (0 to 18); empty clears")
 		cmd.Flags().StringVar(&flagMinLength, "min-length", "", "text and lists: the fewest characters or items allowed; empty clears")
 		cmd.Flags().StringVar(&flagMaxLength, "max-length", "", "text and lists: the most characters or items allowed; empty clears")
 		cmd.Flags().StringVar(&flagPattern, "pattern", "", "text: a regular expression (RE2 syntax) the value must match; empty clears")

@@ -1120,6 +1120,7 @@ func argsObjectFieldAdd(in core.FieldAddIn) []string {
 	b.list("enum", in.Enum, true)
 	b.str("min", in.Min)
 	b.str("max", in.Max)
+	b.str("scale", in.Scale)
 	b.str("min-length", in.MinLength)
 	b.str("max-length", in.MaxLength)
 	b.str("pattern", in.Pattern)
@@ -1159,6 +1160,9 @@ func argsObjectFieldEdit(in core.FieldEditIn) []string {
 	}
 	if in.Max != nil {
 		b.flag("max", *in.Max)
+	}
+	if in.Scale != nil {
+		b.flag("scale", *in.Scale)
 	}
 	if in.MinLength != nil {
 		b.flag("min-length", *in.MinLength)

@@ -1,7 +1,7 @@
 Ordering.Order#lifecycle from Draft:
   OrderPlaced: Draft -> Placed
       guard of Draft:OrderPlaced:Placed: size(lines) > 0: pass
-      set total.amount: 25 → 50
+      set total.amount: "25" → "50"
       set placedAt: (absent) → "2026-11-22T10:00:00Z"
       rule R-001 fails (The order total equals the sum of its lines.)
   PaymentReceived: blocked in Placed (no guard passed)

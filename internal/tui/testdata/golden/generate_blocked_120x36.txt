@@ -10,7 +10,7 @@
 │ ~ gen/openapi.yaml                  −6 ││   850         properties:                                                  │
 │ = gen/schemas/Customer.json            ││   851           amount:                                                    │
 │ ~ gen/schemas/Money.json            −3 ││   852 −           type: string                                             │
-│ = gen/schemas/Order.json               ││   853 −           pattern: "^-?(0|[1-9][0-9]*)(\\.[0-9]+)?$"               │
+│ = gen/schemas/Order.json               ││   853 −           pattern: "^-?(0|[1-9][0-9]*)(\\.[0-9]{1,2})?$"           │
 │ = gen/schemas/OrderCancelled.json      ││   854 −           x-domainforge-decimal: true                              │
 │ = gen/schemas/OrderDelivered.json      ││   852             x-schema-org: "https://schema.org/value"                 │
 │ = gen/schemas/OrderLine.json           ││   853           currency:                                                  │
@@ -20,7 +20,7 @@
 │ = gen/schemas/Payment.json             ││  1239         properties:                                                  │
 │ = gen/schemas/PaymentDeclined.json     ││  1240           amount:                                                    │
 │ = gen/schemas/PaymentReceived.json     ││  1244 −           type: string                                             │
-│ ~ gen/.manifest                  +2 −2 ││  1245 −           pattern: "^-?(0|[1-9][0-9]*)(\\.[0-9]+)?$"               │
+│ ~ gen/.manifest                  +2 −2 ││  1245 −           pattern: "^-?(0|[1-9][0-9]*)(\\.[0-9]{1,2})?$"           │
 │                                        ││  1246 −           x-domainforge-decimal: true                              │
 │                                        ││  1241             x-schema-org: "https://schema.org/value"                 │
 │                                        ││  1242           currency:                                                  │

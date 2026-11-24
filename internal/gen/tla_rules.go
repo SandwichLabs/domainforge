@@ -141,6 +141,9 @@ type rulesPart struct {
 	ops    []int  // the rules, in declaration order
 	fields map[string]bool
 	none   bool // the rules that read no field
+	// alone names the group witness a rule of an over-cap group stands
+	// in for (tla_fallback.go): its part is the rule alone.
+	alone string
 }
 
 // rulesPlan computes a rules module's records, classes and parts from its
@@ -342,6 +345,10 @@ func (m *tlaModule) narrowClasses(o *model.Object, cs *tlaClasses, mut rulesMuta
 			continue
 		}
 		name := m.names.take("Ints_" + strconv.Itoa(len(m.narrowDef)+1))
+		if m.narrowConsts == nil {
+			m.narrowConsts = map[string]int{}
+		}
+		m.narrowConsts[name] = len(c.cons)
 		m.narrowDef = append(m.narrowDef, name+" == Narrow(Ints, {"+joinInts(slices.Sorted(maps.Keys(c.cons)))+"}, "+c.kText(mut)+")")
 		for i, p := range cs.pairs {
 			if cs.uf.find(i) == r && m.free(model.FieldNamed(p.o, p.f)) {
@@ -631,6 +638,12 @@ func (m *tlaModule) numScale(f *model.Field) (int, bool) {
 	switch ft.Primitive {
 	case "integer":
 		return 0, true
+	case "datetime", "duration":
+		return 0, m.ticksOn()
+	case "date":
+		// Narrowed only when every tick is a day: a narrowed gap could
+		// keep no midnight otherwise.
+		return 0, m.ticksOn() && m.ticksPerDay() == 1
 	case "number", "decimal":
 		if m.scale < 0 || m.offGrid(f) {
 			return 0, false
@@ -719,6 +732,7 @@ type rulesModule struct {
 	partOf      map[int]*rulesPart
 	wit         []tlaLine
 	derived     []TLADerived
+	unchecked   []TLADerived // the groups past the record cap (fallback)
 }
 
 func (rm *rulesModule) multi() bool { return len(rm.parts) > 1 }
@@ -736,6 +750,9 @@ func (rm *rulesModule) plan() {
 		if parts := rm.m.rulesPlan(rm.o, atoms, ids, names); len(parts) > 0 {
 			rm.parts = parts
 		}
+	}
+	if !rm.g.rules.plain {
+		rm.fallback()
 	}
 	rm.partOf = map[int]*rulesPart{}
 	for _, p := range rm.parts {
@@ -834,7 +851,11 @@ func (rm *rulesModule) rules() {
 		body := quant(unknownBinds(op.unknowns), rm.call(op))
 		if rm.multi() {
 			body = rm.in(rm.partOf[i], body)
-			if p := rm.partOf[i]; p.none || len(p.ops) == 1 {
+			if p := rm.partOf[i]; p.alone != "" {
+				if !slices.Contains(derived, p.alone) {
+					derived = append(derived, p.alone) // the group's: unchecked
+				}
+			} else if p.none || len(p.ops) == 1 {
 				derived = append(derived, wn)
 			}
 		}
@@ -843,6 +864,7 @@ func (rm *rulesModule) rules() {
 		rm.wit = append(rm.wit, tlaLine{rsrc, "INVARIANT " + wn})
 	}
 	if !rm.b.witnesses || len(rm.ops) < 2 {
+		rm.derived = rm.unchecked
 		return
 	}
 	if !rm.multi() {
@@ -858,7 +880,7 @@ func (rm *rulesModule) rules() {
 		}
 		derived = append(derived, rm.group(p, all))
 	}
-	rm.derived = []TLADerived{{Name: "Satisfiable_All", Of: derived, Source: rm.osrc}}
+	rm.derived = append(slices.Clone(rm.unchecked), TLADerived{Name: "Satisfiable_All", Of: derived, Source: rm.osrc})
 }
 
 // group writes a group's witness, named by its smallest rule ID.
