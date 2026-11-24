@@ -1,0 +1,24 @@
+ DomainForge · Checkout · main ●                                       ⚠ 0  ✖ 0 
+   Projects   Domain   Schema   Flows   Rules   Generate                        
+╭─ [1] Contexts ────── 1/2 ╮╭──────────────────────────────────────────────────╮
+│▸ Ordering             10 ││ Order  ◆ Aggregate root  ⇄ schema:Order          │
+╰──────────────────────────╯│ … Fields  Rels  Life  Rules  Trace  Srcs  Src    │
+╭─ [2] Objects · Or…─ 9/10 ╮│──────────────────────────────────────────────────│
+│  ◆ Customer        ⇄  AR ││ object Ordering.Order  1 source                  │
+│  ○ Money           ⇄  VO ││ ▸ MCC 13-72-065(A)  app/src/order.ts:42  Order.… │
+│  ↯ OrderCancelled     EV ││                                                  │
+│  ↯ OrderDelivered     EV ││ field Ordering.Order.total  1 source             │
+│  ● OrderLine       ⇄   E ││   RFC 9457                                       │
+│  ↯ OrderPlaced        EV ││                                                  │
+│  ↯ OrderRefunded      EV ││                                                  │
+│  ↯ OrderShipped       EV ││                                                  │
+│▸ ◆ Order           ⇄  AR ││                                                  │
+│  ↯ PaymentReceived    EV ││ ───────────────────────────────────────────────  │
+╰──────────────────────────╯│ Ref          MCC 13-72-065(A)                    │
+╭─ [3] Language ────── 1/3 ╮│ Path         app/src/order.ts:42                 │
+│▸ Order           used 1× ││ Symbol       Order.place                         │
+╰──────────────────────────╯│ URL          https://example.org/mcc             │
+╭─ [4] Requirements ── 1/2 ╮│ Note         —                                   │
+│▸ REQ-001 Place an ord… ~ ││ n add · e edit · E note · d delete · x clear · … │
+╰──────────────────────────╯╰──────────────────────────────────────────────────╯
+  NORMAL   n add  e edit  E note  d delete  x clear  o open url          ? help 

@@ -27,16 +27,16 @@ const (
 
 // tabsFor lists the main-pane tabs of an item kind.
 var tabsFor = map[string][]string{
-	kindContext: {"Overview", "Context map"},
-	kindObject:  {"Overview", "Fields", "Relations", "Lifecycle", "Rules", "Trace", "Source"},
-	kindTerm:    {"Definition", "Usage"},
-	kindReq:     {"Body", "Links", "Coverage"},
+	kindContext: {"Overview", "Context map", "Sources"},
+	kindObject:  {"Overview", "Fields", "Relations", "Lifecycle", "Rules", "Trace", "Sources", "Source"},
+	kindTerm:    {"Definition", "Usage", "Sources"},
+	kindReq:     {"Body", "Links", "Coverage", "Sources"},
 }
 
 // Short tab labels, for 80-119 columns.
 var shortTabs = map[string]string{
 	"Overview": "Info", "Context map": "Map", "Relations": "Rels", "Lifecycle": "Life",
-	"Source": "Src", "Definition": "Def",
+	"Source": "Src", "Definition": "Def", "Sources": "Srcs",
 }
 
 // Fields table columns.
@@ -115,7 +115,7 @@ func (m *Model) selTerm() *model.DocTerm {
 func (m *Model) reqList() []*model.DocRequirement {
 	var out []*model.DocRequirement
 	for _, q := range m.snap.doc.Requirements {
-		if matches(q.ID+" "+deref(q.Title), m.lists[pReqs].filter) {
+		if matches(q.ID+" "+deref(q.ExternalID)+" "+deref(q.Title), m.lists[pReqs].filter) {
 			out = append(out, q)
 		}
 	}
@@ -312,6 +312,9 @@ func (m *Model) selectionChanged() tea.Cmd {
 	}
 	m.syncField()
 	m.syncBehaviour()
+	if m.selKind() != "" {
+		m.srcCur.sync(srcKeys(sourceRows(m.tabHolders())))
+	}
 	return m.detailCmd(m.selKey())
 }
 
@@ -446,6 +449,11 @@ func (m *Model) domainKey(k tea.KeyPressMsg) tea.Cmd {
 // it leaves to the workspace.
 func (m *Model) mainKey(k tea.KeyPressMsg) (tea.Cmd, bool) {
 	km := m.keys
+	if m.curTabName() == "Sources" {
+		if cmd, ok := m.sourcesKey(m.domainSources(), k); ok {
+			return cmd, true
+		}
+	}
 	if m.selKind() == kindObject {
 		switch m.curTabName() {
 		case "Trace":
@@ -659,9 +667,29 @@ func (m *Model) newItem() tea.Cmd {
 			})
 		}}
 	case pTerms:
-		m.form = &form{create: true, title: "New term", fields: []*formField{textField("Term", ""), textField("Definition", "")},
+		fields := []*formField{textField("Term", ""), textField("Definition", "")}
+		shards, inDir := m.shardsOf(model.GlossaryDir)
+		var shard *formField
+		if inDir {
+			sel := ""
+			if t := m.selTerm(); t != nil {
+				sel = deref(t.Shard)
+			}
+			shard = shardField(shards, defaultShard(shards, sel))
+			fields = append(fields, shard)
+		}
+		m.form = &form{create: true, title: "New term", fields: fields,
 			submit: func(m *Model, v []string) tea.Cmd {
-				return runOp(m, core.TermAdd(), core.TermAddIn{Name: v[0], Definition: v[1]}, opSpec[core.EditOut]{
+				in := core.TermAddIn{Name: v[0], Definition: v[1]}
+				if shard != nil {
+					if why := shardCheck(shard); why != "" {
+						m.refuseInline(why)
+						return nil
+					}
+					in.Shard = new(string)
+					*in.Shard = shard.value()
+				}
+				return runOp(m, core.TermAdd(), in, opSpec[core.EditOut]{
 					then: m.edited("Added term "+v[0], func(m *Model) {
 						m.lists[pTerms].sel, m.lastList, m.focus = selection{name: v[0]}, pTerms, pTerms
 					}),
@@ -669,10 +697,31 @@ func (m *Model) newItem() tea.Cmd {
 				})
 			}}
 	case pReqs:
-		m.form = &form{create: true, title: "New requirement", fields: []*formField{
+		fields := []*formField{
 			textField("Title", ""), choiceField("Status", model.RequirementStatuses(), "draft"), textField("Body", ""),
-		}, submit: func(m *Model, v []string) tea.Cmd {
-			return runOp(m, core.ReqAdd(), core.ReqAddIn{Title: v[0], Status: v[1], Body: v[2]}, opSpec[core.EditOut]{
+			textField("External ID", ""),
+		}
+		shards, inDir := m.shardsOf(model.RequirementsDir)
+		var shard *formField
+		if inDir {
+			sel := ""
+			if q := m.selReq(); q != nil {
+				sel = deref(q.Shard)
+			}
+			shard = shardField(shards, defaultShard(shards, sel))
+			fields = append(fields, shard)
+		}
+		m.form = &form{create: true, title: "New requirement", fields: fields, submit: func(m *Model, v []string) tea.Cmd {
+			in := core.ReqAddIn{Title: v[0], Status: v[1], Body: v[2], ExternalID: v[3]}
+			if shard != nil {
+				if why := shardCheck(shard); why != "" {
+					m.refuseInline(why)
+					return nil
+				}
+				in.Shard = new(string)
+				*in.Shard = shard.value()
+			}
+			return runOp(m, core.ReqAdd(), in, opSpec[core.EditOut]{
 				then: func(m *Model, out core.EditOut) tea.Cmd {
 					id := strings.TrimPrefix(out.Element, "requirement ")
 					return m.edited("Added "+id, func(m *Model) {
@@ -717,12 +766,35 @@ func (m *Model) editItem() tea.Cmd {
 			return runOp(m, core.ObjectEdit(), in, opSpec[core.EditOut]{then: m.edited("Updated "+ref, nil), fail: formFail})
 		}}
 	case kindTerm:
-		t := m.selTerm()
-		def, syn, forb := deref(t.Definition), strings.Join(t.Synonyms, ", "), strings.Join(t.Forbidden, ", ")
-		m.form = &form{title: "Edit term " + t.Name, fields: []*formField{
-			textField("Definition", def), textField("Synonyms", syn), textField("Forbidden", forb),
-		}, hint: "comma-separated lists · enter save · esc cancel", submit: func(m *Model, v []string) tea.Cmd {
+		return m.editTerm()
+	case kindReq:
+		return m.editReq()
+	}
+	return nil
+}
+
+// editTerm opens the inline form for the selected term: its definition,
+// lists and, in a dir layout, its shard.
+func (m *Model) editTerm() tea.Cmd {
+	t := m.selTerm()
+	def, syn, forb := deref(t.Definition), strings.Join(t.Synonyms, ", "), strings.Join(t.Forbidden, ", ")
+	fields := []*formField{textField("Definition", def), textField("Synonyms", syn), textField("Forbidden", forb)}
+	was := deref(t.Shard)
+	var shard *formField
+	if shards, inDir := m.shardsOf(model.GlossaryDir); inDir {
+		shard = shardField(shards, was)
+		fields = append(fields, shard)
+	}
+	m.form = &form{title: "Edit term " + t.Name, fields: fields,
+		hint: "comma-separated lists · enter save · esc cancel", submit: func(m *Model, v []string) tea.Cmd {
 			in := core.TermEditIn{Term: t.Name, Definition: changed(def, v[0])}
+			if shard != nil {
+				if why := shardCheck(shard); why != "" {
+					m.refuseInline(why)
+					return nil
+				}
+				in.Shard = changed(was, shard.value())
+			}
 			if v[1] != syn {
 				l := splitList(v[1])
 				in.Synonyms = &l
@@ -731,29 +803,47 @@ func (m *Model) editItem() tea.Cmd {
 				l := splitList(v[2])
 				in.Forbidden = &l
 			}
-			if in.Definition == nil && in.Synonyms == nil && in.Forbidden == nil {
+			if in.Definition == nil && in.Synonyms == nil && in.Forbidden == nil && in.Shard == nil {
 				m.form = nil
 				return m.say("Nothing changed")
 			}
 			return runOp(m, core.TermEdit(), in, opSpec[core.EditOut]{then: m.edited("Updated "+t.Name, nil), fail: formFail})
 		}}
-	case kindReq:
-		q := m.selReq()
-		title, status := deref(q.Title), deref(q.Status)
-		if status == "" {
-			status = "draft"
-		}
-		m.form = &form{title: "Edit " + q.ID, fields: []*formField{
-			textField("Title", title), choiceField("Status", model.RequirementStatuses(), status),
-		}, hint: "enter save · E edits the body in $EDITOR · esc cancel", submit: func(m *Model, v []string) tea.Cmd {
-			in := core.ReqEditIn{ID: q.ID, Title: changed(title, v[0]), Status: changed(status, v[1])}
-			if in.Title == nil && in.Status == nil {
-				m.form = nil
-				return m.say("Nothing changed")
-			}
-			return runOp(m, core.ReqEdit(), in, opSpec[core.EditOut]{then: m.edited("Updated "+q.ID, nil), fail: formFail})
-		}}
+	return nil
+}
+
+// editReq opens the inline form for the selected requirement: title,
+// status, external ID and, in a dir layout, its shard.
+func (m *Model) editReq() tea.Cmd {
+	q := m.selReq()
+	title, status := deref(q.Title), deref(q.Status)
+	if status == "" {
+		status = "draft"
 	}
+	ext, was := deref(q.ExternalID), deref(q.Shard)
+	fields := []*formField{
+		textField("Title", title), choiceField("Status", model.RequirementStatuses(), status), textField("External ID", ext),
+	}
+	var shard *formField
+	if shards, inDir := m.shardsOf(model.RequirementsDir); inDir {
+		shard = shardField(shards, was)
+		fields = append(fields, shard)
+	}
+	m.form = &form{title: "Edit " + q.ID, fields: fields, hint: "enter save · E edits the body in $EDITOR · esc cancel", submit: func(m *Model, v []string) tea.Cmd {
+		in := core.ReqEditIn{ID: q.ID, Title: changed(title, v[0]), Status: changed(status, v[1]), ExternalID: changed(ext, v[2])}
+		if shard != nil {
+			if why := shardCheck(shard); why != "" {
+				m.refuseInline(why)
+				return nil
+			}
+			in.Shard = changed(was, shard.value())
+		}
+		if in.Title == nil && in.Status == nil && in.ExternalID == nil && in.Shard == nil {
+			m.form = nil
+			return m.say("Nothing changed")
+		}
+		return runOp(m, core.ReqEdit(), in, opSpec[core.EditOut]{then: m.edited("Updated "+q.ID, nil), fail: formFail})
+	}}
 	return nil
 }
 

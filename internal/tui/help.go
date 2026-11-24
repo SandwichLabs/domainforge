@@ -131,6 +131,8 @@ func (m *Model) mainTabHints() []hint {
 	switch m.curTabName() {
 	case "Source":
 		return []hint{{key: "[ ]", label: "tabs"}, {key: "j/k", label: "scroll"}, {key: "E", label: "$EDITOR", write: true}}
+	case "Sources":
+		return sourcesHints()
 	case "Trace":
 		return []hint{{key: "[ ]", label: "tabs"}, {key: "j/k", label: "select"}, {key: "enter", label: "open in Generate"}}
 	case "Lifecycle":
@@ -264,7 +266,11 @@ func (m *Model) helpDoc() ([]string, [wsGenerate + 1]int) {
 		"   "+st.text.Render("I/T mark a state initial/terminal, d deletes, y copies the reference"), "",
 		" "+st.bold.Render("Rules tab")+st.muted.Render("  (the tab after Lifecycle; o opens the rule in the Rules workspace)"),
 		"   "+st.text.Render("n adds a rule (CEL expression, message), c adds a test case, t runs the rule's tests,"),
-		"   "+st.text.Render("d deletes, y copies its ID"), "")
+		"   "+st.text.Render("d deletes, y copies its ID"), "",
+		" "+st.bold.Render("Sources tab")+st.muted.Render("  (every item; Rules has one for each rule, field and guard)"),
+		"   "+st.text.Render("citations and code locations: an object's own and its fields', machines', transitions'"),
+		"   "+st.text.Render("and rules'; a context's own and its flows' and steps'. n adds one (On picks the element),"),
+		"   "+st.text.Render("e edits it, E its note in $EDITOR, d deletes it, x clears the element's, o opens its url"), "")
 	at[wsFlows] = len(lines)
 	lines = append(lines, m.flowsHelp()...)
 	at[wsRules] = len(lines)

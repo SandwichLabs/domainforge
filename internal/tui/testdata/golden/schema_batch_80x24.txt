@@ -1,0 +1,24 @@
+ DomainForge · Checkout · main ●       schema.org 30.1 · semantic off  ⚠ 0  ✖ 0 
+   Projects   Domain   Schema   Flows   Rules   Generate                        
+╭─ [1] Search ─────────────╮╭──────────────────────────────────────────────────╮
+│ ❯ / or i to search schem…││ Suggested mappings  every context  · keyword     │
+│ hybrid                   ││──────────────────────────────────────────────────│
+│ Type what you are modell…││ ⚠ semantic matching is off, scoring by name onl… │
+│                          ││ ⚠ semantic search is off, showing keyword resul… │
+│ Prefixes narrow it:      ││   · Ordering.Customer.id  identifier 0.61        │
+│   k:          keyword on…││ ▸ ↯ Ordering.OrderCance…  Order 1.00             │
+│   s:          semantic o…││   ↯ Ordering.OrderDeliv…  Order 1.00             │
+│   type: prop: types or p…││   · Ordering.OrderLine.…  identifier 0.61        │
+│   sub:Type    one branch ││   · Ordering.OrderLine.…  —                      │
+│   p           pending te…││   ↯ Ordering.OrderPlaced  Order 1.00             │
+│                          ││   ↯ Ordering.OrderRefun…  Order 1.00             │
+╰──────────────────────────╯│   ↯ Ordering.OrderShipp…  OrderItem 1.00         │
+╭─ [2] Hierarchy ──────────╮│   ◆ Ordering.Order        OrderStatus 1.00       │
+│ Pick a term in [1].      ││   ↯ Ordering.PaymentRec…  PaymentMethod 1.00     │
+╰──────────────────────────╯│   ↯ Payments.PaymentDec…  PaymentMethod 1.00     │
+╭─ [3] In this …─ 4 mapped ╮│   · Payments.Payment.id   identifier 0.61        │
+│  schema:Monetar… ⇄ Money ││──────────────────────────────────────────────────│
+│  schema:Ord… ⇄ OrderLine ││ Ordering.OrderCancelled  ·  → schema:Order 1.00… │
+│  schema:PayAc… ⇄ Payment ││ space map · ←→ candidate · b scope · esc back    │
+╰──────────────────────────╯╰──────────────────────────────────────────────────╯
+  NORMAL   space map  ←→ candidate  j/k select  b scope  y copy ref      ? help 

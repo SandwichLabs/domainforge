@@ -129,9 +129,11 @@ func TestResponsive_Bands(t *testing.T) {
 		left          int
 		shortTabLabel bool
 	}{
-		{120, 36, false, true, 42, false},
+		// An object's eight tabs take short labels at 120 (full ones do not
+		// fit its main pane); from 150 they are full.
+		{120, 36, false, true, 42, true},
 		{150, 40, false, true, 48, false},
-		{120, 29, false, false, 42, false},
+		{120, 29, false, false, 42, true},
 		{119, 36, false, false, 28, true},
 		{80, 24, false, false, 28, true},
 		{79, 24, true, false, 0, true},

@@ -416,26 +416,58 @@ func (m *Model) domainCommands() []palCmd {
 	add := func(label, key, c string) { out = append(out, palCmd{label, key, wsDomain, c}) }
 	lifecycle, rules := m.inTab("Lifecycle"), m.inTab("Rules")
 	switch {
+	case m.inSources():
+		// The tab takes n e E d x o y: its verbs act on the source under
+		// its cursor, never on the item.
+		out = append(out, m.sourcesCommands(m.domainSources(), wsDomain)...)
+		if kind != kindReq {
+			add("Rename "+kind+" "+ref, "r", cli("rename", core.RenameIn{Ref: ref, NewName: "<new>"}))
+		}
 	case lifecycle:
 		out = append(out, m.lifecycleCommands()...)
 	case rules:
 		out = append(out, m.rulesCommands()...)
 	}
-	if lifecycle || rules {
+	if sources := m.inSources(); !sources && (lifecycle || rules) {
 		if rules {
 			// In the Lifecycle tab e is a transition's effects only
 			// (lifecycleCommands), on another row a toast.
 			add("Edit object "+ref, "e", cli("object.edit", core.ObjectEditIn{Object: ref, Description: strPtr("<text>")}))
 		}
 		add("Rename object "+ref, "r", cli("rename", core.RenameIn{Ref: ref, NewName: "<new>"}))
-	} else if fields {
+	} else if !sources && fields {
 		f := m.fieldRef()
 		add("Add a field to "+ref, "n", cli("object.field.add", core.FieldAddIn{Object: ref, Name: "<name>", Type: "<type>"}))
 		add("Edit field "+f, "e", cli("object.field.edit", core.FieldEditIn{Field: f, Type: strPtr("<type>")}))
 		add("Rename field "+f, "r", cli("rename", core.RenameIn{Ref: f, NewName: "<new>"}))
 		add("Delete field "+f, "d", cli("rm", core.RmIn{Ref: f, Yes: true}))
 		add("Copy "+f, "y", "")
-	} else {
+	} else if !sources {
+		out = append(out, m.itemCommands(kind, ref)...)
+	}
+	if kind == kindObject {
+		m.objectCommands(ref, rules, add)
+	}
+	return out
+}
+
+// objectCommands adds the object's own verbs (m L s t), whatever the tab.
+func (m *Model) objectCommands(ref string, rules bool, add func(label, key, c string)) {
+	cli := m.cliLine
+	add("Move "+ref+" to another context", "m", cli("object.mv", core.ObjectMvIn{Object: ref, Context: "<Context>"}))
+	add("Link a requirement to "+ref, "L", cli("req.link", core.ReqLinkIn{ID: "REQ-<nnn>", Object: ref}))
+	add("Find a schema.org type for "+ref, "s", cli("schema.search", core.SchemaSearchIn{Query: "<words>", For: ref}))
+	if !rules { // t runs the rule's tests there
+		add("Show "+ref+"'s spec lines (Trace)", "t", cli("gen.locate", core.GenLocateIn{Element: ref}))
+	}
+}
+
+// itemCommands are the verbs of the focused list and Domain's selection.
+func (m *Model) itemCommands(kind, ref string) []palCmd {
+	cli := m.cliLine
+	var out []palCmd
+	add := func(label, key, c string) { out = append(out, palCmd{label, key, wsDomain, c}) }
+	{
 		list := m.lastList
 		if m.focus != focusMain {
 			list = m.focus
@@ -474,14 +506,6 @@ func (m *Model) domainCommands() []palCmd {
 			}
 			add("Delete "+label, "d", cli("rm", core.RmIn{Ref: ref, Yes: true}))
 			add("Copy "+ref, "y", "")
-		}
-	}
-	if kind == kindObject {
-		add("Move "+ref+" to another context", "m", cli("object.mv", core.ObjectMvIn{Object: ref, Context: "<Context>"}))
-		add("Link a requirement to "+ref, "L", cli("req.link", core.ReqLinkIn{ID: "REQ-<nnn>", Object: ref}))
-		add("Find a schema.org type for "+ref, "s", cli("schema.search", core.SchemaSearchIn{Query: "<words>", For: ref}))
-		if !rules { // t runs the rule's tests there
-			add("Show "+ref+"'s spec lines (Trace)", "t", cli("gen.locate", core.GenLocateIn{Element: ref}))
 		}
 	}
 	return out
@@ -771,6 +795,16 @@ func (m *Model) rulesWSCommands() []palCmd {
 	add := func(label, key, c string) { out = append(out, palCmd{label, key, wsRules, c}) }
 	r := m.rwRule()
 	inTab := func(t int) bool { return rw.focus == focusMain && rw.tab == t }
+	if inTab(rtSources) && r != nil {
+		// The tab takes n e E d x o y: its verbs act on the source under
+		// its cursor, never on the rule.
+		out = append(out, m.sourcesCommands(m.rulesSources(*r), wsRules)...)
+		if r.kind == rkRule {
+			add("Run "+r.rule.ID+"'s tests", "t", cli("rule.report", core.RuleReportIn{Rule: r.rule.ID}))
+		}
+		add("Run every rule's tests", "T", cli("rule.report", core.RuleReportIn{}))
+		return out
+	}
 	switch {
 	case inTab(rtTests) && r != nil && r.kind == rkRule:
 		add("Add a test case to "+r.rule.ID, "n", cli("rule.case.add", core.RuleCaseAddIn{Rule: r.rule.ID, Payload: "{…}", Expect: "pass"}))

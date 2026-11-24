@@ -3,7 +3,7 @@
 ╭────────────────────────────────────────────────────────────────────╮
 │ ~ R-002  rule of Ordering.Order · warning  ✖ 1                     │
 │ ~ extension: only x-domainforge aware generators enforce it        │
-│  Editor   Tests   Output   Links                                   │
+│  Editor   Tests   Output   Links   Sources                         │
 │────────────────────────────────────────────────────────────────────│
 │ 2 cases · t runs · S scaffolds                          ✖ 1/2 pass │
 │   ✓ one currency                          expects pass · got pass  │

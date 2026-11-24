@@ -43,13 +43,14 @@ const (
 var rulePanelTitles = [numRulePanels]string{"Rule sets", "Rules", "Problems"}
 
 // A rule's main-pane tabs.
-var ruleTabs = []string{"Editor", "Tests", "Output", "Links"}
+var ruleTabs = []string{"Editor", "Tests", "Output", "Links", "Sources"}
 
 const (
 	rtEditor = iota
 	rtTests
 	rtOutput
 	rtLinks
+	rtSources
 )
 
 // Kinds of rule entries, in model order within an object.
@@ -66,6 +67,7 @@ type rulesWS struct {
 	filter      [numRulePanels]string // / narrows [1] and [2]
 	tab         int
 	scroll      int
+	srcCur      cursor[string] // the Sources tab, by source key
 	// The Tests tab's cursor (a case index; the add row is len), anchored
 	// by the case's name when it has one; the Links tab's, by REQ ID.
 	caseCur cursor[string]
@@ -213,6 +215,7 @@ func (m *Model) rulesFilterKey(k tea.KeyPressMsg) tea.Cmd {
 	m.syncRules()
 	if rw.cur[rRules].key != was {
 		rw.caseCur.row, rw.linkCur.row, rw.scroll = 0, 0, 0
+		rw.srcCur = cursor[string]{}
 		m.syncRuleTabs()
 	}
 	return nil
@@ -303,6 +306,7 @@ func (m *Model) rwMove(d int) {
 	m.syncRules()
 	if rw.cur[rRules].key != was {
 		rw.caseCur.row, rw.linkCur.row, rw.scroll = 0, 0, 0
+		rw.srcCur = cursor[string]{}
 		m.syncRuleTabs()
 	}
 }
@@ -538,6 +542,11 @@ func (m *Model) rulesMainKey(k tea.KeyPressMsg) (tea.Cmd, bool) {
 	r := m.rwRule()
 	s := k.String()
 	switch rw.tab {
+	case rtSources:
+		if r == nil {
+			return nil, false
+		}
+		return m.sourcesKey(m.rulesSources(*r), k)
 	case rtEditor:
 		if s == "enter" {
 			return m.rwEdit(), true

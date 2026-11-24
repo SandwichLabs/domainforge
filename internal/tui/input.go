@@ -280,6 +280,11 @@ func (m *Model) schWaits(msg tea.Msg) bool {
 		return true
 	}
 	s := &m.sch
+	if k, ok := m.waitKey(msg, byForm|byOverlay); ok && !s.editing && !s.propEd && m.batchWaits(k.String()) {
+		// A verb on a batch row waits for the rows of the current
+		// snapshot (a map just written, a change on disk).
+		return true
+	}
 	if c, ok := msg.(tea.MouseClickMsg); ok {
 		// A click on a result picks it: it waits for the current query's.
 		ms := c.Mouse()
@@ -289,7 +294,7 @@ func (m *Model) schWaits(msg tea.Msg) bool {
 	if !ok || s.editing || s.propEd || !s.stale() {
 		return false
 	}
-	if s.focus != sSearch && (s.focus != focusMain || s.last != sSearch || s.mapv.on) {
+	if s.focus != sSearch && (s.focus != focusMain || s.last != sSearch || s.mapv.on || s.batch.on) {
 		return false
 	}
 	switch k.String() {

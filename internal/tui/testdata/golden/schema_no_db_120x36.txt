@@ -33,4 +33,4 @@
 │ Every change shows its CLI command here.                                                                             │
 │                                                                                                                      │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
-  NORMAL   / query  enter open  m map  w why matched  c create object  p pending  o schema.org                   ? help 
+  NORMAL   / query  enter open  m map  w why matched  c create object  b suggest all  p pending  o schema.org    ? help 

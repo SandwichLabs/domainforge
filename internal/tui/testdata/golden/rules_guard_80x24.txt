@@ -3,7 +3,7 @@
 ╭─ [1] Rule sets ───── 1/5 ╮╭──────────────────────────────────────────────────╮
 │▸ Ordering              5 ││ ~ Placed:PaymentReceived:Paid  guard of Ordering…│
 │    ● OrderLine         1 ││ ~ extension: only x-domainforge aware generators…│
-│    ◆ Order             4 ││  Editor   Tests   Output   Links                 │
+│    ◆ Order             4 ││  Editor   Tests   Output   Links   Sources       │
 │  Payments              1 ││──────────────────────────────────────────────────│
 │    ◆ Payment           1 ││ Guard of Ordering.Order#lifecycle/Placed:Payment…│
 ╰──────────────────────────╯│   event.amount == total                          │

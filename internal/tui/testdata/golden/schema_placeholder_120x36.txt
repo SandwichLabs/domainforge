@@ -33,4 +33,4 @@
 │ $ domainforge schema search 'order A customer'\''s purchase of one or more products.' --limit 20 --scope type --why  │
 │                                                                                                                      │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
-  NORMAL   / query  enter open  m map  w why matched  c create object  p pending  o schema.org                   ? help 
+  NORMAL   / query  enter open  m map  w why matched  c create object  b suggest all  p pending  o schema.org    ? help 

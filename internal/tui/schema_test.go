@@ -159,6 +159,9 @@ func schemaGoldenCases() []schemaCase {
 			h.press("space")
 			h.send(toastMsg{seq: h.m.toastSeq})
 		}},
+		{"schema_batch_120x36", 120, 36, dbKeyword, nil, batchShown},
+		{"schema_batch_80x24", 80, 24, dbKeyword, nil, batchShown},
+		{"schema_batch_70x20", 70, 20, dbKeyword, nil, batchShown},
 	}
 }
 
@@ -750,4 +753,10 @@ func TestSchema_PendingHiddenInFooter(t *testing.T) {
 	h.m.sch.probs = []contract.Problem{{Code: "search.pending_hidden", Message: "2 pending terms (proposals) would rank here but are left out"}}
 	assert.Equal(t, 2, h.m.pendingHidden())
 	assert.Contains(t, h.frame(), "2 pending hidden (p)")
+}
+
+// batchShown is the batch suggest view of every context, Order unmapped.
+func batchShown(h *harness) {
+	unmapOrder(h.t, h)
+	h.press("g", "s", "b", "enter", "j")
 }

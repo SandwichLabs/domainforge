@@ -1,0 +1,24 @@
+ DomainForge · Checkout · main ●                                       ⚠ 0  ✖ 0 
+   Projects   Domain   Schema   Flows   Rules   Generate                        
+╭─ [1] Contexts ────── 1/2 ╮╭──────────────────────────────────────────────────╮
+│▸ Ordering             10 ││ Order  ◆ Aggregate root  ⇄ schema:Order          │
+╰──────────────────────────╯│ … Fields  Rels  Life  Rules  Trace  Srcs  Src    │
+╭─ [2] Objects · Or…─ 9/10 ╮│──────────────────────────────────────────────────│
+│  ◆ Customer        ⇄  AR ││   MCC 13-72-010  app/src/order.ts:100            │
+│  ○ Money           ⇄  VO ││   MCC 13-72-011  app/src/order.ts:110            │
+│  ↯ OrderCancelled     EV ││ ▸ MCC 13-72-012  app/src/order.ts:120  https://… │
+│  ↯ OrderDelivered     EV ││   MCC 13-72-013  app/src/order.ts:130            │
+│  ● OrderLine       ⇄   E ││ ───────────────────────────────────────────────  │
+│  ↯ OrderPlaced        EV ││ Ref          MCC 13-72-012                       │
+│  ↯ OrderRefunded      EV ││ Path         app/src/order.ts:120                │
+│  ↯ OrderShipped       EV ││ Symbol       —                                   │
+│▸ ◆ Order           ⇄  AR ││ URL          https://example.org/municipal-code  │
+│  ↯ PaymentReceived    EV ││              /title-13/chapter-72/section-012?v  │
+╰──────────────────────────╯│              iew=full&lang=en                    │
+╭─ [3] Language ────── 1/3 ╮│ Note         The relocation fee is paid within   │
+│▸ Order           used 1× ││              seven days of the tenant vacating   │
+╰──────────────────────────╯│              the unit, per the landlord's        │
+╭─ [4] Requirements ── 1/2 ╮│              notice.                             │
+│▸ REQ-001 Place an ord… ~ ││ n add · e edit · E note · d delete · x clear · … │
+╰──────────────────────────╯╰──────────────────────────────────────────────────╯
+  NORMAL   n add  e edit  E note  d delete  x clear  o open url          ? help 

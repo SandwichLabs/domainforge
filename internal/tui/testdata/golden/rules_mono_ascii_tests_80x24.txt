@@ -3,7 +3,7 @@
 +- [1] Rule sets ----- 1/6 ++==================================================+
 |> Ordering            6 x || ~ R-002  rule of Ordering.Order - warning  x 1   |
 |    V Money           1 x || ~ extension: only x-domainforge aware generato...|
-|    E OrderLine         1 ||  Editor   Tests   Output   Links                 |
+|    E OrderLine         1 ||  Editor   Tests   Output   Links   Sources       |
 |    A Order           4 x ||--------------------------------------------------|
 |  Payments              1 || 2 cases - t runs - S scaffolds        x 1/2 pass |
 |    A Payment           1 ||   + one currency        expects pass - got pass  |

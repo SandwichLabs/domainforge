@@ -33,4 +33,4 @@
 │ $ domainforge schema search intangible --limit 20 --scope type --why                                                 │
 │                                                                                                                      │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
-  NORMAL   / query  enter open  m map  w why matched  c create object  p pending  o schema.org  y copy id        ? help 
+  NORMAL   / query  enter open  m map  w why matched  c create object  b suggest all  p pending  o schema.org    ? help 

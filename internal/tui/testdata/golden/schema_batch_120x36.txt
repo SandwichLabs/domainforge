@@ -1,0 +1,36 @@
+ DomainForge · Checkout · main ●                                               schema.org 30.1 · semantic off  ⚠ 0  ✖ 0 
+   Projects   Domain   Schema   Flows   Rules   Generate                                                                
+╭─ [1] Search ─────────────────────────────────╮╭──────────────────────────────────────────────────────────────────────╮
+│ ❯ / or i to search schema.org                ││ Suggested mappings  every context  · keyword                         │
+│ hybrid                                       ││──────────────────────────────────────────────────────────────────────│
+│ Type what you are modelling: / or i edits th…││ ⚠ semantic matching is off, scoring by name only: no embedding prov… │
+│                                              ││ ⚠ semantic search is off, showing keyword results: no embedding pro… │
+│ Prefixes narrow it:                          ││   · Ordering.Customer.id          identifier 0.61                    │
+│   k:          keyword only                   ││ ▸ ↯ Ordering.OrderCancelled       Order 1.00                         │
+│   s:          semantic only                  ││   ↯ Ordering.OrderDelivered       Order 1.00                         │
+│   type: prop: types or properties            ││   · Ordering.OrderLine.id         identifier 0.61                    │
+│   sub:Type    one branch                     ││   · Ordering.OrderLine.price      —                                  │
+│   p           pending terms                  ││   ↯ Ordering.OrderPlaced          Order 1.00                         │
+│                                              ││   ↯ Ordering.OrderRefunded        Order 1.00                         │
+│                                              ││   ↯ Ordering.OrderShipped         OrderItem 1.00                     │
+│                                              ││   ◆ Ordering.Order                OrderStatus 1.00                   │
+│                                              ││   ↯ Ordering.PaymentReceived      PaymentMethod 1.00                 │
+│                                              ││   ↯ Payments.PaymentDeclined      PaymentMethod 1.00                 │
+│                                              ││   · Payments.Payment.id           identifier 0.61                    │
+│                                              ││   · Payments.Payment.orderId      —                                  │
+╰──────────────────────────────────────────────╯│   · Payments.Payment.amount       —                                  │
+╭─ [2] Hierarchy ──────────────────────────────╮│                                                                      │
+│ Pick a term in [1].                          ││                                                                      │
+╰──────────────────────────────────────────────╯│                                                                      │
+╭─ [3] In this project ────────────── 4 mapped ╮│                                                                      │
+│  schema:MonetaryAmount               ⇄ Money ││                                                                      │
+│  schema:OrderItem                ⇄ OrderLine ││                                                                      │
+│  schema:PayAction                  ⇄ Payment ││──────────────────────────────────────────────────────────────────────│
+│  schema:Person                    ⇄ Customer ││ Ordering.OrderCancelled  ·  → schema:Order 1.00 (1/3)                │
+│  schema:currency            ⇄ Money.currency ││ space map · ←→ candidate · b scope · esc back                        │
+╰──────────────────────────────────────────────╯╰──────────────────────────────────────────────────────────────────────╯
+╭─ Command log ────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ $ domainforge schema suggest --all                                                                                   │
+│                                                                                                                      │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+  NORMAL   space map  ←→ candidate  j/k select  b scope  y copy ref  esc back                                    ? help 

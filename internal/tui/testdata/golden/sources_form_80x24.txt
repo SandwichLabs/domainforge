@@ -1,0 +1,24 @@
+ DomainForge · Checkout · main ●                                       ⚠ 0  ✖ 0 
+   Projects   Domain   Schema   Flows   Rules   Generate                        
+╭─ [1] Contexts ────── 1/2 ╮╭──────────────────────────────────────────────────╮
+│▸ Ordering             10 ││ Edit source of object Ordering.Order             │
+╰──────────────────────────╯│                                                  │
+╭─ [2] Objects · Or…─ 9/10 ╮│ Ref     MCC 13-72-065(A)                         │
+│  ◆ Customer        ⇄  AR ││ Path    app/src/order.ts                         │
+│  ○ Money           ⇄  VO ││ Line    42                                       │
+│  ↯ OrderCancelled     EV ││ Symbol  Order.place                              │
+│  ↯ OrderDelivered     EV ││ URL     https://example.org/mcc                  │
+│  ● OrderLine       ⇄   E ││ Note                                             │
+│  ↯ OrderPlaced        EV ││                                                  │
+│  ↯ OrderRefunded      EV ││ ref, path or url · E edits the note in $EDITOR ·…│
+│  ↯ OrderShipped       EV ││                                                  │
+│▸ ◆ Order           ⇄  AR ││                                                  │
+│  ↯ PaymentReceived    EV ││                                                  │
+╰──────────────────────────╯│                                                  │
+╭─ [3] Language ────── 1/3 ╮│                                                  │
+│▸ Order           used 1× ││                                                  │
+╰──────────────────────────╯│                                                  │
+╭─ [4] Requirements ── 1/2 ╮│                                                  │
+│▸ REQ-001 Place an ord… ~ ││                                                  │
+╰──────────────────────────╯╰──────────────────────────────────────────────────╯
+  INSERT   enter commit  tab next  esc cancel                            ? help 

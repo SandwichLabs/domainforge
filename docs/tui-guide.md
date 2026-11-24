@@ -11,7 +11,10 @@ bottom.
 
 The Domain workspace lists `[1]` Contexts, `[2]` Objects of the selected
 context (◆ aggregate, ● entity, ○ value object, ↯ event, ⚙ service; ⇄ when
-mapped to schema.org), `[3]` Language and `[4]` Requirements. An object's
+mapped to schema.org), `[3]` Language and `[4]` Requirements (with their
+external IDs). In a project that keeps its glossary or requirements in
+shard files, the term and requirement forms pick the shard (or create one).
+Every item has a Sources tab. An object's
 tabs are Overview, Fields (an editable table), Relations, Lifecycle (its
 state machine: states and transitions, editable), Rules (its rules and
 their test cases, editable; `t` runs the tests), Trace (the requirements
@@ -90,6 +93,7 @@ The core journey, keyboard only (what `task tui:smoke` runs):
 | Fields table | `n` adds a row, `e` or `enter` edits a cell, `tab` moves between cells, `space` toggles Req, `.` marks a field custom, `E` its description |
 | `f`, Lifecycle tab | open an object's lifecycle in Flows (one without a lifecycle opens its Lifecycle tab); in the tab, `n` adds the lifecycle, a state (on a state row) or a transition (on a transition row), `c` edits a transition's guard, `e` its effects (below), `I`/`T` mark a state initial or terminal, `d` deletes, `y` copies the reference |
 | `e`, Lifecycle tab | on a transition row, its effects: `field = expression` rows checked as you type (an empty expression removes one), then an add row; filling it adds another, so several are added at once; `enter` on the last filled row saves them all in one write. The `save` picker on top (shift+tab) chooses `edit` (only what changed) or `clear all`; a transition over 64 effects, or with a key that is not a field name (shown read-only), offers `rewrite` (keeps the rows listed, drops the rest). A save is refused when the effects changed since the form opened. On any other row `e` says to select a transition |
+| Sources tab | every item's citations and code locations (an object's tab lists its fields', machines', transitions' and rules' too; a context's its flows' and steps'): `n` adds one (`On` picks the element; ref, path, line, symbol, url, note), `e` edits the one under the cursor, `E` its note in `$EDITOR`, `d` deletes it, `x` clears the element's, `o` opens its url (http and https only); a change on disk since it was shown is refused |
 | Rules tab | `n` adds a rule, `c` a test case to the rule under the cursor, `t` runs its tests (the result shows until the project changes), `d` deletes, `o` opens the rule in the Rules workspace |
 | `:` or `ctrl+p` | the command palette: every action with its key and CLI form, the model's elements, schema.org types and recent picks; with nothing typed, recent picks then the commands by workspace (the one shown first, `Everywhere` last); `enter` runs or goes, `tab` previews |
 | `u`, `ctrl+r` | undo, redo: the session's model edits, restored byte for byte (generated files are not on the stack; a change on disk to a file on it clears it) |
@@ -118,6 +122,7 @@ downloads a database: without one it shows `domainforge db pull`.
 | `w`, `p`, `o`, `y` | why matched (matched words and the closest sentence), include pending terms, open on schema.org, copy the id |
 | `m` | map the object Schema was opened for to the focused type (asks before replacing a mapping), then open the mapping view |
 | `c` | create a domain object from the type (context, name and kind), and map it |
+| `b` | suggest mappings in one go for a context or every one (`schema suggest --context C` or `--all`): a row per unmapped object (its types) and per unmapped field of a mapped object (its properties); `space` maps the row's suggestion, `←`/`→` other candidates, `esc` back; it reads again after each change |
 | `esc` | opened by `s` on an object: back to it in Domain (`esc` only: `h`/`left` stay in Schema). Leaving Schema any other way ends that: a later `g s` and `esc` stays, the `for:` scope kept |
 | mapping view | `space` accepts the row's suggestion (or unmaps), `←`/`→` other candidates, `a` accepts every one scoring 0.6 or more, `.` marks the field custom (as in the Fields table), `r` sets its type to the object mapped to the property's expected type, `esc` back to the object in Domain (when Schema was opened by `s` and not left since; else back to Schema's lists) |
 
@@ -240,7 +245,7 @@ no hook key.
 ## Layout and themes
 
 At 120×36 and up the full frame shows (the command log from 30 rows); at
-80–119 columns the left stack is 28 columns, tab labels are short and the
+80–119 columns the left stack is 28 columns, tab labels are short (an object's eight tabs are short below 150 columns, and where even those do not fit the row shows the tabs around the active one) and the
 command log hides (`@` shows it); under 80 columns or 24 rows one pane
 fills the screen (`enter` swaps to the detail, `esc` back). Below 40×10
 the screen asks to be enlarged, and only `q` works. `tui.theme` picks

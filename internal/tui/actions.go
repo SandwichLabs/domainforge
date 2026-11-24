@@ -18,8 +18,14 @@ import (
 func (m *Model) selFile() string {
 	switch m.selKind() {
 	case kindTerm:
+		if sh := deref(m.selTerm().Shard); sh != "" {
+			return model.ShardFile(model.GlossaryDir, sh)
+		}
 		return model.GlossaryFile
 	case kindReq:
+		if sh := deref(m.selReq().Shard); sh != "" {
+			return model.ShardFile(model.RequirementsDir, sh)
+		}
 		return model.RequirementsFile
 	}
 	d := m.details[m.selKey()]

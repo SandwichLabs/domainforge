@@ -392,6 +392,8 @@ func (m *Model) ruleTab(e ruleEntry, iw, ih int) []string {
 		return m.outputTab(e, iw, ih)
 	case rtLinks:
 		return m.linksTab(e, iw, ih)
+	case rtSources:
+		return m.sourcesLines(m.rulesSources(e), m.rw.focus == focusMain, "the "+e.kindName(), iw, ih)
 	}
 	lines := m.editorTab(e, iw)
 	if over := len(lines) - ih; over > 0 {
@@ -789,6 +791,8 @@ func (m *Model) rulesHints() []hint {
 			return []hint{{key: "j/k", label: "select"}, {key: "enter", label: "open in Generate"}, {key: "[ ]", label: "tabs"}, {key: "esc", label: "back"}}
 		case rtLinks:
 			return []hint{{key: "L", label: "link req", write: true}, {key: "d", label: "unlink", write: true}, {key: "j/k", label: "select"}, {key: "[ ]", label: "tabs"}, {key: "esc", label: "back"}}
+		case rtSources:
+			return append(sourcesHints(), hint{key: "esc", label: "back"})
 		}
 		return []hint{{key: "e", label: "edit", write: true}, {key: "t", label: "test"}, {key: "S", label: "scaffold"}, {key: "o", label: "in Domain"}, {key: "[ ]", label: "tabs"}, {key: "esc", label: "back"}}
 	}

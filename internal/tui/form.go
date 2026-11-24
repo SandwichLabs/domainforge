@@ -105,12 +105,17 @@ func (in *input) view(st styles, focused bool, w int) string {
 		return fit(st.text.Render(oneLine(string(vis))), w, "")
 	}
 	c := in.pos - start
-	before := string(vis[:min(c, len(vis))])
+	// Every piece goes through oneLine: a value from the model (a hand-
+	// written definition, a source) may hold escapes and controls, which
+	// must never reach the terminal.
+	before := oneLine(string(vis[:min(c, len(vis))]))
 	cur := " "
 	after := ""
 	if c < len(vis) {
-		cur = string(vis[c])
-		after = string(vis[c+1:])
+		if cur = oneLine(string(vis[c])); cur == "" {
+			cur = " " // a control character: the cursor cell stays visible
+		}
+		after = oneLine(string(vis[c+1:]))
 	}
 	cursor := st.cursor.Reverse(true)
 	return fit(st.text.Render(before)+cursor.Render(cur)+st.text.Render(after), w, "")

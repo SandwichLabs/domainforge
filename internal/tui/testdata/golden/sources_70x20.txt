@@ -1,0 +1,20 @@
+ DomainForge · Checkout · main ●                             ⚠ 0  ✖ 0 
+   Projects   Domain   Schema   Flows   Rules   Generate              
+╭────────────────────────────────────────────────────────────────────╮
+│ Order  ◆ Aggregate root  ⇄ schema:Order                            │
+│  Info   Fields   Rels   Life   Rules   Trace   Srcs   Src          │
+│────────────────────────────────────────────────────────────────────│
+│ object Ordering.Order  1 source                                    │
+│ ▸ MCC 13-72-065(A)  app/src/order.ts:42  Order.place  https://exa… │
+│                                                                    │
+│ field Ordering.Order.total  1 source                               │
+│   RFC 9457                                                         │
+│ ─────────────────────────────────────────────────────────────────  │
+│ Ref          MCC 13-72-065(A)                                      │
+│ Path         app/src/order.ts:42                                   │
+│ Symbol       Order.place                                           │
+│ URL          https://example.org/mcc                               │
+│ Note         —                                                     │
+│ n add · e edit · E note · d delete · x clear · o open url          │
+╰────────────────────────────────────────────────────────────────────╯
+  NORMAL   n add  e edit  E note  d delete  x clear            ? help 

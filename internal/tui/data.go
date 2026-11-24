@@ -6,7 +6,9 @@ import (
 	"context"
 	"fmt"
 	"hash/fnv"
+	"io"
 	"io/fs"
+	"slices"
 	"strings"
 	"sync"
 
@@ -467,6 +469,12 @@ func fingerprint(d core.Deps) (string, map[string]string) {
 	}
 	stat(model.GlossaryFile)
 	stat(model.RequirementsFile)
+	// The shard directories (a dir layout): their files directly, never
+	// through a link, and at most a cap of entries (the load refuses more
+	// than model.MaxShards anyway).
+	for _, dir := range []string{model.GlossaryDir, model.RequirementsDir} {
+		shardStamps(files, dir, h, each)
+	}
 	_ = fs.WalkDir(files, "contexts", func(p string, e fs.DirEntry, err error) error {
 		switch {
 		case err != nil:
@@ -481,6 +489,92 @@ func fingerprint(d core.Deps) (string, map[string]string) {
 		return nil
 	})
 	return fmt.Sprintf("%016x", h.Sum64()), each
+}
+
+// maxShardEntries caps the YAML files fingerprint stamps in one shard
+// directory (past model.MaxShards the project does not load), and
+// maxShardScan the entries it looks at to find them: a directory cluttered
+// with other files still has every shard stamped, and a bomb costs a
+// bounded listing.
+const (
+	maxShardEntries = model.MaxShards + 64
+	maxShardScan    = 1 << 16
+)
+
+// shardStamps adds the shard directory dir's YAML files to the
+// fingerprint: each file's size and time as the listing has them (a link
+// is recorded as one, never followed), so a hand edit, an added or a
+// removed shard is a change on disk like any model file's. A shard
+// directory that is itself a link is recorded as one and never listed, as
+// the loader refuses it.
+func shardStamps(files fs.FS, dir string, h io.Writer, each map[string]string) {
+	info, err := model.Lstat(files, dir)
+	switch {
+	case err != nil:
+		return
+	case info.Mode()&fs.ModeSymlink != 0:
+		_, _ = fmt.Fprintf(h, "%s link\n", dir)
+		return
+	case !info.IsDir():
+		return
+	}
+	es, over := yamlEntries(files, dir)
+	if over {
+		_, _ = fmt.Fprintf(h, "%s/… over\n", dir)
+	}
+	for _, e := range es {
+		p := dir + "/" + e.Name()
+		one := "link"
+		if e.Type()&fs.ModeSymlink == 0 {
+			fi, err := e.Info()
+			if err != nil {
+				continue
+			}
+			one = fmt.Sprintf("%d %d", fi.Size(), fi.ModTime().UnixNano())
+		}
+		each[p] = one
+		_, _ = fmt.Fprintf(h, "%s %s\n", p, one)
+	}
+}
+
+// yamlEntries lists dir's .yaml and .yml entries (any case, not
+// directories), by name, reading the listing in batches: at most
+// maxShardEntries of them, from at most maxShardScan entries; over
+// reports that either cap was reached.
+func yamlEntries(files fs.FS, dir string) ([]fs.DirEntry, bool) {
+	f, err := files.Open(dir)
+	if err != nil {
+		return nil, false
+	}
+	defer func() { _ = f.Close() }()
+	rd, ok := f.(fs.ReadDirFile)
+	if !ok {
+		return nil, false
+	}
+	var out []fs.DirEntry
+	over := false
+	for scanned := 0; ; {
+		batch, err := rd.ReadDir(512)
+		for _, e := range batch {
+			low := strings.ToLower(e.Name())
+			if !e.IsDir() && (strings.HasSuffix(low, ".yaml") || strings.HasSuffix(low, ".yml")) {
+				out = append(out, e)
+			}
+		}
+		scanned += len(batch)
+		if len(out) > maxShardEntries || scanned >= maxShardScan {
+			over = true
+			break
+		}
+		if err != nil || len(batch) == 0 {
+			break // io.EOF is the end; after another error what was read stands
+		}
+	}
+	slices.SortFunc(out, func(a, b fs.DirEntry) int { return strings.Compare(a.Name(), b.Name()) })
+	if len(out) > maxShardEntries {
+		out = out[:maxShardEntries]
+	}
+	return out, over
 }
 
 type stampMsg struct {
@@ -612,6 +706,8 @@ func (m *Model) wants() tea.Cmd {
 		return m.fwWants()
 	case wsRules:
 		return m.rwWants()
+	case wsSchema:
+		return m.batchWants()
 	case wsDomain:
 		// A jump (trace, Lint, the palette) selects without loading the
 		// detail; detailCmd is a no-op when it is loaded or on its way.

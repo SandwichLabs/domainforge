@@ -3,7 +3,7 @@
 ╭─ [1] Rule sets ───── 1/5 ╮╭──────────────────────────────────────────────────╮
 │▸ Ordering              5 ││ ✓ OrderLine.quantity  field of Ordering.OrderLin…│
 │    ● OrderLine         1 ││ ✓ native: the generated schemas enforce it       │
-│    ◆ Order             4 ││  Editor   Tests   Output   Links                 │
+│    ◆ Order             4 ││  Editor   Tests   Output   Links   Sources       │
 │  Payments              1 ││──────────────────────────────────────────────────│
 │    ◆ Payment           1 ││ Constraints of Ordering.OrderLine.quantity (read…│
 ╰──────────────────────────╯│   min 1                                          │

@@ -3,6 +3,7 @@
 package tui
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -149,6 +150,12 @@ func goldenCases() []goldenCase {
 		}},
 		{"mono_ascii_120x36", "checkout", 120, 36, []opt{withTheme(ThemeMono, GlyphsASCII)}, orderFields},
 		{"mono_unicode_80x24", "checkout", 80, 24, []opt{withTheme(ThemeMono, GlyphsUnicode)}, orderFields},
+		{"sources_120x36", "checkout", 120, 36, nil, sourcesShown},
+		{"sources_80x24", "checkout", 80, 24, nil, sourcesShown},
+		{"sources_70x20", "checkout", 70, 20, nil, sourcesShown},
+		{"sources_form_80x24", "checkout", 80, 24, nil, func(h *harness) { sourcesShown(h); h.press("e") }},
+		{"sources_many_80x24", "checkout", 80, 24, nil, manySources},
+		{"sources_many_120x36", "checkout", 120, 36, nil, manySources},
 		{"lifecycle_120x36", "checkout", 120, 36, nil, func(h *harness) {
 			orderFields(h)
 			h.press("]", "]")
@@ -405,5 +412,40 @@ func TestGolden_DarkThemeEscapes(t *testing.T) {
 		h := newHarness(t, "checkout", 80, 24, withTheme(theme, GlyphsUnicode))
 		orderFields(h)
 		golden(t, "checkout_fields_80x24_"+theme+".ansi", strings.ReplaceAll(h.m.Render(), "\x1b", `\e`))
+	}
+}
+
+// sourcesShown is the Order's Sources tab with a source on the object and
+// one on a field, the first focused.
+func sourcesShown(h *harness) {
+	h.selectObject("Ordering", "Order")
+	toSources(h)
+	h.press("n")
+	fillSource(h, "MCC 13-72-065(A)", "app/src/order.ts", "42", "Order.place", "https://example.org/mcc")
+	h.press("n", "ctrl+u")
+	h.typ("total")
+	fillSource(h, "RFC 9457")
+	h.press("k")
+	h.send(toastMsg{seq: h.m.toastSeq})
+}
+
+// manySources is the Order's Sources tab with 14 sources, the cursor on
+// the 12th (scrolled), whose long url and note show whole in the pinned
+// detail.
+func manySources(h *harness) {
+	var y strings.Builder
+	for i := 1; i <= 14; i++ {
+		fmt.Fprintf(&y, "  - ref: MCC 13-72-%03d\n    path: app/src/order.ts\n    line: %d\n", i, i*10)
+		if i == 12 {
+			y.WriteString("    url: https://example.org/municipal-code/title-13/chapter-72/section-012?view=full&lang=en\n" +
+				"    note: \"The relocation fee is paid within seven days of the tenant vacating the unit, per the landlord's notice.\"\n")
+		}
+	}
+	writeObjectSources(h.t, h, y.String())
+	h.press("R")
+	h.selectObject("Ordering", "Order")
+	toSources(h)
+	for range 11 {
+		h.press("j")
 	}
 }

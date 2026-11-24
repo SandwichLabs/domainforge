@@ -3,7 +3,7 @@
 ╭────────────────────────────────────────────────────────────────────╮
 │ ~ R-001  rule of Ordering.Order · error                            │
 │ ~ extension: only x-domainforge aware generators enforce it        │
-│  Editor   Tests   Output   Links                                   │
+│  Editor   Tests   Output   Links   Sources                         │
 │────────────────────────────────────────────────────────────────────│
 │ Edit rule R-001 of Ordering.Order                                  │
 │                                                                    │

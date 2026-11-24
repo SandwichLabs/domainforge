@@ -2,7 +2,7 @@
    Proj   Doma   Sche   Flow   Rule   G…
 ╭──────────────────────────────────────╮
 │ Order  ◆ AR  ⇄ schema:Order          │
-│ … Fields …                           │
+│  Info  Fields  Rels  Life  Rules …   │
 │──────────────────────────────────────│
 │ Field  Type   Req Card schema  Rules │
 │ ──────────────────────────────────── │
