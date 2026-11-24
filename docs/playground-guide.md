@@ -286,6 +286,34 @@ Keys work outside text fields and dialogs, never with ctrl, meta or alt.
 | `:`, `;` | the command palette; focus the command bar (in every workspace) |
 | `!`, `?` | the problems list, in every workspace (validate's problems and the dry run's `gen` findings; `.` applies a row's fix); help |
 
+## Simplified layout
+
+On a phone or a tablet the page is Simplified: a compact header (the D
+mark, the project picker, one ✖/⚠ button that opens the problems list, and
+the black `>_` button) and the workspaces at a tap. Phones and tablets held
+upright (below 1024 px wide) get a bottom bar: Projects, Domain, Schema,
+Generate and More (Flows, Rules, the Log, the theme, Import and Export
+.zip). Wider screens get a side rail with all seven workspaces. `>_` (or
+`;`) opens the command sheet: the command bar full screen, with its
+history, the Input panel and the last five commands under Recent (a tap
+puts one in the input); Run closes the sheet and the Log shows the output,
+with Cancel in the header while it runs.
+Add `--dry-run` to see what a command would change. Dialogs open as sheets
+from the bottom, and every target is at least 44 px. The keys still work
+with a keyboard attached; there is no key-hint footer.
+
+From 1024 px wide the header has a Simplified / Advanced toggle; Advanced
+is the desktop layout above, keyboard first. Between 1024 and 1199 px
+Simplified is the default, from 1200 px Advanced. The page remembers your
+choice in this browser (without storage, for as long as the page is open);
+narrower than 1024 px it is Simplified and the choice is kept for when the
+window widens again. Switching keeps everything: the open project, the
+workspace, its selection and the Log.
+
+For now each workspace shows its Advanced view fitted to the screen; the
+touch-first Domain, Projects, Schema, Generate, Flows, Rules and Log
+screens come next.
+
 ## Layout and themes
 
 The page follows the SandwichLabs brutalist boards, in light or dark (the
