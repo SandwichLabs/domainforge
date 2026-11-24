@@ -816,17 +816,40 @@ $("stdin-toggle").addEventListener("click", () => {
 
 // Attached files are checked against the bridge's limits when attached,
 // so a command never carries files the bridge would refuse.
-$("attach").addEventListener("change", () => assist.changed());
+// The preview (cmdassist.js) is of the line, Input and these files:
+// page.attachKey names them (a new one per change: names, sizes, a hash);
+// while they are read (page.attaching) none runs, and the line's preview
+// is asked again once they are with the worker.
+let attachGen = 0;
+page.attachKey = "";
+page.attaching = 0;
 $("attach").addEventListener("change", async (ev) => {
   attached = {};
   attachError = "";
+  page.attaching++;
+  page.attachKey = "reading:" + ++attachGen;
+  assist.changed(); // the preview of the files before goes now
   $("run").disabled = true; // until the files are read and with the worker
   try {
     await attach(ev);
   } finally {
     $("run").disabled = false;
+    page.attaching--;
+    page.attachKey = attachKeyOf(++attachGen);
+    assist.changed();
   }
 });
+
+// attachKeyOf names the attached files' content (FNV-1a over each).
+function attachKeyOf(gen) {
+  const parts = [String(gen), attachError ? "error" : ""];
+  for (const [name, text] of Object.entries(attached)) {
+    let x = 0x811c9dc5;
+    for (let i = 0; i < text.length; i++) x = Math.imul(x ^ text.charCodeAt(i), 16777619) >>> 0;
+    parts.push(name + ":" + text.length + ":" + x.toString(16));
+  }
+  return parts.join("|");
+}
 
 async function attach(ev) {
   const files = [...ev.target.files];

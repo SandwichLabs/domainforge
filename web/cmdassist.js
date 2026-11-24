@@ -35,7 +35,9 @@ export function createCmdAssist({ bridge, page, simple, sheetOpen }) {
     run: null, // {id, key}: the preview in flight
     preview: null, // {key, stamp, files, problems, ok, error}
   };
-  const key = () => input.value + "\u0000" + ($("stdin-row").hidden ? "" : "stdin:" + $("stdin").value);
+  // key is what a preview is of: the line, the Input panel's text when it
+  // is open, and the attached files (app.js's attachKey).
+  const key = () => input.value + "\u0000" + ($("stdin-row").hidden ? "" : "stdin:" + $("stdin").value) + "\u0000" + (page.attachKey || "");
   const active = () => simple() && sheetOpen();
 
   function clearPreview() {
@@ -98,7 +100,7 @@ export function createCmdAssist({ bridge, page, simple, sheetOpen }) {
   }
 
   function preview(argv, k) {
-    if (!active() || page.switching > 0) return;
+    if (!active() || page.switching > 0 || page.attaching > 0) return;
     const payload = { argv, stamp: true };
     if (!$("stdin-row").hidden) payload.stdin = $("stdin").value;
     const { id, done } = bridge.start("run", payload);
@@ -206,7 +208,9 @@ export function createCmdAssist({ bridge, page, simple, sheetOpen }) {
   }
 
   input.addEventListener("input", changed);
-  $("stdin").addEventListener("input", () => { if (S.preview || S.run || S.timer) clearPreview(); });
+  // Editing the Input drops the preview and asks again (debounced, latest
+  // wins, as the line).
+  $("stdin").addEventListener("input", changed);
   input.addEventListener("click", () => ask());
   input.addEventListener("keyup", (ev) => { if (ev.key.startsWith("Arrow") || ev.key === "Home" || ev.key === "End") ask(); });
 

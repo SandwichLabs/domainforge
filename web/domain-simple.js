@@ -265,13 +265,14 @@ export function simpleOf(D) {
     };
   }
 
-  // flagsOf is the one object field edit's flags: only what changed.
-  function flagsOf(v, was) {
+  // flagsOf is the one object field edit's flags: only what changed. An
+  // identity field is always required: its Required is never sent.
+  function flagsOf(v, was, identity) {
     const flags = [];
     const list = v.card.endsWith("*");
     if (v.type.trim() !== was.type.trim() || list !== was.card.endsWith("*")) flags.push(["--type", (list ? "list " : "") + v.type.trim()]);
     const req = v.card.startsWith("1");
-    if (req !== was.card.startsWith("1")) flags.push([req ? "--required" : "--required=false"]);
+    if (!identity && req !== was.card.startsWith("1")) flags.push([req ? "--required" : "--required=false"]);
     if (v.custom !== was.custom) flags.push([v.custom ? "--custom" : "--custom=false"]);
     if (v.schema.trim() !== was.schema.trim()) flags.push(["--schema", v.schema.trim()]);
     return flags;
@@ -286,24 +287,35 @@ export function simpleOf(D) {
     // What the sheet shows, captured: a change to it since is refused.
     const cap = { shape: shape(f), stamp: (D.P.S.snap && D.P.S.snap.stamp) || "" };
     const card = segmented(cardOf(f));
+    // An identity field is required, fixed: only 1 and 1..* are offered.
+    if (f.identity) for (const b of card.el.children) if (!b.dataset.v.startsWith("1")) b.disabled = true;
     const handle = openForm({
       title: "Edit field " + oneLine(r.ref), cls: "field-sheet",
       fields: [
         { name: "type", label: "Type", value: (f.type || "").replace(/^list /, ""), suggest: typeSuggestions(r.c) },
         { name: "card", label: "Cardinality", type: "custom", widget: card },
         // Required is the cardinality's lower bound (1, 1..*), kept in step.
-        { name: "req", label: "Required", type: "checkbox", value: cardOf(f).startsWith("1") },
+        { name: "req", label: f.identity ? "Required (an identity field always is)" : "Required", type: "checkbox", value: cardOf(f).startsWith("1") },
         { name: "schema", label: "schema.org property", value: f.schema || "", hint: "schema:orderDate; empty clears" },
         { name: "custom", label: "Custom: deliberately unmapped", type: "checkbox", value: !!f.custom },
       ],
       onSubmit: (v, { initial: was }) => {
         const n = resolve(t);
         if (!n) return gone(t) || { error: oneLine(r.ref) + " is gone (removed or changed since the sheet opened): nothing was changed" };
+        // The sheet shows (and its Runs: line names) r.ref: a field, object
+        // or context renamed since is a change too, never written under
+        // the new name unseen.
+        if (n.ref !== r.ref) {
+          render();
+          const why = oneLine(r.ref) + " is " + oneLine(n.ref) + " now (renamed since this sheet opened): nothing was changed; close it and look again";
+          toast(why);
+          return { error: why };
+        }
         if (shape(n.f) !== cap.shape) {
           render();
           return { error: oneLine(n.ref) + " changed since this sheet opened (another tab or the command bar): nothing was changed; close it and look again" };
         }
-        const flags = flagsOf(v, was);
+        const flags = flagsOf(v, was, !!f.identity);
         if (!flags.length) return nothing();
         cap.stamp = (D.P.S.snap && D.P.S.snap.stamp) || cap.stamp;
         return edit(cmd(["object", "field", "edit"], [n.ref], flags), null, cap.stamp ? { guard: cap.stamp, guardShown: true } : {}).then((res) => {
@@ -317,11 +329,12 @@ export function simpleOf(D) {
     const err = form.querySelector("[role=alert]");
     const runs = h("div", { class: "mono small runs", id: "fs-runs" });
     const update = () => {
-      const flags = flagsOf(handle.values(), handle.initial);
+      const flags = flagsOf(handle.values(), handle.initial, !!f.identity);
       runs.textContent = flags.length ? "Runs: " + cliOf(cmd(["object", "field", "edit"], [r.ref], flags)) : "Nothing changed yet";
     };
     // Required and the cardinality follow each other.
     const reqBox = handle.inputs.req;
+    if (f.identity) reqBox.disabled = true;
     reqBox.addEventListener("change", () => {
       const c = card.value();
       const list = c.endsWith("*");
@@ -337,18 +350,29 @@ export function simpleOf(D) {
       };
       extras.push(h("div", { class: "map-warn" }, h("span", { class: "grow" }, h("strong", {}, "⚠ No schema.org mapping. "), "Custom fields are fine; Schema finds a type for the object and its fields."), find));
     }
-    const all = h("button", { type: "button", class: "btn plain small", id: "fs-all" }, "All properties…");
-    all.onclick = () => {
+    // Rename… and All properties… act on the sheet's field: resolved again
+    // by identity and put under the cursor first (a reload since may have
+    // moved the cursor to a neighbour); gone, nothing opens.
+    const onField = (fn) => () => {
       handle.close();
-      editField();
+      const n = resolve(t);
+      if (!n) return gone(t);
+      const i = (n.o.fields || []).indexOf(n.f);
+      S.fieldRow = i;
+      S.field = { id: frag(n.f.meta), name: n.f.name, shared: D.P.shared(frag(n.f.meta)) };
+      S.focus = "main";
+      render();
+      const now = target("field");
+      const at = now && resolve(now);
+      if (!at || at.f !== n.f) return gone(t);
+      return fn();
     };
+    const all = h("button", { type: "button", class: "btn plain small", id: "fs-all" }, "All properties…");
+    all.onclick = onField(() => editField());
     // The name is its own op (object field rename, references follow), so
     // Save stays one write: Rename… opens its form.
     const ren = h("button", { type: "button", class: "btn plain small", id: "fs-rename" }, "Rename…");
-    ren.onclick = () => {
-      handle.close();
-      renameItem();
-    };
+    ren.onclick = onField(() => renameItem());
     extras.push(runs, h("div", { class: "fs-more" }, ren, all));
     for (const x of extras) form.insertBefore(x, err);
     form.addEventListener("input", update);
@@ -367,6 +391,7 @@ export function simpleOf(D) {
   $("d-to-reqs").addEventListener("click", () => focusPanel("reqs"));
   $("d-new").addEventListener("click", gate(() => {
     S.focus = level();
+    render(); // the toolbar and the list follow the focus before the form opens
     return newItem();
   }));
 

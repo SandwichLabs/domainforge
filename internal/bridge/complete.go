@@ -76,7 +76,7 @@ func complete(ops []core.CatalogOp, line, prefix string, cursor int) Reply {
 	word := prefix[i:]
 	start := cursor - len(utf16.Encode([]rune(word)))
 	res := Reply{"start": start, "end": cursor, "items": []any{}, "command": "", "usage": "", "summary": "", "read_only": false, "dry_run": false}
-	if whole, err := cliform.Split(line); err == nil {
+	if whole, err := cliform.Split(line); err == nil && len(whole) <= MaxArgs {
 		if p := parse(ops, globals, whole); p.op != nil {
 			describe(res, p.op)
 			if prev := previewArgv(p); prev != nil {
@@ -88,7 +88,7 @@ func complete(ops []core.CatalogOp, line, prefix string, cursor int) Reply {
 		return res
 	}
 	before, err := cliform.Split(prefix[:i])
-	if err != nil || !ownWord(prefix, before, word) {
+	if err != nil || len(before) > MaxArgs || !ownWord(prefix, before, word) {
 		return res // inside an open quote, or the blank was escaped
 	}
 	p := parse(ops, globals, before)
@@ -180,6 +180,7 @@ type parsed struct {
 	rest    bool
 	dry     bool
 	words   []string
+	drop    map[int]bool // the words of the line's output flags (--json, --output, -o)
 }
 
 // flagOf is the flag a word names (name without dashes, short or long)
@@ -208,16 +209,30 @@ func (p *parsed) flag(globals []core.CatalogFlag, i int) int {
 		name = w[1:]
 	}
 	name, _, hasValue := strings.Cut(name, "=")
+	if short && len(name) > 1 {
+		// -oyaml: a short flag with its value attached.
+		if g := p.flagOf(globals, name[:1], true); g != nil && g.Type != "bool" {
+			name, hasValue = name[:1], true
+		}
+	}
 	f := p.flagOf(globals, name, short)
 	if f == nil {
 		return i
 	}
 	p.used[f.Name] = true
 	p.dry = p.dry || f.Name == "dry-run" || f.Name == "help"
+	// The output's flags are the preview's own (--json): the line's go.
+	out := f.Name == "output" || f.Name == "json"
+	if out {
+		p.drop[i] = true
+	}
 	if f.Type == "bool" || hasValue {
 		return i
 	}
 	if i+1 < len(p.words) {
+		if out {
+			p.drop[i+1] = true
+		}
 		return i + 1
 	}
 	p.pending = true
@@ -244,7 +259,7 @@ func (p *parsed) pathWord(ops []core.CatalogOp, w string, i int) bool {
 }
 
 func parse(ops []core.CatalogOp, globals []core.CatalogFlag, words []string) parsed {
-	p := parsed{used: map[string]bool{}, words: words}
+	p := parsed{used: map[string]bool{}, words: words, drop: map[int]bool{}}
 	for i := 0; i < len(words); i++ {
 		w := words[i]
 		p.pending = false
@@ -323,13 +338,29 @@ func previewArgv(p parsed) []any {
 	if !has {
 		return nil
 	}
+	// The line's output flags go (the preview reads the envelope); the
+	// argv stays within what a run takes (MaxArgs words, MaxArgBytes).
 	out := make([]any, 0, len(p.words)+2)
-	for _, w := range p.words[:p.pathEnd] {
+	size := 0
+	add := func(w string) {
 		out = append(out, w)
+		size += len(w)
 	}
-	out = append(out, "--json", "--dry-run")
-	for _, w := range p.words[p.pathEnd:] {
-		out = append(out, w)
+	for i, w := range p.words {
+		if i == p.pathEnd {
+			add("--json")
+			add("--dry-run")
+		}
+		if !p.drop[i] {
+			add(w)
+		}
+	}
+	if p.pathEnd == len(p.words) {
+		add("--json")
+		add("--dry-run")
+	}
+	if len(out) > MaxArgs || size > MaxArgBytes {
+		return nil
 	}
 	return out
 }

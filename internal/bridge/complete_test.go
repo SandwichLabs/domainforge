@@ -85,6 +85,28 @@ func TestComplete(t *testing.T) {
 	assert.NotContains(t, c("object edit Shop.Order --description"), "preview")
 	assert.NotContains(t, c("object edit 'Shop"), "preview")
 	assert.NotContains(t, c("version"), "preview")
+	// The line's own output flags never reach the preview: it is JSON and
+	// a dry run whatever was typed (and --dry-run=false gives none).
+	for _, line := range []string{"object edit Shop.Order --output yaml", "object edit Shop.Order -o yaml", "object edit Shop.Order -oyaml", "object edit Shop.Order --output=yaml", "object edit Shop.Order --json=false", "--json=false object edit Shop.Order"} {
+		got := c(line)["preview"]
+		prev, _ := got.([]any)
+		require.NotNil(t, prev, line)
+		var words []string
+		for _, w := range prev {
+			s, _ := w.(string)
+			words = append(words, s)
+		}
+		assert.NotContains(t, words, "yaml", line)
+		assert.NotContains(t, words, "--json=false", line)
+		assert.Contains(t, words, "--json", line)
+		assert.Contains(t, words, "--dry-run", line)
+	}
+	assert.NotContains(t, c("object edit Shop.Order --dry-run=false"), "preview")
+	// Bombs: more words than a run takes give no preview and no items.
+	bomb := "object edit X" + strings.Repeat(" a", MaxArgs+1)
+	r = c(bomb)
+	assert.NotContains(t, r, "preview")
+	assert.Empty(t, texts(c(bomb+" --d")))
 
 	// Bounded: at most MaxCompletions items; a line over cliform.MaxLine
 	// is refused before it is copied; a cursor past the end is the end.
