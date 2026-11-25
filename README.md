@@ -3,7 +3,8 @@
 DomainForge models a domain in domain-driven design terms: bounded contexts,
 aggregates, entities, value objects and events. It grounds each object in a
 schema.org type through local hybrid search, and generates OpenAPI 3.1,
-JSON Schema and (when enabled) TLA+ for the TLC model checker from the model.
+JSON Schema and (when enabled) TLA+ for model checking and Markdown
+documentation from the model.
 
 It is one Go core behind four front ends:
 
@@ -25,23 +26,32 @@ It is one Go core behind four front ends:
   ([docs/project-format.md](docs/project-format.md)), the commands that edit
   one element at a time (`context add`, `object rename`, …), and the
   `project` commands that list, open, duplicate, archive and delete projects.
+  Elements carry sources (citations and code locations, `source add|set|clear`),
+  the glossary and requirements can be sharded across files, `decimal`
+  fields are exact, and a project can import sibling projects read-only
+  (`import list|add|rm|pin`, allowed only under the user-only
+  `import_roots`).
 - **Lifecycles, rules and flows**: state machines with analysis and
   simulation, CEL rules with sample payloads and test cases, field
-  constraints and flows, each rule classified by how generators enforce it.
+  constraints and flows (instances, failure paths, interruptions, several
+  runs and locks), each rule classified by how generators enforce it.
 - **Generation**: `gen all` writes OpenAPI 3.1 and one JSON Schema 2020-12
   file per object into `gen/`, deterministically, and `gen trace` maps any
   generated line back to the model element it came from
   ([docs/generation.md](docs/generation.md)). A third target, `tla` (off
   unless `gen enable tla`), writes a TLA+ module and TLC configuration per
   machine, flow and object with rules, for bounded model checking: reachable
-  states, dead ends, flows that get stuck, rules that cannot hold
-  (`task tla:check` runs TLC on the example). `examples/checkout/gen/` is the
-  example's output.
+  states, dead ends, flows that get stuck, rules that cannot hold;
+  `gen check` checks it with DomainForge's own Go model checker (no Java),
+  and `task tla:check` runs TLC beside it. A fourth target, `docs` (off
+  unless `gen enable docs`), writes Markdown pages per context with Mermaid
+  diagrams. `examples/checkout/gen/` is the example's output.
 - **The TUI**: the Projects, Domain, Schema, Flows, Rules and Generate
   workspaces, the command palette, the problems panel, undo, responsive
   layouts, four themes and the mouse ([docs/tui-guide.md](docs/tui-guide.md)).
-- **The browser playground**: the Domain, Schema and Generate workspaces and
-  the Log, run by the real core in WebAssembly, with zip export and import
+- **The browser playground**: the Projects, Domain, Schema, Flows, Rules and
+  Generate workspaces and the Log, run by the real core in WebAssembly, with
+  zip export and import, and a Simplified layout for phones and tablets
   ([docs/playground-guide.md](docs/playground-guide.md)).
 - **Agents**: `agent describe`, `agent init` and the MCP server; `config`
   helps agents and people drive it. `spec/` models DomainForge itself.
@@ -94,7 +104,7 @@ still used).
 For servers that need a key (Workers AI), put the key in
 `DOMAINFORGE_EMBED_API_KEY`, or name another variable with
 `embed.api_key_env`; keys are never config values, and are sent only over
-https or to localhost. `embed.url` and `embed.api_key_env` (like `db.url` and `db.auto_pull`) come
+https or to localhost. `embed.url` and `embed.api_key_env` (like `db.url`, `db.auto_pull` and `import_roots`) come
 from flags, the environment or your user config, never a project's
 `domainforge.yaml`, so a cloned repo cannot send your key or queries elsewhere
 (see [Configuration](#configuration)). Ollama and Workers AI need
@@ -210,11 +220,12 @@ domainforge flow step add Ordering.PlaceOrder PlaceOrder --actor Customer --aggr
 Rules and guards are CEL, type-checked against the model; `validate` runs
 every rule's cases.
 
-In CI, four commands are gates (exit 1 when they do not pass):
+In CI, six commands are gates (exit 1 when they do not pass):
 `validate`, `rule test` (with no rule: every rule's cases),
-`gen diff --check` (the committed `gen/` is what the model generates) and
+`gen diff --check` (the committed `gen/` is what the model generates),
 `apply -f model.yaml --check-unchanged` (applying the document would
-change nothing). [Using DomainForge in CI](docs/contract.md#using-domainforge-in-ci)
+change nothing), `flow simulate FLOW --expect END` (a run ends as it
+expects) and `gen check` (the `tla` target's checks hold). [Using DomainForge in CI](docs/contract.md#using-domainforge-in-ci)
 has a GitHub Actions job.
 
 `scripts/checkout.sh` (`task example`) builds the whole checkout example
@@ -311,6 +322,7 @@ output: text                        # text | json | yaml
 | `embed.api_key_env` | `DOMAINFORGE_EMBED_API_KEY` |
 | `embed.dir` | `<data dir>/models` |
 | `tui.theme`, `tui.mouse`, `tui.glyphs` | `auto`, `true`, `auto` |
+| `import_roots` | empty (no project may be imported) |
 
 `domainforge config list` shows every key's value and where it came from
 (flag, env, project, user or default); `config get KEY` shows one, `config
@@ -318,10 +330,11 @@ set KEY VALUE` writes the user config file (keeping its comments), and
 `config path` shows which files are read. `embed.url` is printed as scheme
 and host only.
 
-`embed.url`, `embed.api_key_env`, `db.url` and `db.auto_pull` are
-user-only: a project's `domainforge.yaml` that sets them is an error (a
-cloned repository must not choose where queries, keys and database
-downloads go, or whether a command downloads). `tools/dbbuild` (and the
+`embed.url`, `embed.api_key_env`, `db.url`, `db.auto_pull` and
+`import_roots` are user-only: a project's `domainforge.yaml` that sets them
+is an error (a cloned repository must not choose where queries, keys and
+database downloads go, whether a command downloads, or which directories
+are read as imports). `tools/dbbuild` (and the
 `task db:*` builds) read the `embed.*` keys the same way, with their own
 flags on top.
 
