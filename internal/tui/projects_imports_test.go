@@ -41,7 +41,7 @@ func importsHarness(t *testing.T, w, hh int, opts ...opt) *harness {
 		"contexts/leasing/objects/money.yaml":     "name: Money\nkind: value_object\nfields:\n  - name: amount\n    type: integer\n",
 		"contexts/leasing/objects/agreement.yaml": "name: Agreement\nkind: aggregate\nfields:\n  - name: id\n    type: uuid\n    identity: true\n",
 		"requirements.yaml":                       "requirements:\n  - id: REQ-001\n    title: Rent is paid\n    status: accepted\n",
-		"glossary.yaml": "terms:\n  - name: Tenant\n    definition: One who rents.\n  - name: Landlord\n    definition: \"One who lets.\\u001b[31m\"\n",
+		"glossary.yaml":                           "terms:\n  - name: Tenant\n    definition: One who rents.\n  - name: Landlord\n    definition: \"One who lets.\\u001b[31m\"\n",
 	} {
 		require.NoError(t, os.WriteFile(filepath.Join(rlto, filepath.FromSlash(name)), []byte(data), 0o644))
 	}
