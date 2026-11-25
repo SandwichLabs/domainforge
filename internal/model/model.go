@@ -73,6 +73,10 @@ type Project struct {
 	// both model data, read strictly, never written.
 	Layout     Layout `json:"-"`
 	SourceBase string `json:"-"`
+	// Imports is domainforge.yaml's imports: (Federation), with each
+	// import's model once loaded (core loads them; model never opens
+	// another directory).
+	Imports []*Import `json:"-"`
 	// Shards lists each dir-layout kind's shards as loaded (empty ones
 	// too), so a save keeps a shard that is left with no elements.
 	GlossaryShards     []string `json:"-"`

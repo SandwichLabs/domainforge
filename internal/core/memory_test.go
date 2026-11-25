@@ -95,7 +95,7 @@ func TestApply_LargeDocumentPeakHeapIsNearValidate(t *testing.T) {
 	var applyErr error
 	apply := peakHeap(func() { _, applyErr = Apply().Run(ctx, d, ApplyIn{Document: doc}) })
 	require.NoError(t, applyErr)
-	validate := peakHeap(func() { _, _ = Validate().Run(ctx, d, EmptyIn{}) })
+	validate := peakHeap(func() { _, _ = Validate().Run(ctx, d, ValidateIn{}) })
 	t.Logf("peak heap: apply %d MB, validate %d MB", apply>>20, validate>>20)
 	assert.Less(t, apply, uint64(70<<20), "apply peaked at %d MB (validate: %d MB)", apply>>20, validate>>20)
 }

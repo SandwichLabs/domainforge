@@ -57,7 +57,7 @@ func TestRuleCase_NumberNamesAreRefused(t *testing.T) {
 	b, err := os.ReadFile(path)
 	require.NoError(t, err)
 	require.NoError(t, os.WriteFile(path, []byte(strings.Replace(string(b), "name: mixed currencies", "name: '1'", 1)), 0o644))
-	res, err := Validate().Run(ctx, d, EmptyIn{})
+	res, err := Validate().Run(ctx, d, ValidateIn{})
 	probs := res.Problems
 	if err != nil {
 		probs = contract.ProblemsOf(err) // +1 now fails: an error
@@ -299,7 +299,7 @@ fields:
     type: string
     enum: [a, "1"]
 `)
-	res, err := Validate().Run(context.Background(), dirDeps(t, dir), EmptyIn{})
+	res, err := Validate().Run(context.Background(), dirDeps(t, dir), ValidateIn{})
 	require.NoError(t, err)
 	var msgs []string
 	for _, p := range res.Problems {

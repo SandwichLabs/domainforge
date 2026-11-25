@@ -224,6 +224,7 @@ func TestLoad_EveryKeyFromEachSource(t *testing.T) {
 		"tui.theme":         {"dark", "light", "mono"},
 		"tui.mouse":         {"false", "true", "false"},
 		"tui.glyphs":        {"ascii", "unicode", "auto"},
+		"import_roots":      {"/f/roots", "/e/roots", "/x/roots"},
 	}
 	require.ElementsMatch(t, Keys, slices.Collect(maps.Keys(vals)), "add the new key to this table")
 
@@ -281,4 +282,33 @@ func TestLoad_AcceptsAModelProjectFile(t *testing.T) {
 	cfg, err := Load(viper.New(), Sources{ProjectDir: "../../examples/checkout", Interactive: true})
 	require.NoError(t, err)
 	assert.Equal(t, OutputText, cfg.Output)
+}
+
+func TestImportRoots_Refused(t *testing.T) {
+	home, err := os.UserHomeDir()
+	require.NoError(t, err)
+	many := make([]string, MaxImportRoots+1)
+	for i := range many {
+		many[i] = "/r/x" + strings.Repeat("y", i)
+	}
+	sep := string(filepath.ListSeparator)
+	for _, bad := range []string{"relative/dir", "/", home, home + "/", strings.Join(many, sep), "/" + strings.Repeat("a", 1100)} {
+		_, err := CheckValue("import_roots", bad)
+		assert.Error(t, err, "%q", bad)
+		assert.NotEmpty(t, importRootsFault(bad), "%q", bad)
+	}
+	for _, ok := range []string{"", "/srv/projects", "/srv/a" + sep + "/srv/b"} {
+		_, err := CheckValue("import_roots", ok)
+		assert.NoError(t, err, ok)
+	}
+	assert.Equal(t, []string{"/srv/a", "/srv/b"}, Config{ImportRoots: "/srv/a/" + sep + " " + sep + "/srv/b"}.ImportRootList())
+	assert.Contains(t, UserOnlyKeys, "import_roots")
+}
+
+func TestImportRoots_ProjectFileCannotSetThem(t *testing.T) {
+	_, project := isolate(t)
+	write(t, filepath.Join(project, ProjectFile), "import_roots: /\n")
+	_, err := Load(viper.New(), Sources{ProjectDir: project})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "import_roots cannot be set in a project file")
 }

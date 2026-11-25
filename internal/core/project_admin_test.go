@@ -109,7 +109,7 @@ func TestTemplates_ValidateAndGenerate(t *testing.T) {
 			require.Len(t, reg.entries, 1, "init registers the project")
 			assert.Equal(t, "Shop", reg.entries[0].Name)
 
-			v, err := Validate().Run(ctx, d, EmptyIn{})
+			v, err := Validate().Run(ctx, d, ValidateIn{})
 			require.NoError(t, err, "%s does not validate", tpl)
 			assert.Zero(t, v.Data.Errors)
 			g, err := GenAll().Run(ctx, d, GenAllIn{Yes: true})
@@ -369,7 +369,7 @@ func TestProjectDuplicate_NewIdentities(t *testing.T) {
 	assert.Equal(t, dest, reg.entries[0].Path)
 
 	dd := regDeps(t, dest, reg)
-	v, err := Validate().Run(ctx, dd, EmptyIn{})
+	v, err := Validate().Run(ctx, dd, ValidateIn{})
 	require.NoError(t, err)
 	assert.Zero(t, v.Data.Errors)
 
@@ -386,9 +386,9 @@ func TestProjectDuplicate_NewIdentities(t *testing.T) {
 	assert.Zero(t, shared, "no identity is shared with the source")
 
 	// The same model, less identities and the project's name.
-	a, err := Export().Run(ctx, d, EmptyIn{})
+	a, err := Export().Run(ctx, d, ExportIn{})
 	require.NoError(t, err)
-	b, err := Export().Run(ctx, dd, EmptyIn{})
+	b, err := Export().Run(ctx, dd, ExportIn{})
 	require.NoError(t, err)
 	da, db := a.Data, b.Data
 	da.Project, db.Project, da.Meta, db.Meta = nil, nil, nil, nil

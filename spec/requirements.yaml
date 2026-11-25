@@ -376,3 +376,13 @@ requirements:
       - 'Desktop Advanced is unchanged: the existing browser suite passes untouched'
       - Domain's drill-down (and the list beside the detail from 744 px) reaches every object; a field's edit sheet is one write that undo restores and is refused when the field changed since it opened
       - The command sheet completes commands and flags from the catalog; its preview never writes, Run after it is one write, and a model changed since the preview refuses
+  - id: REQ-052
+    title: 'Federation: imports (issue #59 item 2)'
+    status: done
+    body: 'A project imports another, read-only (docs/project-format.md, Federation: imports): domainforge.yaml''s imports: (name, path, namespace, pin); only the user-only import_roots allow a read, never through a link, checked before anything at the path is touched; qualified names Import:Context.Object (embedded value objects and refs), Import:Term (glossary.missing_term) and Import:REQ-nnn (links); no transitive imports; the inlined closure must resolve (import.broken, import.transitive); pins are a fingerprint of the model files read (import.changed: a warning, an error under validate --strict, and real gen and gen diff --check refuse); generation inlines imported value objects with this project''s settings (JSON Schema $defs, OpenAPI components, x-domainforge-import) and records fingerprints in gen/.manifest; import list|add|rm|pin (CLI only; MCP through model_apply''s imports: and model_get''s import). The browser has no import seam (import.unavailable); showing imported elements in the TUI and the playground is part B.'
+    acceptance:
+      - A path outside import_roots is import.not_allowed with one message whether or not it exists, and is never opened; a link at, along or inside an import is never followed
+      - 'No command writes an imported project: rm, rename and the edit commands refuse an imported element (import.read_only, exit 2); a new qualified name into an undeclared or unloaded import is refused (exit 3)'
+      - meta.refs entries of an unloaded import survive every write; a rename in the import resolves by fragment and warns meta.stale_name
+      - export -> init -> apply reproduces imports:, a second apply changes nothing, and CLI and MCP agree
+      - A project without imports generates exactly the bytes it did; with them, gen inlines the value objects and gen diff --check refuses a stale pin with gen.blocked alone

@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/SandwichLabs/domainforge/internal/contract"
 	"github.com/SandwichLabs/domainforge/internal/model"
 )
 
@@ -146,6 +147,17 @@ func resolve(p *model.Project, ref, kind string) (element, error) {
 	}
 	if kind != "" && !slices.Contains(ElementKinds(), kind) {
 		return element{}, usage(CodeBadValue, fmt.Sprintf("kind %q is not one of %s", kind, strings.Join(ElementKinds(), ", ")), "")
+	}
+	if imp := declaredImport(p, ref); imp != nil {
+		// An imported element (or a name into an import): the read
+		// commands resolve it through resolveRead; every other command
+		// refuses it, loaded or not.
+		if local := byName(p, ref, kind); len(local) > 0 {
+			return element{}, usage(CodeAmbiguous, fmt.Sprintf("%q names an element of the import %s and the local %s", ref, imp.Name, local[0].label()),
+				"rename the local "+local[0].kind)
+		}
+		return element{}, usage(model.CodeImportReadOnly,
+			fmt.Sprintf("%s is an element of the import %s, which is read-only here: change it in its own project", ref, imp.Name), "")
 	}
 	var found []element
 	switch {
@@ -558,3 +570,62 @@ func machineDefault(ref string) string {
 func findFlow(p *model.Project, ref string) (element, error) { return resolve(p, ref, KindFlow) }
 
 func findRule(p *model.Project, ref string) (element, error) { return resolve(p, ref, KindRule) }
+
+// declaredImport is the import a reference's qualifier names (Import:…),
+// or nil when it has none or the project declares no such import.
+func declaredImport(p *model.Project, ref string) *model.Import {
+	if strings.HasPrefix(ref, model.URIScheme) {
+		return nil
+	}
+	name, _, ok := model.SplitImport(ref)
+	if !ok {
+		return nil
+	}
+	return p.ImportNamed(name)
+}
+
+// resolveImported resolves Import:rest in the import's own project, which
+// must be loaded (else the import's problem, exit 3). Its element has the
+// imported project's contexts and objects.
+func resolveImported(p *model.Project, imp *model.Import, ref, kind string) (element, error) {
+	if !imp.Loaded() {
+		pr := contract.Problem{Code: model.CodeImportUnavailable, Severity: contract.SeverityError,
+			Message: ref + " names the import " + imp.Name + ", which does not load here"}
+		if imp.Problem != nil {
+			pr = *imp.Problem
+			pr.Severity = contract.SeverityError
+		}
+		return element{}, contract.Problems(contract.ExitNotFound, []contract.Problem{pr})
+	}
+	_, rest, _ := model.SplitImport(ref)
+	if kind == "" && !strings.Contains(rest, ".") && !model.IsRequirementID(rest) {
+		kind = KindTerm // Import:Name is a term (an object is always Import:Context.Object)
+	}
+	e, err := resolve(imp.Project, rest, kind)
+	if err != nil {
+		if probs := contract.ProblemsOf(err); len(probs) > 0 && probs[0].Code == model.CodeNotFound {
+			return element{}, contract.Fail(contract.ExitNotFound, model.CodeNotFound, ref+" is not in the import "+imp.Name, "domainforge export --import "+imp.Name)
+		}
+		return element{}, err
+	}
+	return e, nil
+}
+
+// resolveRead resolves a reference for a read-only command: an imported
+// element too, returned with its import (nil for the project's own).
+func resolveRead(d Deps, p *model.Project, ref, kind string) (element, *model.Import, error) {
+	ref = strings.TrimSpace(ref)
+	if imp := declaredImport(p, ref); imp != nil {
+		// The model may not name it yet (just added): load it now.
+		files, _ := needFiles(d)
+		loadImports(d, p, files, []*model.Import{imp})
+		if local := byName(p, ref, kind); len(local) > 0 {
+			return element{}, nil, usage(CodeAmbiguous, fmt.Sprintf("%q names an element of the import %s and the local %s", ref, imp.Name, local[0].label()),
+				"rename the local "+local[0].kind)
+		}
+		e, err := resolveImported(p, imp, ref, kind)
+		return e, imp, err
+	}
+	e, err := resolve(p, ref, kind)
+	return e, nil, err
+}

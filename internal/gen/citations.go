@@ -65,7 +65,16 @@ func citations(srcs []model.Source, keys map[string]bool, src *Source) *Node {
 			}
 		}
 		set("ref", s.Ref)
-		set("path", s.Path)
+		path := s.Path
+		if path != "" && src != nil && src.Rebase != nil {
+			// An imported element's path is relative to its own
+			// project's source base: rebased, or left out (with its line).
+			var ok bool
+			if path, ok = src.Rebase(path); !ok {
+				path, s.Line = "", nil
+			}
+		}
+		set("path", path)
 		if s.Line != nil && keys["line"] {
 			n.set("line", integer(int64(*s.Line)))
 		}
@@ -111,17 +120,30 @@ func (g *generator) requirementsExtension(o *model.Object, keys map[string]bool)
 		}
 	}
 	var out *Node
+	imp := g.r.ImportOf(o)
 	for _, id := range ids {
-		q := g.r.Requirement(id)
+		q := g.r.RequirementOf(o, id)
 		if q == nil {
 			continue
 		}
-		src := g.src.requirement(q)
+		var src *Source
+		switch qi, _, ok := model.SplitImport(id); {
+		case imp != nil:
+			// An inlined imported object's links are its own project's:
+			// written qualified, as this project would name them.
+			src = g.src.importedRequirement(imp, q)
+			id = imp.Name + ":" + q.ID
+		case ok:
+			src = g.src.importedRequirement(g.r.Import(qi), q)
+		default:
+			src = g.src.requirement(q)
+			id = q.ID
+		}
 		cs := citations(q.Sources, keys, src)
 		if q.ExternalID == "" && cs == nil {
 			continue
 		}
-		e := obj(src).set("id", str(q.ID))
+		e := obj(src).set("id", str(id))
 		if q.ExternalID != "" {
 			e.set("external_id", str(q.ExternalID))
 		}

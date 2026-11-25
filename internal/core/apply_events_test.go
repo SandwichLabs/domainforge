@@ -225,7 +225,7 @@ func TestApply_StatesTheCommandsWriteRoundTrip(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			dir, d := checkoutDepsG2(t)
 			tc.steps(t, d)
-			exp, err := Export().Run(ctx, d, EmptyIn{})
+			exp, err := Export().Run(ctx, d, ExportIn{})
 			require.NoError(t, err)
 			doc, err := model.EncodeDocument(&exp.Data)
 			require.NoError(t, err)
@@ -261,7 +261,7 @@ func TestApply_LeavesHandWrittenEventsToValidate(t *testing.T) {
 	d := storeDeps(t, dir)
 	_, err = Fmt().Run(context.Background(), d, FmtIn{}) // meta.refs as a write leaves them
 	require.NoError(t, err)
-	exp, err := Export().Run(context.Background(), d, EmptyIn{})
+	exp, err := Export().Run(context.Background(), d, ExportIn{})
 	require.NoError(t, err)
 	doc, err := model.EncodeDocument(&exp.Data)
 	require.NoError(t, err)
@@ -281,7 +281,7 @@ func TestDuplicate_RefusesMalformedEventsLikeApply(t *testing.T) {
 	b, err := os.ReadFile(path)
 	require.NoError(t, err)
 	require.NoError(t, os.WriteFile(path, []byte(strings.Replace(string(b), "event: OrderShipped", `event: "Order Shipped"`, 1)), 0o644))
-	exp, err := Export().Run(ctx, d, EmptyIn{})
+	exp, err := Export().Run(ctx, d, ExportIn{})
 	require.NoError(t, err)
 	doc, err := model.EncodeDocument(&exp.Data)
 	require.NoError(t, err)

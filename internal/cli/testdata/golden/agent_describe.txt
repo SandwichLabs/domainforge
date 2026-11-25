@@ -22,6 +22,10 @@ project unarchive        -                 Bring an archived project back to the
 project forget           -                 Remove a project from the list of projects; its files stay
 project duplicate        -                 Copy a project's model and generator settings into a new project with new identities (never its generated files)
 project delete           -                 Delete a project's files (the model files, and the generated files its manifest lists), only if nothing else is among them
+import list              -                 List the projects this one imports and whether each loads
+import add               -                 Import another project, read-only: its terms, value objects, objects by ref and requirements
+import rm                -                 Stop importing a project (elements that name it are listed)
+import pin               -                 Pin imports to the imported models as they are now (their fingerprints)
 context add              -                 Add a bounded context
 context list             -                 List the bounded contexts
 context show             -                 Show a bounded context, its relations and objects

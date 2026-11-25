@@ -241,7 +241,7 @@ func TestTerm_Shards(t *testing.T) {
 	assert.True(t, os.IsNotExist(statErr), "the dir layout never writes the single file")
 
 	// export -> apply is a no-op in the dir layout.
-	exp, err := Export().Run(ctx, d, EmptyIn{})
+	exp, err := Export().Run(ctx, d, ExportIn{})
 	require.NoError(t, err)
 	doc, err := model.EncodeDocument(&exp.Data)
 	require.NoError(t, err)

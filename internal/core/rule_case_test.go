@@ -75,7 +75,7 @@ func caseNames(t *testing.T, dir, id string) []string {
 func TestRuleCase_SpaceAroundANameNeverHitsASibling(t *testing.T) {
 	ctx := context.Background()
 	dir, d := casesDeps(t)
-	res, err := Validate().Run(ctx, d, EmptyIn{})
+	res, err := Validate().Run(ctx, d, ValidateIn{})
 	require.NoError(t, err)
 	n := 0
 	for _, p := range res.Problems {

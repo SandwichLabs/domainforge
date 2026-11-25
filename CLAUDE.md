@@ -100,7 +100,8 @@ internal/
                       over a compact exact store, liveness by SCC; plain Go, builds for js; behind gen check and tools/tlacheck
   tlacheck/           the Go model checker for the TLA+ the tla target emits (issue #50): lexer, parser, .cfg, values, actions,
                       BFS, <>P under WF by SCC, caps; refuses what is outside its subset by name; plain Go, no filesystem
-  store/              native core.Files: os.Root, WriteFile makes parent dirs, Rename replaces (!js); Browser:
+  store/              native core.Files: os.Root, WriteFile makes parent dirs, Rename replaces (!js); Imports, the
+                      import opener (import_roots, no links); Browser:
                       the playground's core.Files over a Backend (OPFS in opfs_js.go, MemBackend in tests); plain Go
   projects/           native core.Projects: the list of projects, projects.json in the data directory (!js)
 tools/opgen/          generator: core.Operations to Cobra commands, MCP tools, the agent describe catalog and cliform
@@ -165,6 +166,8 @@ scripts/              wasm-smoke.mjs, checkout.sh (the checkout example built fr
     (`internal/expr`), natively and in the browser.
   - `IDs`: mints ULIDs for new model elements; nil is the system clock and crypto/rand. Tests pass a seeded
     source (`cli.Options.IDs`), shared by every command in one test or two runs mint the same IDs.
+  - `Imports`: reads an imported project read-only (federation): natively `store.Imports`, only under the
+    user-only `import_roots`, never through a link; nil in the browser (every import `import.unavailable`).
   - `RealPath` (a directory's canonical name), `ProjectDir` (the directory `Files` opens), `OpenFiles`
     (another directory's files; nil in the browser) and `Projects` (the user's list of projects, user data,
     never a config key; nil in the browser and in tests that do not set `cli.Options.Projects`).
@@ -283,8 +286,9 @@ defaults) in the spec or the area's doc before building on them, not in review.
   or its `DOMAINFORGE_*` variable is silently ignored; `TestKeysCoverEveryField` fails until it is.
 - `tools/dbbuild` resolves `embed.*` through `config.Load` too, so one `DOMAINFORGE_EMBED_URL` serves builds
   and queries.
-- `embed.url`, `embed.api_key_env`, `db.url` and `db.auto_pull` are `config.UserOnlyKeys`: a project file that
-  sets them is a config error (a clone must not route queries, keys or downloads, nor turn downloading on).
+- `embed.url`, `embed.api_key_env`, `db.url`, `db.auto_pull` and `import_roots` are `config.UserOnlyKeys`: a project file that
+  sets them is a config error (a clone must not route queries, keys or downloads, nor turn downloading on,
+  nor choose what is read as an import).
   Print `openai.Redact(url)`, never the raw URL (it can hold credentials or a Cloudflare account ID).
 - API keys come from the variable `embed.api_key_env` names, never from config. A Workers AI `embed.url`
   contains the account ID, so it belongs in the environment, not a committed `domainforge.yaml`.

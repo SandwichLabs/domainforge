@@ -172,6 +172,10 @@ func (g *generator) objectSchema(c *model.Context, o *model.Object, opt schemaOp
 	if lc := g.lifecycleExtension(c, o, opt); lc != nil {
 		n.set("x-domainforge-lifecycle", lc)
 	}
+	if imp := g.r.ImportOf(o); imp != nil {
+		n.set("x-domainforge-import", obj(src).set("name", str(imp.Name)).set("namespace", str(imp.Namespace)).
+			set("object", str(g.r.ContextOf(o).Name+"."+o.Name)).set("fingerprint", str(imp.Fingerprint)))
+	}
 	setCitations(n, "x-domainforge-sources", o.Sources, opt.sourceKeys, src)
 	if reqs := g.requirementsExtension(o, opt.sourceKeys); reqs != nil {
 		n.set("x-domainforge-requirements", reqs)
@@ -281,9 +285,7 @@ func (g *generator) valueSchema(n *Node, c *model.Context, o *model.Object, f *m
 				fmt.Sprintf("%s.%s holds ref %s, which names no object; its schema is a plain string", o.Name, f.Name, t.Target()))
 			return
 		}
-		tc := g.r.ContextOf(target)
-		g.identity(n, tc, target, opt)
-		n.set("x-domainforge-ref", str(tc.Name+"."+target.Name))
+		g.refSchema(n, target, opt)
 		return
 	case t.Primitive == "":
 		target := g.r.Object(o, t.Target())
@@ -511,7 +513,14 @@ func (g *generator) rulesExtension(c *model.Context, o *model.Object, opt schema
 			e.set("message", str(r.Message))
 		}
 		if len(r.Requirements) > 0 {
-			e.set("requirements", strs(r.Requirements...))
+			ids := r.Requirements
+			if imp := g.r.ImportOf(o); imp != nil {
+				ids = make([]string, len(r.Requirements))
+				for i, id := range r.Requirements {
+					ids[i] = imp.Name + ":" + id // its own project's, as this one names them
+				}
+			}
+			e.set("requirements", strs(ids...))
 		}
 		setCitations(e, "sources", r.Sources, opt.sourceKeys, src)
 		if out == nil {
@@ -594,4 +603,20 @@ func StateValue(f *model.Field, state string) string {
 		}
 	}
 	return state
+}
+
+// refSchema is a ref's schema: the target's identity with
+// x-domainforge-ref. An imported target's identity is its identity
+// field's own type (ids: model), never this project's ids format.
+func (g *generator) refSchema(n *Node, target *model.Object, opt schemaOpts) {
+	tc := g.r.ContextOf(target)
+	if g.r.ImportOf(target) != nil {
+		own := opt
+		own.ids = "model"
+		g.identity(n, tc, target, own)
+		n.set("x-domainforge-ref", str(g.r.ExprName(target)))
+		return
+	}
+	g.identity(n, tc, target, opt)
+	n.set("x-domainforge-ref", str(tc.Name+"."+target.Name))
 }

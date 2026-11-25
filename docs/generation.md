@@ -2179,6 +2179,78 @@ field, so it is in `Part_None` beside R-002's part (`lines`, `total`):
 no `Satisfiable_All` in the module, `gen check`'s derived one instead. TLC's shortest `failed` trace is the
 order with no lines, failing at `PlaceOrder`.
 
+## Imports
+
+What the targets do with names from a project's imports
+([project-format.md](project-format.md#federation-imports)). A project
+without `imports:` generates exactly the bytes it did before, in every
+target (the manifest included).
+
+- **Only this project is generated.** Imported elements appear only where
+  this project names them; nothing of the imported project is regenerated
+  or written. A real run, `gen diff --check` and `gen check` refuse while
+  an import the model names does not load (`import.unavailable`
+  included) or is not what its `pin` says (`import.changed`): `gen.blocked`
+  with that problem (`genGate` makes both errors for generation), and the
+  check reports `gen.blocked` alone, never `gen.out_of_date` for files a
+  machine without the import would write. A plain dry run generates, each
+  name into an unloaded import an unresolved type (`gen.unresolved_type`).
+  A model with an error in what it inlines (`import.broken`,
+  `import.transitive`) is blocked like any other, so no accept-anything
+  schema is ever published from an import.
+- **Inlined, with this project's settings.** Each imported value object
+  the project embeds, and those it embeds within its own project
+  (`model.EmbeddedImports`, model order), is generated as a local object
+  is, by this project's `decimal`, `ids`, `strict_responses` and
+  `source_keys`, under its name qualified by its import (`RLTOMoney`),
+  allocated after every local name through the document's one used-set
+  (ignoring case; then a number). Each carries `x-domainforge-import`
+  (`name`, `namespace`, `object`: its `Context.Object` there,
+  `fingerprint`) before its sources keys.
+  - **JSON Schema**: in each file that embeds it, under `$defs` (its
+    closure too, in the order first referenced), referred to as
+    `#/$defs/RLTOMoney`; imported objects get no file of their own.
+  - **OpenAPI**: in `components.schemas` right after the project's own
+    objects' read schemas (`RLTOMoney`), with the patch schema an
+    embedding needs (`RLTOMoneyPatch`), as for a local embedded object.
+- **`ref` to an imported object**: the imported identity field's own type
+  (as `ids: model` gives it, never this project's `uuid`/`ulid`/`opaque`
+  format: another project's identities), with `x-domainforge-ref:
+  RLTO:Leasing.RentalAgreement`. No identity field: a plain string and
+  `gen.no_identity`.
+- **Sources of inlined elements** are rebased: a `path` relative to the
+  imported project's source base is rewritten relative to this project's
+  source base (lexically, from the import's `path` and both bases), and
+  left out of its source, with its `line`, when that would need a `..`.
+  A `url` is written by `source_keys` like any.
+- **Requirements.** An inlined object's links (`requirements:`, its
+  rules' `requirements`) are written qualified (`RLTO:REQ-012`), in
+  `x-domainforge-rules` and `x-domainforge-requirements` alike, the latter
+  with the imported requirement's external ID and sources (rebased). A
+  local element's link to an imported requirement is written as it is
+  (`RLTO:REQ-012`).
+- **TLA+**: a `ref` to an imported object ranges over `Strings`, like any
+  `ref`; an embedded imported value object is a record of the fields that
+  are read, over the domains its imported fields and constraints give,
+  named through the module's used-set with its import (`D_RLTO_Leasing_Money`);
+  the checker knows it by its expression type `RLTO:Leasing.Money`, and an
+  imported object that embeds itself is not modelled, as a local one.
+  Imported rules, machines and flows are never translated or checked here.
+- **The docs target**: an imported type, `ref` or requirement is its
+  qualified name as text (`mdText`), never a link: the imported project's
+  pages are not generated here. Imported terms are not listed in
+  `glossary.md`.
+- **Trace**: a line from an imported element traces to it, located at its
+  import's entry in `domainforge.yaml` (`import RLTO: object
+  Leasing.Money`, with its own project's URI): the imported files are not
+  this project's.
+- **The manifest** lists each import the run read (`imports`: `name`,
+  `namespace`, `fingerprint`); a manifest with more than 64 does not read.
+- **Later**: an opt-in external `$ref` by the imported schema's `$id`,
+  which would read and fingerprint the import's `jsonschema` `base_uri`,
+  `decimal` and `ids` settings and refuse a mismatch with this project's,
+  so two published documents never disagree on one type.
+
 ## Trace
 
 Every line of a generated file maps back to the model element it comes

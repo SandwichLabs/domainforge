@@ -22,6 +22,18 @@ func EncodeDocument(doc *Document) ([]byte, error) {
 		put(root, "project", m)
 	}
 	putDocMeta(root, doc.Meta)
+	if len(doc.Imports) > 0 {
+		s := seqNode(false)
+		for _, i := range doc.Imports {
+			m := mapNode()
+			putStr(m, "name", i.Name)
+			putOpt(m, "path", i.Path)
+			putOpt(m, "namespace", i.Namespace)
+			putOpt(m, "pin", i.Pin)
+			s.Content = append(s.Content, m)
+		}
+		put(root, "imports", s)
+	}
 	if doc.Glossary != nil {
 		s := seqNode(len(doc.Glossary) == 0)
 		for _, t := range doc.Glossary {
@@ -214,7 +226,7 @@ func ParseDocument(data []byte) (*Document, error) {
 	}
 	doc := &Document{}
 	if root != nil {
-		top := d.docMapping(root, "the document", "project", "meta", "glossary", "requirements", "contexts", "shard", "shards")
+		top := d.docMapping(root, "the document", "project", "meta", "imports", "glossary", "requirements", "contexts", "shard", "shards")
 		doc.Shard = d.optStr(top["shard"], "shard")
 		if n := top["shards"]; n != nil {
 			doc.Shards, doc.shardsFault = readDocShards(n)
@@ -228,6 +240,7 @@ func ParseDocument(data []byte) (*Document, error) {
 			}
 		}
 		doc.Meta = d.docMeta(top["meta"])
+		doc.Imports = d.docImports(top["imports"])
 		if n := top["glossary"]; n != nil {
 			doc.Glossary = []*DocTerm{}
 			for _, tn := range d.seq(n, "glossary") {
@@ -404,4 +417,17 @@ func (d decoder) docMeta(n *yaml.Node) *DocMeta {
 	}
 	v := d.docMapping(n, "meta", "uri")
 	return &DocMeta{URI: d.str(v["uri"], "meta.uri")}
+}
+
+// docImports reads a document's imports:.
+func (d decoder) docImports(n *yaml.Node) []*DocImport {
+	var out []*DocImport
+	for _, in := range d.seq(n, "imports") {
+		v := d.docMapping(in, "an import", "name", "path", "namespace", "pin")
+		out = append(out, &DocImport{
+			Name: d.str(v["name"], "import name"), Path: d.optStr(v["path"], "import path"),
+			Namespace: d.optStr(v["namespace"], "import namespace"), Pin: d.optStr(v["pin"], "import pin"), line: in.Line,
+		})
+	}
+	return out
 }

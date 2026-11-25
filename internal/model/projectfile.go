@@ -48,7 +48,7 @@ func renderProjectFile(current []byte, p *Project) ([]byte, error) {
 	metaIdx := keyIndex(root, "meta")
 	if current != nil && projIdx >= 0 && metaIdx >= 0 &&
 		scalarsEqual(root.Content[projIdx+1], want) &&
-		scalarsEqual(root.Content[metaIdx+1], []kv{{"uri", p.URI}}) && genEqual(root, p.Gen) {
+		scalarsEqual(root.Content[metaIdx+1], []kv{{"uri", p.URI}}) && genEqual(root, p.Gen) && importsEqual(root, p.Imports) {
 		return current, nil
 	}
 
@@ -72,6 +72,7 @@ func renderProjectFile(current []byte, p *Project) ([]byte, error) {
 	}
 	setScalar(ensureMapping(root, metaIdx), "uri", p.URI)
 	syncGen(root, p.Gen)
+	syncImports(root, p.Imports)
 	if lost := danglingAlias(doc); lost != "" {
 		return nil, contract.Fail(contract.ExitConflict, CodeConflict,
 			"this change would remove the YAML anchor &"+lost+" that another key of "+ProjectFile+" refers to; nothing was written",
@@ -455,7 +456,7 @@ func StripModelSections(current []byte) (rest []byte, err error) {
 	var kept []*yaml.Node
 	for i := 0; i+1 < len(root.Content); i += 2 {
 		k := root.Content[i]
-		if k.Value == "project" || k.Value == "meta" || k.Value == "gen" || k.Value == "layout" || k.Value == "sources" {
+		if k.Value == "project" || k.Value == "meta" || k.Value == "gen" || k.Value == "layout" || k.Value == "sources" || k.Value == "imports" {
 			continue
 		}
 		kept = append(kept, k, root.Content[i+1])
@@ -478,7 +479,7 @@ func GenSection(current []byte) ([]byte, error) {
 	}
 	root := doc.Content[0]
 	var keep []*yaml.Node
-	for _, k := range []string{"gen", "layout", "sources"} {
+	for _, k := range []string{"gen", "layout", "sources", "imports"} {
 		if i := keyIndex(root, k); i >= 0 {
 			keep = append(keep, root.Content[i], root.Content[i+1])
 		}
@@ -494,3 +495,62 @@ func GenSection(current []byte) ([]byte, error) {
 // directory has none: a new project that keeps another's settings (gen:),
 // in the same plan, so a dry run shows them.
 func (p *Project) SeedProjectFile(seed []byte) { p.seed = seed }
+
+// importsEqual reports whether the file's imports: says what imports do.
+func importsEqual(root *yaml.Node, imports []*Import) bool {
+	i := keyIndex(root, "imports")
+	if i < 0 {
+		return len(imports) == 0
+	}
+	n := deref(root.Content[i+1])
+	if n.Kind != yaml.SequenceNode || len(n.Content) != len(imports) {
+		return false
+	}
+	for j, e := range n.Content {
+		if !scalarsEqual(deref(e), importKVs(imports[j])) {
+			return false
+		}
+	}
+	return true
+}
+
+// importKVs are an entry's keys in order, an empty pin left out.
+func importKVs(i *Import) []kv {
+	out := []kv{{"name", i.Name}, {"path", i.Path}, {"namespace", i.Namespace}}
+	if i.Pin != "" {
+		out = append(out, kv{"pin", i.Pin})
+	}
+	return out
+}
+
+// syncImports writes imports: (right after meta:, when new), or removes it
+// when there are none.
+func syncImports(root *yaml.Node, imports []*Import) {
+	if importsEqual(root, imports) {
+		return
+	}
+	i := keyIndex(root, "imports")
+	if len(imports) == 0 {
+		if i >= 0 {
+			_ = removePair(root, i, "")
+		}
+		return
+	}
+	seq := seqNode(false)
+	for _, imp := range imports {
+		m := mapNode()
+		for _, x := range importKVs(imp) {
+			putStr(m, x.key, x.val)
+		}
+		seq.Content = append(seq.Content, m)
+	}
+	if i >= 0 {
+		root.Content[i+1] = seq
+		return
+	}
+	at := len(root.Content)
+	if mi := keyIndex(root, "meta"); mi >= 0 {
+		at = mi + 2
+	}
+	root.Content = append(root.Content[:at], append([]*yaml.Node{strNode("imports"), seq}, root.Content[at:]...)...)
+}

@@ -350,7 +350,7 @@ func genResolveTLA(p *model.Project) ([]*gen.Config, error) {
 // modelBlocked is gen.blocked when the model has errors: what it
 // generates then is not the model's.
 func modelBlocked(ctx context.Context, d Deps, p *model.Project) *contract.Problem {
-	valid := validateProject(ctx, d, p)
+	valid := genGate(validateProject(ctx, d, p))
 	n, _, _ := countSeverities(valid)
 	if n == 0 {
 		return nil

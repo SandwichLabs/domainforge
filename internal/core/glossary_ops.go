@@ -30,6 +30,7 @@ type TermListOut struct {
 // TermShowOut describes a term and where the model uses it.
 type TermShowOut struct {
 	TermView
+	Import string `json:"import,omitempty" jsonschema:"the import it belongs to (read-only here); empty for this project's own"`
 	// UsedBy lists objects and fields named like the term or a synonym
 	// (ignoring case); the glossary links to the model by name.
 	UsedBy []string `json:"used_by" jsonschema:"objects and fields named like the term or one of its synonyms (case-insensitive)"`
@@ -207,9 +208,15 @@ func TermShow() Op[TermShowIn, TermShowOut] {
 			if err != nil {
 				return Result[TermShowOut]{}, err
 			}
-			t, err := findTerm(p, in.Term)
+			e, imp, err := resolveRead(d, p, in.Term, KindTerm)
 			if err != nil {
 				return Result[TermShowOut]{}, err
+			}
+			t := e.term
+			if imp != nil {
+				out := TermShowOut{TermView: termView(imp.Project, t), Import: imp.Name}
+				out.UsedBy, out.ForbiddenUses = termUses(p, t)
+				return Result[TermShowOut]{Data: out, Next: []string{}}, nil
 			}
 			out := TermShowOut{TermView: termView(p, t)}
 			out.UsedBy, out.ForbiddenUses = termUses(p, t)

@@ -30,6 +30,7 @@ type ReqListOut struct {
 // ReqShowOut describes a requirement and the objects that link it.
 type ReqShowOut struct {
 	RequirementView
+	Import   string            `json:"import,omitempty" jsonschema:"the import it belongs to (read-only here); empty for this project's own"`
 	LinkedBy []model.Reference `json:"linked_by" jsonschema:"objects that link it"`
 }
 
@@ -147,6 +148,14 @@ func ReqShow() Op[ReqShowIn, ReqShowOut] {
 			p, _, err := loadProject(d)
 			if err != nil {
 				return Result[ReqShowOut]{}, err
+			}
+			if imp := declaredImport(p, strings.TrimSpace(in.ID)); imp != nil {
+				e, _, err := resolveRead(d, p, in.ID, KindRequirement)
+				if err != nil {
+					return Result[ReqShowOut]{}, err
+				}
+				return Result[ReqShowOut]{Data: ReqShowOut{RequirementView: reqView(imp.Project, e.req), Import: imp.Name,
+					LinkedBy: model.RequirementLinks(p, imp.Name+":"+e.req.ID)}, Next: []string{}}, nil
 			}
 			q, err := findRequirement(p, in.ID)
 			if err != nil {
@@ -269,22 +278,41 @@ func reqLink(ctx context.Context, d Deps, in ReqLinkIn, link bool) (Result[EditO
 	var c *model.Context
 	var o *model.Object
 	var q *model.Requirement
+	id := ""              // the link as written: REQ-nnn, or Import:REQ-nnn for an imported one
+	var imp *model.Import // the import an imported requirement belongs to
 	e, err := edit(ctx, d, editOpts{dryRun: in.DryRun}, func(p *model.Project) error {
 		var err error
-		if q, err = findRequirement(p, in.ID); err != nil {
-			return err
+		if imp = declaredImport(p, strings.TrimSpace(in.ID)); imp != nil {
+			// A link to an imported requirement is a local write naming
+			// the import; unlinking needs no load of it.
+			if link {
+				var el element
+				if el, _, err = resolveRead(d, p, in.ID, KindRequirement); err != nil {
+					return err
+				}
+				q = el.req
+			} else {
+				_, rest, _ := model.SplitImport(strings.TrimSpace(in.ID))
+				q = &model.Requirement{ID: rest}
+			}
+			id = imp.Name + ":" + q.ID
+		} else {
+			if q, err = findRequirement(p, in.ID); err != nil {
+				return err
+			}
+			id = q.ID
 		}
 		if c, o, err = findObject(p, in.Object); err != nil {
 			return err
 		}
-		has := slices.Contains(o.Requirements, q.ID)
+		has := slices.Contains(o.Requirements, id)
 		switch {
 		case link && !has:
-			o.Requirements = append(o.Requirements, q.ID)
+			o.Requirements = append(o.Requirements, id)
 		case !link && has:
-			o.Requirements = slices.DeleteFunc(o.Requirements, func(id string) bool { return id == q.ID })
+			o.Requirements = slices.DeleteFunc(o.Requirements, func(x string) bool { return x == id })
 		case !link:
-			return notFound("a link from "+objLabel(c, o)+" to "+q.ID, "domainforge req show "+q.ID)
+			return notFound("a link from "+objLabel(c, o)+" to "+id, "domainforge req show "+id)
 		}
 		return nil
 	})
@@ -295,5 +323,12 @@ func reqLink(ctx context.Context, d Deps, in ReqLinkIn, link bool) (Result[EditO
 	if link {
 		rel = RelLinked
 	}
-	return e.result(in.DryRun, ActionUpdated, objEl(c, o).ref(e.p), relate(rel, reqEl(q).ref(e.p)), []string{"domainforge req show " + q.ID}), nil
+	other := reqEl(q).ref(e.p)
+	if imp != nil {
+		other = ElementRef{Kind: KindRequirement, Label: "requirement " + id, Paths: []string{}}
+		if imp.Loaded() {
+			other.URI = model.RequirementURI(imp.Project, q)
+		}
+	}
+	return e.result(in.DryRun, ActionUpdated, objEl(c, o).ref(e.p), relate(rel, other), []string{"domainforge req show " + id}), nil
 }

@@ -49,6 +49,9 @@ type Options struct {
 	// RealPath is a directory's canonical name (core.Deps.RealPath): links
 	// resolved natively; nil is a lexical clean.
 	RealPath func(dir string) string
+	// Imports builds the import opener allowing roots (import_roots); nil
+	// where imports cannot be read.
+	Imports func(roots []string) core.ImportOpener
 	// Projects builds the list of known projects (the data directory's
 	// projects.json natively); nil means there is none (the browser, and
 	// tests that do not set one).
@@ -314,6 +317,9 @@ func (a *app) setup(cmd *cobra.Command) error {
 	a.deps.Schema, a.deps.Assets, a.closeSeams = a.seams(env)
 	if a.opts.Projects != nil {
 		a.deps.Projects = a.opts.Projects(env)
+	}
+	if a.opts.Imports != nil {
+		a.deps.Imports = a.opts.Imports(cfg.ImportRootList())
 	}
 	if a.opts.OpenFiles != nil {
 		a.deps.OpenFiles = a.openFiles

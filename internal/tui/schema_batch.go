@@ -286,7 +286,7 @@ func (m *Model) batchRowIdentity(r *core.SuggestTarget) (batchIdentity, bool) {
 func batchGuarded(op core.Op[core.SchemaMapIn, core.EditOut], id batchIdentity) core.Op[core.SchemaMapIn, core.EditOut] {
 	run := op.Run
 	op.Run = func(ctx context.Context, d core.Deps, in core.SchemaMapIn) (core.Result[core.EditOut], error) {
-		exp, err := core.Export().Run(ctx, d, core.EmptyIn{})
+		exp, err := core.Export().Run(ctx, d, core.ExportIn{})
 		if err != nil {
 			return core.Result[core.EditOut]{}, err
 		}

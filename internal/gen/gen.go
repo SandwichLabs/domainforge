@@ -172,10 +172,14 @@ func generateWith(p *model.Project, cfgs []*Config, opts rulesOpts) (out *Output
 // generator holds what every target shares: the model, its resolution, one
 // Source per element, schema names and the findings so far.
 type generator struct {
-	p        *model.Project
-	r        *model.Resolution
-	src      *sources
-	objects  []objRef // every object a schema is generated for, in model order
+	p       *model.Project
+	r       *model.Resolution
+	src     *sources
+	objects []objRef // every object a schema is generated for, in model order
+	// imported are the imported objects this project embeds (and those
+	// they embed), inlined in both schema targets with this project's
+	// settings (docs/generation.md, Imports).
+	imported []*model.Object
 	names    map[*model.Object]string
 	findings []contract.Problem
 	seen     map[string]bool
@@ -207,6 +211,7 @@ type objRef struct {
 
 func newGenerator(p *model.Project) *generator {
 	g := &generator{p: p, r: model.Resolve(p), src: newSources(p), names: map[*model.Object]string{}, seen: map[string]bool{}}
+	g.src.r = g.r
 	count := map[string]int{}
 	for _, c := range p.Contexts {
 		for _, o := range c.Objects {
@@ -233,6 +238,12 @@ func newGenerator(p *model.Project) *generator {
 		if g.names[x.o] == "" {
 			g.names[x.o] = allocate(used, x.c.Name+x.o.Name)
 		}
+	}
+	// Imported objects take their import's name first (RLTOMoney), after
+	// every local name, so a project without imports names nothing anew.
+	g.imported = model.EmbeddedImports(p, g.r)
+	for _, o := range g.imported {
+		g.names[o] = allocate(used, g.r.ImportOf(o).Name+o.Name)
 	}
 	return g
 }

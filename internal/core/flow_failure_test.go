@@ -51,7 +51,7 @@ func TestFlowFailureRm_NeverAnIndexForANamedFailure(t *testing.T) {
 	require.NoError(t, os.WriteFile(path, []byte(src), 0o644))
 
 	// validate warns about the when with space around it.
-	res, err := Validate().Run(ctx, d, EmptyIn{})
+	res, err := Validate().Run(ctx, d, ValidateIn{})
 	require.NoError(t, err)
 	found := false
 	for _, p := range res.Problems {

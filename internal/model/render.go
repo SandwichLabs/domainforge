@@ -367,12 +367,16 @@ func renderObject(p *Project, r *Resolution, c *Context, o *Object) *yaml.Node {
 	refs := &orderedMap{}
 	for _, n := range objectNames(o) {
 		if t := r.Object(o, n.name); t != nil {
-			refs.set(n.name, ObjectURI(p, r.ContextOf(t), t))
+			refs.set(n.name, r.ObjectURIOf(t))
+		} else if old, ok := o.Refs[n.name]; ok && r.unloadedImport(n.name) {
+			refs.set(n.name, old) // its import is not loaded here: keep it
 		}
 	}
 	for _, id := range objectRequirements(o) {
-		if q := r.Requirement(id); q != nil {
-			refs.set(id, RequirementURI(p, q))
+		if uri := r.RequirementURIOf(id); uri != "" {
+			refs.set(id, uri)
+		} else if old, ok := o.Refs[id]; ok && r.unloadedImport(id) {
+			refs.set(id, old)
 		}
 	}
 	o.URI = ObjectURI(p, c, o)
@@ -650,12 +654,14 @@ func renderFlow(p *Project, r *Resolution, c *Context, f *Flow) *yaml.Node {
 	refs := &orderedMap{}
 	for _, n := range flowNames(f) {
 		if t := r.FlowObject(f, n.name); t != nil {
-			refs.set(n.name, ObjectURI(p, r.ContextOf(t), t))
+			refs.set(n.name, r.ObjectURIOf(t))
 		}
 	}
 	for _, id := range f.Requirements {
-		if q := r.Requirement(id); q != nil {
-			refs.set(id, RequirementURI(p, q))
+		if uri := r.RequirementURIOf(id); uri != "" {
+			refs.set(id, uri)
+		} else if old, ok := f.Refs[id]; ok && r.unloadedImport(id) {
+			refs.set(id, old)
 		}
 	}
 	f.URI = FlowURI(p, c, f)

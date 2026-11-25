@@ -39,6 +39,17 @@ type Manifest struct {
 	GeneratedBy string          `json:"generated_by"`
 	Model       string          `json:"model"`
 	Files       []ManifestEntry `json:"files"`
+	// Imports are the fingerprints of the imports the run read
+	// (docs/generation.md, Imports); none without imports.
+	Imports []ManifestImport `json:"imports,omitempty"`
+}
+
+// ManifestImport is an import a run read: its name, namespace and the
+// imported model's fingerprint.
+type ManifestImport struct {
+	Name        string `json:"name"`
+	Namespace   string `json:"namespace"`
+	Fingerprint string `json:"fingerprint"`
 }
 
 // ManifestEntry is one generated file.
@@ -120,6 +131,11 @@ func PlanRun(fsys fs.FS, p *model.Project, out *Output, ran []string) (*Plan, er
 		listed[e.Path] = e
 	}
 	next := &Manifest{GeneratedBy: "domainforge", Model: model.URIScheme + p.Namespace, Files: []ManifestEntry{}}
+	for _, i := range model.ImportsNamed(p) {
+		if i.Loaded() {
+			next.Imports = append(next.Imports, ManifestImport{Name: i.Name, Namespace: i.Namespace, Fingerprint: i.Fingerprint})
+		}
+	}
 	// Entries of targets that do not run stay, unless their file is gone.
 	for _, e := range old.Files {
 		if !slices.Contains(ran, e.Target) {
@@ -293,7 +309,7 @@ func readManifest(fsys fs.FS) (*Manifest, []byte, error) {
 	var m Manifest
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.DisallowUnknownFields()
-	if err := dec.Decode(&m); err != nil || m.GeneratedBy != "domainforge" {
+	if err := dec.Decode(&m); err != nil || m.GeneratedBy != "domainforge" || len(m.Imports) > model.MaxImports {
 		return nil, data, nil
 	}
 	// The manifest comes with whatever repository was cloned: every path

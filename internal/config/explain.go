@@ -100,6 +100,10 @@ func CheckValue(key, raw string) (any, error) {
 		if u, err := url.Parse(raw); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 			return nil, bad("embed.url must be an http or https URL with a host, like http://127.0.0.1:8080/v1", "http://127.0.0.1:8080/v1")
 		}
+	case "import_roots":
+		if why := importRootsFault(raw); why != "" {
+			return nil, bad(why, "/home/me/projects")
+		}
 	case "embed.api_key_env":
 		if raw != "" && !envVarName.MatchString(raw) {
 			return nil, bad(fmt.Sprintf("embed.api_key_env must name an environment variable (letters, digits and _, not starting with a digit), got %q", raw),

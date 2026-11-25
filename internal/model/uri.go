@@ -88,3 +88,12 @@ func uriPath(uri string) string {
 	}
 	return path
 }
+
+// uriAuthority is a meta URI's namespace.
+func uriAuthority(uri string) string {
+	s := strings.TrimPrefix(uri, URIScheme)
+	if i := strings.IndexAny(s, "/#"); i >= 0 {
+		s = s[:i]
+	}
+	return s
+}

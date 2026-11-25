@@ -91,6 +91,7 @@ func ApplyDocument(p *Project, doc *Document) (ApplyResult, error) {
 	if len(a.errs) == 0 {
 		a.projectMeta(doc.Meta)
 		a.project(doc.Project)
+		a.imports(doc.Imports)
 		a.glossary(doc.Glossary)
 		a.requirements(doc.Requirements)
 		a.contexts(doc.Contexts)
@@ -108,6 +109,9 @@ func ApplyDocument(p *Project, doc *Document) (ApplyResult, error) {
 		if was, ok := a.initial[key]; ok && ownJSON(key) != was {
 			res.Updated = append(res.Updated, a.before[key].label())
 		}
+	}
+	if a.importsChanged {
+		res.Updated = append(res.Updated, "imports")
 	}
 	if res.Created == nil {
 		res.Created = []string{}
@@ -172,6 +176,8 @@ type applier struct {
 	// extIDs are the requirements whose external ID the document set to a
 	// new value: apply refuses a duplicate only among them.
 	extIDs []*Requirement
+	// importsChanged says the document added or changed an import.
+	importsChanged bool
 }
 
 func (a *applier) snapshot() {
@@ -603,6 +609,49 @@ func (a *applier) project(dp *DocProject) {
 	setStr(&a.p.Name, dp.Name)
 	setStr(&a.p.Namespace, dp.Namespace)
 	setStr(&a.p.SchemaorgVersion, dp.SchemaorgVersion)
+}
+
+// imports adds and updates the project's imports by name. One the
+// document leaves out is kept, with a warning (removing one is import rm,
+// which confirms).
+func (a *applier) imports(list []*DocImport) {
+	if list == nil {
+		return
+	}
+	seen := map[*Import]bool{}
+	for _, di := range list {
+		i := a.p.ImportNamed(di.Name)
+		if i == nil {
+			if di.Path == nil || di.Namespace == nil {
+				a.fail(CodeInvalid, di.line, "import "+di.Name, "the new import %s needs a path and a namespace", Clip(di.Name))
+				continue
+			}
+			i = &Import{Name: di.Name}
+			a.p.Imports = append(a.p.Imports, i)
+			a.importsChanged = true
+		} else if seen[i] {
+			a.fail(CodeDuplicateName, di.line, "import "+di.Name, "the document names the import %s twice", Clip(di.Name))
+			continue
+		}
+		seen[i] = true
+		was := *i
+		setStr(&i.Path, di.Path)
+		setStr(&i.Namespace, di.Namespace)
+		setStr(&i.Pin, di.Pin)
+		if was.Path != i.Path || was.Namespace != i.Namespace {
+			// Another directory or namespace: what was loaded is not it.
+			i.SetProject(nil)
+			i.Fingerprint, i.Problem, i.Tried = "", nil, false
+		}
+		if was.Path != i.Path || was.Namespace != i.Namespace || was.Pin != i.Pin {
+			a.importsChanged = true
+		}
+	}
+	for _, i := range a.p.Imports {
+		if !seen[i] {
+			a.missing(importLoc(i), "import "+i.Name, i.Namespace, "domainforge import rm "+QuoteArg(i.Name))
+		}
+	}
 }
 
 func (a *applier) glossary(terms []*DocTerm) {

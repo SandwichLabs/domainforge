@@ -60,6 +60,51 @@ type Config struct {
 	DB      DB     `mapstructure:"db"`
 	Embed   Embed  `mapstructure:"embed"`
 	TUI     TUI    `mapstructure:"tui"`
+	// ImportRoots are the directories a project's imports may be read
+	// from (docs/project-format.md, Federation): absolute paths joined by
+	// the OS's list separator. User-only: a cloned project must not choose
+	// what is read on this machine.
+	ImportRoots string `mapstructure:"import_roots"`
+}
+
+// MaxImportRoots caps import_roots' entries.
+const MaxImportRoots = 64
+
+// ImportRootList splits import_roots into its directories, cleaned.
+func (c Config) ImportRootList() []string {
+	var out []string
+	for _, r := range filepath.SplitList(c.ImportRoots) {
+		if r = strings.TrimSpace(r); r != "" {
+			out = append(out, filepath.Clean(r))
+		}
+	}
+	return out
+}
+
+// importRootsFault says what is wrong with import_roots, or "": at most
+// 64 absolute directories, each at most 1024 bytes, none the home
+// directory or a volume's root (they would allow reading everything).
+func importRootsFault(v string) string {
+	roots := filepath.SplitList(v)
+	if len(roots) > MaxImportRoots {
+		return fmt.Sprintf("import_roots has %d directories; the limit is %d", len(roots), MaxImportRoots)
+	}
+	home, _ := os.UserHomeDir()
+	for _, r := range roots {
+		r = strings.TrimSpace(r)
+		switch {
+		case r == "":
+		case len(r) > 1024:
+			return fmt.Sprintf("an import_roots directory is %d bytes long; the limit is 1024", len(r))
+		case !filepath.IsAbs(r):
+			return fmt.Sprintf("import_roots must list absolute directories; %q is not", r)
+		case filepath.Clean(r) == filepath.VolumeName(r)+string(filepath.Separator):
+			return fmt.Sprintf("import_roots may not be a volume's root (%s): name the directories that hold the projects", r)
+		case home != "" && filepath.Clean(r) == filepath.Clean(home):
+			return fmt.Sprintf("import_roots may not be the home directory (%s): name the directories that hold the projects", r)
+		}
+	}
+	return ""
 }
 
 // DB configures the schema.org database cache.
@@ -95,6 +140,7 @@ var Keys = []string{
 	"db.url", "db.dir", "db.auto_pull",
 	"embed.provider", "embed.url", "embed.model", "embed.api_key_env", "embed.dir",
 	"tui.theme", "tui.mouse", "tui.glyphs",
+	"import_roots",
 }
 
 // Sources says where to look for config files and what the environment is.
@@ -176,6 +222,7 @@ func setDefaults(v *viper.Viper, src Sources) {
 	v.SetDefault("tui.theme", "auto")
 	v.SetDefault("tui.mouse", true)
 	v.SetDefault("tui.glyphs", "auto")
+	v.SetDefault("import_roots", "")
 }
 
 // ConfigEnv names the user config file when --config is not given.
@@ -229,8 +276,8 @@ func mergeProjectFile(v *viper.Viper, path string) error {
 // never from a project's domainforge.yaml: a cloned repository must not
 // choose where queries and keys go (embed.*), nor where the schema
 // database is downloaded from or whether a command downloads at all
-// (db.url, db.auto_pull).
-var UserOnlyKeys = []string{"embed.url", "embed.api_key_env", "db.url", "db.auto_pull"}
+// (db.url, db.auto_pull), nor what may be read as an import (import_roots).
+var UserOnlyKeys = []string{"embed.url", "embed.api_key_env", "db.url", "db.auto_pull", "import_roots"}
 
 func (c Config) validate() error {
 	for _, kv := range [][2]string{
@@ -240,6 +287,9 @@ func (c Config) validate() error {
 		if err := checkAllowed(kv[0], kv[1]); err != nil {
 			return err
 		}
+	}
+	if why := importRootsFault(c.ImportRoots); why != "" {
+		return invalid(why)
 	}
 	return nil
 }

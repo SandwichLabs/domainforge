@@ -68,15 +68,15 @@ func Args(op string, in any) ([]string, error) {
 		}
 		return argsInit(v), nil
 	case "validate":
-		v, ok := in.(core.EmptyIn)
+		v, ok := in.(core.ValidateIn)
 		if !ok {
-			return nil, fmt.Errorf("operation %s takes core.EmptyIn, not %T", op, in)
+			return nil, fmt.Errorf("operation %s takes core.ValidateIn, not %T", op, in)
 		}
 		return argsValidate(v), nil
 	case "export":
-		v, ok := in.(core.EmptyIn)
+		v, ok := in.(core.ExportIn)
 		if !ok {
-			return nil, fmt.Errorf("operation %s takes core.EmptyIn, not %T", op, in)
+			return nil, fmt.Errorf("operation %s takes core.ExportIn, not %T", op, in)
 		}
 		return argsExport(v), nil
 	case "apply":
@@ -151,6 +151,30 @@ func Args(op string, in any) ([]string, error) {
 			return nil, fmt.Errorf("operation %s takes core.ProjectDeleteIn, not %T", op, in)
 		}
 		return argsProjectDelete(v), nil
+	case "import.list":
+		v, ok := in.(core.EmptyIn)
+		if !ok {
+			return nil, fmt.Errorf("operation %s takes core.EmptyIn, not %T", op, in)
+		}
+		return argsImportList(v), nil
+	case "import.add":
+		v, ok := in.(core.ImportAddIn)
+		if !ok {
+			return nil, fmt.Errorf("operation %s takes core.ImportAddIn, not %T", op, in)
+		}
+		return argsImportAdd(v), nil
+	case "import.rm":
+		v, ok := in.(core.ImportRmIn)
+		if !ok {
+			return nil, fmt.Errorf("operation %s takes core.ImportRmIn, not %T", op, in)
+		}
+		return argsImportRm(v), nil
+	case "import.pin":
+		v, ok := in.(core.ImportPinIn)
+		if !ok {
+			return nil, fmt.Errorf("operation %s takes core.ImportPinIn, not %T", op, in)
+		}
+		return argsImportPin(v), nil
 	case "context.add":
 		v, ok := in.(core.ContextAddIn)
 		if !ok {
@@ -834,14 +858,16 @@ func argsInit(in core.InitIn) []string {
 }
 
 // argsValidate renders a validate input.
-func argsValidate(in core.EmptyIn) []string {
+func argsValidate(in core.ValidateIn) []string {
 	b := builder{path: []string{"validate"}}
+	b.boolean("strict", in.Strict)
 	return b.done()
 }
 
 // argsExport renders a export input.
-func argsExport(in core.EmptyIn) []string {
+func argsExport(in core.ExportIn) []string {
 	b := builder{path: []string{"export"}}
+	b.str("import", in.Import)
 	return b.done()
 }
 
@@ -950,6 +976,42 @@ func argsProjectDelete(in core.ProjectDeleteIn) []string {
 	b.str("expect", in.Expect)
 	b.boolean("dry-run", in.DryRun)
 	b.boolean("yes", in.Yes)
+	return b.done()
+}
+
+// argsImportList renders a import.list input.
+func argsImportList(in core.EmptyIn) []string {
+	b := builder{path: []string{"import", "list"}}
+	return b.done()
+}
+
+// argsImportAdd renders a import.add input.
+func argsImportAdd(in core.ImportAddIn) []string {
+	b := builder{path: []string{"import", "add"}}
+	b.arg(in.Name)
+	b.str("path", in.Path)
+	b.str("namespace", in.Namespace)
+	b.boolean("pin", in.Pin)
+	b.boolean("if-not-exists", in.IfNotExists)
+	b.boolean("dry-run", in.DryRun)
+	return b.done()
+}
+
+// argsImportRm renders a import.rm input.
+func argsImportRm(in core.ImportRmIn) []string {
+	b := builder{path: []string{"import", "rm"}}
+	b.arg(in.Name)
+	b.boolean("yes", in.Yes)
+	b.boolean("dry-run", in.DryRun)
+	return b.done()
+}
+
+// argsImportPin renders a import.pin input.
+func argsImportPin(in core.ImportPinIn) []string {
+	b := builder{path: []string{"import", "pin"}}
+	b.optArg(in.Name)
+	b.boolean("all", in.All)
+	b.boolean("dry-run", in.DryRun)
 	return b.done()
 }
 

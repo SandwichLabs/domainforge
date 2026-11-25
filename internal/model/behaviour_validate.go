@@ -854,6 +854,9 @@ func (v *validator) duplicateFailures(c *Context, f *Flow, s *Step, sloc string)
 func (v *validator) checkFlow(c *Context, f *Flow) {
 	floc := flowLoc(c, f)
 	for _, id := range f.Requirements {
+		if v.importLink(floc, "flow "+f.Name, id) {
+			continue
+		}
 		if v.r.Requirement(id) == nil {
 			v.add(CodeReqUnknown, contract.SeverityError, floc, "", "flow %s links %s, which is not in %s", f.Name, id, RequirementsWhere(v.p))
 		}
@@ -912,6 +915,9 @@ func (v *validator) checkFlow(c *Context, f *Flow) {
 func (v *validator) checkRuleLinks(c *Context, o *Object) {
 	for _, r := range o.Rules {
 		for _, id := range r.Requirements {
+			if v.importLink(ruleLoc(c, o, r), "rule "+r.ID, id) {
+				continue
+			}
 			if v.r.Requirement(id) == nil {
 				v.add(CodeReqUnknown, contract.SeverityError, ruleLoc(c, o, r), "", "rule %s links %s, which is not in %s", r.ID, id, RequirementsWhere(v.p))
 			}
