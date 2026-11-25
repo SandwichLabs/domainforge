@@ -33,8 +33,10 @@ func TestHTTPImports_StampsCapAndOrder(t *testing.T) {
 	h := &store.HTTPImports{Base: srv.URL, Token: "t"}
 	dir := store.DiskPrefix + "0123456789abcdef"
 	var paths []string
-	for i := range model.MaxImports + 6 {
-		paths = append(paths, "../p"+strconv.Itoa(i%10)+[]string{"\U0001F600", "", "�", "z", "é"}[i%5]+strconv.Itoa(i))
+	mixed := []string{"../a\U0001F600", "../a\uE000", "../a\U00010000", "../a\uFFFD", "../az", "../a\u00e9"}
+	paths = append(paths, mixed...)
+	for i := len(paths); i < model.MaxImports+6; i++ {
+		paths = append(paths, "../p"+strconv.Itoa(i))
 	}
 	for _, p := range paths {
 		_, err := h.Open(dir, p)
@@ -51,5 +53,5 @@ func TestHTTPImports_StampsCapAndOrder(t *testing.T) {
 	}
 	slices.Sort(paths)
 	assert.Equal(t, paths[:model.MaxImports], got)
-	assert.Less(t, "../a", "../a\U0001F600", "code point order")
+	assert.Equal(t, []string{"../az", "../a\u00e9", "../a\uE000", "../a\uFFFD", "../a\U00010000", "../a\U0001F600"}, got[:6], "code point order")
 }

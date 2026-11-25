@@ -264,7 +264,6 @@ func (h *handler) importTree(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	exit, status, b := encodeEnvelope(h.log, contract.Success(t, nil, nil), nil)
-	t = TreeOut{}
 	<-h.encode
 	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(TreeWriteTimeout))
 	send(w, exit, status, b)

@@ -137,7 +137,7 @@ func TestBrowser_DiskImports(t *testing.T) {
 	// code point order (an astral character after U+E000–U+FFFF, where
 	// JavaScript's < puts it before), so a run that read more imports, or
 	// such paths, does not reload on every focus.
-	paths := []string{"../x", "../x\U0001F600", "../x�", "../xa", "../x\U00010000", "../xé", "../rlto"}
+	paths := []string{"../a\uE000", "../a\U0001F600", "../a\uFFFD", "../aa", "../a\U00010000", "../a\u00e9", "../rlto"}
 	for i := len(paths); i < 70; i++ {
 		paths = append(paths, "../n"+strconv.Itoa(i))
 	}
@@ -151,9 +151,16 @@ func TestBrowser_DiskImports(t *testing.T) {
 		_, _ = h.Open(store.DiskPrefix+strings.TrimPrefix(key, "disk:"), p)
 	}
 	assert.Equal(t, h.Stamps(), "\n"+jsLines, "the page's import lines are Go's")
+	var order []string
+	for _, l := range strings.Split(jsLines, "\n")[:6] {
+		order = append(order, strings.Split(l, "\t")[0])
+	}
+	assert.Equal(t, []string{"../aa", "../a\u00e9", "../a\uE000", "../a\uFFFD", "../a\U00010000", "../a\U0001F600"}, order, "code point order")
 	eval[bool](b, fmt.Sprintf(`(() => { dfPage.session.S.snap.diskStamp = %q; return true })()`, first+h.Stamps()))
 	b.focusWindow()
 	assert.Zero(t, b.stamps().Reloads, "a run's 70 imports' stamp is the page's")
+	// Back to the snapshot's own stamp (its run read ../rlto only).
+	eval[bool](b, fmt.Sprintf(`(() => { dfPage.session.S.snap.diskStamp = %q; return true })()`, ds))
 
 	// An outside edit to the import (not to the project): focus reloads
 	// the page, and the import shows its pin drift.
