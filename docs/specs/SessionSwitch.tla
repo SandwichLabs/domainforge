@@ -2,8 +2,8 @@
 (***************************************************************************)
 (* The TUI's session switch (internal/tui): Bubble Tea's Update loop takes *)
 (* one message at a time; commands run concurrently once Update returns    *)
-(* (each a goroutine here); the user types keys; switchTo (projects.go:    *)
-(* 491-547) rebuilds the model on another project's session.               *)
+(* (each a goroutine here); the user types keys; switchTo (session.go:     *)
+(* 25-81) rebuilds the model on another project's session.                 *)
 (*                                                                         *)
 (* What is modelled:                                                       *)
 (* - keys: "w" starts a write (runOp, data.go:271-331: busy++, the         *)
@@ -14,7 +14,7 @@
 (*   write), "f" $EDITOR on a file (EditFile: no callback, a reload of    *)
 (*   what it wrote), "o" an open in Projects (switchTo at once), "c" a new *)
 (*   project                                                               *)
-(*   (createProject: init, then switchTo from its then, projects.go:753,   *)
+(*   (createProject: init, then switchTo from its then, projects.go:680,   *)
 (*   inside onOpDone), "n" any other key;                                  *)
 (* - the poll timer (pollTickMsg, a session timer that survives a switch)  *)
 (*   starting pollCmd (data.go:516-526), and the snapshot load after a     *)
@@ -27,7 +27,7 @@
 (* - switchTo: reads cancelled (rctx), epoch + 1, the keys held so far     *)
 (*   kept, input held until the new snapshot (reloadW), the old files      *)
 (*   released under the old executor's write lock (release,                *)
-(*   projects.go:524-527, executor.close).                                 *)
+(*   session.go:58-61, executor.close).                                    *)
 (* Not modelled: reads of the schema database (no lock: they run on the    *)
 (* old Deps.Schema, whose Close, when the new project's configuration      *)
 (* builds another, is database/sql's: queries in flight finish); a switch  *)
@@ -117,7 +117,7 @@ Tick ==
 (* the model and the commands it returns. Written as the new values of   *)
 (* epoch, busy, reloadW, editing, cmds, cancelled, g given a key k.       *)
 
-\* switchTo (projects.go) with g1 the ghost so far, b the busy count then
+\* switchTo (session.go) with g1 the ghost so far, b the busy count then
 \* C the commands so far and Q the messages still to come: a write of this
 \* session in flight would span it.
 DoSwitch(g1, b, C, Q) ==

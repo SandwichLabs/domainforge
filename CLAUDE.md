@@ -59,9 +59,9 @@ web/                  the playground page (package web embeds it): app.js (shell
                       Simplified layout: breakpoints, toggle, bottom bar/rail, command sheet), boot.js (layout and theme before first paint),
                       cmdassist.js (the command sheet's completion and dry-run preview); domain.js with domain-fields.js,
                       domain-lifecycle.js, domain-forms.js, domain-simple.js (Simplified Domain), problems.js (!, every workspace);
-                      projects-ws.js with projects-simple.js (Simplified Projects' cards); schema.js,
-                      generate.js, schema-batch.js; sources.js (every element's sources); dom.js (windowed), forms.js, palette.js, undo.js, lifecycle.js, picker.js, expr.js;
-                      flows.js (the Flows workspace) with flows-view.js (Diagram, Table, Swimlane), flows-sim.js (Simulate),
+                      projects-ws.js with projects-simple.js (Simplified Projects' cards); schema.js with schema-map.js
+                      (its writes) and schema-batch.js, generate.js with generate-view.js (its drawing); sources.js (every element's sources); dom.js (windowed), forms.js, palette.js, undo.js, lifecycle.js, picker.js, expr.js;
+                      flows.js (the Flows workspace) with flows-edit.js (its verbs), flows-view.js (Diagram, Table, Swimlane), flows-sim.js (Simulate),
                       flows-run.js (Run flow); rules.js (the Rules workspace) with rules-view.js and rules-edit.js (its verbs);
                       Simplified Schema, Generate, Flows, Rules and Log: schema-simple.js, generate-simple.js, flows-simple.js,
                       rules-simple.js, log-simple.js
@@ -92,7 +92,8 @@ internal/
   model/modeltest/    the tests' writable file systems (MemFS with Links, LinkFS, DirFS, RootFS), CopyTree, HostileNames;
                       never imports model
   expr/               CEL (cel.dev/cel-go) behind model.Expressions: type checks, evaluation with cost limits, the exact
-                      decimal type (decimal.go: literal typing, private operator functions); plain Go
+                      decimal type (decimal*.go: the functions, the value, literal typing, the private-operator
+                      rewrite); plain Go
   decimal/            exact decimals: a decimal field's values in CEL, payloads and TLA+ (rounding modes); plain Go
   exprlex/            the expression editor's lexer, shared by the TUI and the playground (bridge's exprLex); plain Go
   diff/               line-based unified diffs (Myers) plus the structured hunks; plain Go
