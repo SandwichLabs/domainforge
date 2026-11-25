@@ -78,7 +78,7 @@ type ImportAddIn struct {
 	DryRun      bool   `json:"dry_run,omitempty" flag:"dry-run" jsonschema:"show the changes without writing"`
 }
 
-func importRef(p *model.Project, name string) ElementRef {
+func importRef(name string) ElementRef {
 	return ElementRef{Kind: KindImport, Label: "import " + name, URI: "", Paths: []string{model.ProjectFile}}
 }
 
@@ -116,7 +116,7 @@ func ImportAdd() Op[ImportAddIn, EditOut] {
 			if err != nil {
 				return Result[EditOut]{}, err
 			}
-			return e.result(in.DryRun, ActionCreated, importRef(e.p, name), nil, []string{"domainforge export --import " + quote(name)}), nil
+			return e.result(in.DryRun, ActionCreated, importRef(name), nil, []string{"domainforge export --import " + quote(name)}), nil
 		},
 	}
 }
@@ -224,7 +224,7 @@ func ImportRm() Op[ImportRmIn, EditOut] {
 			if err != nil {
 				return Result[EditOut]{}, err
 			}
-			return e.result(in.DryRun, ActionRemoved, importRef(e.p, name), users, []string{"domainforge validate"}), nil
+			return e.result(in.DryRun, ActionRemoved, importRef(name), users, []string{"domainforge validate"}), nil
 		},
 	}
 }

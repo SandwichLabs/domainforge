@@ -412,13 +412,9 @@ func (m *tlaModule) fieldConstants(c *tlaClass, f *model.Field, mut rulesMutatio
 		return
 	}
 	if len(f.Enum) > 0 {
-		unit := new(big.Rat).SetInt(new(big.Int).Exp(big.NewInt(10), big.NewInt(int64(sc)), nil))
 		for _, e := range f.Enum {
-			if r, ok := new(big.Rat).SetString(strings.TrimSpace(e)); ok {
-				x := new(big.Rat).Mul(r, unit)
-				if x.IsInt() && x.Num().IsInt64() && tlcRange(x.Num().Int64()) {
-					c.cons[x.Num().Int64()] = true
-				}
+			if x, ok := scaledRat(e, sc); ok && x.IsInt() && x.Num().IsInt64() && tlcRange(x.Num().Int64()) {
+				c.cons[x.Num().Int64()] = true
 			}
 		}
 		return

@@ -241,7 +241,7 @@ func RuleShow() Op[RuleShowIn, RuleShowOut] {
 			out := RuleShowOut{RuleInfo: ruleInfo(p, sc, el), Cases: []RuleTestView{}}
 			if el.rule != nil {
 				for _, t := range el.rule.Tests {
-					out.Cases = append(out.Cases, RuleTestView{Name: t.Name, Expect: t.Expect, Payload: payloadOrEmpty(t.Payload)})
+					out.Cases = append(out.Cases, RuleTestView{Name: t.Name, Expect: t.Expect, Payload: model.PayloadOrEmpty(t.Payload)})
 				}
 			}
 			probs := []contract.Problem{}
@@ -253,13 +253,6 @@ func RuleShow() Op[RuleShowIn, RuleShowOut] {
 			return Result[RuleShowOut]{Data: out, Problems: probs, Next: []string{"domainforge rule test " + quote(out.ID)}}, nil
 		},
 	}
-}
-
-func payloadOrEmpty(m map[string]any) map[string]any {
-	if m == nil {
-		return map[string]any{}
-	}
-	return m
 }
 
 // RuleEditIn changes a rule.
@@ -355,7 +348,7 @@ func casesToAdd(in RuleCaseAddIn) ([]*model.RuleTest, error) {
 		if err != nil {
 			return nil, err
 		}
-		return []*model.RuleTest{{Name: name, Expect: in.Expect, Payload: payloadOrEmpty(payload)}}, nil
+		return []*model.RuleTest{{Name: name, Expect: in.Expect, Payload: model.PayloadOrEmpty(payload)}}, nil
 	}
 	if in.Payload != "" || in.Expect != "" || in.Name != "" {
 		return nil, usage(CodeBadValue, "case gives whole cases: leave out payload, expect and name", "")
@@ -393,7 +386,7 @@ func casesToAdd(in RuleCaseAddIn) ([]*model.RuleTest, error) {
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, &model.RuleTest{Name: name, Expect: c.Expect, Payload: payloadOrEmpty(payload)})
+		out = append(out, &model.RuleTest{Name: name, Expect: c.Expect, Payload: model.PayloadOrEmpty(payload)})
 	}
 	return out, nil
 }
@@ -644,7 +637,7 @@ func ruleTestResults(ctx context.Context, el element, in RuleTestIn, e *model.Ch
 // So a name with space around it (written by hand: the commands trim) is
 // the case named, never its sibling, and a name that is a number (refused
 // since, but possible in a file written by hand) is matched first, as a
-// name (the TUI's failureIndex rule for flow failures).
+// name (failureMatches's rule for flow failures).
 func findCase(el element, ref string) (int, error) {
 	if i := caseIndex(el.rule.Tests, ref); i >= 0 {
 		return i, nil
@@ -792,7 +785,7 @@ func editCase(el element, in RuleCaseEditIn, payload map[string]any) error {
 	}
 	t := el.rule.Tests[i]
 	if in.Payload != nil {
-		t.Payload = payloadOrEmpty(payload)
+		t.Payload = model.PayloadOrEmpty(payload)
 	}
 	if in.Expect != nil {
 		t.Expect = *in.Expect

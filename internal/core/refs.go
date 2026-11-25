@@ -155,7 +155,7 @@ func resolve(p *model.Project, ref, kind string) (element, error) {
 		// written by hand, Lib:Foo) is the one meant unless the import
 		// really holds the name too.
 		local := byName(p, ref, kind)
-		switch held := importHolds(p, imp, ref, kind); {
+		switch held := importHolds(imp, ref, kind); {
 		case len(local) > 0 && held:
 			return element{}, ambiguousWithImport(ref, imp, local[0])
 		case len(local) == 0:
@@ -591,7 +591,7 @@ func declaredImport(p *model.Project, ref string) *model.Import {
 // resolveImported resolves Import:rest in the import's own project, which
 // must be loaded (else the import's problem, exit 3). Its element has the
 // imported project's contexts and objects.
-func resolveImported(p *model.Project, imp *model.Import, ref, kind string) (element, error) {
+func resolveImported(imp *model.Import, ref, kind string) (element, error) {
 	if !imp.Loaded() {
 		pr := contract.Problem{Code: model.CodeImportUnavailable, Severity: contract.SeverityError,
 			Message: ref + " names the import " + imp.Name + ", which does not load here"}
@@ -624,11 +624,11 @@ func resolveRead(d Deps, p *model.Project, ref, kind string) (element, *model.Im
 		files, _ := needFiles(d)
 		loadImports(d, p, files, []*model.Import{imp})
 		local := byName(p, ref, kind)
-		switch held := importHolds(p, imp, ref, kind); {
+		switch held := importHolds(imp, ref, kind); {
 		case len(local) > 0 && held:
 			return element{}, nil, ambiguousWithImport(ref, imp, local[0])
 		case len(local) == 0:
-			e, err := resolveImported(p, imp, ref, kind)
+			e, err := resolveImported(imp, ref, kind)
 			return e, imp, err
 		}
 	}
@@ -637,11 +637,11 @@ func resolveRead(d Deps, p *model.Project, ref, kind string) (element, *model.Im
 }
 
 // importHolds reports whether a loaded import really holds what ref names.
-func importHolds(p *model.Project, imp *model.Import, ref, kind string) bool {
+func importHolds(imp *model.Import, ref, kind string) bool {
 	if !imp.Loaded() {
 		return false
 	}
-	_, err := resolveImported(p, imp, ref, kind)
+	_, err := resolveImported(imp, ref, kind)
 	return err == nil
 }
 

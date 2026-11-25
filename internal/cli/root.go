@@ -38,8 +38,10 @@ type Options struct {
 	// nothing can be installed. If the SchemaDB is an io.Closer, whoever
 	// asked for the seams closes it (app.seams).
 	Seams func(Env) (core.SchemaDB, core.Assets)
-	// OpenFiles opens the project-file seam for a directory. Nil means the
-	// platform has no project storage yet (the wasm build, for now).
+	// OpenFiles opens the project-file seam for a directory: store.Open
+	// natively, the request's open project or its others in the
+	// playground (bridge.openFiles). Nil means there is no project storage
+	// (the TUI refuses to open a session).
 	OpenFiles func(dir string) (core.Files, error)
 	// MakeDir makes a directory (and its parents) for a project that is
 	// created elsewhere (init into a missing directory, project duplicate,

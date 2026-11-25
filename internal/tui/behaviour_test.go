@@ -534,3 +534,6 @@ func TestEditorResultOfAnOldSessionOnlyCleansUp(t *testing.T) {
 	assert.True(t, cleaned)
 	assert.False(t, h.m.editLoad)
 }
+
+// GlyphsAuto is tui.glyphs's default: UseASCII reads the environment.
+const GlyphsAuto = "auto"

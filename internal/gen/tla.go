@@ -420,7 +420,7 @@ func (m *tlaModule) enumNumber(r *big.Rat) {
 		if sc < 0 {
 			continue
 		}
-		x := new(big.Rat).Mul(r, new(big.Rat).SetInt(new(big.Int).Exp(big.NewInt(10), big.NewInt(int64(sc)), nil)))
+		x := new(big.Rat).Mul(r, new(big.Rat).SetInt(pow10(sc)))
 		switch {
 		case !x.IsInt():
 		case !x.Num().IsInt64():
@@ -440,10 +440,8 @@ func (m *tlaModule) offGrid(f *model.Field) bool {
 	if err != nil || m.scale < 0 || len(f.Enum) == 0 || (ft.Primitive != "number" && ft.Primitive != "decimal") {
 		return false
 	}
-	unit := new(big.Rat).SetInt(new(big.Int).Exp(big.NewInt(10), big.NewInt(int64(m.scale)), nil))
 	for _, e := range f.Enum {
-		r, ok := new(big.Rat).SetString(strings.TrimSpace(e))
-		if !ok || !new(big.Rat).Mul(r, unit).IsInt() {
+		if x, ok := scaledRat(e, m.scale); !ok || !x.IsInt() {
 			return true
 		}
 	}
@@ -471,7 +469,7 @@ func (m *tlaModule) within(lo, hi *big.Int) bool {
 
 // scaledText writes n units of 10^-scale as a decimal.
 func scaledText(n int64, scale int) string {
-	return new(big.Rat).SetFrac(big.NewInt(n), new(big.Int).Exp(big.NewInt(10), big.NewInt(int64(scale)), nil)).FloatString(scale)
+	return new(big.Rat).SetFrac(big.NewInt(n), pow10(scale)).FloatString(scale)
 }
 
 func (m *tlaModule) line(src *Source, text string) { m.body = append(m.body, tlaLine{src, text}) }
@@ -652,12 +650,8 @@ func (m *tlaModule) elemDom(o *model.Object, f *model.Field, ft model.FieldType)
 	// A field's enum is its domain, in the field's units.
 	scaled := func(sc int) func(string) (string, bool) {
 		return func(v string) (string, bool) {
-			r, ok := new(big.Rat).SetString(strings.TrimSpace(v))
-			if !ok {
-				return "", false
-			}
-			x := new(big.Rat).Mul(r, new(big.Rat).SetInt(new(big.Int).Exp(big.NewInt(10), big.NewInt(int64(sc)), nil)))
-			if !x.IsInt() || !x.Num().IsInt64() || !tlcRange(x.Num().Int64()) {
+			x, ok := scaledRat(v, sc)
+			if !ok || !x.IsInt() || !x.Num().IsInt64() || !tlcRange(x.Num().Int64()) {
 				return "", false
 			}
 			return intLit(x.Num().Int64()), true
@@ -796,7 +790,7 @@ func (m *tlaModule) rangeDomOr(o *model.Object, f *model.Field, scale int, more 
 // fieldBounds are f's min and max in units of 10^-scale, from the bound's
 // decimal text, rounded inward (nil: none, or not a TLC integer).
 func (m *tlaModule) fieldBounds(f *model.Field, scale int) (lo, hi *big.Int) {
-	unit := new(big.Rat).SetInt(new(big.Int).Exp(big.NewInt(10), big.NewInt(int64(scale)), nil))
+	unit := new(big.Rat).SetInt(pow10(scale))
 	bound := func(v *float64, up bool) *big.Int {
 		r, ok := decimalRat(*v)
 		if !ok {

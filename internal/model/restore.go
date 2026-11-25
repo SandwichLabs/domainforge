@@ -101,7 +101,7 @@ func PlanRestore(fsys fs.FS, files []RestoreFile) (*Changes, error) {
 		case f.SHA256 != "" && cur == nil:
 			changed = append(changed, f.Path+" is gone")
 			continue
-		case cur != nil && hashOf(cur) != f.SHA256:
+		case cur != nil && HashOf(cur) != f.SHA256:
 			changed = append(changed, f.Path+" changed")
 			continue
 		}
@@ -130,7 +130,7 @@ func modelFilesOn(fsys fs.FS) map[string]string {
 	out := map[string]string{}
 	add := func(name string) {
 		if data, err := fs.ReadFile(fsys, name); err == nil {
-			out[name] = hashOf(data)
+			out[name] = HashOf(data)
 		}
 	}
 	for _, name := range []string{ProjectFile, GlossaryFile, RequirementsFile} {

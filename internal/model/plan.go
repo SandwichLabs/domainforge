@@ -144,7 +144,7 @@ func (pl *planner) file(f rendered) (*Change, error) {
 		return nil, err
 	}
 	pl.targets[target] = true
-	pl.next[target] = hashOf(f.data)
+	pl.next[target] = HashOf(f.data)
 	h, wasLoaded := pl.loaded(target)
 	if !exists {
 		if _, exact := pl.baseline[target]; exact {
@@ -170,7 +170,7 @@ func (pl *planner) file(f rendered) (*Change, error) {
 		}
 	case !wasLoaded && !same:
 		pl.conflict(target, "exists but was not loaded; DomainForge does not overwrite files it did not read")
-	case wasLoaded && hashOf(cur) != h:
+	case wasLoaded && HashOf(cur) != h:
 		pl.conflict(target, "changed since the project was loaded")
 	}
 	if same {
@@ -197,7 +197,7 @@ func (pl *planner) moves(ch *Changes) error {
 			c.Op, c.From = OpCreate, ""
 			continue
 		}
-		if h, _ := pl.loaded(c.From); hashOf(cur) != h {
+		if h, _ := pl.loaded(c.From); HashOf(cur) != h {
 			pl.conflict(c.From, "changed since the project was loaded")
 		}
 		c.Old = cur
@@ -229,7 +229,7 @@ func (pl *planner) deletes(ch *Changes) error {
 		if cur == nil {
 			continue // already gone
 		}
-		if hashOf(cur) != pl.baseline[name] {
+		if HashOf(cur) != pl.baseline[name] {
 			pl.conflict(name, "changed since the project was loaded")
 			continue
 		}

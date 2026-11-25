@@ -8,6 +8,7 @@ import (
 
 	"golang.org/x/text/unicode/norm"
 
+	"github.com/SandwichLabs/domainforge/internal/model"
 	"github.com/SandwichLabs/domainforge/internal/textsafe"
 )
 
@@ -207,16 +208,7 @@ func slug(s string) string {
 // a stub's title): at most maxLabel bytes, then an ellipsis.
 const maxLabel = 80
 
-func clip(s string) string {
-	if len(s) <= maxLabel {
-		return s
-	}
-	cut := maxLabel
-	for cut > 0 && !utf8.RuneStart(s[cut]) {
-		cut--
-	}
-	return s[:cut] + "…"
-}
+func clip(s string) string { return model.ClipAt(s, maxLabel) }
 
 // mdComment is s inside an HTML comment: one line, with no -- in it.
 func mdComment(s string) string {

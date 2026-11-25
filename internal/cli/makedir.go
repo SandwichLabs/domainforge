@@ -29,10 +29,7 @@ func makeDir(mk func(string) error, dir string) (string, []string, error) {
 	if err != nil {
 		return "", nil, err
 	}
-	missing, link, err := missingDirs(abs)
-	if err != nil {
-		return "", nil, err
-	}
+	missing, link := missingDirs(abs)
 	if link != "" {
 		return "", nil, linkedDir(dir, link)
 	}
@@ -92,10 +89,10 @@ func hasDotDot(dir string) bool {
 // dangling one. A dir that exists (a link to a directory included) is
 // opened as given; links further up (a system's /home, a temporary
 // directory's) are not its concern.
-func missingDirs(abs string) ([]string, string, error) {
+func missingDirs(abs string) ([]string, string) {
 	if info, err := os.Lstat(abs); err == nil && info.Mode()&fs.ModeSymlink != 0 {
 		if _, err := os.Stat(abs); errors.Is(err, fs.ErrNotExist) {
-			return nil, abs, nil // dangling: making it would go through the link
+			return nil, abs // dangling: making it would go through the link
 		}
 	}
 	var missing []string
@@ -103,14 +100,14 @@ func missingDirs(abs string) ([]string, string, error) {
 		info, err := os.Lstat(cur)
 		if !errors.Is(err, fs.ErrNotExist) {
 			if err == nil && len(missing) > 0 && info.Mode()&fs.ModeSymlink != 0 {
-				return missing, cur, nil
+				return missing, cur
 			}
-			return missing, "", nil
+			return missing, ""
 		}
 		missing = append(missing, cur)
 		parent := filepath.Dir(cur)
 		if parent == cur {
-			return missing, "", nil
+			return missing, ""
 		}
 		cur = parent
 	}
@@ -128,7 +125,7 @@ func linkedMissing(dir string) error {
 		}
 		return nil
 	}
-	if _, link, err := missingDirs(abs); err == nil && link != "" {
+	if _, link := missingDirs(abs); link != "" {
 		return linkedDir(dir, link)
 	}
 	return nil

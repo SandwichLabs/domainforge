@@ -11,10 +11,3 @@ const (
 	fpPrime2 = 0xC2B2AE3D27D4EB4F
 	fpSeed   = 0x27D4EB2F165667C5
 )
-
-// fingerprint is a state's: its variables' values in order (strings
-// spelled out, with no run's table).
-func fingerprint(vals []Value) uint64 {
-	var e encoder
-	return hashBytes(e.state(vals))
-}

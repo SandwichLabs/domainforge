@@ -78,3 +78,17 @@ func TestFlowFailureRm_NeverAnIndexForANamedFailure(t *testing.T) {
 	}
 	assert.Equal(t, []string{"The order has no lines", "Second"}, whens, "the named failure went, not the second")
 }
+
+// failureIndex finds the failure ref names: a failure whose when is ref
+// exactly; else one whose when equals ref with the white space around
+// either trimmed; only when no when matches either way, and ref is a plain
+// ASCII number (no space, no sign), the failure at that position (1 is the
+// first). So a when with space around it (U+0085 included: TrimSpace
+// strips it) is never read as an index, and a failure that is named is
+// the one removed. -1 when none.
+func failureIndex(fs []*model.Failure, ref string) int {
+	if m := failureMatches(fs, ref); len(m) > 0 {
+		return m[0]
+	}
+	return -1
+}

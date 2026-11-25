@@ -236,27 +236,31 @@ func (m *Model) sourcesKey(p srcPane, k tea.KeyPressMsg) (tea.Cmd, bool) {
 	}
 	switch k.String() {
 	case "n":
-		return m.sourceForm(p, nil), true
+		m.sourceForm(p, nil)
+		return nil, true
 	case "e", "enter":
 		if r == nil {
 			return m.say("No source here: n adds one"), true
 		}
-		return m.sourceForm(p, r), true
+		m.sourceForm(p, r)
+		return nil, true
 	case "E":
 		if r == nil {
 			return m.say("No source here: n adds one"), true
 		}
-		return m.sourceNote(p, *r), true
+		return m.sourceNote(*r), true
 	case "d":
 		if r == nil {
 			return m.say("No source to delete"), true
 		}
-		return m.removeSource(p, *r), true
+		m.removeSource(*r)
+		return nil, true
 	case "x":
 		if r == nil {
 			return m.say("No sources to clear"), true
 		}
-		return m.clearSources(p, r.h), true
+		m.clearSources(r.h)
+		return nil, true
 	case "o":
 		if r == nil {
 			return m.say("No source here"), true
@@ -340,9 +344,9 @@ func (m *Model) staleInline(h srcHolder, same bool) string {
 
 // sourceForm opens the source form: a new source (r nil: on the holder
 // picked, the row's or the tab's element first) or the edit of r's.
-func (m *Model) sourceForm(p srcPane, r *srcRow) tea.Cmd {
+func (m *Model) sourceForm(p srcPane, r *srcRow) {
 	if len(p.holders) == 0 {
-		return nil
+		return
 	}
 	var was model.Source
 	var on *formField
@@ -395,7 +399,6 @@ func (m *Model) sourceForm(p srcPane, r *srcRow) tea.Cmd {
 			next[row.i] = s
 			return m.setSources(row.h, next, "Updated a source of "+row.h.ref, true)
 		}}
-	return nil
 }
 
 // onPicker is the new-source form's element picker, on the row's element
@@ -516,7 +519,7 @@ func (m *Model) srcSelect(h srcHolder, s model.Source, i int) func(m *Model) {
 }
 
 // sourceNote edits a source's note in $EDITOR (it may span lines).
-func (m *Model) sourceNote(p srcPane, r srcRow) tea.Cmd {
+func (m *Model) sourceNote(r srcRow) tea.Cmd {
 	was := r.h.srcs[r.i]
 	return m.editText(was.Note, func(m *Model, s string) tea.Cmd {
 		next := append([]model.Source{}, r.h.srcs...)
@@ -527,21 +530,19 @@ func (m *Model) sourceNote(p srcPane, r srcRow) tea.Cmd {
 
 // removeSource asks, then removes one source: the rest as shown (source
 // set), or source clear for the last.
-func (m *Model) removeSource(p srcPane, r srcRow) tea.Cmd {
+func (m *Model) removeSource(r srcRow) {
 	s := r.h.srcs[r.i]
 	next := append(append([]model.Source{}, r.h.srcs[:r.i]...), r.h.srcs[r.i+1:]...)
 	m.confirm = &confirmBox{title: "Delete this source of " + oneLine(r.h.ref) + "?", action: "Delete",
 		lines: []string{oneLine(model.Clip(sourceText(s))), plainCount(len(next), "source") + " stay."},
 		run:   func(m *Model) tea.Cmd { return m.setSources(r.h, next, "Deleted a source of "+r.h.ref, false) }}
-	return nil
 }
 
 // clearSources asks, then removes every source of h (source clear).
-func (m *Model) clearSources(p srcPane, h srcHolder) tea.Cmd {
+func (m *Model) clearSources(h srcHolder) {
 	m.confirm = &confirmBox{title: "Clear the sources of " + oneLine(h.ref) + "?", action: "Clear",
 		lines: []string{"Removes its " + plainCount(len(h.srcs), "source") + " (u undoes it)."},
 		run:   func(m *Model) tea.Cmd { return m.setSources(h, nil, "Cleared the sources of "+h.ref, false) }}
-	return nil
 }
 
 // sourceText is a source on one line: its ref, path:line, symbol and url.

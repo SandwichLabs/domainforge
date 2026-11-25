@@ -4,8 +4,6 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/SandwichLabs/domainforge/internal/model"
-
 	"cel.dev/cel-go/common/ast"
 	"cel.dev/cel-go/common/types"
 )
@@ -200,7 +198,7 @@ var tlaCivilPrelude = []string{
 
 // timeValue writes a with: value of a timestamp or duration field (a
 // time.Time, a time.Duration, or its payload text) as ticks.
-func (m *tlaModule) timeValue(f *model.Field, v any) (string, bool) {
+func (m *tlaModule) timeValue(v any) (string, bool) {
 	if !m.ticksOn() {
 		return "", false
 	}

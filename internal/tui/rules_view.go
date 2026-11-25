@@ -648,7 +648,7 @@ func (m *Model) sampleLines(s core.ScaffoldSample, invalid bool, iw int) []strin
 	}
 	lines := []string{"   " + m.row(st.text.Render(oneLine(s.Name)), res, iw-4, false)}
 	if m.rw.scafFull {
-		b, err := json.MarshalIndent(payloadOrEmpty(s.Payload), "", "  ")
+		b, err := json.MarshalIndent(model.PayloadOrEmpty(s.Payload), "", "  ")
 		if err != nil {
 			b = []byte(payloadText(s.Payload))
 		}

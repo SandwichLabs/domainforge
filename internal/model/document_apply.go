@@ -80,7 +80,7 @@ func ApplyDocument(p *Project, doc *Document) (ApplyResult, error) {
 	a.docShard = doc.Shard
 	if doc.Shard != nil && !IsShardName(*doc.Shard) {
 		a.refused = append(a.refused, contract.Problem{Code: "model.bad_value", Severity: contract.SeverityError, Location: DocumentName,
-			Message: fmt.Sprintf("the document's shard %q is not a shard name: lower-case letters, digits and hyphens, at most %d", clipAt(*doc.Shard, 64), MaxShardName)})
+			Message: fmt.Sprintf("the document's shard %q is not a shard name: lower-case letters, digits and hyphens, at most %d", ClipAt(*doc.Shard, 64), MaxShardName)})
 		a.docShard = nil
 	}
 	if doc.shardsFault != "" {
@@ -936,18 +936,6 @@ func (a *applier) missing(loc, label, uri, hint string) {
 	})
 }
 
-// QuoteArg quotes a shell argument that needs it: one made of letters,
-// digits, '-', '_' and '.' stays as it is, anything else (the empty string
-// included) is single-quoted.
-func QuoteArg(s string) string {
-	if s != "" && strings.IndexFunc(s, func(r rune) bool {
-		return !(r == '-' || r == '_' || r == '.' || (r >= '0' && r <= '9') || (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z'))
-	}) < 0 {
-		return s
-	}
-	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
-}
-
 // setSources replaces an element's sources with a present list from the
 // document, recording each source it writes or changes that no command
 // could write (Refused). An unchanged list is never refused.
@@ -996,7 +984,7 @@ func (a *applier) shard(dst *string, v *string, isNew bool, dir string, line int
 	if pick != nil {
 		if !IsShardName(*pick) {
 			a.refused = append(a.refused, contract.Problem{Code: "model.bad_value", Severity: contract.SeverityError, Location: a.docLoc(line, label),
-				Message: fmt.Sprintf("%s names the shard %q; a shard's name is lower-case letters, digits and hyphens, at most %d", label, clipAt(*pick, 64), MaxShardName)})
+				Message: fmt.Sprintf("%s names the shard %q; a shard's name is lower-case letters, digits and hyphens, at most %d", label, ClipAt(*pick, 64), MaxShardName)})
 			return
 		}
 		*dst = *pick

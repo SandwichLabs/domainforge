@@ -248,12 +248,14 @@ func ObjectVars(payload map[string]any) map[string]any {
 		vars[k] = v
 	}
 	if _, taken := vars[VarSelf]; !taken {
-		vars[VarSelf] = payloadOrEmpty(payload)
+		vars[VarSelf] = PayloadOrEmpty(payload)
 	}
 	return vars
 }
 
-func payloadOrEmpty(m map[string]any) map[string]any {
+// PayloadOrEmpty is m, or an empty map for nil: a payload as CEL and JSON
+// see it.
+func PayloadOrEmpty(m map[string]any) map[string]any {
 	if m == nil {
 		return map[string]any{}
 	}

@@ -147,3 +147,10 @@ func TestFingerprint_CanonicalForms(t *testing.T) {
 	assert.NotEqual(t, fp(`"1"`), fp(`1`))
 	assert.NotEqual(t, fp(`{}`), fp(`<< >>`))
 }
+
+// fingerprint is a state's: its variables' values in order (strings
+// spelled out, with no run's table).
+func fingerprint(vals []Value) uint64 {
+	var e encoder
+	return hashBytes(e.state(vals))
+}

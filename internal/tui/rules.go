@@ -793,18 +793,11 @@ func caseJSON(name, expect string, payload map[string]any) string {
 		Name    string         `json:"name"`
 		Expect  string         `json:"expect"`
 		Payload map[string]any `json:"payload"`
-	}{name, expect, payloadOrEmpty(payload)})
+	}{name, expect, model.PayloadOrEmpty(payload)})
 	if err != nil {
 		return `{"name": ` + strconv.Quote(name) + `, "expect": ` + strconv.Quote(expect) + `}`
 	}
 	return string(b)
-}
-
-func payloadOrEmpty(p map[string]any) map[string]any {
-	if p == nil {
-		return map[string]any{}
-	}
-	return p
 }
 
 // addCases adds the accepted cases in one rule case add (one write, one

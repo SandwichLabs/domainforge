@@ -483,8 +483,6 @@ func (t *tlaTr) decimalLiteral(e ast.Expr, d decimal.Decimal) (string, string) {
 // at: 10^9 times a value of the bounds is near TLC's integers.
 const tlaMaxPlaces = 9
 
-func pow10(n int) *big.Int { return new(big.Int).Exp(big.NewInt(10), big.NewInt(int64(n)), nil) }
-
 // k is an expression's units (see units).
 func (t *tlaTr) k(e ast.Expr) int {
 	if k, ok := t.units[e.ID()]; ok {
@@ -1318,7 +1316,7 @@ func (t *tlaTr) recordRat(r *big.Rat, scale int) {
 	if scale < 0 {
 		return
 	}
-	x := new(big.Rat).Mul(r, new(big.Rat).SetInt(new(big.Int).Exp(big.NewInt(10), big.NewInt(int64(scale)), nil)))
+	x := new(big.Rat).Mul(r, new(big.Rat).SetInt(pow10(scale)))
 	q := new(big.Int).Quo(x.Num(), x.Denom())
 	if !q.IsInt64() || !tlcRange(q.Int64()) {
 		if l := "the literal " + x.FloatString(0); !slices.Contains(t.m.outRange, l) {
@@ -1835,7 +1833,7 @@ func (m *tlaModule) scaleLiteral(v float64) (n int64, whole, why string) {
 	if r.IsInt() && r.Num().IsInt64() && r.Num().CmpAbs(big.NewInt(1e12)) <= 0 {
 		whole = intLit(r.Num().Int64())
 	}
-	sr := new(big.Rat).Mul(r, new(big.Rat).SetInt(new(big.Int).Exp(big.NewInt(10), big.NewInt(int64(m.scale)), nil)))
+	sr := new(big.Rat).Mul(r, new(big.Rat).SetInt(pow10(m.scale)))
 	if !sr.IsInt() {
 		return 0, "", whyRounding
 	}

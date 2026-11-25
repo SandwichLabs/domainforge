@@ -154,3 +154,8 @@ func TestProjectDelete_RefusesAnUncheckedWay(t *testing.T) {
 	assert.Equal(t, model.CodeUnreadable, codeOf(err))
 	assert.Contains(t, err.Error(), "gen/schemas")
 }
+
+// planDelete is planDeleteWith with no generation counter.
+func planDelete(files Files, p *model.Project) (*deletePlan, error) {
+	return planDeleteWith(Deps{}, files, p)
+}
