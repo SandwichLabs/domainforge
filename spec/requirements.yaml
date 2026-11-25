@@ -48,7 +48,10 @@ requirements:
   - id: REQ-009
     title: Terminal UI
     status: done
-    body: 'Phase 6, slices S7 to S10: a Bubble Tea TUI over the same core, opened by domainforge with no subcommand in a terminal: the Domain, Schema and Generate workspaces (outputs, diffs, trace and problems from the gen commands), a palette and help, responsive from 80x24, mono and ASCII modes.'
+    body: 'A Bubble Tea TUI over the same core, opened by domainforge with no subcommand in a terminal: the Projects, Domain, Schema, Flows, Rules and Generate workspaces (outputs, diffs, trace and problems from the gen commands), a palette and help, undo, the mouse, responsive from 80x24, themes (mono among them) and ASCII glyphs. Phase 6, slices S7 to S10, built the frame and the Domain, Schema and Generate workspaces (REQ-018 to REQ-021); REQ-022 added the rest.'
+    acceptance:
+      - Every edit runs a core operation, the same one the CLI runs, and the command log shows it as its CLI command.
+      - task tui:smoke drives the real binary in a pseudo-terminal through a journey with fast key bursts at 120x36 and 80x24.
   - id: REQ-010
     title: Browser playground
     status: done
@@ -57,6 +60,8 @@ requirements:
     title: apply never deletes
     status: done
     body: apply adds and updates elements; elements a document leaves out are reported as apply.not_in_document, never removed.
+    acceptance:
+      - apply on a document that leaves elements out removes none of them and reports each as apply.not_in_document (TestApply_NotInDocument).
   - id: REQ-012
     title: validate never downloads
     status: done
@@ -65,6 +70,8 @@ requirements:
     title: The CLI and MCP agree
     status: done
     body: Every operation exposed on both the CLI and MCP returns the same envelope through the CLI (--json) and the MCP tool; a parity test compares them. CLI-only operations (the edit commands, agent, config) have no tool.
+    acceptance:
+      - internal/cli/parity_test.go runs each case through the CLI (--json) and MCP and the JSON is identical (TestParity_CLIAndMCPReturnTheSameEnvelope).
   - id: REQ-014
     title: Model writes never block an agent
     status: done
@@ -72,7 +79,9 @@ requirements:
   - id: REQ-015
     title: A project cannot route secrets
     status: done
-    body: A project's domainforge.yaml cannot set embed.url or embed.api_key_env, so a cloned repository cannot send queries or keys elsewhere.
+    body: A project's domainforge.yaml cannot set the user-only keys (embed.url, embed.api_key_env, db.url, db.auto_pull, import_roots), so a cloned repository cannot send queries or keys elsewhere, turn downloading on, or choose what is read as an import.
+    acceptance:
+      - A project file that sets a user-only key is a config error (TestLoad_ProjectFileCannotRouteSecrets, TestImportRoots_ProjectFileCannotSetThem).
   - id: REQ-016
     title: Writes never lose work
     status: done
@@ -81,6 +90,8 @@ requirements:
     title: A static binary
     status: done
     body: The binary builds with CGO_ENABLED=0 and links no model runtime; embedding goes to an external server.
+    acceptance:
+      - task build and CI's builds use CGO_ENABLED=0, and task wasm:smoke runs the GOOS=js build with no filesystem.
   - id: REQ-018
     title: TUI frame and the Domain workspace
     status: done
@@ -114,7 +125,7 @@ requirements:
   - id: REQ-022
     title: 'TUI after v1: Flows, Rules and Projects workspaces, settings editing'
     status: done
-    body: 'Post-v1 TUI work: a Flows workspace (state machines with analysis and simulation, flows and their steps), a Rules workspace (every rule across the project, with its classification and test runs), a Projects workspace (recent projects, open and create), editing Generate settings in place, a post-generate hook once gen has a hook setting, and Duplicate (D).'
+    body: 'Post-v1 TUI work: a Flows workspace (state machines with analysis and simulation, flows and their steps), a Rules workspace (every rule across the project, with its classification and test runs), a Projects workspace (recent projects, open, create and Duplicate, D), and editing Generate settings in place. The post-generate hook (H in Generate) is not built: gen has no hook setting, and H says so.'
     acceptance:
       - Each workspace edits through the same core operations as the CLI, with the command log, undo and the busy rule as in Domain.
       - task tui:smoke covers each new workspace.
@@ -202,7 +213,7 @@ requirements:
   - id: REQ-033
     title: Browser Projects, Flows and Rules workspaces
     status: done
-    body: 'The playground''s disabled Projects, Flows and Rules tabs become workspaces that mirror the TUI''s, on the shared session and the same core operations as Domain, Schema and Generate. Delivered in three slices: REQ-034 (Projects over the browser''s OPFS projects: list, open, duplicate, rename, delete, export), REQ-035 (Flows with the machine diagram, swimlanes and the simulator) and REQ-036 (Rules with the rule editor, cases and test runs).'
+    body: 'The playground has Projects, Flows and Rules workspaces (disabled tabs before this) that mirror the TUI''s, on the shared session and the same core operations as Domain, Schema and Generate. Delivered in three slices: REQ-034 (Projects over the browser''s OPFS projects: list, open, duplicate, rename, delete, export), REQ-035 (Flows with the machine diagram, swimlanes and the simulator) and REQ-036 (Rules with the rule editor, cases and test runs).'
     acceptance:
       - 'Each workspace runs only core operations through the worker, and every edit is one CLI command on the Last: line, replayed natively to the same export.'
       - The busy, identity and windowing rules and the exit test cover them as they do Domain, Schema and Generate.
@@ -235,7 +246,7 @@ requirements:
     status: done
     body: 'T1: a third generation target, tla (gen tla; off unless enabled with gen enable tla), writes TLA+ for TLC: a module and .cfg per machine (status and the fields guards read as variables, one action per transition, TypeOK, NoDeadEnd, AlwaysTerminates under weak fairness, Reachable_<State> witnesses in a .witness.cfg), per flow (the semantics of docs/project-format.md, What a flow means: pc over the steps then done, failed or stuck, the driven machines inlined, Take/Fire once per object and event; NeverStuck, StepDelivers_<Step> witnesses) and per object with rules (each rule an operator over a record of its fields; Satisfiable_ witnesses). Guards and rules are translated from CEL''s checked AST; what does not map, or only inexactly, over-approximates as an independent unknown with a finding (gen.tla_untranslated, gen.tla_optional_field, gen.tla_rounding), and a module with unknowns marks its results optimistic. Bounds are target settings (int_min, int_max, string_values, list_max, decimal_scale, flows, witnesses, liveness) stated in every file''s header; every domain is ASSUMEd non-empty.'
     acceptance:
-      - Flow semantics are written in docs/project-format.md before the target reads them; tla is off by default, so existing outputs do not change; the checkout example's TLA+ (tla enabled, decimal_scale 2) is a byte-for-byte golden in internal/gen/testdata/tla/checkout.
+      - Flow semantics are written in docs/project-behaviour.md (What a flow means) before the target reads them; tla is off by default, so existing outputs do not change; the checkout example's TLA+ (tla enabled, decimal_scale 2) is a byte-for-byte golden in internal/gen/testdata/tla/checkout.
       - Every generated line traces to its element (gen trace, gen locate) and every action and operator carries a \* @df <element> comment; output is deterministic and holds no ULID or timestamp; with tla off, gen targets and gen trace do no tla work.
       - Hostile names become safe identifiers (escaped, reserved words prefixed, collisions numbered through one used-set); values TLA+ strings cannot hold are escaped and kept distinct; bounds settings are checked one by one and together (gen set tla int_max foo is refused); whatever output gen set accepts round-trips through the manifest.
       - 'An untranslatable or inexact construct over-approximates, never under-approximates: a differential module of CEL''s own results (ASSUMEs) passes TLC, including the reviewed repros.'
@@ -268,7 +279,7 @@ requirements:
       - The TUI's and the browser's simulators send one --event NAME=PAYLOAD per step, each with its own payload, and show blocked then fired.
       - Every machine module's .cfg checks NoTrap beside NoDeadEnd; its comment is marked optimistic in a module with unknowns; flow modules keep NeverStuck.
       - 'The hostile fixture has a state whose only enabled transition is a self loop: NoDeadEnd holds and NoTrap is violated (scripts/tla-expect.txt).'
-      - docs/generation.md says what NoDeadEnd and NoTrap each catch; the checkout example's and spec/'s results are in scripts/tla-expect.txt, updated on purpose.
+      - docs/tla.md says what NoDeadEnd and NoTrap each catch; the checkout example's and spec/'s results are in scripts/tla-expect.txt, updated on purpose.
   - id: REQ-041
     title: 'CI ergonomics (issue #47)'
     status: done
@@ -283,7 +294,7 @@ requirements:
   - id: REQ-042
     title: 'Native TLA+ checker (issue #50)'
     status: accepted
-    body: 'Check the tla target''s modules and docs/specs/ with a pure Go checker (internal/tlacheck: plain Go, CGO_ENABLED=0, builds for js), run beside TLC until proven, then retire TLC and Java from CI; the generator''s output stays plain TLA+ that TLC accepts. In progress. Phase 0 is done: scripts/tla-expect.txt records the distinct-state count of every run (and the shortest trace of every violated invariant) beside its verdict, scripts/tla-check.sh takes TLA_CHECKER=tlc|go|both (the Go checker''s command line and one-line JSON verdict are specified in docs/generation.md, Running TLC), and the third-party Go checkers tla-go and tlago were measured against the file (docs/tla-native-feasibility.md, Phase 0). Phase 1 is done for the generated modules (scope G: checkout, hostile, effects, differential, spec): internal/tlacheck (lexer and parser with aligned junction lists, LET, CASE, LAMBDA, RECURSIVE and EXTENDS of user modules; the .cfg; Naturals, Integers, Sequences and FiniteSets; values with TLC''s semantics and 64-bit fingerprints; TLC''s action semantics, ENABLED and CONSTRAINT; BFS with shortest traces, ASSUME and caps on states, memory, time and set sizes; <>P under WF_vars(A) by SCC search; everything else refused by name) and tools/tlacheck agree with TLC on all 304 runs of G, in go test (TestTLA_GoCheckerAgreesWithTLC) and in CI, where the tla job runs both checkers on G (TLA_SCOPE=G) and TLC alone on docs/specs/ (TLA_SCOPE=H). Phase 2 is done: the states are stored compactly (canonical byte encodings in a chunked arena, an open-addressing fingerprint table whose every match is confirmed by bytes, so no collision merges two states), the search is level synchronous over parallel workers merged in one fixed order (counts, traces and violations do not depend on the workers), and all 64 runs of docs/specs/ (scope H) agree with TLC on every verdict, whole-space count and depth within the default caps, in about half TLC''s wall clock on 32 cores; CI''s tla job runs both checkers on G and H. domainforge gen check (CLI only) checks a project''s tla output with it, a gate (--report for the data) whose results carry each module''s trust, and the playground''s Generate workspace checks in the worker under browser caps. Remaining: exit criterion 2 (the agreed CI period) and 3 (tlaplus/Examples models as extra differential cases).'
+    body: 'Check the tla target''s modules and docs/specs/ with a pure Go checker (internal/tlacheck: plain Go, CGO_ENABLED=0, builds for js), run beside TLC until proven, then retire TLC and Java from CI; the generator''s output stays plain TLA+ that TLC accepts. Built in three phases, all done (docs/tla-checking.md, The Go checker, and How it was built, and measured; the study is docs/archive/tla-native-feasibility.md): scripts/tla-expect.txt records each run''s distinct-state count and each violated invariant''s depth beside its verdict, and scripts/tla-check.sh takes TLA_CHECKER=tlc|go|both (docs/tla-checking.md, Running TLC); internal/tlacheck and tools/tlacheck agree with TLC on every run of the generated modules (scope G) and of docs/specs/ (scope H) in scripts/tla-expect.txt (304 and 64 runs when phase 2 closed), with an exact seen-set and results that do not depend on the workers, in about half TLC''s wall clock on 32 cores; CI''s tla job runs both checkers on G and H; domainforge gen check (CLI only) checks a project''s tla output with it, a gate (--report for the data) whose results carry each module''s trust, and the playground''s Generate workspace checks in the worker under browser caps. It stays accepted, not done, until exit criteria 2 (the agreed CI period) and 3 (tlaplus/Examples models as extra differential cases) are met.'
     acceptance:
       - 'Every verdict, every whole state space''s distinct-state count (a check that holds, a .cfg with no check, a violated property) and every violated invariant''s depth in scripts/tla-expect.txt match TLC, on the generated modules and on docs/specs/; a violated invariant''s partial count depends on TLC''s successor order and is recorded, not compared (issue #50, the decision on exit criterion 1).'
       - CI ran both checkers on every PR for an agreed period, with no disagreement.
@@ -379,7 +390,7 @@ requirements:
   - id: REQ-052
     title: 'Federation: imports (issue #59 item 2)'
     status: done
-    body: 'A project imports another, read-only (docs/project-format.md, Federation: imports): domainforge.yaml''s imports: (name, path, namespace, pin); only the user-only import_roots allow a read, never through a link, checked before anything at the path is touched; qualified names Import:Context.Object (embedded value objects and refs), Import:Term (glossary.missing_term) and Import:REQ-nnn (links); no transitive imports; the inlined closure must resolve (import.broken, import.transitive); pins are a fingerprint of the model files read (import.changed: a warning, an error under validate --strict, and real gen and gen diff --check refuse); generation inlines imported value objects with this project''s settings (JSON Schema $defs, OpenAPI components, x-domainforge-import) and records fingerprints in gen/.manifest; import list|add|rm|pin (CLI only; MCP through model_apply''s imports: and model_get''s import). The browser has no import seam (import.unavailable); showing imported elements in the TUI and the playground is part B.'
+    body: 'A project imports another, read-only (docs/project-federation.md): domainforge.yaml''s imports: (name, path, namespace, pin); only the user-only import_roots allow a read, never through a link, checked before anything at the path is touched; qualified names Import:Context.Object (embedded value objects and refs), Import:Term (glossary.missing_term) and Import:REQ-nnn (links); no transitive imports; the inlined closure must resolve (import.broken, import.transitive); pins are a fingerprint of the model files read (import.changed: a warning, an error under validate --strict, and real gen and gen diff --check refuse); generation inlines imported value objects with this project''s settings (JSON Schema $defs, OpenAPI components, x-domainforge-import) and records fingerprints in gen/.manifest; import list|add|rm|pin (CLI only; MCP through model_apply''s imports: and model_get''s import). The browser has no import seam (import.unavailable); showing imported elements in the TUI and the playground is part B.'
     acceptance:
       - A path outside import_roots is import.not_allowed with one message whether or not it exists, and is never opened; a link at, along or inside an import is never followed
       - 'No command writes an imported project: rm, rename and the edit commands refuse an imported element (import.read_only, exit 2); a new qualified name into an undeclared or unloaded import is refused (exit 3)'
