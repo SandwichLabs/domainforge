@@ -683,7 +683,7 @@ retry`), the TUI's `tui.changed_since_shown`.
 
 `export` zips the open project (`internal/bundle`): `domainforge.yaml`, the
 glossary, the requirements, everything under `contexts/` and `gen/`, and
-the generated files `gen/.manifest` lists anywhere else; never a temp file.
+the generated files `gen/.manifest` lists anywhere else; never a temp file, and never an entry a disk project skips (a dot file or directory, `node_modules`: [Files API](#files-api)).
 `specsOnly` keeps the files the manifest lists and the manifest. The zip is
 deterministic: entries in path order at the top (no wrapper folder, no
 directory entries), deflated, mode 0644, modified 1980-01-01 00:00 UTC, so

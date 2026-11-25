@@ -142,6 +142,11 @@ func TestBrowser_SkippedEntries(t *testing.T) {
 		require.NoError(t, err, p)
 		assert.Equal(t, want.mode, info.Mode().Type(), p)
 		assert.Equal(t, want.size, info.Size(), p)
+		st, err := fs.Stat(f, p)
+		require.NoError(t, err, "fs.Stat says a skipped entry is there: %s", p)
+		assert.Equal(t, want.mode, st.Mode().Type(), p)
+		assert.Equal(t, want.size, st.Size(), p)
+		assert.True(t, f.Skipped(p), p)
 		_, err = f.ReadFile(p)
 		unreadable(t, err, p)
 		_, err = f.Open(p)
@@ -254,6 +259,24 @@ func TestBrowser_NoFoldingWithoutCaseInsensitive(t *testing.T) {
 // path as two kinds, is refused, as is a link or skipped entry over the
 // caps.
 func TestBrowser_LoadRefusesWhatADiskCannotHold(t *testing.T) {
+	t.Run("two spellings of an unlisted directory", func(t *testing.T) {
+		// Neither A nor a is listed: they come from their files' paths.
+		for range 20 { // map order varies: every order refuses
+			_, err := OpenBrowser(treeBackend{Tree{
+				Files:           map[string][]byte{"A/x.yaml": nil, "a/y.yaml": nil, "b.yaml": nil},
+				CaseInsensitive: true,
+			}}, dir, nil)
+			assert.ErrorContains(t, err, "one name on a case-insensitive disk")
+		}
+		_, err := OpenBrowser(treeBackend{Tree{
+			Files: map[string][]byte{"A/x.yaml": nil}, Skipped: []Skipped{{Path: "a/.env", Kind: SkipFile}},
+			CaseInsensitive: true,
+		}}, dir, nil)
+		assert.ErrorContains(t, err, "one name on a case-insensitive disk", "a skipped entry's directory too")
+		f, err := OpenBrowser(treeBackend{Tree{Files: map[string][]byte{"A/x.yaml": nil, "a/y.yaml": nil}}}, dir, nil)
+		require.NoError(t, err, "a case-sensitive disk holds both")
+		assert.False(t, f.Skipped("A/x.yaml"))
+	})
 	t.Run("two spellings", func(t *testing.T) {
 		b := NewMemBackend()
 		b.Mkdir(dir)

@@ -631,3 +631,42 @@ func TestRun_ImportListInTheBrowser(t *testing.T) {
 	assert.Equal(t, "../../far", out.Imports[1].Path)
 	assert.NotContains(t, res["stdout"], "/projects/far")
 }
+
+// A guarded write on a project with entries a disk skips (dot files and
+// directories, node_modules, an oversized file): the dry run's stamp is
+// taken without reading them, the write it guards goes through, and a
+// skipped file that changed size since refuses the next guarded write.
+func TestRun_GuardedGenWithSkippedEntries(t *testing.T) {
+	b, mem := project(t)
+	for _, s := range []store.Skipped{
+		{Path: ".env", Kind: store.SkipFile, Size: 40, Why: "dot file"},
+		{Path: ".github", Kind: store.SkipDir, Why: "dot directory"},
+		{Path: "node_modules", Kind: store.SkipDir, Why: "node_modules"},
+		{Path: "gen/big.bin", Kind: store.SkipFile, Size: 17 << 20, Why: "over 16 MiB"},
+	} {
+		mem.AddSkipped("/projects/x", s)
+	}
+	at := Request{Project: "/projects/x", Writable: true}
+
+	dry := with(at, "gen", "all", "--dry-run", "--json")
+	dry.Stamp = true
+	res := b.Run(dry)
+	require.Equal(t, 0, res["exit"], res["stdout"])
+	stamp, _ := res["stamp"].(string)
+	require.Len(t, stamp, 64)
+
+	write := with(at, "gen", "all", "--json")
+	write.Guard = stamp
+	res = b.Run(write)
+	require.Equal(t, 0, res["exit"], res["stdout"])
+	assert.Equal(t, true, res["wrote"])
+
+	res = b.Run(dry)
+	require.Equal(t, 0, res["exit"], res["stdout"])
+	stamp, _ = res["stamp"].(string)
+	mem.AddSkipped("/projects/x", store.Skipped{Path: ".env", Kind: store.SkipFile, Size: 41, Why: "dot file"})
+	write.Guard = stamp
+	res = b.Run(write)
+	assert.Equal(t, contract.ExitConflict, res["exit"], "a skipped file changed size since the dry run")
+	assert.Equal(t, core.CodeGenChangedSince, envelope(t, res).Problems[0].Code)
+}

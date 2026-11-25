@@ -126,6 +126,7 @@ type Browser struct {
 var (
 	_ core.Files    = (*Browser)(nil)
 	_ fs.ReadLinkFS = (*Browser)(nil)
+	_ fs.StatFS     = (*Browser)(nil)
 )
 
 // OpenBrowser loads dir from b. With locked set, the files are read-only
@@ -188,8 +189,7 @@ func (f *Browser) fill(t Tree) error {
 		}
 		put()
 		f.note(name)
-		f.addParents(name)
-		return nil
+		return f.loadParents(name)
 	}
 	total := 0
 	for name, data := range t.Files {
@@ -294,6 +294,23 @@ func (f *Browser) forget(name string) {
 	}
 }
 
+// loadParents is addParents for a loaded path, refusing a directory the
+// load already holds under another spelling on a folding storage
+// (A/x.yaml and a/y.yaml with neither directory listed).
+func (f *Browser) loadParents(name string) error {
+	if f.fold {
+		for d := path.Dir(name); d != "."; d = path.Dir(d) {
+			if other, ok := f.index[foldKey(d)]; ok && other != d {
+				return fmt.Errorf("load %s: %q and %q are one name on a case-insensitive disk", f.dir, other, d)
+			}
+		}
+	}
+	f.addParents(name)
+	return nil
+}
+
+// addParents records name's directories. A write's name is real(), so its
+// directories already have their stored spelling.
 func (f *Browser) addParents(name string) {
 	for d := path.Dir(name); d != "."; d = path.Dir(d) {
 		if !f.dirs[d] {
@@ -373,6 +390,36 @@ func (f *Browser) check(op, name string) error {
 		return pathErr(op, name, fs.ErrInvalid)
 	}
 	return nil
+}
+
+// Skipped reports whether name is an entry the backend listed and did not
+// read (a dot entry, node_modules, an oversized or irregular file): it is
+// there, and never read. bundle's walks leave it out of what they read.
+func (f *Browser) Skipped(name string) bool {
+	if !fs.ValidPath(name) {
+		return false
+	}
+	_, ok := f.skipped[f.real(name)]
+	return ok
+}
+
+// Stat implements fs.StatFS: a skipped entry is described (it is there), a
+// link is refused (Stat follows, and nothing is followed here).
+func (f *Browser) Stat(name string) (fs.FileInfo, error) {
+	if !fs.ValidPath(name) {
+		return nil, pathErr("stat", name, fs.ErrInvalid)
+	}
+	r := f.real(name)
+	if err := f.through("stat", r, true); err != nil {
+		return nil, err
+	}
+	if s, ok := f.skipped[r]; ok {
+		return skippedInfo(path.Base(name), s), nil
+	}
+	if _, ok := f.links[r]; ok {
+		return nil, f.through("stat", r, false)
+	}
+	return f.Lstat(name)
 }
 
 // Open implements fs.FS.
