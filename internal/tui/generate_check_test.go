@@ -215,3 +215,134 @@ func enableTLA(h *harness) {
 	require.NoError(h.t, err)
 	h.run(h.m.loadCmd())
 }
+
+// shownCheck shows a hand-built result on the Check tab, as of the
+// current snapshot.
+func shownCheck(h *harness, out core.GenCheckOut, probs ...contract.Problem) {
+	h.t.Helper()
+	h.press("g", "o")
+	c := &h.m.gw.chk
+	c.out, c.probs, c.err, c.snap = &out, probs, nil, h.m.snap.gen
+	h.m.gw.tab, h.m.gw.focus = tabCheck, focusMain
+}
+
+// toCheck puts the cursor on the check named name.
+func toCheck(h *harness, name string) {
+	h.t.Helper()
+	for _, r := range h.m.checkRows() {
+		if r.run.Name == name {
+			h.m.gw.chk.key, h.m.gw.chk.off = r.key(), 0
+			return
+		}
+	}
+	h.t.Fatalf("no check %s", name)
+}
+
+// Every kind of row and trace the result can hold is drawn: a failed
+// should-hold check, an unreached witness, error and unchecked rows, a
+// derived row, a property's cycle and stutter, a cut trace with its gap.
+func TestCheck_DrawsEveryKindOfResult(t *testing.T) {
+	h := newHarness(t, "checkout", 120, 60)
+	step := func(i int, act string, vars ...string) core.GenCheckStep {
+		s := core.GenCheckStep{Index: i, Action: act, Line: 10 * i}
+		for j := 0; j+1 < len(vars); j += 2 {
+			s.Changed = append(s.Changed, core.GenCheckVar{Name: vars[j], Value: vars[j+1]})
+		}
+		return s
+	}
+	run := func(name, kind, expect, verdict string, passed bool) core.GenCheckRun {
+		return core.GenCheckRun{Name: name, Kind: kind, Expect: expect, Verdict: verdict, Passed: passed, Trust: "trustworthy", Loop: -1, Trace: []core.GenCheckStep{}}
+	}
+	bad := run("NoDeadEnd", "invariant", "holds", "violated", false)
+	bad.States, bad.Depth = 12, 3
+	bad.Trace = []core.GenCheckStep{step(1, "", "status", `"draft"`), step(2, "Place", "status", `"placed"`), step(3, "Ship", "status", `"shipped"`)}
+	unreached := run("Reachable_Refunded", "invariant", "violated", "holds", true)
+	errRow := run("TypeOK", "invariant", "holds", "error", false)
+	errRow.Trust, errRow.Problem, errRow.Message = "unknown", "tla.state_cap", "the run reached its cap of 5 states"
+	unchecked := run("NoTrap", "invariant", "holds", "unchecked", false)
+	unchecked.Trust = "unknown"
+	derived := run("Satisfiable_All", "invariant", "violated", "violated", true)
+	derived.Derived, derived.Of = true, []string{"Satisfiable_R001", "Satisfiable_R002"}
+	cycle := run("AlwaysTerminates", "property", "holds", "violated", false)
+	cycle.Trace, cycle.Loop = []core.GenCheckStep{step(1, ""), step(2, "Pay"), step(3, "Refund")}, 1
+	stutter := run("EventuallyDone", "property", "holds", "violated", false)
+	stutter.Trace, stutter.Stutter = []core.GenCheckStep{step(1, ""), step(2, "Pay")}, true
+	cut := run("Reachable_Far", "invariant", "violated", "violated", true)
+	cut.Truncated, cut.Trust = true, "optimistic"
+	cut.Trace = []core.GenCheckStep{step(1, ""), step(2, "A"), step(300, "Z", "x", "1...")}
+	shownCheck(h, core.GenCheckOut{Passed: false,
+		Modules: []core.GenCheckModule{{Module: "M", Checks: []core.GenCheckRun{bad, unreached, errRow, unchecked, derived, cycle, stutter, cut}}},
+		Totals:  core.GenCheckTotals{Checks: 8, Holds: 0, Violated: 3, Reached: 2, Unreached: 1, Errors: 2, Unchecked: 1},
+		Limits:  core.GenCheckLimits{MaxStates: 1_000_000, MaxMemoryMB: 128, Timeout: 60}},
+		contract.Problem{Code: core.CodeTLAClamped, Severity: contract.SeverityInfo, Message: "max_states 9 is over this platform's cap"})
+	f := h.frame()
+	for _, want := range []string{"✖ not passed", "8 checks · 0 hold · 3 violated · 2 reached · 1 unreached", "2 errors · 1 unchecked",
+		"caps per check: 1,000,000 states · 128 MiB · 60 s", "max_states 9 is over this platform's cap",
+		"✖ NoDeadEnd", "violated · trusted · 12 st · d3", "✓ Reachable_Refunded", "unreached",
+		"⚠ TypeOK", "error · unknown", "⚠ NoTrap", "unchecked", "Satisfiable_All", "Reachable_Far", "optimistic"} {
+		assert.Contains(t, f, want)
+	}
+	// The cursor's trace: the failed check's steps, with lines and values.
+	assert.Contains(t, f, "1. initial state")
+	assert.Contains(t, f, "3. Ship (line 30)")
+	assert.Contains(t, f, `status = "shipped"`)
+
+	toCheck(h, "TypeOK")
+	f = h.frame()
+	assert.Contains(t, f, "tla.state_cap: the run reached its cap of 5 states")
+	assert.Contains(t, f, "No trace")
+	toCheck(h, "Satisfiable_All")
+	assert.Contains(t, h.frame(), "derived from Satisfiable_R001, Satisfiable_R002")
+	toCheck(h, "AlwaysTerminates")
+	f = h.frame()
+	assert.Contains(t, f, "2. Pay (line 20)  → the cycle starts here")
+	assert.Contains(t, f, "then back to state 2")
+	toCheck(h, "EventuallyDone")
+	f = h.frame()
+	assert.Contains(t, f, "then stutters forever")
+	assert.NotContains(t, f, "the cycle starts here")
+	toCheck(h, "Reachable_Far")
+	f = h.frame()
+	assert.Contains(t, f, "The trace is cut")
+	assert.Contains(t, f, "… 297 states not shown")
+	assert.Contains(t, f, "300. Z (line 3000)")
+}
+
+// A model with nothing to check says so (tla.nothing), and passes.
+func TestCheck_NothingToCheck(t *testing.T) {
+	h := newHarness(t, "checkout", 120, 36)
+	shownCheck(h, core.GenCheckOut{Passed: true, Modules: []core.GenCheckModule{}},
+		contract.Problem{Code: core.CodeTLANothing, Severity: contract.SeverityInfo, Message: "the model has no machine, flow or rule, so the tla target generates nothing to check"})
+	f := h.frame()
+	assert.Contains(t, f, "✓ passed")
+	assert.Contains(t, f, "nothing to check")
+}
+
+// A check cancelled while the checker runs (here by a write, from inside
+// the run) is run.cancelled: the checker stops, the tab says by what.
+func TestCheck_CancelledMidRun(t *testing.T) {
+	h := newHarness(t, "checkout", 120, 36)
+	_, err := core.GenEnable().Run(context.Background(), h.m.o.Deps, core.GenToggleIn{Target: "tla"})
+	require.NoError(t, err)
+	h.run(h.m.loadCmd())
+	h.press("g", "o")
+	started := false
+	// Yield runs inside the checker (every ~50 ms of a run): the
+	// PlaceOrder flow's module takes long enough to reach it.
+	h.m.o.Deps.CheckCaps = &core.CheckCaps{Yield: func() {
+		if !started {
+			started = true
+			h.m.stopCheck("a write")
+		}
+	}}
+	h.press("C")
+	require.True(t, started, "the checker was running when it was cancelled")
+	c := &h.m.gw.chk
+	assert.False(t, c.running)
+	assert.Nil(t, c.out)
+	require.NotEmpty(t, c.err)
+	assert.Equal(t, contract.CodeCancelled, c.err[0].Code)
+	f := h.frame()
+	assert.Contains(t, f, "stopped by a write")
+	assert.Contains(t, f, "Cancelled (run.cancelled)")
+}

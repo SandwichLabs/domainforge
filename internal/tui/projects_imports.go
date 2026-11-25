@@ -35,7 +35,8 @@ type importsState struct {
 	busy   bool
 	seq    int // results of a cancelled read are dropped
 	cancel context.CancelFunc
-	off    int // the tab's scroll
+	ctx    context.Context // the read in flight's (under rctx: a switch or quit cancels it)
+	off    int             // the tab's scroll
 }
 
 // impWants reads import list when the Imports tab shows the session's
@@ -58,8 +59,9 @@ func (m *Model) loadImports() tea.Cmd {
 	im.busy = true
 	im.seq++
 	seq, snap := im.seq, m.snap.gen
-	ctx, cancel := context.WithCancel(m.ctx)
-	im.cancel = cancel
+	// Under rctx: quitting and a session switch (cancelReads) cancel it.
+	ctx, cancel := context.WithCancel(m.rctx)
+	im.cancel, im.ctx = cancel, ctx
 	return readOp(m, ctx, core.ImportList(), core.EmptyIn{}, func(m *Model, res core.Result[core.ImportListOut], err error, _ string) tea.Cmd {
 		im := &m.imp
 		if seq != im.seq {

@@ -55,6 +55,19 @@ export function viewsOf(host) {
   }
 
   const kv = (k, v, cls = "") => h("div", { class: "kv" }, h("span", { class: "k dim" }, k), cell(v, "v " + cls, 400));
+  // satisfies is a rule's requirement links, an imported one marked (read-only).
+  const satisfies = (r) => {
+    const ids = r.requirements || [];
+    if (!ids.length) return kv("Satisfies", "(none: L links one)");
+    const parts = [];
+    ids.forEach((id, i) => {
+      if (i) parts.push(" ");
+      parts.push(cell(id, "", 120));
+      const imp = importOf(host.doc(), id);
+      if (imp) parts.push(" ", importMark(imp));
+    });
+    return h("div", { class: "kv", id: "r-satisfies" }, h("span", { class: "k dim" }, "Satisfies"), h("span", { class: "v" }, parts));
+  };
 
   // checkMark is what validate says of the expression: its type error,
   // else that it type-checks.
@@ -85,7 +98,7 @@ export function viewsOf(host) {
     out.push(h("p", { class: "dim" }, "Expression"));
     if (r.expression) out.push(highlighted(r.expression), checkMark(e));
     else out.push(h("p", { class: "warn-t" }, "none: a rule in prose only — e adds a CEL expression"));
-    out.push(kv("Message", r.message || "(none)"), kv("Severity", host.severity(e)), kv("Satisfies", (r.requirements || []).join(" ") || "(none: L links one)"), kv("Cases", plural((r.tests || []).length, "case")));
+    out.push(kv("Message", r.message || "(none)"), kv("Severity", host.severity(e)), satisfies(r), kv("Cases", plural((r.tests || []).length, "case")));
     out.push(h("p", { class: "dim" }, "e edits (the expression is checked as you type; ↑↓ completes a field)"));
     out.push(...sourcesBlock(r));
     return out;

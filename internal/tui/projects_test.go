@@ -998,3 +998,24 @@ func TestProjects_NoReadAfterTheOldSessionCloses(t *testing.T) {
 	assert.Empty(t, msg.stamp, "the poll did not fingerprint closed files")
 	assert.True(t, h.m.stale(msg), "and its result is dropped")
 }
+
+// Switching projects cancels the check and the import list in flight (their
+// contexts are under rctx), not only their replies (by epoch).
+func TestProjects_SwitchCancelsTheCheckAndTheImportList(t *testing.T) {
+	w := newPJWorld(t)
+	h := w.harness("shop", 120, 36)
+	h.press("g", "p") // the list loads first: keys wait for it (pjWaits)
+	h.hold()
+	h.run(h.m.runCheck())
+	h.run(h.m.loadImports())
+	check, imports := h.m.gw.chk.ctx, h.m.imp.ctx
+	require.NoError(t, check.Err())
+	require.NoError(t, imports.Err())
+	h.press("1", "<", "j", "o")
+	assert.Equal(t, w.dir("rooms"), h.m.o.Dir, "the session switched")
+	assert.Error(t, check.Err(), "the switch cancelled the check")
+	assert.Error(t, imports.Err(), "the switch cancelled the import list")
+	h.release()
+	assert.Nil(t, h.m.gw.chk.out)
+	assert.Empty(t, h.m.gw.chk.err, "the old session's check never shows in the new one")
+}

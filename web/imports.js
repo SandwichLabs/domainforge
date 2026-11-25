@@ -71,5 +71,6 @@ export function importsBody(have, stale) {
           h("li", { "data-use": String(u.name || "") }, importMark(v.name), " ", cell(u.name, "mono", 200), h("span", { class: "dim" }, "  " + oneLine(u.as || "", 20) + " · " + oneLine((u.by && u.by.label) || "", 200)))))
         : h("p", { class: "muted small" }, "Nothing in this project names it yet."));
   });
-  return [...out, ...sections, h("p", { class: "muted small", id: "p-imports-cli" }, CLI_ONLY)];
+  const more = list.length > 64 ? [h("p", { class: "muted small", id: "p-imports-more" }, (list.length - 64) + " more not shown (domainforge import list lists them all)")] : [];
+  return [...out, ...sections, ...more, h("p", { class: "muted small", id: "p-imports-cli" }, CLI_ONLY)];
 }

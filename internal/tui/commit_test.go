@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/SandwichLabs/domainforge/internal/contract"
 	"github.com/SandwichLabs/domainforge/internal/core"
 	"github.com/SandwichLabs/domainforge/internal/gen"
 	"github.com/SandwichLabs/domainforge/internal/store"
@@ -204,4 +205,30 @@ func TestGenerate_WriteRefusesAStaleDryRun(t *testing.T) {
 	require.NotNil(t, h.m.gw.run)
 	h.press("w")
 	assert.Contains(t, h.read("gen/openapi.yaml"), "memo:", "the reviewed run is written")
+}
+
+// A commit cancels a check in flight (staging takes the write lock, so it
+// never waits behind the check's read), and the commit goes through.
+func TestGenerate_CommitCancelsACheck(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("no git")
+	}
+	h := newHarness(t, "checkout", 120, 36, withGit)
+	gitIn(t, h.dir)
+	enableTLA(h)
+	genDiff(h)
+	h.press("w", "c")
+	require.NotNil(t, h.m.form, "the commit's message form")
+	h.hold()
+	h.run(h.m.runCheck()) // C, as the palette would run it, held in flight
+	require.True(t, h.m.gw.chk.running)
+	h.press("enter")
+	assert.Nil(t, h.m.gw.chk.cancel, "the commit cancelled the check")
+	h.release()
+	c := &h.m.gw.chk
+	require.NotEmpty(t, c.err)
+	assert.Equal(t, contract.CodeCancelled, c.err[0].Code)
+	assert.Contains(t, c.stopped, "stopped by a write")
+	assert.Contains(t, h.m.toast, "Committed")
+	assert.Contains(t, git(t, h.dir, "show", "--name-only", "--format=", "HEAD"), "gen/openapi.yaml")
 }

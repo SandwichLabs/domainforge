@@ -24,7 +24,7 @@ type ImportView struct {
 	Fingerprint string      `json:"fingerprint" jsonschema:"the imported model's fingerprint now; empty when it does not load"`
 	State       string      `json:"state" jsonschema:"loaded, changed (loaded, but not what the pin says), or the problem code that keeps it from loading"`
 	Message     string      `json:"message" jsonschema:"why it does not load; empty when it does"`
-	Status      string      `json:"status" jsonschema:"what a front end shows: ok (loaded), changed (loaded, not its pin), not_allowed (outside import_roots), missing (import.not_found), unloaded (imports cannot be read here: import.unavailable) or error (any other problem: state names it)"`
+	Status      string      `json:"status" jsonschema:"what a front end shows: ok (loaded), changed (loaded, not its pin), not_allowed (import.not_allowed: outside import_roots, through a symbolic link, or a path that cannot be checked or is not a relative path), missing (import.not_found), unloaded (imports cannot be read here: import.unavailable) or error (any other problem: state names it)"`
 	Uses        []ImportUse `json:"uses" jsonschema:"the imported names this project writes, by the local element that writes each: read-only here"`
 }
 

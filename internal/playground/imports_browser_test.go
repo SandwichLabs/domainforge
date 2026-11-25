@@ -44,7 +44,8 @@ func (b tab) fedProject(name string) {
 		"imports:\n  - name: RLTO\n    path: ../rlto\n    namespace: gov.rlto\n  - name: Far\n    path: ../../far\n    namespace: gov.far\n"))
 	b.plant(name, "contexts/units/context.yaml", []byte("name: Units\n"))
 	b.plant(name, "contexts/units/objects/unit.yaml", []byte("name: Unit\nkind: aggregate\nrequirements: [RLTO:REQ-001]\n"+
-		"fields:\n  - {name: id, type: uuid, identity: true}\n  - {name: rent, type: 'RLTO:Leasing.Money'}\n  - {name: lease, type: 'ref RLTO:Leasing.RentalAgreement'}\n"))
+		"fields:\n  - {name: id, type: uuid, identity: true}\n  - {name: rent, type: 'RLTO:Leasing.Money'}\n  - {name: lease, type: 'ref RLTO:Leasing.RentalAgreement'}\n"+
+		"rules:\n  - {id: R-001, expression: 'size(id) > 0', requirements: ['RLTO:REQ-001']}\n"))
 	b.ping()
 }
 
@@ -76,6 +77,12 @@ func TestBrowser_ImportsView(t *testing.T) {
 	assert.Contains(t, body, "RLTO:REQ-001 (⇲ imported from RLTO, read-only)")
 	assert.NotContains(t, body, "(missing)")
 
+	// Rules: the rule's Satisfies marks the imported link.
+	b.rules()
+	b.toSet("Units.Unit")
+	b.toRule("R-001")
+	assert.Equal(t, "imported from RLTO, read-only", eval[string](b, `(document.querySelector("#r-satisfies .chip.import") || {}).title || ""`))
+
 	// Projects › Imports: a read, no write, no verb.
 	actions := b.actions()
 	b.projectsWS()
@@ -91,7 +98,7 @@ func TestBrowser_ImportsView(t *testing.T) {
 		assert.Equal(t, "import.unavailable", v.State, v.Name)
 	}
 	assert.Equal(t, []string{"embedded RLTO:Leasing.Money by field Units.Unit.rent", "ref RLTO:Leasing.RentalAgreement by field Units.Unit.lease",
-		"requirement RLTO:REQ-001 by object Units.Unit -> RLTO:REQ-001"}, im.List[0].Uses)
+		"requirement RLTO:REQ-001 by object Units.Unit -> RLTO:REQ-001", "requirement RLTO:REQ-001 by rule R-001 -> RLTO:REQ-001"}, im.List[0].Uses)
 	assert.Equal(t, "../../far", im.List[1].Path)
 	assert.Empty(t, im.List[1].Uses)
 	pb := b.pBody()

@@ -39,10 +39,11 @@ type checkState struct {
 	seq     int                // results of another run are dropped
 	running bool
 	cancel  context.CancelFunc
-	stopped string // what stopped the last run before it landed ("" when nothing did)
-	key     string // the cursor: module NUL check name
-	off     int    // the trace's scroll (J/K), from its first line; clamped where drawn
-	runs    int    // checks started (the tests)
+	ctx     context.Context // the run in flight's (under rctx: a switch or quit cancels it)
+	stopped string          // what stopped the last run before it landed ("" when nothing did)
+	key     string          // the cursor: module NUL check name
+	off     int             // the trace's scroll (J/K), from its first line; clamped where drawn
+	runs    int             // checks started (the tests)
 }
 
 // checkRow is a check under its module.
@@ -112,8 +113,9 @@ func (m *Model) runCheck() tea.Cmd {
 	c.seq++
 	c.runs++
 	c.running, c.stopped = true, ""
-	ctx, cancel := context.WithCancel(m.ctx)
-	c.cancel = cancel
+	// Under rctx: quitting and a session switch (cancelReads) cancel it.
+	ctx, cancel := context.WithCancel(m.rctx)
+	c.cancel, c.ctx = cancel, ctx
 	seq, snap := c.seq, m.snap.gen
 	gw.tab, gw.focus = tabCheck, focusMain
 	return readOp(m, ctx, core.GenCheck(), core.GenCheckIn{Report: true}, func(m *Model, res core.Result[core.GenCheckOut], err error, line string) tea.Cmd {
@@ -154,7 +156,7 @@ func (m *Model) stopCheck(by string) tea.Cmd {
 		return nil
 	}
 	c.cancel()
-	c.cancel = nil
+	c.cancel, c.running = nil, false // the tab and the footer say so now, not when the reply lands
 	c.stopped = "The check was stopped by " + by + ": C checks again."
 	return m.say("The TLA+ check was cancelled by " + by + ": C checks again")
 }
@@ -228,7 +230,14 @@ func (m *Model) checkSummary(iw int) []string {
 	if t.Unchecked > 0 {
 		sum += fmt.Sprintf(" %s %d unchecked", g.dot, t.Unchecked)
 	}
-	out = append(out, " "+fitStyled(verdict+"  "+st.text.Render(g.text(sum)), iw-2, g.ellipsis))
+	// Wrapped, never cut: an error or unchecked count at the end matters.
+	for i, l := range wrap(g.text(sum), max(iw-3-width(verdict)-2, 8)) {
+		lead := verdict + "  "
+		if i > 0 {
+			lead = pad(width(verdict) + 2)
+		}
+		out = append(out, " "+lead+st.text.Render(l))
+	}
 	l := r.Limits
 	// The workers are left out: results do not depend on them.
 	out = append(out, " "+st.muted.Render(fitStyled(g.text(fmt.Sprintf("caps per check: %s states %s %d MiB %s %d s for the run",
