@@ -23,6 +23,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/SandwichLabs/domainforge/internal/apiguard"
 	"github.com/SandwichLabs/domainforge/internal/contract"
 	"github.com/SandwichLabs/domainforge/web"
 )
@@ -75,13 +76,7 @@ func CheckAddr(addr string, allowRemote bool) error {
 		"domainforge serve --addr "+DefaultAddr+" (or --allow-remote, over plain http, where the page has no browser storage)")
 }
 
-func isLoopback(host string) bool {
-	if strings.EqualFold(host, "localhost") {
-		return true
-	}
-	ip := net.ParseIP(host)
-	return ip != nil && ip.IsLoopback()
-}
+func isLoopback(host string) bool { return apiguard.IsLoopback(host) }
 
 // handler is the playground's routes, with the security headers and, when
 // hostCheck, the Host check (a page on another site cannot reach it by
@@ -109,11 +104,7 @@ func headers(hostCheck bool, next http.Handler) http.Handler {
 		h.Set("Cross-Origin-Opener-Policy", "same-origin")
 		h.Set("Cross-Origin-Resource-Policy", "same-origin")
 		if hostCheck {
-			host, _, err := net.SplitHostPort(r.Host)
-			if err != nil {
-				host = r.Host
-			}
-			if !isLoopback(strings.Trim(host, "[]")) {
+			if !apiguard.LoopbackHost(r.Host) {
 				http.Error(w, "the playground answers to localhost only", http.StatusMisdirectedRequest)
 				return
 			}
