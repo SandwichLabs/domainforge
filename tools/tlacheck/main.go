@@ -43,8 +43,8 @@ type verdictLine struct {
 	Check    string `json:"check"`
 	Distinct *int64 `json:"distinct_states"`
 	Depth    *int   `json:"depth"`
-	// Statistics (named so none ends in a field above: tla-check.sh reads
-	// them with sed).
+	// Statistics (named so none ends in a field above, so an adapter may
+	// read them with sed; tools/tlarun parses the JSON).
 	Generated int64           `json:"generated"`
 	Workers   int             `json:"workers"`
 	Memory    int64           `json:"memory_bytes"`

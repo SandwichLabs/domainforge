@@ -129,8 +129,11 @@ and `NoDeadEnd` and `NoTrap` are the checks that mean something.
 
 ## `task tla:check` and the checker seam
 
-`scripts/tla-check.sh` runs
-every check of every `.cfg` alone and compares the results with
+`scripts/tla-check.sh` (a wrapper that builds `tools/tlarun` into
+`dist/tlarun` and execs it with its arguments; the interface is its
+environment, below, and its exit codes: 0 every run as listed, or Java
+missing under `tlc`, skipped; 1 a failure; 2 a bad setting; 130
+interrupted) runs every check of every `.cfg` alone and compares the results with
 `scripts/tla-expect.txt`, one line a check: the verdict (`holds` or
 `violated`; `finishes` for a `.cfg` with no check), TLC's distinct-state
 count (`states=N`) and, for a violated invariant, its trace's length
@@ -178,7 +181,10 @@ runs `both` on G and H. The Go checker runs every run on every core
 violated invariant's count included, while TLC's violated runs stay on one
 worker. `TLA_ACTUAL=FILE` writes what the runs found to `FILE`, in the
 file's format, to update the numbers after a change made on purpose (with
-`go`, its own violated invariants' counts).
+`go`, its own violated invariants' counts), sorted in byte order (the
+shell script's `sort -u` followed the locale; the comparison never
+depended on the order). The pinned `tla2tools.jar` (URL and SHA-256) is in
+`tools/tlarun/prepare.go`; `TLA2TOOLS_JAR` overrides its path.
 
 ### Jobs and scopes
 
@@ -191,18 +197,26 @@ are the serial run's; a pooled Go checker run keeps `TLA_GO_WORKERS`
 (every core by default: giving each cores/`TLA_JOBS` workers was slower,
 the long runs ending on two workers while the pool sat idle). The hand-written specs' runs that
 explore a whole state space on every core run after the pool, one at a
-time and with no `-Xmx`, as before. Every run leaves its result in a file
-of its own; they are collected in the job list's order and compared with
+time and with no `-Xmx`, as before. Every run keeps its result (and what
+it printed) apart; they are collected in the job list's order and compared with
 the file after sorting, so the outcome and what is printed do not depend
-on `TLA_JOBS` (`TLA_JOBS=1` is the old serial run; `task scripts:test`
-checks it with a stand-in checker answering out of order). Each run gets
+on `TLA_JOBS` (`TLA_JOBS=1` is the old serial run; `go test
+./tools/tlarun` checks it with the test binary as a stand-in TLC and Go
+checker answering out of order). TLC runs as an exec of `java` with an
+argv, never through a shell, and every run (TLC, the Go checker, a
+generation step) has a context deadline of 600 s: TLC's run then reports
+that it did not finish over a state, the Go checker's exits 124. An
+interrupt (SIGINT, SIGTERM: `gate.sh`'s `timeout`) kills the runs, removes
+the work directory and exits 130. Each run gets
 a copy of its module's directory (the `.tla` files and its one-check
-`.cfg`), since runs of one module now run at once and TLC writes its trace
+`.cfg`), under a random name in a temporary work directory, removed when
+the run ends, since runs of one module run at once and TLC writes its trace
 module (`*_TTrace_<seconds>.tla`) next to the module. TLC's own switches
 for that do not do: `-noGenerateSpecTE` changes the count TLC reports at a
 violation, and with `-teSpecOutDir` TLC 1.8.0 fails writing the trace. Measured on 32 cores (16 jobs): G under TLC 233 s serial, 24 s
 pooled; H under TLC 337 s, 272 s (its all-core holds runs are most of it);
-the Go checker 5 s and 2 s on G, 167 s and 164 s on H.
+the Go checker 5 s and 2 s on G, 167 s and 164 s on H. The port from the
+shell script to `tools/tlarun` (C7b) left these times as they were.
 
 `TLA_SCOPE=auto` is `G`, plus `H` when the change against `TLA_BASE`
 (default `origin/main`; the merge base with `HEAD`, diffed against the
@@ -214,8 +228,8 @@ TUI's session switch: `internal/tui/model.go`, `data.go`, `input.go`,
 and the script with its expect file and self-test. A base it cannot read
 means all. `scripts/tla-check.sh --resolve-scope` prints what auto resolves
 to; `scripts/gate.sh full` runs H (gate `tla-h`) only then. The list is
-`H_PATHS` in the script: a spec that starts citing another file adds it
-there. CI keeps `all`.
+`hPaths` in `tools/tlarun/scope.go` (with `tools/tlarun/` itself): a spec
+that starts citing another file adds it there. CI keeps `all`.
 
 The Go checker is `go build ./tools/tlacheck` (a front end to
 `internal/tlacheck`, below), or the command in `TLA_GO_CHECKER`, which
@@ -256,8 +270,9 @@ tlacheck -config FILE.cfg -workers N FILE.tla
   - The Go checker adds `generated` (successors computed), `workers`,
     `memory_bytes` (the most the stored states took, as counted for
     `-max-memory`) and `collision_probability`, always 0 (*Fingerprints*,
-    below). No key's name ends in another's: the script reads them with
-    `sed`.
+    below). No key's name ends in another's, so an adapter may read them
+    with `sed`; `tools/tlarun` parses the line as JSON (the last line of
+    stdout starting with `{`).
   - Anything else may go to stderr (the Go checker prints a violation's
     trace there, TLC-style).
 - **Exit code.** 0 for `holds`, 1 for `violated`, 2 or more for `error`. The

@@ -255,7 +255,7 @@ jobs:
   # the target generates for the checkout example and a hostile fixture,
   # each run's violations compared with scripts/tla-expect.txt. The
   # tla2tools.jar is the TLA+ v1.8.0 release asset, pinned by SHA-256 in
-  # scripts/tla-check.sh. Every run, the generated modules (G) and
+  # tools/tlarun (scripts/tla-check.sh runs it). Every run, the generated modules (G) and
   # docs/specs (H), also goes through the Go checker (tools/tlacheck,
   # issue #50) on every core: any disagreement with TLC fails.
   tla:
