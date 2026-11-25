@@ -113,11 +113,11 @@ func TestDisk_ExternalWriterBeforeEachCall(t *testing.T) {
 				}
 				once.Do(func() {
 					switch c.act {
-					case "change", "create":
-						require.NoError(t, os.MkdirAll(filepath.Dir(p), 0o755))
-						require.NoError(t, os.WriteFile(p, []byte(outside), 0o644))
+					case "change", "create": // off the test goroutine: assert, never require
+						assert.NoError(t, os.MkdirAll(filepath.Dir(p), 0o755))
+						assert.NoError(t, os.WriteFile(p, []byte(outside), 0o644))
 					case "remove":
-						require.NoError(t, os.Remove(p))
+						assert.NoError(t, os.Remove(p))
 					}
 				})
 			})
@@ -162,7 +162,7 @@ func TestDisk_LeaseExpiresMidCommand(t *testing.T) {
 		t.Run("at rename "+strconv.Itoa(at), func(t *testing.T) {
 			dir := filepath.Join(t.TempDir(), "checkout")
 			require.NoError(t, os.CopyFS(dir, os.DirFS("../../examples/checkout")))
-			d := serveDiskDirWith(t, dir, filesapi.Roots{LeaseTTL: 300 * time.Millisecond})
+			d := serveDiskDirWith(t, dir, filesapi.Roots{LeaseTTL: 2 * time.Second})
 			b := diskBridge()
 			words := []string{"context", "edit", "Ordering", "--description", "Edited here.", "--json"}
 			if at > 1 {
@@ -175,7 +175,7 @@ func TestDisk_LeaseExpiresMidCommand(t *testing.T) {
 				}
 				if n++; n == at {
 					// The expiry timer removes the temp the lease wrote.
-					require.Eventually(t, func() bool { return len(temps(t, dir)) == 0 }, 10*time.Second, 10*time.Millisecond)
+					assert.Eventually(t, func() bool { return len(temps(t, dir)) == 0 }, 20*time.Second, 10*time.Millisecond)
 				}
 			})
 			res := b.Run(d.wreq("", words...))

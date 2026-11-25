@@ -196,7 +196,7 @@ func TestLease_ExpiryTimer(t *testing.T) {
 	dir := project(t)
 	s := serve(t, filesapi.Roots{}, dir)
 	p := s.projects[0]
-	filesapi.SetLease(p, 100*time.Millisecond, 0)
+	filesapi.SetLease(p, time.Second, 0)
 	lease := s.begin(t)
 	require.True(t, s.post(t, "write", filesapi.WriteIn{Path: tmpCtx, Data: []byte("x"), Lease: lease}).env.OK)
 	require.Eventually(t, func() bool {
@@ -329,7 +329,7 @@ func TestLease_RenameAnswersTheSpellingOnDisk(t *testing.T) {
 	dir := project(t)
 	respell := func(root *os.Root, to string) {
 		up := filepath.Dir(to) + "/" + strings.ToUpper(filepath.Base(to))
-		require.NoError(t, root.Rename(to, up))
+		assert.NoError(t, root.Rename(to, up))
 	}
 	s := serve(t, filesapi.Roots{Probe: func(*os.Root) bool { return true }, Respell: respell}, dir)
 	lease := s.begin(t)

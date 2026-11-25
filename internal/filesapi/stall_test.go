@@ -68,10 +68,12 @@ func TestTree_SameInodeRewriteRestarts(t *testing.T) {
 		if seen++; seen == 1 {
 			time.Sleep(2 * time.Millisecond) // a change time the clock tells apart
 			f, err := os.OpenFile(filepath.Join(dir, ctxFile), os.O_WRONLY, 0)
-			require.NoError(t, err)
+			if !assert.NoError(t, err) { // off the test goroutine: assert, never require
+				return
+			}
 			_, err = f.WriteAt([]byte(rewritten), 0)
-			require.NoError(t, err)
-			require.NoError(t, f.Close())
+			assert.NoError(t, err)
+			assert.NoError(t, f.Close())
 		}
 	})
 	tr := s.get(t, "/"+p.ID+"/tree", nil).tree(t)

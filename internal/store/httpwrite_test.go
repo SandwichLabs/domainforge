@@ -54,7 +54,7 @@ func TestHTTPBackend_SpellingARenameLeaves(t *testing.T) {
 	dir := mkProject(t, "Shop")
 	put(t, dir, "docs/Notes.md", "one\n")
 	respell := func(root *os.Root, to string) {
-		require.NoError(t, root.Rename(to, path.Dir(to)+"/"+strings.ToUpper(path.Base(to))))
+		assert.NoError(t, root.Rename(to, path.Dir(to)+"/"+strings.ToUpper(path.Base(to))))
 	}
 	hb, at := serveWith(t, dir, filesapi.Roots{Probe: func(*os.Root) bool { return true }, Respell: respell}, nil)
 	defer func() { _ = hb.Close() }()
