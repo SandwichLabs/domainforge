@@ -102,3 +102,37 @@ func TestBrowser_LazyReadsHeld(t *testing.T) {
 	assert.Contains(t, eval[string](one, `document.getElementById("f-body").textContent`), "unreachable")
 	assert.Equal(t, reads+2, one.fw().Reads, "the held Analysis read installed: not asked again")
 }
+
+// The page's name checks answer the shared name vectors as Go does
+// (internal/model/testdata/names.json, internal/bridge/testdata/
+// project-dirs.json; model's TestNameVectors, bridge's
+// TestProjectDirVectors and web's TestJSNameRules read them too):
+// domain-forms.js's isShardName, lifecycle.js's isFieldName,
+// rules-edit.js's caseNameIsNumber and projects.js's isProjectName.
+func TestBrowser_NameVectors(t *testing.T) {
+	t.Parallel()
+	names, err := os.ReadFile(filepath.Join(repoRoot(), "internal", "model", "testdata", "names.json"))
+	require.NoError(t, err)
+	dirs, err := os.ReadFile(filepath.Join(repoRoot(), "internal", "bridge", "testdata", "project-dirs.json"))
+	require.NoError(t, err)
+	require.True(t, json.Valid(names) && json.Valid(dirs))
+	s := newSession(t)
+	one := s.tab(t, nil)
+	bad := eval[string](one, `(async () => {
+		const n = `+string(names)+`, d = `+string(dirs)+`;
+		const at = (m) => import(new URL(m, location.href).href);
+		const forms = await at("domain-forms.js"), life = await at("lifecycle.js"), rules = await at("rules-edit.js"), projects = await at("projects.js");
+		const sets = [["shard", n.shard, forms.isShardName], ["identifier", n.identifier, life.isFieldName],
+			["caseNumber", n.caseNumber, rules.caseNameIsNumber], ["projectDir", d.projectDir, projects.isProjectName]];
+		const bad = [];
+		let count = 0;
+		for (const [rule, cases, f] of sets) {
+			for (const c of cases) {
+				count++;
+				if (f(c.in) !== c.ok) bad.push(rule + " " + JSON.stringify(c.in) + ": " + !c.ok);
+			}
+		}
+		return bad.length + " of " + count + (bad.length ? ": " + bad.join("; ") : "");
+	})()`)
+	assert.Regexp(t, `^0 of [1-9]`, bad)
+}

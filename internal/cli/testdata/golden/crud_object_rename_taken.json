@@ -6,7 +6,7 @@
       "code": "model.duplicate_name",
       "severity": "error",
       "message": "Ordering already has an object Money (file contexts/ordering/objects/money.yaml)",
-      "location": "contexts/ordering/objects/customer.yaml:1 (Customer)"
+      "location": "contexts/ordering/objects/customer.yaml:<n> (Customer)"
     }
   ],
   "next": []

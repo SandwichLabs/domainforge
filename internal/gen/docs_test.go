@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/SandwichLabs/domainforge/internal/goldentest"
 	"github.com/SandwichLabs/domainforge/internal/model"
 	"github.com/SandwichLabs/domainforge/internal/model/modeltest"
 )
@@ -50,13 +51,13 @@ func TestDocs_CheckoutGolden(t *testing.T) {
 	}
 	assert.Equal(t, []string{"gen/docs/README.md", "gen/docs/glossary.md", "gen/docs/ordering.md", "gen/docs/payments.md", "gen/docs/requirements.md"}, names)
 	dir := filepath.Join("testdata", "docs", "checkout")
-	if *update {
+	if goldentest.Update() {
 		require.NoError(t, os.RemoveAll(dir))
 		require.NoError(t, os.MkdirAll(dir, 0o755))
 	}
 	for _, f := range fs {
 		path := filepath.Join(dir, filepath.Base(f.Path))
-		if *update {
+		if goldentest.Update() {
 			require.NoError(t, os.WriteFile(path, f.Data, 0o644))
 		}
 		want, err := os.ReadFile(path)

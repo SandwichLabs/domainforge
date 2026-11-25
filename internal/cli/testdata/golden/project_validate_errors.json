@@ -6,7 +6,7 @@
       "code": "model.schema_unknown",
       "severity": "error",
       "message": "schema:Person is not a term in the pinned schema.org release",
-      "location": "contexts/ordering/objects/customer.yaml:1 (Customer)",
+      "location": "contexts/ordering/objects/customer.yaml:<n> (Customer)",
       "hint": "domainforge schema search \"Person\"",
       "uri": "df://com.example.checkout/ordering/Customer#01M7N59SS61J86K35R45YFVYD2"
     },
@@ -14,7 +14,7 @@
       "code": "model.schema_unknown",
       "severity": "error",
       "message": "schema:name is not a term in the pinned schema.org release",
-      "location": "contexts/ordering/objects/customer.yaml:8 (Customer.name)",
+      "location": "contexts/ordering/objects/customer.yaml:<n> (Customer.name)",
       "hint": "domainforge schema search \"name\"",
       "uri": "df://com.example.checkout/ordering/Customer/name#01M7N59SS6B2HDDGZAMF6GCTEE"
     },
@@ -22,7 +22,7 @@
       "code": "model.schema_unknown",
       "severity": "error",
       "message": "schema:email is not a term in the pinned schema.org release",
-      "location": "contexts/ordering/objects/customer.yaml:12 (Customer.email)",
+      "location": "contexts/ordering/objects/customer.yaml:<n> (Customer.email)",
       "hint": "domainforge schema search \"email\"",
       "uri": "df://com.example.checkout/ordering/Customer/email#01M7N59SS6F9K6AYEB7QRPACQ6"
     },
@@ -30,7 +30,7 @@
       "code": "model.schema_unknown",
       "severity": "error",
       "message": "schema:MonetaryAmount is not a term in the pinned schema.org release",
-      "location": "contexts/ordering/objects/money.yaml:1 (Money)",
+      "location": "contexts/ordering/objects/money.yaml:<n> (Money)",
       "hint": "domainforge schema search \"MonetaryAmount\"",
       "uri": "df://com.example.checkout/ordering/Money#01M7N59SS620QHFB5GH7HC54W6"
     },
@@ -38,7 +38,7 @@
       "code": "model.schema_unknown",
       "severity": "error",
       "message": "schema:value is not a term in the pinned schema.org release",
-      "location": "contexts/ordering/objects/money.yaml:5 (Money.amount)",
+      "location": "contexts/ordering/objects/money.yaml:<n> (Money.amount)",
       "hint": "domainforge schema search \"value\"",
       "uri": "df://com.example.checkout/ordering/Money/amount#01M7N59SS63XMTFZ1M19BWAD3F"
     },
@@ -46,7 +46,7 @@
       "code": "model.schema_unknown",
       "severity": "error",
       "message": "schema:currency is not a term in the pinned schema.org release",
-      "location": "contexts/ordering/objects/money.yaml:10 (Money.currency)",
+      "location": "contexts/ordering/objects/money.yaml:<n> (Money.currency)",
       "hint": "domainforge schema search \"currency\"",
       "uri": "df://com.example.checkout/ordering/Money/currency#01M7N59SS65CMSFE5AVQRFE72R"
     },
@@ -54,7 +54,7 @@
       "code": "model.schema_unknown",
       "severity": "error",
       "message": "schema:OrderItem is not a term in the pinned schema.org release",
-      "location": "contexts/ordering/objects/order-line.yaml:1 (OrderLine)",
+      "location": "contexts/ordering/objects/order-line.yaml:<n> (OrderLine)",
       "hint": "domainforge schema search \"OrderItem\"",
       "uri": "df://com.example.checkout/ordering/OrderLine#01M7N59SS6BJ10CYTBRYPWDSXN"
     },
@@ -62,7 +62,7 @@
       "code": "model.schema_unknown",
       "severity": "error",
       "message": "schema:orderQuantity is not a term in the pinned schema.org release",
-      "location": "contexts/ordering/objects/order-line.yaml:13 (OrderLine.quantity)",
+      "location": "contexts/ordering/objects/order-line.yaml:<n> (OrderLine.quantity)",
       "hint": "domainforge schema search \"orderQuantity\"",
       "uri": "df://com.example.checkout/ordering/OrderLine/quantity#01M7N59SS63G1CPTJZQBWFDKPC"
     },
@@ -70,7 +70,7 @@
       "code": "model.schema_unknown",
       "severity": "error",
       "message": "schema:Order is not a term in the pinned schema.org release",
-      "location": "contexts/ordering/objects/order.yaml:1 (Order)",
+      "location": "contexts/ordering/objects/order.yaml:<n> (Order)",
       "hint": "domainforge schema search \"Order\"",
       "uri": "df://com.example.checkout/ordering/Order#01M7N59SS6PXABNAHN5PTK0NJ3"
     },
@@ -78,7 +78,7 @@
       "code": "model.schema_unknown",
       "severity": "error",
       "message": "schema:customer is not a term in the pinned schema.org release",
-      "location": "contexts/ordering/objects/order.yaml:10 (Order.customer)",
+      "location": "contexts/ordering/objects/order.yaml:<n> (Order.customer)",
       "hint": "domainforge schema search \"customer\"",
       "uri": "df://com.example.checkout/ordering/Order/customer#01M7N59SS6T2EQG6Z8637SAW3Z"
     },
@@ -86,7 +86,7 @@
       "code": "model.schema_unknown",
       "severity": "error",
       "message": "schema:orderedItem is not a term in the pinned schema.org release",
-      "location": "contexts/ordering/objects/order.yaml:14 (Order.lines)",
+      "location": "contexts/ordering/objects/order.yaml:<n> (Order.lines)",
       "hint": "domainforge schema search \"orderedItem\"",
       "uri": "df://com.example.checkout/ordering/Order/lines#01M7N59SS6JSA9M6KWCBJZNW0W"
     },
@@ -94,7 +94,7 @@
       "code": "model.schema_unknown",
       "severity": "error",
       "message": "schema:orderStatus is not a term in the pinned schema.org release",
-      "location": "contexts/ordering/objects/order.yaml:22 (Order.status)",
+      "location": "contexts/ordering/objects/order.yaml:<n> (Order.status)",
       "hint": "domainforge schema search \"orderStatus\"",
       "uri": "df://com.example.checkout/ordering/Order/status#01M7N59SS6YW2V24FZQH87XW7F"
     },
@@ -102,7 +102,7 @@
       "code": "model.schema_unknown",
       "severity": "error",
       "message": "schema:orderDate is not a term in the pinned schema.org release",
-      "location": "contexts/ordering/objects/order.yaml:26 (Order.placedAt)",
+      "location": "contexts/ordering/objects/order.yaml:<n> (Order.placedAt)",
       "hint": "domainforge schema search \"orderDate\"",
       "uri": "df://com.example.checkout/ordering/Order/placedAt#01M7N59SS6RTQXF8NX55JR1AXP"
     },
@@ -110,7 +110,7 @@
       "code": "model.schema_unknown",
       "severity": "error",
       "message": "schema:PayAction is not a term in the pinned schema.org release",
-      "location": "contexts/payments/objects/payment.yaml:1 (Payment)",
+      "location": "contexts/payments/objects/payment.yaml:<n> (Payment)",
       "hint": "domainforge schema search \"PayAction\"",
       "uri": "df://com.example.checkout/payments/Payment#01M7N59SS6VSJ5YJARWGS5BSAM"
     }

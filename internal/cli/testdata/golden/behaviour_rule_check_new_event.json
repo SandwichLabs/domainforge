@@ -9,7 +9,7 @@
     "issues": [
       {
         "message": "undefined field 'amount'",
-        "line": 1,
+        "line": <n>,
         "column": 6
       }
     ],

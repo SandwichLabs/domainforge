@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/SandwichLabs/domainforge/internal/contract"
+	"github.com/SandwichLabs/domainforge/internal/goldentest"
 	"github.com/SandwichLabs/domainforge/internal/model"
 	"github.com/SandwichLabs/domainforge/internal/model/modeltest"
 	"github.com/SandwichLabs/domainforge/internal/tlacheck"
@@ -372,7 +373,7 @@ func checkoutTLA(t *testing.T) *Output {
 func TestTLA_CheckoutGolden(t *testing.T) {
 	out := checkoutTLA(t)
 	dir := filepath.Join("testdata", "tla", "checkout")
-	if *update {
+	if goldentest.Update() {
 		require.NoError(t, os.RemoveAll(dir))
 		require.NoError(t, os.MkdirAll(dir, 0o755))
 	}
@@ -383,7 +384,7 @@ func TestTLA_CheckoutGolden(t *testing.T) {
 		}
 		n++
 		path := filepath.Join(dir, filepath.Base(f.Path))
-		if *update {
+		if goldentest.Update() {
 			require.NoError(t, os.WriteFile(path, f.Data, 0o644))
 		}
 		want, err := os.ReadFile(path)

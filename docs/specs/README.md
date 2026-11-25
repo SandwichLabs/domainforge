@@ -84,7 +84,7 @@ new message to the TUI's Update loop needs its epoch (or a reason in
 `SessionSwitch.tla` it needs none). Run `task tla:check`; a new violation
 is a finding to fix (with a test that reproduces it) or to list in
 `tla-expect.txt` with its reason. A change to a spec changes its counts:
-`TLA_ACTUAL=FILE task tla:check` writes the new ones to `FILE`. Never weaken an invariant to make it pass
+`TLA_SCOPE=H task tla:update` writes the new ones into the file, comments kept (a new or flipped check needs its reason in `TLA_REASONS`; [Updating the expect file](../tla-checking.md#updating-the-expect-file)). Never weaken an invariant to make it pass
 without saying so there.
 
 ## Findings (V1)

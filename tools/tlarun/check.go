@@ -30,6 +30,8 @@ type runner struct {
 	work              string
 	env               []string // the children's environment
 	actual            string   // TLA_ACTUAL
+	updating          bool     // TLA_UPDATE=1: rewrite the expect file (update.go)
+	reasons           string   // TLA_REASONS
 	timeout           time.Duration
 	stderr            io.Writer
 }

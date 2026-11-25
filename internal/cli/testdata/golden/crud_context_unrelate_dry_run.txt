@@ -4,7 +4,7 @@ Would write 1 file:
 
 --- a/contexts/ordering/context.yaml
 +++ b/contexts/ordering/context.yaml
-@@ -1,11 +1,4 @@
+@@ -<n>,11 +<n>,4 @@
  name: Ordering
  description: Taking and tracking customer orders.
 -relations:

@@ -3,7 +3,7 @@
   "data": {
     "file": "gen/openapi.yaml",
     "target": "openapi",
-    "line": 301,
+    "line": <n>,
     "pointer": "/paths/~1orders~1{id}~1place/post/summary",
     "text": "      summary: Place an order (OrderPlaced)",
     "sources": [
@@ -12,28 +12,28 @@
         "label": "machine Ordering.Order#lifecycle",
         "uri": "df://com.example.checkout/ordering/Order/machine:lifecycle#01M7NQ08KRK4STAD212AECZEH0",
         "file": "contexts/ordering/objects/order.yaml",
-        "line": 30
+        "line": <n>
       },
       {
         "kind": "object",
         "label": "object Ordering.Order",
         "uri": "df://com.example.checkout/ordering/Order#01M7N59SS6PXABNAHN5PTK0NJ3",
         "file": "contexts/ordering/objects/order.yaml",
-        "line": 1
+        "line": <n>
       },
       {
         "kind": "context",
         "label": "context Ordering",
         "uri": "df://com.example.checkout/ordering#01M7N59SS6BS155DDJBH91P6MT",
         "file": "contexts/ordering/context.yaml",
-        "line": 1
+        "line": <n>
       },
       {
         "kind": "project",
         "label": "project Checkout",
         "uri": "df://com.example.checkout#01M7N59SS6VRP4VDZM64HVR4P1",
         "file": "domainforge.yaml",
-        "line": 2
+        "line": <n>
       }
     ],
     "ranges": [],

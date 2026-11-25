@@ -14,7 +14,7 @@ Would write 6 files:
 
 --- a/contexts/ordering/objects/order-line.yaml
 +++ b/contexts/ordering/objects/order-line.yaml
-@@ -17,7 +17,7 @@
+@@ -<n>,7 +<n>,7 @@
      min: 1
      max: 99
    - name: price
@@ -23,7 +23,7 @@ Would write 6 files:
      required: true
  meta: # written by DomainForge; do not edit
    uri: df://com.example.checkout/ordering/OrderLine#01M7N59SS6BJ10CYTBRYPWDSXN
-@@ -28,4 +28,4 @@
+@@ -<n>,4 +<n>,4 @@
      price: df://com.example.checkout/ordering/OrderLine/price#01M7N59SS6TT8J6Y96E33J38DE
    refs:
      Order: df://com.example.checkout/ordering/Order#01M7N59SS6PXABNAHN5PTK0NJ3
@@ -32,7 +32,7 @@ Would write 6 files:
 
 --- a/contexts/ordering/objects/order-placed.yaml
 +++ b/contexts/ordering/objects/order-placed.yaml
-@@ -6,7 +6,7 @@
+@@ -<n>,7 +<n>,7 @@
      type: ref Order
      required: true
    - name: total
@@ -41,7 +41,7 @@ Would write 6 files:
      required: true
  meta: # written by DomainForge; do not edit
    uri: df://com.example.checkout/ordering/OrderPlaced#01M7N59SS6Z0X4FRJ078NBF6DW
-@@ -15,5 +15,5 @@
+@@ -<n>,5 +<n>,5 @@
      total: df://com.example.checkout/ordering/OrderPlaced/total#01M7N59SS6MKZ7SQY8Q5BMQJ29
    refs:
      Order: df://com.example.checkout/ordering/Order#01M7N59SS6PXABNAHN5PTK0NJ3
@@ -51,7 +51,7 @@ Would write 6 files:
 
 --- a/contexts/ordering/objects/order.yaml
 +++ b/contexts/ordering/objects/order.yaml
-@@ -16,7 +16,7 @@
+@@ -<n>,7 +<n>,7 @@
      required: true
      schema: schema:orderedItem
    - name: total
@@ -60,7 +60,7 @@ Would write 6 files:
      required: true
      custom: true
    - name: status
-@@ -158,7 +158,7 @@
+@@ -<n>,7 +<n>,7 @@
    refs:
      Customer: df://com.example.checkout/ordering/Customer#01M7N59SS61J86K35R45YFVYD2
      OrderLine: df://com.example.checkout/ordering/OrderLine#01M7N59SS6BJ10CYTBRYPWDSXN
@@ -72,7 +72,7 @@ Would write 6 files:
 
 --- a/contexts/ordering/objects/payment-received.yaml
 +++ b/contexts/ordering/objects/payment-received.yaml
-@@ -5,7 +5,7 @@
+@@ -<n>,7 +<n>,7 @@
      type: ref Order
      required: true
    - name: amount
@@ -81,7 +81,7 @@ Would write 6 files:
      required: true
  meta: # written by DomainForge; do not edit
    uri: df://com.example.checkout/ordering/PaymentReceived#01M7NQ08P5BZ2VHB78PYDFBRGN
-@@ -14,4 +14,4 @@
+@@ -<n>,4 +<n>,4 @@
      amount: df://com.example.checkout/ordering/PaymentReceived/amount#01M7NQ08PW91DV4KSAWHAJD9BH
    refs:
      Order: df://com.example.checkout/ordering/Order#01M7N59SS6PXABNAHN5PTK0NJ3
@@ -90,7 +90,7 @@ Would write 6 files:
 
 --- a/contexts/ordering/objects/money.yaml
 +++ b/contexts/payments/objects/money.yaml
-@@ -12,7 +12,7 @@
+@@ -<n>,7 +<n>,7 @@
      required: true
      schema: schema:currency
  meta: # written by DomainForge; do not edit
@@ -104,7 +104,7 @@ Would write 6 files:
 
 --- a/contexts/payments/objects/payment.yaml
 +++ b/contexts/payments/objects/payment.yaml
-@@ -10,7 +10,7 @@
+@@ -<n>,7 +<n>,7 @@
      type: ref Ordering.Order
      required: true
    - name: amount
@@ -113,7 +113,7 @@ Would write 6 files:
      required: true
    - name: method
      type: string
-@@ -63,7 +63,7 @@
+@@ -<n>,7 +<n>,7 @@
          Pending:PaymentDeclined:Declined: df://com.example.checkout/payments/Payment/machine:lifecycle/Pending:PaymentDeclined:Declined#01M823KSEHJXF1XB909Q6M6BFA
    refs:
      Ordering.Order: df://com.example.checkout/ordering/Order#01M7N59SS6PXABNAHN5PTK0NJ3

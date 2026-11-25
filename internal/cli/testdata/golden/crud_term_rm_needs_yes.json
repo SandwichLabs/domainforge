@@ -12,7 +12,7 @@
       "code": "glossary.missing_term",
       "severity": "info",
       "message": "the aggregate Payment is not in the glossary",
-      "location": "contexts/payments/objects/payment.yaml:1 (Payment)",
+      "location": "contexts/payments/objects/payment.yaml:<n> (Payment)",
       "uri": "df://com.example.checkout/payments/Payment#01M7N59SS6VSJ5YJARWGS5BSAM"
     }
   ],

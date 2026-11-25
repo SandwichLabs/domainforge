@@ -88,7 +88,7 @@ References: `Context`, `Context.Object`, `Context.Object.field`, a glossary term
 - `gen/` is generated and read-only: `domainforge gen all` writes `gen/openapi.yaml` and `gen/schemas/<Object>.json`; never edit them, change the model and generate again.
 - `domainforge gen diff --json` shows what generating would change (MCP: `generate`, a dry run unless `dry_run` is false). A model with validation errors is not generated (`gen.blocked`, exit 1); a file edited by hand is replaced only with `--yes`.
 - Problems `gen.rule_extension` and `gen.rule_docs` name rules the schemas cannot enforce: write a rule as a field constraint to make it a JSON Schema keyword.
-- `domainforge gen trace gen/openapi.yaml:42 --json` names the model element a generated line comes from, with its file and line (MCP: `trace`).
+- `domainforge gen trace gen/openapi.yaml:<n> --json` names the model element a generated line comes from, with its file and line (MCP: `trace`).
 
 ### Context relations
 

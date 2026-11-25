@@ -12,7 +12,7 @@ Would write 9 files:
 
 --- /dev/null
 +++ b/contexts/booking/context.yaml
-@@ -0,0 +1,4 @@
+@@ -<n>,0 +<n>,4 @@
 +name: Booking
 +description: Resources and the bookings made for them.
 +meta: # written by DomainForge; do not edit
@@ -20,7 +20,7 @@ Would write 9 files:
 
 --- /dev/null
 +++ b/contexts/booking/objects/booking-cancelled.yaml
-@@ -0,0 +1,4 @@
+@@ -<n>,0 +<n>,4 @@
 +name: BookingCancelled
 +kind: event
 +meta: # written by DomainForge; do not edit
@@ -28,7 +28,7 @@ Would write 9 files:
 
 --- /dev/null
 +++ b/contexts/booking/objects/booking-completed.yaml
-@@ -0,0 +1,4 @@
+@@ -<n>,0 +<n>,4 @@
 +name: BookingCompleted
 +kind: event
 +meta: # written by DomainForge; do not edit
@@ -36,7 +36,7 @@ Would write 9 files:
 
 --- /dev/null
 +++ b/contexts/booking/objects/booking-confirmed.yaml
-@@ -0,0 +1,16 @@
+@@ -<n>,0 +<n>,16 @@
 +name: BookingConfirmed
 +kind: event
 +fields:
@@ -56,7 +56,7 @@ Would write 9 files:
 
 --- /dev/null
 +++ b/contexts/booking/objects/booking.yaml
-@@ -0,0 +1,91 @@
+@@ -<n>,0 +<n>,91 @@
 +name: Booking
 +kind: aggregate
 +description: A resource held for a customer from one time to another.
@@ -151,7 +151,7 @@ Would write 9 files:
 
 --- /dev/null
 +++ b/contexts/booking/objects/resource.yaml
-@@ -0,0 +1,19 @@
+@@ -<n>,0 +<n>,19 @@
 +name: Resource
 +kind: aggregate
 +description: Something that can be booked.
@@ -174,7 +174,7 @@ Would write 9 files:
 
 --- /dev/null
 +++ b/domainforge.yaml
-@@ -0,0 +1,6 @@
+@@ -<n>,0 +<n>,6 @@
 +project:
 +  name: Rooms
 +  namespace: com.example.rooms
@@ -184,7 +184,7 @@ Would write 9 files:
 
 --- /dev/null
 +++ b/glossary.yaml
-@@ -0,0 +1,9 @@
+@@ -<n>,0 +<n>,9 @@
 +terms:
 +  - name: Resource
 +    definition: Something that can be booked for a time, such as a room or a court.
@@ -197,7 +197,7 @@ Would write 9 files:
 
 --- /dev/null
 +++ b/requirements.yaml
-@@ -0,0 +1,8 @@
+@@ -<n>,0 +<n>,8 @@
 +requirements:
 +  - id: REQ-001
 +    title: Book a resource

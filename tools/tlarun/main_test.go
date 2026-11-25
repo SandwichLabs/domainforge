@@ -617,3 +617,159 @@ func TestDiffTreesAndCopy(t *testing.T) {
 	assert.Contains(t, d, "Only in "+b+": extra\n")
 	assert.Error(t, copyFile(filepath.Join(a, "sub", "x.tla"), filepath.Join(b, "extra")), "never over a file")
 }
+
+// updateRunner is testRunner in the update mode: the stand-in checkers
+// report edit(the expect file) while the expect file stays as written,
+// with reasons (if any) as TLA_REASONS.
+func updateRunner(t *testing.T, checker string, edit func(string) string, reasons string) (*runner, *bytes.Buffer, string) {
+	t.Helper()
+	dir := t.TempDir()
+	found := filepath.Join(dir, "found.txt")
+	r, stderr := testRunner(t, checker, 8, "FAKE_EXPECT="+found)
+	exp, err := os.ReadFile(r.expect)
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(found, []byte(edit(string(exp))), 0o644))
+	r.updating = true
+	if reasons != "" {
+		r.reasons = filepath.Join(dir, "reasons.txt")
+		require.NoError(t, os.WriteFile(r.reasons, []byte(reasons), 0o644))
+	}
+	require.True(t, r.selfTest(t.Context()), stderr.String())
+	return r, stderr, string(exp)
+}
+
+func readFile(t *testing.T, path string) string {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	return string(data)
+}
+
+// TLA_UPDATE: an unchanged run leaves the file byte for byte; a count
+// that moved is rewritten where it stands with its comment; a verdict
+// flip needs a reason (refused, the file untouched, without one); under
+// the Go checker a violated invariant's states= stays as listed; a failed
+// run writes nothing.
+func TestCheckAll_Update(t *testing.T) {
+	same := func(s string) string { return s }
+	flip := func(s string) string {
+		return strings.Replace(s, "checkout/A.cfg   holds Inv3 states=100   # why", "checkout/A.cfg violated Inv3 states=100 depth=2", 1)
+	}
+	for _, tc := range []struct {
+		name, checker string
+		edit          func(string) string
+		reasons       string
+		code          int
+		want          func(exp string) string // the file after; nil: untouched
+		out, err      string
+	}{
+		{"unchanged", "tlc", same, "", 0, nil, "already what the runs found", ""},
+		{"unchanged, go", "go", same, "", 0, nil, "already what the runs found", ""},
+		{"a count moved", "tlc", func(s string) string {
+			return strings.Replace(s, "holds Inv1 states=100", "holds Inv1 states=150", 2)
+		}, "", 0, func(exp string) string {
+			exp = strings.Replace(exp, "checkout/A.cfg   holds Inv1 states=100   # why", "checkout/A.cfg holds Inv1 states=150   # why", 1)
+			return strings.Replace(exp, "spec/A.cfg   holds Inv1 states=100   # why", "spec/A.cfg holds Inv1 states=150   # why", 1)
+		}, "updated", ""},
+		{"go keeps a violated invariant's states=", "go", func(s string) string {
+			return strings.Replace(s, "checkout/A.witness.cfg violated Reachable_4 states=40", "checkout/A.witness.cfg violated Reachable_4 states=41", 1)
+		}, "", 0, nil, "already", ""},
+		{"go takes a depth, keeping states=", "go", func(s string) string {
+			return strings.Replace(s, "checkout/A.witness.cfg violated Reachable_4 states=40 depth=4", "checkout/A.witness.cfg violated Reachable_4 states=41 depth=5", 1)
+		}, "", 0, func(exp string) string {
+			return strings.Replace(exp, "Reachable_4 states=40 depth=4\ncheckout", "Reachable_4 states=40 depth=5\ncheckout", 1)
+		}, "updated", ""},
+		{"a flip without a reason", "tlc", flip, "", 1, nil, "", "checkout/A.cfg Inv3: listed as checkout/A.cfg holds Inv3 states=100, found checkout/A.cfg violated Inv3 states=100 depth=2"},
+		{"a flip with a reason", "tlc", flip, "# reasons\ncheckout/A.cfg Inv3  # Tick passes the bound now\n", 0, func(exp string) string {
+			return strings.Replace(exp, "checkout/A.cfg   holds Inv3 states=100   # why", "checkout/A.cfg violated Inv3 states=100 depth=2  # Tick passes the bound now", 1)
+		}, "updated", ""},
+		{"a flip to a violated invariant under go", "go", flip, "checkout/A.cfg Inv3  # why\n", 1, nil, "", "a violated invariant's states= is TLC's"},
+		{"a failed run", "tlc", func(s string) string {
+			return strings.Replace(s, "spec/B.cfg finishes - states=7\n", "", 1)
+		}, "", 1, nil, "", "not updated: a run failed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r, stderr, exp := updateRunner(t, tc.checker, tc.edit, tc.reasons)
+			var stdout bytes.Buffer
+			assert.Equal(t, tc.code, r.checkAll(t.Context(), allProjects, &stdout), stderr.String())
+			want := exp
+			if tc.want != nil {
+				want = tc.want(exp)
+				require.NotEqual(t, exp, want, "the case's edit applies")
+			}
+			assert.Equal(t, want, readFile(t, r.expect))
+			assert.Contains(t, stdout.String(), tc.out)
+			assert.Contains(t, stderr.String(), tc.err)
+		})
+	}
+}
+
+// planUpdate's other changes: a new check goes after its .cfg's last
+// line (else its project's, else the end) with its reason, a gone one is
+// dropped with one, a reason no change needs refuses, and lines out of
+// scope are never touched.
+func TestPlanUpdate(t *testing.T) {
+	file := "# head\n\na/X.cfg holds P states=1  # p\na/X.cfg holds Q states=2\n\n# specs\nspecs/S.cfg holds Safe states=5\n"
+	for _, tc := range []struct {
+		name, scope string
+		actual      []string
+		reasons     map[string]string
+		want        string
+		problems    []string
+	}{
+		{"new after its cfg", "all", []string{"a/X.cfg holds P states=1", "a/X.cfg holds Q states=2", "a/X.cfg holds R states=3", "specs/S.cfg holds Safe states=5"},
+			map[string]string{"a/X.cfg R": "new"},
+			"# head\n\na/X.cfg holds P states=1  # p\na/X.cfg holds Q states=2\na/X.cfg holds R states=3  # new\n\n# specs\nspecs/S.cfg holds Safe states=5\n", nil},
+		{"new after its project, and at the end", "all", []string{"a/X.cfg holds P states=1", "a/X.cfg holds Q states=2", "a/Y.cfg holds T states=1", "b/Z.cfg finishes - states=1", "specs/S.cfg holds Safe states=5"},
+			map[string]string{"a/Y.cfg T": "y", "b/Z.cfg -": "z"},
+			"# head\n\na/X.cfg holds P states=1  # p\na/X.cfg holds Q states=2\na/Y.cfg holds T states=1  # y\n\n# specs\nspecs/S.cfg holds Safe states=5\nb/Z.cfg finishes - states=1  # z\n", nil},
+		{"new without a reason", "all", []string{"a/X.cfg holds P states=1", "a/X.cfg holds Q states=2", "a/X.cfg holds R states=3", "specs/S.cfg holds Safe states=5"},
+			nil, "", []string{"a/X.cfg R: found a/X.cfg holds R states=3, not listed (a reason in TLA_REASONS: a/X.cfg R  # why)"}},
+		{"gone with a reason", "all", []string{"a/X.cfg holds Q states=2", "specs/S.cfg holds Safe states=5"},
+			map[string]string{"a/X.cfg P": "P went"},
+			"# head\n\na/X.cfg holds Q states=2\n\n# specs\nspecs/S.cfg holds Safe states=5\n", nil},
+		{"gone without one", "all", []string{"a/X.cfg holds Q states=2", "specs/S.cfg holds Safe states=5"},
+			nil, "", []string{"a/X.cfg P: listed as a/X.cfg holds P states=1, no run found it (a reason in TLA_REASONS: a/X.cfg P  # why)"}},
+		{"an unused reason", "all", []string{"a/X.cfg holds P states=1", "a/X.cfg holds Q states=2", "specs/S.cfg holds Safe states=5"},
+			map[string]string{"a/X.cfg Q": "typo"}, "", []string{"a/X.cfg Q: a reason in TLA_REASONS that no change needs"}},
+		{"scope G leaves specs alone", "G", []string{"a/X.cfg holds P states=9", "a/X.cfg holds Q states=2"},
+			nil, "# head\n\na/X.cfg holds P states=9  # p\na/X.cfg holds Q states=2\n\n# specs\nspecs/S.cfg holds Safe states=5\n", nil},
+		{"scope H leaves the rest alone", "H", []string{"specs/S.cfg holds Safe states=6"},
+			nil, "# head\n\na/X.cfg holds P states=1  # p\na/X.cfg holds Q states=2\n\n# specs\nspecs/S.cfg holds Safe states=6\n", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, problems := planUpdate([]byte(file), tc.actual, tc.scope, "tlc", tc.reasons)
+			assert.Equal(t, tc.problems, problems)
+			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
+func TestReadReasons(t *testing.T) {
+	dir := t.TempDir()
+	good := filepath.Join(dir, "good")
+	require.NoError(t, os.WriteFile(good, []byte("# c\n\na/X.cfg   P  #  why so\nb/Y.cfg - # none\n"), 0o644))
+	got, err := readReasons(good)
+	require.NoError(t, err)
+	assert.Equal(t, map[string]string{"a/X.cfg P": "why so", "b/Y.cfg -": "none"}, got)
+	for _, bad := range []string{"a/X.cfg P\n", "a/X.cfg P #\n", "a/X.cfg holds P # x\n"} {
+		p := filepath.Join(dir, "bad")
+		require.NoError(t, os.WriteFile(p, []byte(bad), 0o644))
+		_, err := readReasons(p)
+		assert.Error(t, err, bad)
+	}
+}
+
+// The repository's own expect file, found exactly as listed, is
+// rewritten to itself byte for byte, in every scope and under each checker.
+func TestPlanUpdate_RepositoryFileUnchanged(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "..", "scripts", "tla-expect.txt"))
+	require.NoError(t, err)
+	for _, scope := range []string{"all", "G", "H"} {
+		for _, checker := range []string{"tlc", "go"} {
+			got, problems := planUpdate(data, scoped(normalizeExpect(data), scope), scope, checker, nil)
+			require.Nil(t, problems, scope)
+			assert.Equal(t, string(data), got, "%s %s", scope, checker)
+		}
+	}
+}

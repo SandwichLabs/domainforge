@@ -51,7 +51,7 @@ func TestConfig_GetAndList(t *testing.T) {
 
 	r = runWithEnv(t, "config", "get", "embed.key", "--json")
 	assert.Equal(t, contract.ExitUsage, r.code)
-	assert.Equal(t, []string{"config.unknown_key"}, problemCodes(envelope(t, r).Problems))
+	assert.Equal(t, []string{"config.unknown_key"}, contract.CodesOf(envelope(t, r).Problems))
 }
 
 // runWithEnv runs a command without isolating again, so the test's
@@ -117,7 +117,7 @@ func TestConfig_Set(t *testing.T) {
 	t.Setenv("DOMAINFORGE_TUI_THEME", "light")
 	r = runWithEnv(t, "config", "set", "tui.theme", "dark", "--json")
 	require.Equal(t, contract.ExitOK, r.code, r.stdout)
-	assert.Equal(t, []string{"config.overridden"}, problemCodes(envelope(t, r).Problems))
+	assert.Equal(t, []string{"config.overridden"}, contract.CodesOf(envelope(t, r).Problems))
 }
 
 // A broken configuration stops every command but the config commands,
@@ -198,7 +198,7 @@ func TestConfig_RefusesFilesItCannotEdit(t *testing.T) {
 	js := writeFile(t, filepath.Join(dir, "c.json"), `{"offline": true}`)
 	r := runWithEnv(t, "config", "set", "tui.mouse", "false", "--config", js, "--json")
 	assert.Equal(t, contract.ExitUsage, r.code)
-	assert.Equal(t, []string{"config.unsupported_file"}, problemCodes(envelope(t, r).Problems))
+	assert.Equal(t, []string{"config.unsupported_file"}, contract.CodesOf(envelope(t, r).Problems))
 	got, err := os.ReadFile(js)
 	require.NoError(t, err)
 	assert.JSONEq(t, `{"offline": true}`, string(got))

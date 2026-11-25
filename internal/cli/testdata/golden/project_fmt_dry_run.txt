@@ -5,7 +5,7 @@ Would write 2 files:
 
 --- a/contexts/ordering/objects/customer.yaml
 +++ b/contexts/ordering/objects/client.yaml
-@@ -14,8 +14,8 @@
+@@ -<n>,8 +<n>,8 @@
      required: true
      schema: schema:email
  meta: # written by DomainForge; do not edit
@@ -21,7 +21,7 @@ Would write 2 files:
 
 --- a/contexts/ordering/objects/order.yaml
 +++ b/contexts/ordering/objects/order.yaml
-@@ -8,7 +8,7 @@
+@@ -<n>,7 +<n>,7 @@
      type: uuid
      identity: true
    - name: customer
@@ -30,7 +30,7 @@ Would write 2 files:
      required: true
      schema: schema:customer
    - name: lines
-@@ -156,7 +156,7 @@
+@@ -<n>,7 +<n>,7 @@
      R-001: df://com.example.checkout/ordering/Order/rule:R-001#01M7NQ08S4RNXJPKS0VYP8EZSA
      R-002: df://com.example.checkout/ordering/Order/rule:R-002#01M7NQ08TBEDACEFWH7A1M54VH
    refs:

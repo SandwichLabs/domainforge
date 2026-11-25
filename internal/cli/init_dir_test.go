@@ -80,7 +80,7 @@ func TestInit_RefusesToMakeThroughALink(t *testing.T) {
 		}
 		r := runWith(t, initOpts(), append(args, "--json")...)
 		assert.Equal(t, contract.ExitConflict, r.code, "%v: %s", args, r.stdout)
-		assert.Equal(t, []string{core.CodeProjectLinkedDir}, problemCodes(envelope(t, r).Problems), "%v", args)
+		assert.Equal(t, []string{core.CodeProjectLinkedDir}, contract.CodesOf(envelope(t, r).Problems), "%v", args)
 		entries, err := os.ReadDir(elsewhere)
 		require.NoError(t, err)
 		assert.Empty(t, entries, "%v made nothing through the link", args)
@@ -104,7 +104,7 @@ func TestInit_RefusesToMakeThroughALink(t *testing.T) {
 		}
 		r = runWith(t, initOpts(), args...)
 		assert.Equal(t, contract.ExitConflict, r.code, "dry %v: %s", dry, r.stdout)
-		assert.Equal(t, []string{core.CodeProjectLinkedDir}, problemCodes(envelope(t, r).Problems), "dry %v", dry)
+		assert.Equal(t, []string{core.CodeProjectLinkedDir}, contract.CodesOf(envelope(t, r).Problems), "dry %v", dry)
 	}
 	_, err := os.Lstat(filepath.Join(base, "gone"))
 	assert.ErrorIs(t, err, fs.ErrNotExist)
@@ -168,7 +168,7 @@ func TestInit_RefusesDotDotOutOfALink(t *testing.T) {
 	} {
 		r := runWith(t, initOpts(), append(args, "--json")...)
 		assert.Equal(t, contract.ExitConflict, r.code, "%v: %s", args, r.stdout)
-		assert.Equal(t, []string{core.CodeProjectLinkedDir}, problemCodes(envelope(t, r).Problems), "%v", args)
+		assert.Equal(t, []string{core.CodeProjectLinkedDir}, contract.CodesOf(envelope(t, r).Problems), "%v", args)
 	}
 	for _, x := range []string{filepath.Join(base, "x"), filepath.Join(base, "elsewhere", "x")} {
 		_, err := os.Lstat(x)

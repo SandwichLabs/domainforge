@@ -52,7 +52,7 @@
       "code": "model.unknown_type",
       "severity": "error",
       "message": "Order.customer: type ref Customer is neither a primitive nor an object in Ordering",
-      "location": "contexts/ordering/objects/order.yaml:10 (Order.customer)",
+      "location": "contexts/ordering/objects/order.yaml:<n> (Order.customer)",
       "hint": "domainforge object add Ordering.Customer --kind <kind>; the type resolves once it exists",
       "uri": "df://com.example.checkout/ordering/Order/customer#01M7N59SS6T2EQG6Z8637SAW3Z"
     }

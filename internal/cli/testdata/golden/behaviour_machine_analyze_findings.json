@@ -82,7 +82,7 @@
       "code": "machine.state_mismatch",
       "severity": "warning",
       "message": "Order.status holds the state of Order#lifecycle, but they differ (states not in its enum: OnHold)",
-      "location": "contexts/ordering/objects/order.yaml:30 (Order#lifecycle)",
+      "location": "contexts/ordering/objects/order.yaml:<n> (Order#lifecycle)",
       "hint": "domainforge object field edit Ordering.Order.status --enum 'draft,placed,paid,shipped,delivered,cancelled,refunded,onhold'",
       "uri": "df://com.example.checkout/ordering/Order/machine:lifecycle#01M7NQ08KRK4STAD212AECZEH0"
     },
@@ -90,7 +90,7 @@
       "code": "machine.unreachable_state",
       "severity": "warning",
       "message": "Order#lifecycle/OnHold cannot be reached from the initial state: no chain of transitions leads to it",
-      "location": "contexts/ordering/objects/order.yaml:46 (Order#lifecycle/OnHold)",
+      "location": "contexts/ordering/objects/order.yaml:<n> (Order#lifecycle/OnHold)",
       "hint": "domainforge machine transition add 'Ordering.Order#lifecycle' <From> OnHold --event <Event>",
       "uri": "df://com.example.checkout/ordering/Order/machine:lifecycle/OnHold#01M3250V001S1D9JQ8GS4GHR5R"
     },
@@ -98,7 +98,7 @@
       "code": "machine.dead_end",
       "severity": "warning",
       "message": "Order#lifecycle/OnHold has no way out but is not terminal: mark it terminal, or add a transition from it",
-      "location": "contexts/ordering/objects/order.yaml:46 (Order#lifecycle/OnHold)",
+      "location": "contexts/ordering/objects/order.yaml:<n> (Order#lifecycle/OnHold)",
       "hint": "domainforge machine state edit 'Ordering.Order#lifecycle/OnHold' --terminal, or domainforge machine transition add 'Ordering.Order#lifecycle' OnHold <To> --event <Event>",
       "uri": "df://com.example.checkout/ordering/Order/machine:lifecycle/OnHold#01M3250V001S1D9JQ8GS4GHR5R"
     },
@@ -106,7 +106,7 @@
       "code": "machine.overlapping_guards",
       "severity": "warning",
       "message": "Order#lifecycle: Placed:PaymentReceived:Paid and Placed:PaymentReceived:Cancelled both leave Placed on PaymentReceived and can fire together (one has no guard, so it fires whenever the other could); the first listed wins",
-      "location": "contexts/ordering/objects/order.yaml:86 (Order#lifecycle/Placed:PaymentReceived:Cancelled)",
+      "location": "contexts/ordering/objects/order.yaml:<n> (Order#lifecycle/Placed:PaymentReceived:Cancelled)",
       "hint": "domainforge machine transition edit 'Ordering.Order#lifecycle/Placed:PaymentReceived:Cancelled' --guard '<a condition the other excludes>'",
       "uri": "df://com.example.checkout/ordering/Order/machine:lifecycle/Placed:PaymentReceived:Cancelled#01M3250V00RX90WDGAMG244Z4G"
     }

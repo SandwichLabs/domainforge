@@ -105,14 +105,6 @@ func TestSources_NoSourcesNoKey(t *testing.T) {
 	}
 }
 
-func problemCodes(ps []contract.Problem) []string {
-	out := []string{}
-	for _, p := range ps {
-		out = append(out, p.Code)
-	}
-	return out
-}
-
 func validateTree(t *testing.T, tree map[string]string) []contract.Problem {
 	t.Helper()
 	p, _ := loadTree(t, tree)
@@ -167,7 +159,7 @@ func TestSources_Caps(t *testing.T) {
 			tree := maps2(base)
 			tree["glossary.yaml"] = strings.Replace(tree["glossary.yaml"], "      - ref: term\n        url: https://example.org/term\n", body, 1)
 			probs := validateTree(t, tree)
-			assert.Contains(t, problemCodes(probs), CodeInvalid)
+			assert.Contains(t, contract.CodesOf(probs), CodeInvalid)
 			assert.True(t, BlocksWrite(probs))
 		})
 	}
@@ -181,7 +173,7 @@ func TestSources_Caps(t *testing.T) {
 			tree["glossary.yaml"] = strings.Replace(tree["glossary.yaml"], "      - ref: term\n        url: https://example.org/term\n", body, 1)
 			_, err := Load(modeltest.NewMemFS(tree))
 			require.Error(t, err)
-			assert.Contains(t, problemCodes(contract.ProblemsOf(err)), CodeParseError)
+			assert.Contains(t, contract.CodesOf(contract.ProblemsOf(err)), CodeParseError)
 		})
 	}
 }
@@ -210,7 +202,7 @@ func TestSources_Apply(t *testing.T) {
 	assert.Equal(t, []string{"term Order"}, res.Updated)
 
 	res = applyDoc(t, p, "glossary:\n  - name: Order\n    sources: [{url: \"javascript:x\"}, {note: n}, {path: a.go, line: 0}]\n")
-	assert.Equal(t, []string{CodeSourceBadURL, CodeSourceEmpty, CodeSourceBadLine}, problemCodes(res.Refused))
+	assert.Equal(t, []string{CodeSourceBadURL, CodeSourceEmpty, CodeSourceBadLine}, contract.CodesOf(res.Refused))
 	assert.Contains(t, res.Refused[0].Location, "document:")
 
 	// The same bad list given again is unchanged: not refused.
@@ -230,7 +222,7 @@ func TestExternalIDs(t *testing.T) {
 	tree := sourcesProject(t)
 	tree["requirements.yaml"] += "  - id: REQ-002\n    external_id: mcc-13-72\n    title: Two\n    status: draft\n"
 	probs := validateTree(t, tree)
-	assert.Contains(t, problemCodes(probs), CodeDuplicateExternal)
+	assert.Contains(t, contract.CodesOf(probs), CodeDuplicateExternal)
 	assert.False(t, BlocksWrite(probs))
 
 	p, _ := loadTree(t, tree)
@@ -249,7 +241,7 @@ func TestExternalIDs(t *testing.T) {
 	require.NoError(t, err)
 	_, err = ApplyDocument(q, doc)
 	require.Error(t, err, "a duplicate the document makes is refused")
-	assert.Contains(t, problemCodes(contract.ProblemsOf(err)), CodeExists)
+	assert.Contains(t, contract.CodesOf(contract.ProblemsOf(err)), CodeExists)
 }
 
 // otherIDs mints IDs the fixture's seed did not.
@@ -327,10 +319,10 @@ func TestShards_NewElementsAndMoves(t *testing.T) {
 	q, _ := loadTree(t, tree)
 	res = applyDoc(t, q, "glossary:\n  - name: Fallback\n")
 	assert.Equal(t, "a-terms", q.Glossary[2].Shard, "the first shard by name")
-	assert.Contains(t, problemCodes(res.Problems), CodeShardDefault)
+	assert.Contains(t, contract.CodesOf(res.Problems), CodeShardDefault)
 
 	res = applyDoc(t, q, "glossary:\n  - name: Fallback\n    shard: Bad_Name\n")
-	assert.Equal(t, []string{"model.bad_value"}, problemCodes(res.Refused))
+	assert.Equal(t, []string{"model.bad_value"}, contract.CodesOf(res.Refused))
 
 	// A move is explicit and writes both shards.
 	applyDoc(t, p, "glossary:\n  - name: Customer\n    shard: b-terms\n")
@@ -343,7 +335,7 @@ func TestShards_NewElementsAndMoves(t *testing.T) {
 	// In the file layout shard keys are ignored with one warning.
 	f, _ := loadTree(t, sourcesProject(t))
 	res = applyDoc(t, f, "glossary:\n  - name: A\n    shard: x\n  - name: B\n    shard: y\n")
-	assert.Equal(t, []string{CodeShardIgnored}, problemCodes(res.Problems))
+	assert.Equal(t, []string{CodeShardIgnored}, contract.CodesOf(res.Problems))
 	assert.Empty(t, f.Glossary[1].Shard)
 }
 
@@ -376,7 +368,7 @@ func TestShards_FilesystemReality(t *testing.T) {
 		}
 		_, err := Load(modeltest.NewMemFS(tree))
 		require.Error(t, err)
-		assert.Contains(t, problemCodes(contract.ProblemsOf(err)), CodeTooLarge)
+		assert.Contains(t, contract.CodesOf(contract.ProblemsOf(err)), CodeTooLarge)
 	})
 	t.Run("linked shard", func(t *testing.T) {
 		tree := shardTree(t)
@@ -385,7 +377,7 @@ func TestShards_FilesystemReality(t *testing.T) {
 		m.Link("glossary/linked.yaml", "../elsewhere.yaml")
 		_, err := Load(modeltest.LinkFS{MemFS: m})
 		require.Error(t, err)
-		assert.Contains(t, problemCodes(contract.ProblemsOf(err)), CodeInvalid)
+		assert.Contains(t, contract.CodesOf(contract.ProblemsOf(err)), CodeInvalid)
 	})
 	t.Run("linked shard directory", func(t *testing.T) {
 		tree := shardTree(t)
@@ -399,7 +391,7 @@ func TestShards_FilesystemReality(t *testing.T) {
 		m.Link("glossary", "real")
 		_, err := Load(modeltest.LinkFS{MemFS: m})
 		require.Error(t, err)
-		assert.Contains(t, problemCodes(contract.ProblemsOf(err)), CodeInvalid)
+		assert.Contains(t, contract.CodesOf(contract.ProblemsOf(err)), CodeInvalid)
 	})
 	t.Run("a shard appears since load", func(t *testing.T) {
 		tree := shardTree(t)
@@ -409,7 +401,7 @@ func TestShards_FilesystemReality(t *testing.T) {
 		fsys.Files["glossary/c-later.yaml"] = []byte("terms:\n  - name: Late\n")
 		_, err := Plan(p, fsys)
 		require.Error(t, err)
-		assert.Contains(t, problemCodes(contract.ProblemsOf(err)), CodeConflict)
+		assert.Contains(t, contract.CodesOf(contract.ProblemsOf(err)), CodeConflict)
 	})
 	t.Run("a shard changed since load", func(t *testing.T) {
 		tree := shardTree(t)
@@ -419,7 +411,7 @@ func TestShards_FilesystemReality(t *testing.T) {
 		fsys.Files["glossary/a-terms.yaml"] = []byte("terms: []\n")
 		_, err := Plan(p, fsys)
 		require.Error(t, err)
-		assert.Contains(t, problemCodes(contract.ProblemsOf(err)), CodeConflict)
+		assert.Contains(t, contract.CodesOf(contract.ProblemsOf(err)), CodeConflict)
 	})
 	t.Run("file layout never reads the directory", func(t *testing.T) {
 		tree := sourcesProject(t)
@@ -459,7 +451,7 @@ func TestSourceBase(t *testing.T) {
 func TestTermReservedColon(t *testing.T) {
 	tree := sourcesProject(t)
 	tree["glossary.yaml"] = strings.Replace(tree["glossary.yaml"], "name: Order", "name: \"RLTO:Order\"", 1)
-	assert.Contains(t, problemCodes(validateTree(t, tree)), CodeReservedColon)
+	assert.Contains(t, contract.CodesOf(validateTree(t, tree)), CodeReservedColon)
 }
 
 func FuzzParseSource(f *testing.F) {
@@ -486,7 +478,7 @@ func TestShards_WriteCap(t *testing.T) {
 	}
 	applyDoc(t, p, b.String())
 	probs := Validate(context.Background(), p, Options{})
-	assert.Contains(t, problemCodes(probs), CodeTooLarge)
+	assert.Contains(t, contract.CodesOf(probs), CodeTooLarge)
 	assert.True(t, BlocksWrite(probs))
 	_, err := Plan(p, modeltest.NewMemFS(shardTree(t)))
 	require.Error(t, err)
@@ -552,7 +544,7 @@ func TestShards_DeletedSinceLoad(t *testing.T) {
 	delete(fsys.Files, "glossary/a-terms.yaml")
 	_, err := Plan(p, fsys)
 	require.Error(t, err)
-	assert.Contains(t, problemCodes(contract.ProblemsOf(err)), CodeConflict)
+	assert.Contains(t, contract.CodesOf(contract.ProblemsOf(err)), CodeConflict)
 }
 
 // project restore takes shard paths only for a kind domainforge.yaml
@@ -561,7 +553,7 @@ func TestRestore_ShardPaths(t *testing.T) {
 	invalid := func(t *testing.T, err error) {
 		t.Helper()
 		require.Error(t, err)
-		assert.Contains(t, problemCodes(contract.ProblemsOf(err)), CodeInvalid)
+		assert.Contains(t, contract.CodesOf(contract.ProblemsOf(err)), CodeInvalid)
 	}
 	t.Run("a foreign requirements/ file in the file layout", func(t *testing.T) {
 		tree := sourcesProject(t)
@@ -645,7 +637,7 @@ func TestShards_DocumentShardKeys(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			p, _ := loadTree(t, shardTree(t))
 			res := applyDoc(t, p, doc)
-			assert.Equal(t, []string{"model.bad_value"}, problemCodes(res.Refused))
+			assert.Equal(t, []string{"model.bad_value"}, contract.CodesOf(res.Refused))
 		})
 	}
 }

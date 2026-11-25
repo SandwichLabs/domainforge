@@ -34,7 +34,7 @@
       "code": "flow.unknown_state",
       "severity": "error",
       "message": "flow PlaceOrder: the instance second starts in Nowhere, which is not a state of Order#lifecycle",
-      "location": "contexts/ordering/flows/place-order.yaml:1 (PlaceOrder)",
+      "location": "contexts/ordering/flows/place-order.yaml:<n> (PlaceOrder)",
       "hint": "domainforge machine show 'Order#lifecycle'",
       "uri": "df://com.example.checkout/ordering/flow:PlaceOrder#01M7NQ08VME1X3F75SZ4GY6N3E",
       "field": "instances/2/start"

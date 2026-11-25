@@ -181,11 +181,9 @@ func (r *runner) checkAll(ctx context.Context, projects []string, stdout io.Writ
 	}
 	slices.Sort(actual)
 	actual = slices.Compact(actual)
-	if r.actual != "" {
-		if err := os.WriteFile(r.actual, []byte(joinLines(actual)), 0o644); err != nil {
-			say(r.stderr, "TLA_ACTUAL: %v", err)
-			ok = false
-		}
+	ok = r.writeActual(actual) && ok
+	if r.updating {
+		return r.update(actual, ok, stdout)
 	}
 	data, err := os.ReadFile(r.expect)
 	if err != nil {
@@ -230,6 +228,18 @@ func (r *runner) checkAll(ctx context.Context, projects []string, stdout io.Writ
 	fmt.Fprintf(stdout, "tla:check: %d checks violated and %d holding as listed, with their distinct-state counts, over %d runs by %s; every module parses and every run explores a state\n",
 		violated, holds, len(js), by)
 	return 0
+}
+
+// writeActual writes TLA_ACTUAL, if set.
+func (r *runner) writeActual(actual []string) bool {
+	if r.actual == "" {
+		return true
+	}
+	if err := os.WriteFile(r.actual, []byte(joinLines(actual)), 0o644); err != nil {
+		say(r.stderr, "TLA_ACTUAL: %v", err)
+		return false
+	}
+	return true
 }
 
 func btoi(b bool) int {

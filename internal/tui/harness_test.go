@@ -4,7 +4,6 @@ package tui
 
 import (
 	"context"
-	"flag"
 	"io/fs"
 	"log/slog"
 	"math/rand/v2"
@@ -19,15 +18,13 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/SandwichLabs/domainforge/internal/core"
+	"github.com/SandwichLabs/domainforge/internal/goldentest"
 	"github.com/SandwichLabs/domainforge/internal/model"
 	"github.com/SandwichLabs/domainforge/internal/store"
 )
-
-var update = flag.Bool("update", false, "rewrite golden files")
 
 // knownTerms is a schema seam that knows every term, so the example's
 // mappings check out and validate reports nothing.
@@ -277,15 +274,7 @@ func (h *harness) lastLog() string {
 
 func golden(t *testing.T, name, got string) {
 	t.Helper()
-	path := filepath.Join("testdata", "golden", name)
-	if *update {
-		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
-		require.NoError(t, os.WriteFile(path, []byte(got), 0o644))
-		return
-	}
-	want, err := os.ReadFile(path)
-	require.NoError(t, err, "run go test ./internal/tui -update to write %s", path)
-	assert.Equal(t, string(want), got, "%s differs: run go test ./internal/tui -update", name)
+	goldentest.File(t, filepath.Join("testdata", "golden", name), got, "go test ./internal/tui -update")
 }
 
 func copyDir(t *testing.T, src, dst string) {

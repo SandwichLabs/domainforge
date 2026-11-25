@@ -9,6 +9,8 @@
 const MAX_ENTRIES = 10000; // store.MaxBrowserEntries: files and directories
 const MAX_DEPTH = 32; // store.MaxBrowserDepth: directories along a path
 const MAX_BYTES = 256 * 1024 * 1024; // store.MaxBrowserBytes
+// A project directory's name: the bridge's otherDir
+// (internal/bridge/testdata/project-dirs.json, web's TestJSNameRules).
 const NAME = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 // model.WriteTemp's names: .<base>.<16 hex>.tmp next to the file.
 const TEMP = /^\..+\.[0-9a-f]{16}\.tmp$/;

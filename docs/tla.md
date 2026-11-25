@@ -86,8 +86,9 @@ sections below give the detail):
   `holds` with TLC's distinct-state count (`states=`) and a violated
   invariant's trace length (`depth=`; a violated run is on one worker,
   where the count is deterministic): a change is a finding to fix or list
-  with its reason, and a count that moves is one too (`TLA_ACTUAL=FILE`
-  writes the new ones). The checker seam (`TLA_CHECKER`, `TLA_SCOPE`, the
+  with its reason, and a count that moves is one too (`task tla:update`
+  rewrites the file in place, comments kept; a new, gone or flipped check
+  needs its reason). The checker seam (`TLA_CHECKER`, `TLA_SCOPE`, the
   Go checker's command line and JSON verdict) is in
   [Running TLC](tla-checking.md#running-tlc).
 - **The Go checker** (`internal/tlacheck`) must agree with TLC on every

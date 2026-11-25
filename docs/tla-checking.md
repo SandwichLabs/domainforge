@@ -186,6 +186,30 @@ shell script's `sort -u` followed the locale; the comparison never
 depended on the order). The pinned `tla2tools.jar` (URL and SHA-256) is in
 `tools/tlarun/prepare.go`; `TLA2TOOLS_JAR` overrides its path.
 
+### Updating the expect file
+
+`task tla:update` (`TLA_UPDATE=1`; `tools/tlarun/update.go`) runs the same
+checks and rewrites `scripts/tla-expect.txt` in place to what they found,
+keeping every comment, blank line and the lines' order. Nothing is written
+when any run failed. The rule:
+
+- A check whose verdict stands and whose numbers moved is rewritten where
+  it is, its `# reason` kept: a count is not a finding that needs a word.
+- A check that is new, one no run found, or one whose verdict flipped needs
+  a reason. `TLA_REASONS=FILE` gives them, one per line as
+  `PROJECT/FILE.cfg NAME  # reason` (`NAME` is `-` for a `.cfg` with no
+  check): a flipped line takes the reason as its comment, a new line goes
+  after the last line of its `.cfg` (else of its project, else at the
+  end) with it, and a gone line is dropped. A change without a reason, or
+  a reason no change uses, refuses the update and lists each; the file is
+  not touched.
+- Under `TLA_CHECKER=go` a violated invariant's `states=` stays as listed
+  (the Go checker's count is not TLC's) and a new or flipped violated
+  invariant is refused: update it under `tlc` or `both`.
+- With `TLA_SCOPE=G` or `H` only that scope's lines are touched.
+
+Review the diff before committing it, as for a hand edit.
+
 ### Jobs and scopes
 
 The runs on one worker (every run listed violated, and

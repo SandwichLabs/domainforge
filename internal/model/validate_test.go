@@ -141,12 +141,12 @@ func TestValidate_SchemaMappings(t *testing.T) {
 	// A database that fails is one warning, not one per mapping.
 	failing := &fakeSchema{err: errors.New("database unavailable")}
 	probs = noCEL(Validate(context.Background(), p, Options{Schema: failing}))
-	assert.Equal(t, []string{CodeSchemaUnchecked}, codes(probs))
+	assert.Equal(t, []string{CodeSchemaUnchecked}, contract.CodesOf(probs))
 	assert.Equal(t, 1, failing.calls)
 
 	// No database: one warning with the install command.
 	probs = validateNoCEL(p)
-	assert.Equal(t, []string{CodeSchemaUnchecked}, codes(probs))
+	assert.Equal(t, []string{CodeSchemaUnchecked}, contract.CodesOf(probs))
 	assert.Equal(t, "domainforge db pull", probs[0].Hint)
 }
 

@@ -46,7 +46,7 @@
       "code": "flow.unknown_instance",
       "severity": "error",
       "message": "step Settle of PlaceOrder names the instance second, which the flow does not declare",
-      "location": "contexts/ordering/flows/place-order.yaml:31 (PlaceOrder/Settle)",
+      "location": "contexts/ordering/flows/place-order.yaml:<n> (PlaceOrder/Settle)",
       "hint": "domainforge flow instance add Ordering.PlaceOrder second --aggregate <Object>",
       "uri": "df://com.example.checkout/ordering/flow:PlaceOrder/Settle#01M3250V001S1D9JQ8GS4GHR5R",
       "field": "instance"

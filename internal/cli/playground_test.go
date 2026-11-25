@@ -120,14 +120,14 @@ func TestPlayground_ReadFileServesFileFlags(t *testing.T) {
 		o.ReadFile = func(string) (io.ReadCloser, error) { return nil, fs.ErrNotExist }
 	}, "apply", "-f", "other.yaml", "--json")
 	assert.Equal(t, contract.ExitNotFound, r.code)
-	assert.Equal(t, []string{"file.not_found"}, problemCodes(envelope(t, r).Problems))
+	assert.Equal(t, []string{"file.not_found"}, contract.CodesOf(envelope(t, r).Problems))
 	// Oversized content is refused by core, as on the command line.
 	r = p.runOpts(func(o *Options) {
 		o.ReadFile = func(string) (io.ReadCloser, error) {
 			return io.NopCloser(strings.NewReader(strings.Repeat("#", core.MaxDocumentBytes+10))), nil
 		}
 	}, "apply", "-f", "big.yaml", "--json")
-	assert.Equal(t, []string{"apply.too_large"}, problemCodes(envelope(t, r).Problems), r.stdout)
+	assert.Equal(t, []string{"apply.too_large"}, contract.CodesOf(envelope(t, r).Problems), r.stdout)
 }
 
 func TestPlayground_RefuseGuardsWrites(t *testing.T) {
@@ -144,7 +144,7 @@ func TestPlayground_RefuseGuardsWrites(t *testing.T) {
 	}
 	r := p.runOpts(refuse, "object", "edit", "Ordering.Order", "--description", "x", "--dry-run", "--json")
 	assert.Equal(t, contract.ExitConflict, r.code)
-	assert.Equal(t, []string{"project.locked"}, problemCodes(envelope(t, r).Problems))
+	assert.Equal(t, []string{"project.locked"}, contract.CodesOf(envelope(t, r).Problems))
 	r = p.runOpts(refuse, "object", "edit", "Ordering.Order", "--description", "x")
 	assert.Equal(t, contract.ExitConflict, r.code)
 	assert.Contains(t, r.stderr, "error: read-only here")
@@ -218,7 +218,7 @@ func TestPlayground_BrowserFilesBuildTheExample(t *testing.T) {
 func TestServe_RefusesANonLoopbackAddress(t *testing.T) {
 	r := run(t, knownTerms{}, "serve", "--addr", "0.0.0.0:8765", "--json")
 	assert.Equal(t, contract.ExitUsage, r.code, r.stdout)
-	assert.Equal(t, []string{"serve.not_loopback"}, problemCodes(envelope(t, r).Problems))
+	assert.Equal(t, []string{"serve.not_loopback"}, contract.CodesOf(envelope(t, r).Problems))
 	r = run(t, knownTerms{}, "serve", "--addr", ":8765")
 	assert.Equal(t, contract.ExitUsage, r.code)
 	assert.Contains(t, r.stderr, "reachable from other machines")

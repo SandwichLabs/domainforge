@@ -34,7 +34,7 @@
       "code": "rule.bad_constraint",
       "severity": "error",
       "message": "Customer.email is an email: min and max bound numbers (integer, number, decimal)",
-      "location": "contexts/ordering/objects/customer.yaml:12 (Customer.email)",
+      "location": "contexts/ordering/objects/customer.yaml:<n> (Customer.email)",
       "hint": "domainforge object field edit Ordering.Customer.email --min ''",
       "uri": "df://com.example.checkout/ordering/Customer/email#01M7N59SS6F9K6AYEB7QRPACQ6"
     }

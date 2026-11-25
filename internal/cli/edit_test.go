@@ -56,7 +56,7 @@ func TestEdit_WritesOnlyItsOwnFiles(t *testing.T) {
 	out := editOut(t, r)
 	assert.Equal(t, core.ActionUnchanged, out.Action)
 	assert.Empty(t, out.Files)
-	assert.Equal(t, []string{"model.pending_fmt"}, problemCodes(envelope(t, r).Problems))
+	assert.Equal(t, []string{"model.pending_fmt"}, contract.CodesOf(envelope(t, r).Problems))
 	assert.Equal(t, before, readDir(t, dir), "nothing written")
 
 	r = p.run("context", "add", "Shipping", "--json")
@@ -93,15 +93,15 @@ func TestEdit_ProblemsOnAProjectWithoutIdentities(t *testing.T) {
 	p := newProject(t, dir)
 	r := p.run("object", "add", "Sales.Refund", "--kind", "value_object", "--json")
 	require.Equal(t, contract.ExitOK, r.code, r.stdout)
-	assert.NotContains(t, problemCodes(envelope(t, r).Problems), "model.unknown_type", "it was there before")
+	assert.NotContains(t, contract.CodesOf(envelope(t, r).Problems), "model.unknown_type", "it was there before")
 
 	// A reference written now to an object whose identity was only minted
 	// in memory must not leave a dangling meta.refs entry.
 	r = p.run("object", "field", "add", "Sales.Refund", "order", "ref Order", "--json")
 	require.Equal(t, contract.ExitOK, r.code, r.stdout)
 	r = p.run("validate", "--json")
-	assert.NotContains(t, problemCodes(envelope(t, r).Problems), "meta.dangling")
-	assert.NotContains(t, problemCodes(envelope(t, r).Problems), "meta.stale_name")
+	assert.NotContains(t, contract.CodesOf(envelope(t, r).Problems), "meta.dangling")
+	assert.NotContains(t, contract.CodesOf(envelope(t, r).Problems), "meta.stale_name")
 }
 
 // A rename that lands on a forbidden word is reported even though the field
@@ -112,10 +112,10 @@ func TestRename_ReportsNameProblems(t *testing.T) {
 	require.Equal(t, contract.ExitOK, r.code, r.stdout)
 	r = p.run("object", "field", "add", "Ordering.Order", "Basket", "string", "--json")
 	require.Equal(t, contract.ExitOK, r.code, r.stdout)
-	assert.Contains(t, problemCodes(envelope(t, r).Problems), "glossary.forbidden_synonym")
+	assert.Contains(t, contract.CodesOf(envelope(t, r).Problems), "glossary.forbidden_synonym")
 	r = p.run("object", "field", "rename", "Ordering.Order.Basket", "Cart", "--json")
 	require.Equal(t, contract.ExitOK, r.code, r.stdout)
-	assert.Equal(t, []string{"glossary.forbidden_synonym"}, problemCodes(envelope(t, r).Problems))
+	assert.Equal(t, []string{"glossary.forbidden_synonym"}, contract.CodesOf(envelope(t, r).Problems))
 	r = p.run("object", "field", "rename", "Ordering.Order.Cart", "Trolley", "--json")
 	require.Equal(t, contract.ExitOK, r.code, r.stdout)
 	assert.Empty(t, envelope(t, r).Problems)
@@ -196,7 +196,7 @@ func TestAdd_CaseVariant(t *testing.T) {
 	p := example(t)
 	r := p.run("object", "add", "Ordering.Order_Line", "--kind", "entity", "--json")
 	assert.Equal(t, contract.ExitConflict, r.code)
-	assert.Equal(t, []string{"model.exists"}, problemCodes(envelope(t, r).Problems))
+	assert.Equal(t, []string{"model.exists"}, contract.CodesOf(envelope(t, r).Problems))
 	r = p.run("context", "add", "ordering", "--if-not-exists", "--json")
 	require.Equal(t, contract.ExitOK, r.code, r.stdout)
 	assert.Equal(t, core.ActionUnchanged, editOut(t, r).Action)
@@ -260,12 +260,12 @@ func handEdited(t *testing.T, edits [][3]string, renames ...[2]string) *project 
 func cleanAfter(t *testing.T, p *project) {
 	t.Helper()
 	bad := []string{"meta.duplicate_id", "meta.dangling", "model.duplicate_name"}
-	for _, code := range problemCodes(envelope(t, p.run("validate", "--json")).Problems) {
+	for _, code := range contract.CodesOf(envelope(t, p.run("validate", "--json")).Problems) {
 		assert.NotContains(t, bad, code)
 	}
 	r := p.run("fmt", "--json")
 	require.Equal(t, contract.ExitOK, r.code, r.stdout)
-	for _, code := range problemCodes(envelope(t, p.run("validate", "--json")).Problems) {
+	for _, code := range contract.CodesOf(envelope(t, p.run("validate", "--json")).Problems) {
 		assert.NotContains(t, append(bad, "meta.stale_name"), code)
 	}
 	r = p.run("fmt", "--json")
@@ -287,7 +287,7 @@ func TestEdit_PendingHandRenames(t *testing.T) {
 		p := handEdited(t, [][3]string{{money, "name: Money\n", "name: Cash\n"}})
 		r := p.run("object", "add", "Ordering.Money", "--kind", "value_object", "--json")
 		require.Equal(t, contract.ExitOK, r.code, r.stdout)
-		assert.Contains(t, problemCodes(envelope(t, r).Problems), "model.normalised")
+		assert.Contains(t, contract.CodesOf(envelope(t, r).Problems), "model.normalised")
 		show := p.run("object", "show", "Ordering.Cash", "--json")
 		require.Equal(t, contract.ExitOK, show.code, show.stdout)
 		var cash core.ObjectShowOut
@@ -317,7 +317,7 @@ func TestEdit_PendingHandRenames(t *testing.T) {
 		p := handEdited(t, [][3]string{{customer, "name: Customer\n", "name: Client\n"}, {money, "name: Money\n", "name: Customer\n"}})
 		r := p.run("object", "field", "add", "Ordering.Client", "nick", "string", "--json")
 		require.Equal(t, contract.ExitOK, r.code, r.stdout)
-		assert.Contains(t, problemCodes(envelope(t, r).Problems), "model.normalised")
+		assert.Contains(t, contract.CodesOf(envelope(t, r).Problems), "model.normalised")
 		cleanAfter(t, p)
 		var client core.ObjectShowOut
 		require.NoError(t, json.Unmarshal(envelope(t, p.run("object", "show", "Ordering.Client", "--json")).Data, &client))
@@ -371,7 +371,7 @@ func TestEdit_NoFalsePositives(t *testing.T) {
 		p := example(t)
 		r := p.run(append(args, "--json")...)
 		require.Equal(t, contract.ExitOK, r.code, "%v: %s", args, r.stdout)
-		codes := problemCodes(envelope(t, r).Problems)
+		codes := contract.CodesOf(envelope(t, r).Problems)
 		assert.NotContains(t, codes, "model.normalised", "%v", args)
 		assert.NotContains(t, codes, "model.pending_fmt", "%v", args)
 		cleanAfter(t, p)
@@ -409,7 +409,7 @@ func TestEdit_RepairsStructuralProblems(t *testing.T) {
 			r = p.run(append(tc.args, "--json")...)
 			require.Equal(t, contract.ExitOK, r.code, r.stdout)
 			r = p.run("validate", "--json")
-			for _, code := range problemCodes(envelope(t, r).Problems) {
+			for _, code := range contract.CodesOf(envelope(t, r).Problems) {
 				assert.NotContains(t, []string{"model.reserved_name", "model.invalid_name", "model.duplicate_name", "meta.duplicate_id"}, code)
 			}
 		})
@@ -439,7 +439,7 @@ func TestEdit_IdentityChangesAreNotNarrowed(t *testing.T) {
 			p := setup(t)
 			r := p.run("term", "add", "Zed", "--json")
 			require.Equal(t, contract.ExitOK, r.code, r.stdout)
-			assert.Contains(t, problemCodes(envelope(t, r).Problems), "model.normalised")
+			assert.Contains(t, contract.CodesOf(envelope(t, r).Problems), "model.normalised")
 			cleanAfter(t, p)
 		})
 		t.Run(name+" fmt", func(t *testing.T) {
@@ -511,5 +511,5 @@ func TestEdit_HandAddedFlowIsPending(t *testing.T) {
 	p := example(t)
 	require.NoError(t, os.WriteFile(filepath.Join(p.dir, "contexts/ordering/flows/refund.yaml"), []byte("name: Refund\n"), 0o644))
 	env := p.ok(t, "object", "edit", "Ordering.Money", "--description", "An amount in a currency.")
-	assert.Equal(t, []string{"model.pending_fmt"}, problemCodes(env.Problems))
+	assert.Equal(t, []string{"model.pending_fmt"}, contract.CodesOf(env.Problems))
 }

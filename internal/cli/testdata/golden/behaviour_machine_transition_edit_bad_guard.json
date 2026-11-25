@@ -34,7 +34,7 @@
       "code": "rule.type_error",
       "severity": "error",
       "message": "the guard of Order#lifecycle/Placed:PaymentReceived:Paid does not type-check (line 1, column 6): undefined field 'total'",
-      "location": "contexts/ordering/objects/order.yaml:54 (Order#lifecycle/Placed:PaymentReceived:Paid)",
+      "location": "contexts/ordering/objects/order.yaml:<n> (Order#lifecycle/Placed:PaymentReceived:Paid)",
       "hint": "domainforge machine transition edit 'Ordering.Order#lifecycle/Placed:PaymentReceived:Paid' --guard '…'",
       "uri": "df://com.example.checkout/ordering/Order/machine:lifecycle/Placed:PaymentReceived:Paid#01M7NQ08P5BT5P13Q7R411YDG0"
     }

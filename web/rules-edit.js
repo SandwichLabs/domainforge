@@ -29,9 +29,13 @@ import { limits } from "./limits.js";
 
 // caseNameIsNumber is model.CaseNameIsNumber: after trimming, only the
 // digits 0-9 (and at least one). Such a name would name a case by
-// position.
-function caseNameIsNumber(name) {
-  const t = String(name ?? "").replace(/^[\s\u0085]+|[\s\u0085]+$/gu, "");
+// position. It trims what strings.TrimSpace trims, exactly (GO_SPACE:
+// unicode.IsSpace, which JavaScript's \s is not: \s has U+FEFF and lacks
+// U+0085); internal/model/testdata/names.json pins the two together.
+const GO_SPACE = "\\t\\n\\v\\f\\r \\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000";
+const GO_TRIM = new RegExp("^[" + GO_SPACE + "]+|[" + GO_SPACE + "]+$", "gu");
+export function caseNameIsNumber(name) {
+  const t = String(name ?? "").replace(GO_TRIM, "");
   return t !== "" && /^[0-9]+$/.test(t);
 }
 

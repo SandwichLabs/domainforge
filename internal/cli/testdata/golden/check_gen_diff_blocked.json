@@ -6,7 +6,7 @@
       "code": "gen.blocked",
       "severity": "error",
       "message": "the model has 1 error, so nothing can be generated; the first: Order.coupon: type ref Coupon is neither a primitive nor an object in Ordering",
-      "location": "contexts/ordering/objects/order.yaml:29 (Order.coupon)",
+      "location": "contexts/ordering/objects/order.yaml:<n> (Order.coupon)",
       "hint": "domainforge validate",
       "uri": "df://com.example.checkout/ordering/Order/coupon#01M3250V001S1D9JQ8GS4GHR5R"
     },
@@ -28,42 +28,42 @@
       "code": "gen.unresolved_type",
       "severity": "warning",
       "message": "Order.coupon holds ref Coupon, which names no object; its schema is a plain string",
-      "location": "contexts/ordering/objects/order.yaml:29 (Ordering.Order.coupon)",
+      "location": "contexts/ordering/objects/order.yaml:<n> (Ordering.Order.coupon)",
       "uri": "df://com.example.checkout/ordering/Order/coupon#01M3250V001S1D9JQ8GS4GHR5R"
     },
     {
       "code": "gen.rule_extension",
       "severity": "info",
       "message": "rule R-001 is a CEL expression: the schemas carry it as x-domainforge-rules, which JSON Schema validators ignore; only aware tools enforce it",
-      "location": "contexts/ordering/objects/order.yaml:88 (R-001)",
+      "location": "contexts/ordering/objects/order.yaml:<n> (R-001)",
       "uri": "df://com.example.checkout/ordering/Order/rule:R-001#01M7NQ08S4RNXJPKS0VYP8EZSA"
     },
     {
       "code": "gen.rule_extension",
       "severity": "info",
       "message": "rule R-002 is a CEL expression: the schemas carry it as x-domainforge-rules, which JSON Schema validators ignore; only aware tools enforce it",
-      "location": "contexts/ordering/objects/order.yaml:109 (R-002)",
+      "location": "contexts/ordering/objects/order.yaml:<n> (R-002)",
       "uri": "df://com.example.checkout/ordering/Order/rule:R-002#01M7NQ08TBEDACEFWH7A1M54VH"
     },
     {
       "code": "gen.rule_extension",
       "severity": "info",
       "message": "the guard of Draft:OrderPlaced:Placed is a CEL expression: it is carried in x-domainforge-lifecycle, which only aware tools enforce",
-      "location": "contexts/ordering/objects/order.yaml:49 (Ordering.Order#lifecycle/Draft:OrderPlaced:Placed)",
+      "location": "contexts/ordering/objects/order.yaml:<n> (Ordering.Order#lifecycle/Draft:OrderPlaced:Placed)",
       "uri": "df://com.example.checkout/ordering/Order/machine:lifecycle/Draft:OrderPlaced:Placed#01M7NQ08NW4VPH54XDJG7EXAB0"
     },
     {
       "code": "gen.rule_extension",
       "severity": "info",
       "message": "the guard of Placed:PaymentReceived:Paid is a CEL expression: it is carried in x-domainforge-lifecycle, which only aware tools enforce",
-      "location": "contexts/ordering/objects/order.yaml:56 (Ordering.Order#lifecycle/Placed:PaymentReceived:Paid)",
+      "location": "contexts/ordering/objects/order.yaml:<n> (Ordering.Order#lifecycle/Placed:PaymentReceived:Paid)",
       "uri": "df://com.example.checkout/ordering/Order/machine:lifecycle/Placed:PaymentReceived:Paid#01M7NQ08P5BT5P13Q7R411YDG0"
     },
     {
       "code": "gen.rule_extension",
       "severity": "info",
       "message": "the guard of Pending:Ordering.PaymentReceived:Captured is a CEL expression: it is carried in x-domainforge-lifecycle, which only aware tools enforce",
-      "location": "contexts/payments/objects/payment.yaml:37 (Payments.Payment#lifecycle/Pending:Ordering.PaymentReceived:Captured)",
+      "location": "contexts/payments/objects/payment.yaml:<n> (Payments.Payment#lifecycle/Pending:Ordering.PaymentReceived:Captured)",
       "uri": "df://com.example.checkout/payments/Payment/machine:lifecycle/Pending:Ordering.PaymentReceived:Captured#01M823KSDZ7W25VXCRVFD3PN1G"
     }
   ],
