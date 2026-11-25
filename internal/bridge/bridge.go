@@ -339,6 +339,11 @@ func (b *Bridge) Run(req Request) (res Reply) {
 	}
 	if req.Stamp {
 		res["stamp"] = st.stamp
+		// A disk project's: the files API's stamp of the tree the command
+		// read, which the page compares GET /{id}/stamp with.
+		if hb := st.disks[path.Clean(req.Project)]; hb != nil && store.IsDiskDir(req.Project) {
+			res["diskStamp"] = hb.LoadedStamp(req.Project)
+		}
 	}
 	return res
 }

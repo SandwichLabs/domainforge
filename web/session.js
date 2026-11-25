@@ -212,16 +212,23 @@ export function createSession(ctx) {
   let again = false;
   let foreign = false;
   let holdOnLoad = false;
+  let quiet = false; // the load in flight is a disk stamp's reload alone (never busy)
 
   // reload loads the snapshot: one at a time; asks meanwhile make one more
   // after it (however many), and the promise resolves after a load that
   // started after the ask. reason "own" is the reload after this tab's
-  // write; anything else may have changed files on the undo stack.
+  // write; anything else may have changed files on the undo stack. "disk"
+  // is the reload a disk project's stamp asked for (checkDisk): a read
+  // that never holds writes or input (docs/playground.md, Changes on
+  // disk); any other ask while it is in flight makes it an ordinary one.
   function reload(reason = "foreign") {
-    // Every reload but the one after this tab's own write holds writes,
-    // and the workspaces ignore input until it lands (busy).
+    if (!loading) quiet = reason === "disk";
+    else if (reason !== "disk") quiet = false;
+    // Every reload but the one after this tab's own write (and the disk
+    // stamp's) holds writes, and the workspaces ignore input until it
+    // lands (busy).
     if (reason !== "own") foreign = true;
-    if (reason !== "own" && !holdOnLoad) {
+    if (reason !== "own" && reason !== "disk" && !holdOnLoad) {
       holdOnLoad = true;
       S.hold++;
       chromeAll();
@@ -239,14 +246,66 @@ export function createSession(ctx) {
       } while (again);
     })().finally(() => {
       loading = null;
+      quiet = false;
       page.busy--;
       if (holdOnLoad) {
         holdOnLoad = false;
         S.hold--;
       }
       renderAll();
+      if (stampPending) checkDisk();
     });
     return loading;
+  }
+
+  // ---- disk projects: the stamp check -----------------------------------
+
+  // checkDisk asks the server for the open disk project's stamp (when the
+  // tab becomes visible, on focus, after each command) and, when it is not
+  // the stamp of the tree the snapshot read, reloads the snapshot (a read,
+  // never busy) and says "changed on disk; reloaded". It never holds or
+  // interrupts input. Latest wins: a reply to an older ask is dropped, and
+  // so is one for a project no longer open or a snapshot that moved on
+  // (docs/specs/PageSwitch.tla, StampGuard). While a load, a write, a
+  // command or a switch is in flight it waits for it (asked again after).
+  let stampAsk = 0;
+  let stampPending = false;
+  const diskOpen = () => /^disk:[0-9a-f]{16}$/.test(page.project);
+  const inFlight = () => !!loading || S.writing || S.chain > 0 || !!page.running || page.switching > 0;
+  function checkDisk() {
+    if (!diskOpen() || page.error) return;
+    if (inFlight()) {
+      stampPending = true;
+      return;
+    }
+    stampPending = false;
+    if (!S.snap || !S.snap.diskStamp) return;
+    const ask = ++stampAsk;
+    const project = page.project;
+    const gen = S.gen;
+    const want = S.snap.diskStamp;
+    page.stamps.asked++;
+    page.busy++;
+    bridge.send("stamp", { project }).then((r) => {
+      if (ask !== stampAsk) return; // a newer ask replaced it
+      if (page.project !== project || S.gen !== gen || r.stale) {
+        page.stamps.dropped++; // another project, or another snapshot, since
+        return;
+      }
+      if (!r.ok) return; // the next command says why (serve gone, the token)
+      if (r.stamp === want) return;
+      if (inFlight()) {
+        stampPending = true;
+        return;
+      }
+      page.stamps.reloads++;
+      reload("disk").then(() => {
+        if (page.project !== project) return;
+        page.stamps.notices++;
+        toast("changed on disk; reloaded");
+        ctx.say("changed on disk; reloaded");
+      });
+    }).finally(() => { page.busy--; });
   }
 
   async function loadOnce() {
@@ -291,6 +350,9 @@ export function createSession(ctx) {
       failed: doc ? null : (e1 && e1.problems) || [{ code: "engine", severity: "error", message: ex.error || ex.stderr || "export failed" }],
       problems,
       stamp: (doc && typeof ex.stamp === "string" && ex.stamp) || "",
+      // A disk project's: the files API's stamp of the tree this export
+      // read (checkDisk compares the server's with it).
+      diskStamp: (typeof ex.diskStamp === "string" && ex.diskStamp) || "",
       lossy, // numbers the page cannot hold exactly (envExact)
       usage: new Map(((e3 && e3.data && e3.data.usage) || []).map((u) => [u.term, u])),
     };
@@ -452,6 +514,7 @@ export function createSession(ctx) {
       S.writing = false;
       page.busy--;
       renderAll();
+      if (!opts.chained) checkDisk(); // after each command (a chain's after its last: chain)
     }
   }
 
@@ -466,6 +529,7 @@ export function createSession(ctx) {
     } finally {
       S.chain--;
       renderAll();
+      checkDisk();
     }
   }
 
@@ -500,7 +564,9 @@ export function createSession(ctx) {
   // busy: the workspaces ignore their input (docs/playground.md, Domain,
   // Busy and targets): their write, the reload after it, any outside
   // reload, a chain of writes, a command-bar run.
-  const busy = () => S.writing || S.hold > 0 || !!loading || !!page.running || S.chain > 0 || page.switching > 0;
+  // A disk stamp's reload alone (quiet) is never busy: input acts on the
+  // snapshot shown, and its writes carry their own staleness rules.
+  const busy = () => S.writing || S.hold > 0 || (!!loading && !quiet) || !!page.running || S.chain > 0 || page.switching > 0;
   let ignoredN = 0;
   let idleTimer = 0;
 
@@ -601,6 +667,7 @@ export function createSession(ctx) {
   // none. The undo stack is the project's.
   function reset() {
     S.gen++; // a load started before is of what was open then (loadOnce): p, q, then p again too
+    stampPending = false; // a stamp reply in flight is dropped by gen (checkDisk)
     stack.clear();
     S.snap = null;
     S.lastFailed = [];
@@ -614,6 +681,7 @@ export function createSession(ctx) {
     doc,
     reload,
     get loading() { return !!loading; },
+    checkDisk,
     blocked,
     write,
     chain,

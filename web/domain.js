@@ -580,7 +580,7 @@ export function createDomain(ctx, P) {
     }
     const k = selKind();
     if (!k) {
-      title.textContent = page.project;
+      title.textContent = page.nameOf ? page.nameOf(page.project) : page.project;
       fill(body, h("p", { class: "muted" }, "Select a context, object, term or requirement (1–4, j/k), or press n to add one."));
       return;
     }

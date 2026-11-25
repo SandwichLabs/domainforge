@@ -10,7 +10,7 @@ is, one step per `await` or message, and cites the lines it models.
 |---|---|---|
 | [`OpfsProjects.tla`](OpfsProjects.tla) | The browser's OPFS projects across tabs ([playground.md](../playground.md#opfs-and-two-tabs), `web/worker.js`, `web/opfs.js`): Web Locks per name (ifAvailable, the queue), each tab's request queue and its `wait()` callback outside it, create and `claim`, import with its marker, rename (copy, commit, mark old, remove), delete, list's cleanup, open, close, write runs, export through `consistent`, BroadcastChannel records delayed or lost, a tab closing at any step | `OpfsProjects.cfg` (two tabs, two names, every request but writes and exports, one tab closing, a delete's remove failing), `.read.cfg` (one name: a writer and an exporter), `.three.cfg` (three tabs on one name: two queued on the lock; no rename, which needs two names), `.notice.cfg` (a name renamed, made again and removed, with five requests), `.removefail.cfg` (a delete's remove throwing part way); the code before V1 or its review: `.before.cfg`, `.rename.cfg`, `.readbefore.cfg`, `.noticebefore.cfg`, `.noticeid.cfg` |
 | [`SessionSwitch.tla`](SessionSwitch.tla) | The TUI's session switch ([tui.md](../tui.md), `internal/tui`): the Update loop, held input and replay, writes and reads on the executor, the poll and snapshot loads, `$EDITOR`, epochs and `stale`, `switchTo` (from an open, and from a new project's init through its `then`) cancelling reads and closing the old files under the old executor's write lock | `SessionSwitch.cfg` (four keys, one switch, one poll; `$EDITOR` on text and on a file), `.before.cfg` |
-| [`PageSwitch.tla`](PageSwitch.tla) | The browser's session switch: the page's snapshot load, the worker's FIFO with `expect`, the page's open, and the `wait()` callback closing a read-only tab's project mid-request | `PageSwitch.cfg`, `.before.cfg` |
+| [`PageSwitch.tla`](PageSwitch.tla) | The browser's session switch: the page's snapshot load, the worker's FIFO with `expect`, the page's open, the `wait()` callback closing a read-only tab's project mid-request, and a disk project's stamp check (slice B: asked, answered outside the FIFO, reloading) | `PageSwitch.cfg`, `.before.cfg` (V1's loadOnce guard off, no stamp check), `.stampbefore.cfg` (the stamp check without its guard) |
 | [`DiskProjects.tla`](DiskProjects.tla) | Disk projects ([playground.md](../playground.md#disk-projects), REQ-053), **a design before its code**, so it cites the doc, not lines: two tabs (or two browsers: no Web Lock between them) running commands over `/api/files` (Load with the conditional tree, `begin`, temp write, rename over the target, `end`), the server's mutex per call, the write lease and its expiry, an external writer (the CLI, an editor) with no lock | `DiskProjects.cfg` (two tabs, two commands each, one external write, one expiry: the design), `.before.cfg` (the plan before Revision 1: a rename's precondition on its source only, a mutex per call and no lease), `.cachebefore.cfg` (the kept tree patched with its own writes under an old stamp) |
 
 Each spec states its abstractions in its header (what is atomic, what is
@@ -34,7 +34,7 @@ cite, the Go checker and the script. A spec that starts modelling another
 file adds it there (tla-checking.md, *Jobs and scopes*).
 
 The Go checker (`internal/tlacheck`, issue #50) covers them since its phase
-2: every one of the 64 runs then (78 with DiskProjects') agrees with TLC on its verdict, its whole state
+2: every one of the 64 runs then (82 now, with DiskProjects' and the page's stamp check) agrees with TLC on its verdict, its whole state
 space's count and its violated invariants' depth, with every core on every
 run (its counts do not depend on the workers), in about half TLC's wall
 clock on 32 cores (tla-checking.md, *How it was built, and measured*). Its small runs
@@ -139,7 +139,7 @@ on only in a worker started with `?dftest`, `projects_pauses_browser_test.go`):
   after it, one state).
 - **A wrong "renamed to" notice** (`NoWrongNotice`, `FixNames`,
   `FixNoticeId`). Modelling the `names` defence (a name that is a project
-  again drops its rename record, `worker.js:148, 159`) showed it is not
+  again drops its rename record, `worker.js`'s `projectsChannel.onmessage` and `announce`) showed it is not
   enough: a channel gives no time bound, so the rename broadcast of an
   earlier project named p can reach a waiting tab after it opened the new p,
   and the notice named the old rename. Now a record carries the hash of the
@@ -238,8 +238,32 @@ Not modelled, so not claimed: a writer outside serve landing between a
 call's check and its syscall, a walk against the CLI's multi-file writes
 (neither is atomic natively either), Web Locks (the page's convenience
 only), links and case folding (store tests), and the page's stamp poll
-(another cause of `PageSwitch.tla`'s `Reload`; it gains a step when the
-page's code lands, in slice B).
+(modelled in `PageSwitch.tla` with the page's code, slice B: below).
+
+## Findings (the page's stamp check, slice B)
+
+`PageSwitch.tla` gained the disk project's stamp check with the page's
+code: the page asks for the open project's stamp, the worker answers
+outside its queue (a fetch, so the reply can overtake or trail any queued
+reply or status), and the page reloads and says "changed on disk;
+reloaded" (every reply modelled as a change, the worst case).
+
+- **A notice for the wrong project** (`NoStampOfOtherProject`,
+  `StampGuard`). Without a guard, a reply asked for p that lands after a
+  switch to q, or after the `wait()` callback closed p, reloads and
+  notices what is open then (`PageSwitch.stampbefore.cfg`, depth 6).
+  Designed out before the code: `checkDisk` drops a reply whose project
+  is no longer open or whose snapshot moved on (`S.gen`), and a newer ask
+  replaces an older one. Test:
+  `TestBrowser_DiskStampReload` (the reply held in the worker at
+  `stamp.reply` while another project opens: dropped, no reload, no
+  notice). `NoOtherProjectSnapshot` and `Agree` still hold with the
+  stamp's reloads among the others.
+
+Not modelled: the stamps' values (the check that a reply equals the
+snapshot's, and the wait while a write is in flight, which keeps the
+page's own write from showing the notice: browser-tested, not a
+protocol step).
 
 ## What the tla target could and could not express (spec/)
 

@@ -684,6 +684,8 @@ a.source-url:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px;
 :root[data-layout="simple"] .pcards { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
 .pcards h1 { margin: 0; font-size: 30px; line-height: 34px; letter-spacing: -0.02em; }
 .pcards > p { margin: 0; }
+.pcards .pc-sub { margin: 4px 0 8px; font-size: 18px; line-height: 24px; }
+.picker-sub { margin: 12px 0 4px; }
 .pc-actions { display: flex; gap: 10px; }
 .pc-actions .btn { min-height: 48px; }
 .pc-actions .btn.primary { flex: 1 1 auto; }

@@ -36,3 +36,26 @@
   const t = read("theme");
   if (t === "light" || t === "dark") root.dataset.theme = t;
 })();
+
+// The files token (docs/playground.md, The token): domainforge serve
+// --project prints the page's URL with #t=<token> (a fragment is never
+// sent in a request or a Referer). It moves to sessionStorage (this tab
+// only; a reload keeps it) and leaves the address bar before anything
+// else runs; app.js posts it to the worker. sessionStorage may throw (a
+// private window, blocked storage): then this load keeps it in memory.
+(() => {
+  const KEY = "domainforge.files.token";
+  let token = "";
+  const m = /(?:^#|&)t=([A-Za-z0-9_-]{16,128})(?:&|$)/.exec(location.hash);
+  if (m) {
+    token = m[1];
+    try { sessionStorage.setItem(KEY, token); } catch { /* this load only */ }
+    try {
+      const rest = location.hash.slice(1).split("&").filter((p) => !p.startsWith("t=")).join("&");
+      history.replaceState(history.state, "", location.pathname + location.search + (rest ? "#" + rest : ""));
+    } catch { /* the address bar keeps it */ }
+  } else {
+    try { token = sessionStorage.getItem(KEY) || ""; } catch { token = ""; }
+  }
+  window.dfFiles = Object.freeze({ token, base: location.origin + "/api/files" });
+})();

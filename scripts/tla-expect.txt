@@ -628,13 +628,17 @@ specs/SessionSwitch.cfg violated Witness_Switched states=68 depth=3
 specs/SessionSwitch.before.cfg violated KeysSeeTheEditorsFile states=101494 depth=9  # fixed: keys behind EditFile replayed before the reload of what it wrote
 specs/SessionSwitch.before.cfg violated NoOldResultApplied states=37870 depth=8  # fixed: a held burst replayed E then a switch before the editor ran; its editorMsg (no epoch) wrote in the new project
 specs/SessionSwitch.before.cfg violated NoReadAfterClose states=31317 depth=7  # fixed: a poll, load or detail made before the switch ran on the closed files
-# The browser's session switch, after V1, and before it.
-specs/PageSwitch.cfg holds Agree states=1845
-specs/PageSwitch.cfg holds NoOtherProjectSnapshot states=1845
-specs/PageSwitch.cfg holds TypeOK states=1845
+# The browser's session switch, after V1 and with slice B's disk stamp check, and before each.
+specs/PageSwitch.cfg holds Agree states=26530
+specs/PageSwitch.cfg holds NoOtherProjectSnapshot states=26530
+specs/PageSwitch.cfg holds NoStampOfOtherProject states=26530
+specs/PageSwitch.cfg holds TypeOK states=26530
 specs/PageSwitch.cfg violated Witness_Closed states=5 depth=2
-specs/PageSwitch.cfg violated Witness_Dropped states=145 depth=7
+specs/PageSwitch.cfg violated Witness_Dropped states=325 depth=7
+specs/PageSwitch.cfg violated Witness_StampDropped states=256 depth=6
+specs/PageSwitch.cfg violated Witness_StampNoticed states=58 depth=4
 specs/PageSwitch.before.cfg violated NoOtherProjectSnapshot states=145 depth=7  # fixed: a load's export reply after the status that closed its project set the snapshot
+specs/PageSwitch.stampbefore.cfg violated NoStampOfOtherProject states=256 depth=6  # designed out (slice B): a stamp reply landing after a switch or a close reloaded and noticed the project open then; checkDisk drops it
 # Disk projects (serve --project): the design, before its code (REQ-053, A0).
 specs/DiskProjects.cfg holds LoadSeesDisk states=296690
 specs/DiskProjects.cfg holds NoLostUpdate states=296690

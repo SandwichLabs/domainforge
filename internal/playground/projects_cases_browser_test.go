@@ -342,7 +342,7 @@ func TestBrowser_ProjectsA11y(t *testing.T) {
 	b.pTab("Settings")
 	assert.Equal(t, "grid", eval[string](b, `document.getElementById("p-settings").getAttribute("role")`))
 	assert.Equal(t, "ps-0", eval[string](b, `document.getElementById("p-settings").getAttribute("aria-activedescendant")`))
-	b.pkeys("3", "j")
+	b.pkeys("4", "j")
 	assert.Equal(t, "ps-1", eval[string](b, `document.getElementById("p-settings").getAttribute("aria-activedescendant")`))
 	assert.Equal(t, "p-settings", eval[string](b, `document.activeElement.id`))
 	b.pkeys("1")
