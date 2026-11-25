@@ -42,7 +42,7 @@ task tla:check:go # the Go checker alone (every core), against the expect file; 
                   # TLA_SCOPE=auto is G, plus H when the change touches what docs/specs model
 task test:property # the full property tests; PROPERTY_PARALLEL=8 locally (CI keeps -parallel 2 and GOMEMLIMIT 3GiB)
 task web:smoke:gate # web:smoke once with the flake rule (scripts/web-smoke.sh; flakes in dist/gates/flakes.log)
-task gate:fast    # scripts/gate.sh fast: check, the Go checker on G, go test of touched packages (the builder's gate)
+task gate:fast    # scripts/gate.sh fast: check, the Go checker on G, go test of touched packages check did not run fresh, the scripts' own tests (the builder's gate)
 task gate:full    # scripts/gate.sh full: every gate on the final tree (the lead's; run it gate by gate with --only)
 task hooks        # use .githooks (pre-commit runs the blob check)
 ```
@@ -277,9 +277,10 @@ defaults) in the spec or the area's doc before building on them, not in review.
   gates' `--only`, `TLA_SCOPE`, `-run`). Never poll with a loop like `until ! pgrep -f X`: `pgrep -f`
   matches the loop's own command line and it never exits. Never end a turn waiting on a background job.
 - Gates come in two tiers (`scripts/gate.sh`). A builder or fix agent runs `task gate:fast` every round
-  (`task check`, the Go checker on G, `go test -race` of the touched packages and their importers). The
+  (`task check`, the Go checker on G, `go test -race` of the touched packages and their importers that
+  check did not already run fresh, and `task scripts:test`). The
   lead runs the full tier once, on the final tree, one gate a call: `scripts/gate.sh full --only GATE`
-  for check, tla-g, tla-h, property, tui-smoke, web-smoke, wasm-smoke, checkout and pele, then
+  for check, tla-g, tla-h, property, tui-smoke, web-smoke, wasm-smoke, checkout, pele and scripts, then
   `scripts/gate.sh status`. Results are keyed by the tree (HEAD plus uncommitted changes) in
   `dist/gates/<key>/`; paste the status table, and trust it for the same key instead of rerunning.
 - web-smoke in the gate runs once and reruns only failed tests (twice at most); a fail-then-pass is a FLAKY
