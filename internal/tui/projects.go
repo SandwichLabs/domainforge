@@ -44,11 +44,12 @@ const (
 	pjOverview = iota
 	pjActivity
 	pjSettings
+	pjImports
 )
 
 var (
 	projPanelTitles = []string{"Recent projects", "Templates"}
-	projTabs        = []string{"Overview", "Activity", "Settings"}
+	projTabs        = []string{"Overview", "Activity", "Settings", "Imports"}
 )
 
 // projWS is the Projects workspace's state. It survives opening another
@@ -192,6 +193,9 @@ func (m *Model) pjMove(d int) {
 	pj := &m.pj
 	p := pj.focus
 	if p == focusMain {
+		if pj.tab == pjImports {
+			m.imp.off = max(m.imp.off+d, 0) // clamped where drawn
+		}
 		return
 	}
 	n := m.pjCount(p)
@@ -252,7 +256,7 @@ func (m *Model) pjWants() tea.Cmd {
 	if m.o.Deps.Projects != nil && !pj.listDone && !pj.listBusy {
 		return m.loadProjList()
 	}
-	var cmds []tea.Cmd
+	cmds := []tea.Cmd{m.impWants()}
 	if pj.showBusy == "" {
 		if p := m.pjNeedsShow(); p != "" {
 			cmds = append(cmds, m.loadProjShow(p))

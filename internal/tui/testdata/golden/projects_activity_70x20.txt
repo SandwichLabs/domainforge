@@ -3,7 +3,7 @@
 ╭────────────────────────────────────────────────────────────────────╮
 │ Checkout  ~/shop                                                   │
 │ open now · g d goes to Domain                                      │
-│  Overview   Activity   Settings                                    │
+│  Overview   Activity   Settings   Imports                          │
 │────────────────────────────────────────────────────────────────────│
 │ abc1234  2 days ago     Add the order lifecycle                    │
 │ def5678  5 days ago     Start the checkout model                   │

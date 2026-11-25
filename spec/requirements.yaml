@@ -125,7 +125,7 @@ requirements:
   - id: REQ-022
     title: 'TUI after v1: Flows, Rules and Projects workspaces, settings editing'
     status: done
-    body: 'Post-v1 TUI work: a Flows workspace (state machines with analysis and simulation, flows and their steps), a Rules workspace (every rule across the project, with its classification and test runs), a Projects workspace (recent projects, open, create and Duplicate, D), and editing Generate settings in place. The post-generate hook (H in Generate) is not built: gen has no hook setting, and H says so.'
+    body: 'Post-v1 TUI work: a Flows workspace (state machines with analysis and simulation, flows and their steps), a Rules workspace (every rule across the project, with its classification and test runs), a Projects workspace (recent projects, open, create and Duplicate, D), and editing Generate settings in place. There is no post-generate hook (gen has no hook setting) and no key for one.'
     acceptance:
       - Each workspace edits through the same core operations as the CLI, with the command log, undo and the busy rule as in Domain.
       - task tui:smoke covers each new workspace.

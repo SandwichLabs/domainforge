@@ -467,7 +467,7 @@ func (m *Model) editorTab(e ruleEntry, iw int) []string {
 		for _, part := range constraintParts(e.fld) {
 			lines = append(lines, "   "+st.text.Render(oneLine(part)))
 		}
-		lines = append(lines, "", kv("Type", deref(e.fld.Type)),
+		lines = append(lines, "", kv("Type", m.markImported([]string{deref(e.fld.Type)})),
 			"", " "+st.muted.Render(g.text("Edit them in Domain "+g.crumb+" Fields: o opens the field there (esc comes back).")))
 		return lines
 	case rkGuard:
@@ -494,7 +494,7 @@ func (m *Model) editorTab(e ruleEntry, iw int) []string {
 	if msg == "" {
 		msg = "(none)"
 	}
-	reqs := strings.Join(r.Requirements, " ")
+	reqs := m.markImported(r.Requirements)
 	if reqs == "" {
 		reqs = "(none: L links one)"
 	}
@@ -761,6 +761,9 @@ func (m *Model) linksTab(e ruleEntry, iw, ih int) []string {
 			mark = st.on(st.accent, cur).Render(fit(g.cursor, 2, ""))
 		}
 		title, status := st.on(st.er, cur).Render(g.errG+" no such requirement"), ""
+		if imp, ok := m.importedName(id); ok {
+			title = st.on(st.muted, cur).Render(g.text(g.imported + " imported from " + oneLine(imp) + ", read-only"))
+		}
 		for _, q := range m.snap.doc.Requirements {
 			if q.ID == id {
 				title, status = st.on(st.text, cur).Render(oneLine(deref(q.Title))), deref(q.Status)

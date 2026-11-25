@@ -3,7 +3,7 @@
 ╭────────────────────────────────────────────────────────────────────╮
 │ Checkout  ~/shop                                                   │
 │ open now · g d goes to Domain                                      │
-│  Overview   Activity   Settings                                    │
+│  Overview   Activity   Settings   Imports                          │
 │────────────────────────────────────────────────────────────────────│
 │ Last opened  2d ago                                                │
 │ Model        2 contexts · 12 objects · 1 flow · 2 rules            │

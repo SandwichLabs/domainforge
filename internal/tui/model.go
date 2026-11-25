@@ -268,15 +268,16 @@ type Model struct {
 	spinning  bool
 	spinFrame int
 
-	reading int      // reads in flight (searches, shows, suggestions): never gated
-	sch     schemaWS // the Schema workspace
-	gw      genWS    // the Generate workspace
-	fw      flowWS   // the Flows workspace
-	rw      rulesWS  // the Rules workspace
-	genDisk string   // the generated files' stamp at the last poll
-	pal     *palette // the command palette, while open
-	recent  []string // the palette's recent picks, newest first
-	probF   int      // the problems panel's severity filter
+	reading int          // reads in flight (searches, shows, suggestions): never gated
+	sch     schemaWS     // the Schema workspace
+	gw      genWS        // the Generate workspace
+	imp     importsState // Projects' Imports tab: the session's project only (projects_imports.go)
+	fw      flowWS       // the Flows workspace
+	rw      rulesWS      // the Rules workspace
+	genDisk string       // the generated files' stamp at the last poll
+	pal     *palette     // the command palette, while open
+	recent  []string     // the palette's recent picks, newest first
+	probF   int          // the problems panel's severity filter
 
 	undo, redo []undoEntry // the session's undo stack and what undo undid
 	// backWS is the workspace a jump came from (trace, palette): esc in
@@ -361,7 +362,7 @@ func New(o Options) *Model {
 		themeName: o.Theme, dark: true,
 		domainWS: domainWS{tabs: map[string]int{kindObject: 1}, lastList: pContexts},
 		details:  map[string]detail{}, pending: map[string]bool{},
-		ws: wsDomain, sch: newSchemaWS(), gw: newGenWS(), fw: newFlowWS(), backWS: -1,
+		ws: wsDomain, sch: newSchemaWS(), gw: newGenWS(), fw: newFlowWS(), backWS: -1, imp: importsState{snap: -1},
 	}
 	m.rctx, m.cancelReads = context.WithCancel(ctx)
 	// Timers carry the session they were set in: a search debounce or an

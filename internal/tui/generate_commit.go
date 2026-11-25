@@ -187,12 +187,19 @@ func (m *Model) gitCommit(msg string, changes []gitChange) tea.Cmd {
 		formID = m.form.id
 	}
 	ctx, run, ex := m.ctx, m.o.GitRun, m.exec
+	// Staging takes the write lock, as a write does: it never waits behind
+	// a read on the project lane (a check, a suggestion), which it cancels.
+	said := m.cancelProjectReads()
 	m.busy++
-	return func() tea.Msg {
+	stage := func() tea.Msg {
 		var err error
 		ex.do(func() { err = stageFiles(ctx, run, changes) })
 		return commitStagedMsg{formID: formID, line: line, paths: paths, msg: msg, err: err}
 	}
+	if said != nil {
+		return tea.Batch(said, stage)
+	}
+	return stage
 }
 
 // stageFiles is git add of the files there and git rm --cached of the

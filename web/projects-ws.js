@@ -4,7 +4,8 @@
 // has the rules; in short:
 //
 //   - [1] is the worker's list, [2] the examples (init's templates); the
-//     main pane shows the selected project: Overview, Settings, Files.
+//     main pane shows the selected project: Overview, Settings, Files,
+//     Imports (import list of the open project, read-only: imports.js).
 //   - Overview of the open project is the snapshot's counts and project
 //     show's generation; of another, only a walk of its directory (info),
 //     never its lock and never a load as a session.
@@ -20,8 +21,9 @@ import { cmd, cliOf, plural, done as doneText, envOf, cancelled } from "./sessio
 import { createFrame, act, undoActions, navActions, refused } from "./workspace.js";
 import { projectsSimple } from "./projects-simple.js";
 import { simple } from "./layout.js";
+import { importsBody } from "./imports.js";
 
-const TABS = ["Overview", "Settings", "Files"];
+const TABS = ["Overview", "Settings", "Files", "Imports"];
 const SETTINGS = [
   ["name", "Name", "--name"],
   ["namespace", "Namespace", "--namespace"],
@@ -56,6 +58,8 @@ export function createProjectsWS(ctx, P, flows) {
     filesRead: null, // {name, key}
     show: null, // {gen, data | error}: project show of the open project
     showRead: null, // {id, gen}
+    imports: null, // {gen, data | error}: import list of the open project
+    importsRead: null, // {id, gen, project}
     reads: 0, // reads started (the exit test)
     toast: "",
   };
@@ -136,6 +140,9 @@ export function createProjectsWS(ctx, P, flows) {
       const have = W.info.get(name);
       if ((!have || have.key !== key) && !(W.infoRead && W.infoRead.name === name && W.infoRead.key === key)) readInfo(name, key);
     }
+    if (TABS[W.tab] === "Imports" && isOpen(name) && P.S.snap) {
+      if ((!W.imports || W.imports.gen !== P.S.gen) && (!W.importsRead || W.importsRead.gen !== P.S.gen)) readImports();
+    }
     if (TABS[W.tab] === "Files") {
       const key = isOpen(name) ? "g" + P.S.gen : "l" + page.listGen;
       const have = W.files.get(name);
@@ -160,6 +167,41 @@ export function createProjectsWS(ctx, P, flows) {
       page.busy--;
       render();
     });
+  }
+
+  // readImports runs import list on the open project, a read: latest wins
+  // (a newer one, a write, another project cancels it), and a reply
+  // installs only for the project and snapshot it was asked for.
+  function readImports() {
+    if (W.importsRead) bridge.send("cancel", { target: W.importsRead.id });
+    const gen = P.S.gen;
+    const project = page.project;
+    const { id, done } = bridge.start("run", { argv: ["--json", "import", "list"], files: {} });
+    W.importsRead = { id, gen, project };
+    W.reads++;
+    page.busy++;
+    done.then((res) => {
+      if (!W.importsRead || W.importsRead.id !== id) return; // a newer read replaced it
+      W.importsRead = null;
+      if (page.project !== project) return; // another project opened meanwhile
+      const env = envOf(res);
+      if (cancelled(env)) return;
+      W.imports = { gen, data: env && env.ok ? env.data : null, error: env && !env.ok ? problemText(env.problems) : env ? "" : res.error || res.stderr || "import list failed" };
+    }).finally(() => {
+      page.busy--;
+      render();
+    });
+  }
+
+  // showImports is the More sheet's Imports: the open project's Imports tab.
+  function showImports() {
+    if (!page.project) return toast("No project is open: open one to see its imports");
+    W.sel = page.project;
+    W.last = "projects";
+    W.tab = TABS.indexOf("Imports");
+    ctx.switchTo("projects");
+    focusPanel("main");
+    return null;
   }
 
   // read asks the worker for a non-run read of name (info or files); the
@@ -190,6 +232,10 @@ export function createProjectsWS(ctx, P, flows) {
     if (W.showRead) {
       bridge.send("cancel", { target: W.showRead.id });
       W.showRead = null;
+    }
+    if (W.importsRead) {
+      bridge.send("cancel", { target: W.importsRead.id });
+      W.importsRead = null;
     }
   }
 
@@ -282,7 +328,7 @@ export function createProjectsWS(ctx, P, flows) {
     if (tabFocus) $(tabFocus)?.focus({ preventScroll: true });
     const body = $("p-body");
     const keep = document.activeElement && body.contains(document.activeElement) ? document.activeElement.id : "";
-    fill(body, ...(t ? exampleBody(t) : !name ? emptyBody() : TABS[W.tab] === "Settings" ? settingsBody(name) : TABS[W.tab] === "Files" ? filesBody(name) : overviewBody(name)));
+    fill(body, ...(t ? exampleBody(t) : !name ? emptyBody() : TABS[W.tab] === "Settings" ? settingsBody(name) : TABS[W.tab] === "Files" ? filesBody(name) : TABS[W.tab] === "Imports" ? importsTab(name) : overviewBody(name)));
     if (keep && $(keep)) $(keep).focus({ preventScroll: true });
   }
 
@@ -391,6 +437,12 @@ export function createProjectsWS(ctx, P, flows) {
       h("p", {}, btn),
       h("p", { class: "muted small" }, "One project edit with what changed; a namespace change rewrites every meta URI (identities stay). Undo (u) puts it back."),
     ];
+  }
+
+  function importsTab(name) {
+    if (!isOpen(name)) return [h("p", { class: "muted" }, "Imports are the open project's (import list): open " + oneLine(name) + " first (o).")];
+    const have = W.imports;
+    return importsBody(have, !!have && have.gen !== P.S.gen);
   }
 
   function filesBody(name) {
@@ -580,7 +632,7 @@ export function createProjectsWS(ctx, P, flows) {
 
   const HELP = [
     ["1 2 3", "focus Projects, Examples, the main pane"], ["j k ↑ ↓", "move"], ["< >", "first, last"], ["enter l", "open the project; on an example, create from it; Settings: edit"],
-    ["esc h", "back to the panel"], ["[ ]", "previous, next tab: Overview, Settings, Files"],
+    ["esc h", "back to the panel"], ["[ ]", "previous, next tab: Overview, Settings, Files, Imports (read-only: import add|rm|pin are CLI only)"],
     ["n", "new project (blank; from the example in [2])"], ["o", "open the project"], ["D", "duplicate (project duplicate: new identities)"], ["r", "rename its directory"],
     ["d", "delete (type its name)"], ["x", "export .zip"], ["e", "Settings: edit the open project's name, namespace, schema.org version"], ["u U", "undo, redo (Settings)"],
     ["!", "problems"], [":", "command palette"], [";", "focus the command bar"], ["g p  g d  g s  g f  g o  g l", "Projects, Domain, Schema, Flows, Generate, Log"], ["?", "this help"],
@@ -652,8 +704,11 @@ export function createProjectsWS(ctx, P, flows) {
   // reads go.
   function reset() {
     if (W.showRead) bridge.send("cancel", { target: W.showRead.id });
+    if (W.importsRead) bridge.send("cancel", { target: W.importsRead.id });
     W.show = null;
     W.showRead = null;
+    W.imports = null;
+    W.importsRead = null;
     W.files.clear();
     W.filesRead = null;
     W.info.clear();
@@ -680,6 +735,7 @@ export function createProjectsWS(ctx, P, flows) {
     render,
     toast,
     shown() { render(); },
+    showImports,
     focus() { focusPanel(W.focus === "main" ? "main" : W.last, true); },
     get state() {
       const inf = W.info.get(selected());
@@ -690,7 +746,9 @@ export function createProjectsWS(ctx, P, flows) {
         info: inf && inf.data ? { files: inf.data.files, bytes: inf.data.bytes, yaml: inf.data.yaml, held: inf.data.held } : null,
         files: fl && fl.data ? fl.data.files.map((f) => f.path) : null,
         show: W.show && W.show.data ? { gen: W.show.gen, generation: W.show.data.generation || null } : null,
-        settled: !W.showRead && !W.infoRead && !W.filesRead && !flows.listing && page.switching === 0,
+        imports: W.imports ? { gen: W.imports.gen, error: W.imports.error || "", list: ((W.imports.data && W.imports.data.imports) || []).map((v) => ({ name: v.name, path: v.path, status: v.status, state: v.state, message: v.message, uses: (v.uses || []).map((u) => u.as + " " + u.name + " by " + ((u.by && u.by.label) || "")) })) } : null,
+        importsReading: W.importsRead ? W.importsRead.id : 0,
+        settled: !W.showRead && !W.importsRead && !W.infoRead && !W.filesRead && !flows.listing && page.switching === 0,
       };
     },
   };

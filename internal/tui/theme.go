@@ -144,7 +144,7 @@ type glyphs struct {
 	updown, lchoice, rchoice, times          string
 	upKey, downKey                           string
 	barOn, barOff, branch, crumb, prompt     string
-	instance, interrupt                      string
+	instance, interrupt, imported            string
 	spinner                                  []string
 	// box drawing: rounded, and doubled for the focused panel in mono
 	h, v, tl, tr, bl, br       string
@@ -160,7 +160,7 @@ var unicodeGlyphs = glyphs{
 	draft: "·", dropped: "−",
 	updown: "↑↓", lchoice: "‹", rchoice: "›", times: "×", upKey: "↑", downKey: "↓",
 	barOn: "█", barOff: "░", branch: "└ ", crumb: "›", prompt: "❯",
-	instance: "◇", interrupt: "⌁",
+	instance: "◇", interrupt: "⌁", imported: "⇲",
 	spinner: []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"},
 	h:       "─", v: "│", tl: "╭", tr: "╮", bl: "╰", br: "╯",
 	fh: "─", fv: "│", ftl: "╭", ftr: "╮", fbl: "╰", fbr: "╯",
@@ -176,7 +176,7 @@ var asciiGlyphs = glyphs{
 	draft: ".", dropped: "-",
 	updown: "up/down", lchoice: "<", rchoice: ">", times: "x", upKey: "up", downKey: "down",
 	barOn: "#", barOff: ".", branch: "`-", crumb: ">", prompt: ">",
-	instance: "o", interrupt: "%",
+	instance: "o", interrupt: "%", imported: "<=",
 	spinner: []string{"|", "/", "-", "\\"},
 	h:       "-", v: "|", tl: "+", tr: "+", bl: "+", br: "+",
 	fh: "=", fv: "|", ftl: "+", ftr: "+", fbl: "+", fbr: "+",

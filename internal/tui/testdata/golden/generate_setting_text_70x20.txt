@@ -2,7 +2,7 @@
    Projects   Domain   Schema   Flows   Rules   Generate              
 ╭────────────────────────────────────────────────────────────────────╮
 │ Settings of openapi                                                │
-│  Diff   Preview   Trace   Lint   Settings                          │
+│  Diff   Preview   Trace   Lint   Settings   Check                  │
 │────────────────────────────────────────────────────────────────────│
 │ openapi  OpenAPI 3.1: schemas, and paths for every aggregate root  │
 │                                                                    │

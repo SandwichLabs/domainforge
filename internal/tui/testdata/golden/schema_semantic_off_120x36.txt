@@ -25,7 +25,7 @@
 ╭─ [3] In │              (a picker for a choice), space flips yes/no, x or backspace unsets (gen set|unset)  │         │
 │  schema:│   t          trace the line under the cursor; enter in Trace goes to its source                  │         │
 │  schema:│   J / K      next / previous hunk; s side by side from 140 columns                               │         │
-│  schema:│   H          post-generate hook: not configurable yet (gen: has no hook key)                     │         │
+│  schema:│   C          model-check the TLA+ (gen check --report): the Check tab; esc there cancels, J/K sc…│         │
 │  schema:│                                                                                                  │         │
 │  schema:│ Palette, problems, undo                                                                          │         │
 ╰─────────│   : ctrl+p   command palette: commands (key and CLI form), elements, schema.org types, recent    │─────────╯

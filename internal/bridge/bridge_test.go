@@ -603,3 +603,31 @@ func TestRun_GenCheckSetSizeCapInTheBrowser(t *testing.T) {
 	assert.Equal(t, "tla.too_large", c.Problem)
 	assert.Contains(t, c.Message, "1000000")
 }
+
+// import list runs in a tab (the playground's imports view): with no
+// Deps.Imports every import is unloaded, and the names the project writes
+// into it are listed all the same; only the entry's own path is shown.
+func TestRun_ImportListInTheBrowser(t *testing.T) {
+	b, mem := project(t)
+	require.NoError(t, mem.Write("/projects/x", "domainforge.yaml", []byte("project: {name: x, namespace: dev.x}\n"+
+		"imports:\n  - name: RLTO\n    path: ../rlto\n    namespace: gov.rlto\n  - name: Far\n    path: ../../far\n    namespace: gov.far\n")))
+	require.NoError(t, mem.Write("/projects/x", "contexts/units/context.yaml", []byte("name: Units\n")))
+	require.NoError(t, mem.Write("/projects/x", "contexts/units/objects/unit.yaml", []byte("name: Unit\nkind: aggregate\nrequirements: [RLTO:REQ-001]\n"+
+		"fields:\n  - {name: id, type: uuid, identity: true}\n  - {name: rent, type: 'RLTO:Leasing.Money'}\n")))
+	res := b.Run(with(Request{Project: "/projects/x"}, "--json", "import", "list"))
+	require.Equal(t, 0, res["exit"], res["stdout"])
+	var out core.ImportListOut
+	require.NoError(t, json.Unmarshal(*envelope(t, res).Data, &out))
+	require.Len(t, out.Imports, 2)
+	for _, v := range out.Imports {
+		assert.Equal(t, core.ImportUnloaded, v.Status, v.Name)
+		assert.Equal(t, "import.unavailable", v.State, v.Name)
+	}
+	var uses []string
+	for _, u := range out.Imports[0].Uses {
+		uses = append(uses, u.As+" "+u.Name)
+	}
+	assert.Equal(t, []string{"embedded RLTO:Leasing.Money", "requirement RLTO:REQ-001"}, uses)
+	assert.Equal(t, "../../far", out.Imports[1].Path)
+	assert.NotContains(t, res["stdout"], "/projects/far")
+}

@@ -302,7 +302,7 @@ func TestBrowser_ProjectsPhone(t *testing.T) {
 	b.click("#pc-details")
 	b.pjSettled()
 	require.Equal(t, "phone", b.pj().Sel)
-	for _, tab := range []string{"Overview", "Settings", "Files"} {
+	for _, tab := range []string{"Overview", "Settings", "Files", "Imports"} {
 		b.pTab(tab)
 		assert.LessOrEqual(t, eval[int](b, `document.documentElement.scrollWidth`), 390, tab)
 	}

@@ -294,6 +294,9 @@ func (m *Model) genMain(w, h int) []string {
 		// The rows come from gen settings, not the dry run: they show
 		// (and repair) a gen: section the dry run fails on.
 		body = m.settingsBody(iw, avail, len(lines))
+	case gw.tab == tabCheck:
+		// gen check, not the dry run: it checks what the model generates.
+		body = m.checkView(iw, avail)
 	case gw.run == nil && len(gw.runErr) > 0:
 		for _, p := range gw.runErr {
 			for _, l := range wrap(g.errG+" "+p.Message, iw-3) {
@@ -332,6 +335,9 @@ func (m *Model) genMain(w, h int) []string {
 // target it shows, never another target's file.
 func (m *Model) genHead(f *core.GenFile) string {
 	st, g := m.st, m.g
+	if m.gw.tab == tabCheck {
+		return st.bold.Render("TLA+ check") + st.muted.Render("  the tla target's modules, as the model generates them")
+	}
 	if m.gw.tab == tabSettings {
 		if t := m.genSetTarget(); t != nil {
 			return st.muted.Render("Settings of ") + st.bold.Render(oneLine(t.Name))
@@ -369,6 +375,14 @@ func (m *Model) genTabRow(iw int) string {
 	}
 	row := strings.Join(tabs, " ")
 	m.tabSpans = spans(0, tabs, 1)
+	if width(row) > iw-1 {
+		// Side by side, then the run around the active tab that fits.
+		row = strings.Join(tabs, "")
+		m.tabSpans = spans(0, tabs, 0)
+		if width(row) > iw-1 {
+			row, m.tabSpans = tabWindow(tabs, m.gw.tab, iw-1, st.muted.Render(m.g.ellipsis))
+		}
+	}
 	if m.gw.tab == tabDiff && m.w >= 140 {
 		mode := "unified " + m.g.dot + " s side by side"
 		if m.sideBySide() {
@@ -851,6 +865,10 @@ func (m *Model) generateHints() []hint {
 		h = append(h, hint{key: "enter", label: "go to source"})
 	case gw.focus == focusMain && gw.tab == tabLint:
 		h = append(h, hint{key: "enter", label: "go to element"})
+	case gw.tab == tabCheck && gw.chk.running:
+		h = append(h, hint{key: "C", label: "check again"}, hint{key: "esc", label: "cancel check"})
+	case gw.tab == tabCheck:
+		h = append(h, hint{key: "C", label: "check TLA+"}, hint{key: "j/k", label: "select"}, hint{key: "J/K", label: "scroll trace"})
 	case gw.tab == tabDiff:
 		h = append(h, hint{key: "J/K", label: "next/prev hunk"})
 	}
@@ -880,7 +898,7 @@ func (m *Model) generateHelp() []string {
 		{"", "(a picker for a choice), space flips yes/no, x or backspace unsets (gen set|unset)"},
 		{"t", "trace the line under the cursor; enter in Trace goes to its source"},
 		{"J / K", "next / previous hunk; s side by side from 140 columns"},
-		{"H", "post-generate hook: not configurable yet (gen: has no hook key)"},
+		{"C", "model-check the TLA+ (gen check --report): the Check tab; esc there cancels, J/K scroll the trace"},
 	}
 	out := []string{" " + st.bold.Render("Generate")}
 	for _, r := range rows {

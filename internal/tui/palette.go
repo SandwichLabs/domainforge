@@ -343,6 +343,7 @@ func (m *Model) paletteCommands() []palItem {
 		list = append(list, palCmd{"Dry run " + target, "x", wsGenerate, cli("gen."+target, core.GenTargetIn{DryRun: true})})
 	}
 	list = append(list, palCmd{"Write the generated files", "w", wsGenerate, cli("gen.all", core.GenAllIn{})})
+	list = append(list, palCmd{"Check the TLA+ (the Check tab)", "C", wsGenerate, cli("gen.check", core.GenCheckIn{Report: true})})
 	if m.commitOff() == "" {
 		list = append(list, palCmd{"Commit the generated files", "c", wsGenerate, "git add -- <files> && git commit -m <message> -- <files>"})
 	}

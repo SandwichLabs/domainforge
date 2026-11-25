@@ -565,7 +565,7 @@ func journey(t *testing.T, s *screen, dir string) {
 
 	// Settings: openapi's pagination set to offset in place (a picker,
 	// one burst), which makes the dry run stale; w writes again.
-	s.press("enter", "[")
+	s.press("enter", "[", "[") // Diff, back past Check to Settings
 	s.waitFor("the Settings tab", lineWith("pagination", "cursor", "default"))
 	s.press("j", "j", "j", "j", "j", "j", "j", "e", "down", "enter") // burst
 	s.waitFor("the setting, from the file", lineWith("pagination", "offset", "file"))
@@ -578,6 +578,11 @@ func journey(t *testing.T, s *screen, dir string) {
 	s.waitFor("openapi stale", lineWith("OpenAPI", "stale"))
 	s.press("w")
 	s.waitFor("openapi written", lineWith("OpenAPI", "up to date"))
+
+	// Check: C runs gen check --report on the Check tab; checkout's tla
+	// target is off, so it says so (a read: nothing is written).
+	s.press("C")
+	s.waitText("TLA+ check", "not enabled")
 
 	// Trace: the object's spec lines (Domain › Trace), one opened in
 	// Generate's Preview, t traces it, enter goes back to its element.

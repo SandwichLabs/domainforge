@@ -38,6 +38,7 @@ import { problemsOf } from "./problems.js";
 import { simpleOf } from "./domain-simple.js";
 import { simple } from "./layout.js";
 import { sourcesEditor, sourcesBlock, carriesSources } from "./sources.js";
+import { importOf } from "./imports.js";
 
 const LISTS = ["contexts", "objects", "terms", "reqs"];
 const KIND_OF = { contexts: "context", objects: "object", terms: "term", reqs: "req" };
@@ -673,7 +674,8 @@ export function createDomain(ctx, P) {
           para("schema.org", x.schema || "not mapped"),
           para("Requirements", (x.requirements || []).map((id) => {
             const q = d.requirements.find((y) => y.id === id);
-            return id + (q ? " " + (q.title || "") : " (missing)");
+            const imp = q ? "" : importOf(d, id);
+            return id + (q ? " " + (q.title || "") : imp ? " (⇲ imported from " + imp + ", read-only)" : " (missing)");
           }).join("\n")),
           para("Contents", plural((x.fields || []).length, "field") + ", " + plural((x.machines || []).length, "machine") + ", " + plural((x.rules || []).length, "rule")),
           sourcesBlock(x),

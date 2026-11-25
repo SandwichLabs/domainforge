@@ -28,7 +28,12 @@ project its counts, problems and what Generate last wrote; for another only
 what its directory says: files, size, whether it has `domainforge.yaml`,
 whether another tab has it open, when you last opened it), Settings (the
 open project's name, namespace and schema.org release: `e` edits them in
-one `project edit`, undoable) and Files (every file with its size). `n`
+one `project edit`, undoable), Files (every file with its size) and
+Imports (the open project's imports from `import list`, read-only: each
+one's path, pin, fingerprint, status, here always unloaded since the
+browser cannot read another project, and the names this project uses from
+it; `import add`, `rm` and `pin` are CLI only; Domain marks those names
+`⇲ NAME`). `n`
 makes a project (from the example under the cursor in `[2]`), `o` or
 `enter` opens one, `D` duplicates it (`project duplicate`: the model with
 new identities, its generator settings, never its generated files; the
@@ -292,8 +297,8 @@ On a phone or a tablet the page is Simplified: a compact header (the D
 mark, the project picker, one ✖/⚠ button that opens the problems list, and
 the black `>_` button) and the workspaces at a tap. Phones and tablets held
 upright (below 1024 px wide) get a bottom bar: Projects, Domain, Schema,
-Generate and More (Flows, Rules, the Log, the theme, Import and Export
-.zip). Wider screens get a side rail with all seven workspaces. `>_` (or
+Generate and More (Flows, Rules, the Log, the open project's imports,
+read-only, the theme, Import and Export .zip). Wider screens get a side rail with all seven workspaces. `>_` (or
 `;`) opens the command sheet: the command bar full screen, with its
 history, the Input panel and the last five commands under Recent (a tap
 puts one in the input); Run closes the sheet and the Log shows the output,

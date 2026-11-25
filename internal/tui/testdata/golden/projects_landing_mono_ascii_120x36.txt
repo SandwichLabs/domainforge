@@ -3,7 +3,7 @@
 += [1] Recent projects ============= 1/3 ++----------------------------------------------------------------------------+
 |> Checkout ~/shop               + 2d ago|| Checkout  ~/shop                                                           |
 |  Rooms ~/rooms                 + 2d ago|| o opens it                                                                 |
-|  Old ~/old                     archived||  Overview   Activity   Settings                                            |
+|  Old ~/old                     archived||  Overview   Activity   Settings   Imports                                  |
 |                                        ||----------------------------------------------------------------------------|
 |                                        || Last opened  2d ago                                                        |
 |                                        || Model        2 contexts - 12 objects - 1 flow - 2 rules                    |

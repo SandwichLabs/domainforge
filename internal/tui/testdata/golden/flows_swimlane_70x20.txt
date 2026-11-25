@@ -1,7 +1,7 @@
  DomainForge · Checkout · main ●                             ⚠ 0  ✖ 0 
    Projects   Domain   Schema   Flows   Rules   Generate              
 ╭────────────────────────────────────────────────────────────────────╮
-│ PlaceOrder  flow of Ordering · 2 steps · REQ-001 REQ-002           │
+│ PlaceOrder  flow of Ordering · 2 steps · REQ-001, REQ-002          │
 │ A customer checks out and pays for the order.                      │
 │────────────────────────────────────────────────────────────────────│
 │ Instances                                                          │

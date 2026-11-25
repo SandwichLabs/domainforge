@@ -2,7 +2,7 @@
    Projects   Domain   Schema   Flows   Rules   Generate              
 ╭────────────────────────────────────────────────────────────────────╮
 │ ~ gen/openapi.yaml  openapi  +8 −0                                 │
-│  Diff   Preview   Trace   Lint   Settings                          │
+│  Diff   Preview   Trace   Lint   Settings   Check                  │
 │────────────────────────────────────────────────────────────────────│
 │ @@ -936,6 +936,8 @@  field Ordering.Order.notes                    │
 │   936             type: string                                     │

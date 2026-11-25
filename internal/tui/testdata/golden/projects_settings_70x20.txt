@@ -3,7 +3,7 @@
 ╭────────────────────────────────────────────────────────────────────╮
 │ Checkout  ~/shop                                                   │
 │ open now · g d goes to Domain                                      │
-│  Overview   Activity   Settings                                    │
+│  Overview   Activity   Settings   Imports                          │
 │────────────────────────────────────────────────────────────────────│
 │ Name         Checkout                                              │
 │ Namespace    com.example.checkout                                  │

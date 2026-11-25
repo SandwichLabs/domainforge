@@ -3,7 +3,7 @@
 ╭─ [1] Recent projec…─ 2/3 ╮╭──────────────────────────────────────────────────╮
 │  Checkout ·      ✓ 2d ago││ Rooms  ~/rooms                                   │
 │▸ Rooms ~/rooms   ✓ 2d ago││ o opens it                                       │
-│  Old ~/old       archived││  Overview   Activity   Settings                  │
+│  Old ~/old       archived││  Overview   Activity   Settings   Imports        │
 │       ╭─ Delete Rooms? ──────────────────────────────────────────────╮───────│
 │       │                                                              │       │
 │       │ Remove from list: the files stay, and opening the directory  │ws · 1…│

@@ -452,6 +452,11 @@ func TestGenSettings_MovedOutputIsStale(t *testing.T) {
 	assert.Equal(t, gen.StatusStale, h.m.genFiles()[i].Status)
 	assert.Contains(t, h.frame(), "! gen/openapi.yaml               stale")
 	assert.False(t, writes(h.m.genFiles()[i]))
+	// Its Diff says why it is left alone.
+	h.press("2", "<", "j", "]", "]")
+	require.Equal(t, tabDiff, h.m.gw.tab)
+	require.Equal(t, "gen/openapi.yaml", h.m.gw.outCur.key)
+	assert.Contains(t, h.frame(), "wrote this file, but writes elsewhere now")
 }
 
 // A write that left domainforge.yaml as it was but wrote the project's
@@ -550,7 +555,8 @@ func staleOutput(h *harness) {
 	toSettings(h, "output")
 	h.press("e", "ctrl+u")
 	h.typ("api/openapi.yaml")
-	h.press("enter", "2", "<", "j", "]")
+	h.press("enter", "2", "<", "j", "]", "]") // Settings, past Check, to Diff
+	require.Equal(h.t, tabDiff, h.m.gw.tab)
 }
 
 // Keys under settings: named like other rows (enabled, output) are rows of

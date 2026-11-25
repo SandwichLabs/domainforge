@@ -14,8 +14,8 @@
 ╰─│  Dry run every target                   X  domainforge gen all --dry-run │ │
 ╭─│  Dry run openapi                      x  domainforge gen openapi --dry-… │ │
 │▸│  Write the generated files                        w  domainforge gen all │…│
+│ │  Check the TLA+ (the Check tab)        C  domainforge gen check --report │ │
 │ │  Trace the line under the cursor      t  domainforge gen trace 'gen/ope… │ │
-│ │ Everywhere                                                               │ │
 ╰─│                                                                          │ │
 ╭─│ enter run or go · tab preview · ↑↓ move · esc close                      │ │
 │▸╰──────────────────────────────────────────────────────────────────────────╯ │

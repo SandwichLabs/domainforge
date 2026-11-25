@@ -1,0 +1,24 @@
+ DomainForge · Checkout · main ●                                       ⚠ 0  ✖ 0 
+   Projects   Domain   Schema   Flows   Rules   Generate                        
+╭─ [1] Targets ─ 3 of 4 on ╮╭──────────────────────────────────────────────────╮
+│ [x] OpenAPI … up to date ││ TLA+ check  the tla target's modules, as the mod…│
+│ [x] JSON Sch… up to date ││  Diff  Preview  Trace  Lint  Settings  Check     │
+│ [x] TLA+ · gen/tla never ││──────────────────────────────────────────────────│
+│ [ ] Markdown docs… never ││ ✓ passed  22 checks · 9 hold · 0 violated · 13   │
+╰──────────────────────────╯│           reached · 0 unreached · 0 errors       │
+╭─ [2] Outputs · d…─ 14/23 ╮│ caps per check: 5,000,000 states · 2048 MiB · 3… │
+│ = gen/schemas/OrderDeli… ││ ⚠ gen/tla is not what the model generates now: … │
+│ = gen/schemas/OrderLine… ││ ✓ NoDeadEnd  Ordering_… holds · trusted · 864 st │
+│ = gen/schemas/OrderPlac… ││ ✓ NoTrap  Ordering_Ord… holds · trusted · 864 st │
+│ = gen/schemas/OrderRefu… ││ ✓ AlwaysTerminates  Or… holds · trusted · 864 st │
+│ = gen/schemas/OrderShip… ││ ✓ Reachable_Draft… reached · trusted · 1 st · d1 │
+│ = gen/schemas/Payment.j… ││ ✓ Reachable_Pla… reached · trusted · 217 st · d2 │
+│ = gen/schemas/PaymentDe… ││──────────────────────────────────────────────────│
+│ = gen/schemas/PaymentRe… ││ Ordering_Order_lifecycle · Reachable_Placed  in… │
+│▸+ gen/tla/Ordering_… +18 ││ 1. initial state                                 │
+│ ~ changed + new = unchan…││    status = "draft"                              │
+╰──────────────────────────╯│    self = [lines |-> <<"?">>, total |-> [amount… │
+╭─ [3] History ────────────╮│ 2. Draft_OrderPlaced_Placed (line 61)            │
+│ git is not available here││    status = "placed"                             │
+╰──────────────────────────╯╰──────────────────────────────────────────────────╯
+  NORMAL   x dry run  w write files  c off: git is not available here    ? help 

@@ -2,7 +2,7 @@
    Projects   Domain   Schema   Flows   Rules   Generate                        
 ╭─ [1] Targets ────────────╮╭──────────────────────────────────────────────────╮
 │ [x] OpenAPI … ✖ settings ││ Settings of openapi                              │
-│ [x] JSON Schema 2020-12  ││  Diff   Preview   Trace   Lint   Settings        │
+│ [x] JSON Schema 2020-12  ││  Diff  Preview  Trace  Lint  Settings  Check     │
 │ [ ] TLA+                 ││──────────────────────────────────────────────────│
 │ [ ] Markdown docs        ││ openapi  OpenAPI 3.1: schemas, and paths for ev… │
 │ ✖ openapi setting versi… ││ ✖ domainforge.yaml sets 3 keys openapi does not… │

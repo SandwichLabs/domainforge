@@ -204,6 +204,13 @@ export function createShell(ctx) {
       body.append(
         h("div", { class: "more-group", role: "group", "aria-label": "Workspaces" }, go("flows", "Flows"), go("rules", "Rules"), go("command", "Log")),
       );
+      // Imports: the open project's, read-only (Projects' Imports tab).
+      const imp = h("button", { type: "button", class: "btn plain more-row", id: "more-imports" }, "Imports (read-only)");
+      imp.addEventListener("click", () => {
+        close();
+        if (ctx.imports) ctx.imports();
+      });
+      body.append(h("div", { class: "more-group", role: "group", "aria-label": "Project" }, imp));
       const cur = root.dataset.theme || "system";
       const themes = h("div", { class: "seg", role: "group", "aria-label": "Theme" });
       for (const [t, label] of [["system", "System"], ["light", "Light"], ["dark", "Dark"]]) {

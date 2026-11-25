@@ -421,7 +421,7 @@ func TestRandomInputNeverCrashes(t *testing.T) {
 	keys := []string{"j", "k", "<", ">", "tab", "shift+tab", "1", "2", "3", "4", "enter", "esc", "l", "h",
 		"[", "]", "{", "}", "g", "d", "s", "/", "a", "x", "backspace", "space", "+", "@", "!", "?",
 		"e", "n", "r", "m", "L", ".", "y", "u", "up", "down", "left", "right", "R",
-		":", "ctrl+p", "w", "c", "t", "J", "K", "X", "ctrl+r", "f", "H", "o", "i", "F", "I", "T"}
+		":", "ctrl+p", "w", "c", "t", "J", "K", "X", "ctrl+r", "f", "C", "o", "i", "F", "I", "T"}
 	sizes := [][2]int{{120, 36}, {80, 24}, {70, 20}, {30, 8}, {200, 60}, {100, 30}, {40, 12}}
 	for seed := range uint64(8) {
 		project := "checkout"

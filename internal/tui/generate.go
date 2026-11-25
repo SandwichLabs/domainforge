@@ -28,9 +28,9 @@ import (
 // snapshot's (genWaits), like Schema's verbs wait for current results. Every
 // snapshot (a write anywhere, a change on disk) makes the dry run stale,
 // and Generate runs it again when shown. Writing (w) is gen all (or gen
-// <target> after x), a write like any other: runOp, the busy rule. A
-// post-generate hook (H) is not configurable yet: gen: has no hook key.
-// The Settings tab edits the targets' settings (gensettings.go).
+// <target> after x), a write like any other: runOp, the busy rule. The
+// Settings tab edits the targets' settings (gensettings.go); the Check tab
+// model-checks the TLA+ (C, generate_check.go).
 
 // Generate panels.
 const (
@@ -40,7 +40,7 @@ const (
 	numGenPanels
 )
 
-var genTabs = []string{"Diff", "Preview", "Trace", "Lint", "Settings"}
+var genTabs = []string{"Diff", "Preview", "Trace", "Lint", "Settings", "Check"}
 
 // Generate tabs, by index.
 const (
@@ -49,6 +49,7 @@ const (
 	tabTrace
 	tabLint
 	tabSettings
+	tabCheck
 )
 
 // genWS is the Generate workspace's state, a value on Model (View draws a
@@ -106,10 +107,11 @@ type genWS struct {
 	off         int // the main pane's scroll
 	side        bool
 	lintRow     int
-	want        *genWant // a jump to Preview that waits for the dry run
-	setKey      string   // the Settings tab's row, by key (gensettings.go)
-	setTarget   string   // the target the Settings tab shows (followTarget)
-	setHits     []setHit // the Settings rows drawn: where, for the mouse
+	want        *genWant   // a jump to Preview that waits for the dry run
+	setKey      string     // the Settings tab's row, by key (gensettings.go)
+	setTarget   string     // the target the Settings tab shows (followTarget)
+	setHits     []setHit   // the Settings rows drawn: where, for the mouse
+	chk         checkState // the Check tab: gen check --report (generate_check.go)
 }
 
 // setHit is a Settings row as drawn: its line in the main pane and key.
@@ -127,7 +129,7 @@ type genWant struct {
 type histEntry struct{ sha, when, subject string }
 
 func newGenWS() genWS {
-	return genWS{targetsSnap: -1, cfgSnap: -1, runSnap: -1, ranges: map[string][]core.TraceRange{}, rangeBusy: map[string]bool{},
+	return genWS{targetsSnap: -1, cfgSnap: -1, runSnap: -1, chk: checkState{snap: -1}, ranges: map[string][]core.TraceRange{}, rangeBusy: map[string]bool{},
 		focus: gOutputs, last: gOutputs}
 }
 
@@ -645,6 +647,9 @@ func (m *Model) genNavKey(k tea.KeyPressMsg) (tea.Cmd, bool) {
 	case key.Matches(k, km.Open):
 		return m.genOpen(), true
 	case key.Matches(k, km.Back):
+		if gw.chk.cancel != nil && gw.tab == tabCheck {
+			return m.stopCheck("esc"), true
+		}
 		if gw.focus == focusMain {
 			gw.focus = gw.last
 		}
@@ -704,6 +709,10 @@ func (m *Model) genVerb(s string) tea.Cmd {
 		m.genSetTab(tabTrace)
 		gw.focus = focusMain
 	case "J", "K":
+		if gw.tab == tabCheck {
+			m.checkScroll(map[bool]int{true: 1, false: -1}[s == "J"])
+			return nil
+		}
 		m.nextHunk(s == "J")
 	case "s":
 		if m.w < 140 {
@@ -711,8 +720,8 @@ func (m *Model) genVerb(s string) tea.Cmd {
 		}
 		gw.side = !gw.side
 		gw.row, gw.off = 0, 0
-	case "H":
-		return m.say("No post-generate hook: domainforge.yaml's gen: has no hook setting yet")
+	case "C":
+		return m.runCheck()
 	}
 	return nil
 }
@@ -793,6 +802,8 @@ func (m *Model) genMove(d int) tea.Cmd {
 			if _, rows, i := m.setCur(); len(rows) > 0 {
 				gw.setKey = rows[moveRow(i, d, len(rows))].key
 			}
+		case tabCheck:
+			m.checkMove(d)
 		default:
 			gw.row += d
 			m.clampGenRow()

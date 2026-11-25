@@ -345,8 +345,9 @@ func (m *Model) leftSchema() {
 // cancelProjectReads cancels the suggest reads that share the executor
 // with writes, when a write starts: the write never waits for one; their
 // callers load again after it.
-func (m *Model) cancelProjectReads() {
+func (m *Model) cancelProjectReads() tea.Cmd {
 	m.cancelExprChecks()
+	m.cancelImports()
 	m.cancelProjShows()
 	s := &m.sch
 	for _, c := range []*context.CancelFunc{&s.mapCancel, &s.cellCancel, &s.batchCancel} {
@@ -355,6 +356,7 @@ func (m *Model) cancelProjectReads() {
 			*c = nil
 		}
 	}
+	return m.stopCheck("a write")
 }
 
 // queryChanged debounces a search after an edit of the query line.
