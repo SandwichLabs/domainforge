@@ -22,6 +22,7 @@ import { createFrame, act, undoActions, navActions, refused } from "./workspace.
 import { projectsSimple } from "./projects-simple.js";
 import { simple } from "./layout.js";
 import { importsBody } from "./imports.js";
+import { isDiskKey, NO_TOKEN, DISK_CLI } from "./projects.js";
 
 const TABS = ["Overview", "Settings", "Files", "Imports"];
 const SETTINGS = [
@@ -48,6 +49,9 @@ export function createProjectsWS(ctx, P, flows) {
     win: 0,
     tsel: "", // the selected example, by template name
     tcur: 0,
+    dsel: "", // the selected disk project ([3]), by key: disk:<id>
+    dcur: 0,
+    dwin: 0,
     tab: 0,
     setRow: 0,
     fileRow: 0,
@@ -69,12 +73,20 @@ export function createProjectsWS(ctx, P, flows) {
   // names are [1]'s rows: the finished projects, then the incomplete
   // directories (only delete applies to those).
   const names = () => [...page.projects, ...page.incomplete];
-  const isIncomplete = (name) => page.incomplete.includes(name);
+  // [3]'s rows: the disk projects serve lists, by key (disk:<id>), in its
+  // order; an incomplete or missing one only shows (no verb applies).
+  const diskKeys = () => page.disk.map((p) => p.key);
+  const diskOf = (key) => page.disk.find((p) => p.key === key) || null;
+  const isDisk = (key) => isDiskKey(key);
+  const isIncomplete = (name) => (isDisk(name) ? !!diskOf(name) && diskOf(name).status !== "ok" : page.incomplete.includes(name));
   const isOpen = (name) => !!name && name === page.project;
   const showsExample = () => W.last === "examples";
   const template = () => page.templates.find((t) => t.name === W.tsel) || null;
-  // selected is the project the verbs act on ("" when none is listed).
-  const selected = () => (names().includes(W.sel) ? W.sel : "");
+  // label is what a row, a title and a message call a project.
+  const label = (name) => page.nameOf(name);
+  // selected is the project the verbs act on ("" when none is listed):
+  // [3]'s when it was the panel last focused, else [1]'s.
+  const selected = () => (W.last === "disk" ? (diskKeys().includes(W.dsel) ? W.dsel : "") : names().includes(W.sel) ? W.sel : "");
 
   const F = createFrame(P, {
     el: wsEl,
@@ -91,6 +103,7 @@ export function createProjectsWS(ctx, P, flows) {
     decorate() {
       $("s-projects").classList.toggle("on", W.focus === "projects");
       $("s-examples").classList.toggle("on", W.focus === "examples");
+      $("s-disk").classList.toggle("on", W.focus === "disk");
       $("p-main").classList.toggle("on", W.focus === "main");
     },
   });
@@ -108,6 +121,13 @@ export function createProjectsWS(ctx, P, flows) {
       W.cur = Math.min(Math.max(W.cur, 0), Math.max(ns.length - 1, 0));
       W.sel = ns[W.cur] || "";
     }
+    const ds = diskKeys();
+    const k = ds.indexOf(W.dsel);
+    if (k >= 0) W.dcur = k;
+    else {
+      W.dcur = Math.min(Math.max(W.dcur, 0), Math.max(ds.length - 1, 0));
+      W.dsel = ds[W.dcur] || "";
+    }
     const ts = page.templates;
     const j = ts.findIndex((t) => t.name === W.tsel);
     if (j >= 0) W.tcur = j;
@@ -118,8 +138,11 @@ export function createProjectsWS(ctx, P, flows) {
   }
 
   flows.onList((o = {}) => {
-    if (o.select && names().includes(o.select)) W.sel = o.select;
-    else if (!W.sel && page.project) W.sel = page.project;
+    if (o.select && names().includes(o.select)) {
+      W.sel = o.select;
+      if (W.last === "disk") W.last = W.focus = "projects"; // a copy into this browser selects the copy
+    } else if (!W.sel && page.project && !isDisk(page.project)) W.sel = page.project;
+    if (!W.dsel && isDisk(page.project)) W.dsel = page.project;
     render();
   });
 
@@ -196,8 +219,9 @@ export function createProjectsWS(ctx, P, flows) {
   // showImports is the More sheet's Imports: the open project's Imports tab.
   function showImports() {
     if (!page.project) return toast("No project is open: open one to see its imports");
-    W.sel = page.project;
-    W.last = "projects";
+    if (isDisk(page.project)) W.dsel = page.project;
+    else W.sel = page.project;
+    W.last = isDisk(page.project) ? "disk" : "projects";
     W.tab = TABS.indexOf("Imports");
     ctx.switchTo("projects");
     focusPanel("main");
@@ -248,8 +272,54 @@ export function createProjectsWS(ctx, P, flows) {
     if (simple()) PS.draw();
     renderProjects();
     renderExamples();
+    renderDisk();
     renderMain();
     F.chrome();
+  }
+
+  // renderDisk is [3], On this machine: the projects domainforge serve
+  // --project serves, by name, with their state; without the token it says
+  // how to get one (and nothing was sent).
+  function renderDisk() {
+    const ul = $("l-disk");
+    const ds = diskKeys();
+    $("n-disk").textContent = ds.length ? String(ds.length) : "";
+    const { start, rows } = windowed({
+      n: ds.length, cur: W.dcur, win: W.dwin, up: $("u-disk"), down: $("m-disk"), draw: diskRow,
+      onPage: (d) => { W.dcur = pageFrom(d, W.dwin, diskKeys().length); W.dwin = W.dcur; W.dsel = diskKeys()[W.dcur] || ""; render(); },
+    });
+    W.dwin = start;
+    if (!ds.length) rows.push(h("li", { class: "empty", role: "presentation", id: "disk-empty" }, diskEmpty()));
+    fill(ul, ...rows);
+    ul.setAttribute("aria-activedescendant", ds.length && W.last === "disk" ? "pd-" + W.dcur : "");
+  }
+
+  function diskEmpty() {
+    if (!page.diskToken) return NO_TOKEN;
+    if (page.diskError) return "The files API could not be read: " + oneLine(page.diskError, 300);
+    return "domainforge serve serves no project directory: start it with --project DIR to model one here.";
+  }
+
+  // diskState is a disk project's state as a row and a card say it.
+  function diskState(p) {
+    if (p.status !== "ok") return p.status;
+    if (isOpen(p.key)) return page.writable ? "open" : "open, read-only";
+    if (p.held) return "open in another tab";
+    return "";
+  }
+
+  function diskRow(i) {
+    const p = page.disk[i];
+    const on = p.key === W.dsel && W.last === "disk";
+    const st = diskState(p);
+    const li = h("li", { role: "option", id: "pd-" + i, "data-disk": p.key, "aria-selected": on ? "true" : "false", class: "row" + (on ? " on" : "") + (p.status !== "ok" ? " incomplete" : "") },
+      h("span", { class: "glyph mono", "aria-hidden": "true" }, isOpen(p.key) ? "●" : p.status !== "ok" ? "!" : "·"),
+      cell(p.name || "a project on disk", "grow strong"),
+      h("span", { class: "dim mono" }, plural(p.files, "file") + " · " + size(p.bytes)),
+      st ? h("span", { class: "dim" }, st) : null);
+    li.setAttribute("aria-label", oneLine(p.name || "a project on disk") + ", on disk" + (st ? ", " + st : ""));
+    li.onclick = () => clickDisk(p.key);
+    return li;
   }
 
   function renderProjects() {
@@ -301,9 +371,11 @@ export function createProjectsWS(ctx, P, flows) {
   function renderMain() {
     const t = showsExample() ? template() : null;
     const name = selected();
-    $("p-title").textContent = t ? oneLine(t.title || t.name) : name ? oneLine(name) : "Projects";
+    $("p-title").textContent = t ? oneLine(t.title || t.name) : name ? oneLine(label(name)) : "Projects";
     const chips = [];
     if (t) chips.push(h("span", { class: "chip kind" }, "example"));
+    else if (name && isDisk(name) && isIncomplete(name)) chips.push(h("span", { class: "chip kind" }, "on disk"), h("span", { class: "chip lock" }, diskOf(name).status));
+    else if (name && isDisk(name) && !isOpen(name)) chips.push(h("span", { class: "chip kind" }, "on disk"), diskOf(name).held ? h("span", { class: "chip lock" }, "open in another tab") : null);
     else if (name && isIncomplete(name)) chips.push(h("span", { class: "chip lock" }, "incomplete"));
     else if (name && isOpen(name)) chips.push(h("span", { class: "chip kind" }, "open"), page.writable ? null : h("span", { class: "chip lock" }, "read-only"));
     else if (name) {
@@ -356,7 +428,17 @@ export function createProjectsWS(ctx, P, flows) {
     return Number.isNaN(d.getTime()) ? "unknown" : d.toLocaleString();
   }
 
+  // where is a project's Directory row: never a path on disk.
+  const where = (name) => (isDisk(name) ? "on disk, served by domainforge serve --project" : "/projects/" + name);
+
   function overviewBody(name) {
+    if (isDisk(name) && isIncomplete(name)) {
+      const p = diskOf(name);
+      return [
+        rowsDl([["Project name", oneLine(p.name)], ["Directory", where(name)], ["State", p.status]]),
+        h("p", {}, p.status === "incomplete" ? "Its directory has no domainforge.yaml: it cannot open here (domainforge init in it, with the CLI, makes it a project)." : "Its directory is gone, or is no longer the one serve opened at its start: it cannot open. Restart domainforge serve to serve it again."),
+      ];
+    }
     if (isIncomplete(name)) {
       return [
         h("p", {}, "/projects/" + name + " is no finished project: it has no domainforge.yaml, or an import, duplicate or rename into it did not finish (its tab closed)."),
@@ -382,7 +464,7 @@ export function createProjectsWS(ctx, P, flows) {
       const pr = (d.project || {});
       return [rowsDl([
         ["Project name", oneLine(pr.name || "")],
-        ["Directory", "/projects/" + name],
+        ["Directory", where(name)],
         ["State", page.writable ? "open in this tab" : "open read-only: another tab holds it"],
         ["Contexts", String(d.contexts.length)],
         ["Objects", String(objects)],
@@ -398,6 +480,20 @@ export function createProjectsWS(ctx, P, flows) {
     if (!inf) return [h("p", { class: "muted" }, "Reading its directory…")];
     if (inf.error) return [h("p", { class: "error-text" }, oneLine(inf.error, 1000))];
     const x = inf.data;
+    if (isDisk(name)) {
+      return [
+        rowsDl([
+          ["Project name", oneLine(x.name || "")],
+          ["Directory", where(name)],
+          ["State", x.status],
+          ["Files", String(x.files)],
+          ["Size", size(x.bytes)],
+          ["Lock", x.held ? "open in another tab of this browser (this tab would open it read-only)" : "no tab of this browser has it open"],
+          ["Last opened", lastOpened(name)],
+        ]),
+        h("p", { class: "muted" }, "Only what serve's list says: its model is read when it opens (o). x exports it as a .zip, c copies it into this browser; rename, delete and duplicate are CLI only."),
+      ];
+    }
     return [
       rowsDl([
         ["Directory", "/projects/" + name],
@@ -415,7 +511,7 @@ export function createProjectsWS(ctx, P, flows) {
   const settings = () => (P.S.snap && P.S.snap.doc.project) || {};
 
   function settingsBody(name) {
-    if (!isOpen(name)) return [h("p", { class: "muted" }, "Settings change the open project (project edit): open " + name + " first (o).")];
+    if (!isOpen(name)) return [h("p", { class: "muted" }, "Settings change the open project (project edit): open " + oneLine(label(name)) + " first (o).")];
     const s = settings();
     W.setRow = Math.min(Math.max(W.setRow, 0), SETTINGS.length - 1);
     const tbody = h("tbody", {}, SETTINGS.map(([key, label], i) => {
@@ -440,7 +536,7 @@ export function createProjectsWS(ctx, P, flows) {
   }
 
   function importsTab(name) {
-    if (!isOpen(name)) return [h("p", { class: "muted" }, "Imports are the open project's (import list): open " + oneLine(name) + " first (o).")];
+    if (!isOpen(name)) return [h("p", { class: "muted" }, "Imports are the open project's (import list): open " + oneLine(label(name)) + " first (o).")];
     const have = W.imports;
     return importsBody(have, !!have && have.gen !== P.S.gen);
   }
@@ -461,7 +557,7 @@ export function createProjectsWS(ctx, P, flows) {
       onPage: (d) => { W.fileRow = pageFrom(d, W.fileWin, fs.length); W.fileWin = W.fileRow; render(); },
     });
     W.fileWin = start;
-    const ul = h("ul", { class: "rows", role: "listbox", id: "p-files", tabindex: "0", "aria-label": "Files of " + name, "aria-activedescendant": fs.length ? "pf-" + W.fileRow : "" }, ...rows);
+    const ul = h("ul", { class: "rows", role: "listbox", id: "p-files", tabindex: "0", "aria-label": "Files of " + oneLine(label(name)), "aria-activedescendant": fs.length ? "pf-" + W.fileRow : "" }, ...rows);
     return [h("p", { class: "muted small" }, plural(fs.length, "file") + ", " + size(total) + " (temp files of a write in flight left out)"), up, ul, down];
   }
 
@@ -482,13 +578,14 @@ export function createProjectsWS(ctx, P, flows) {
   function verb(f, any = false) {
     const { why, name } = need();
     if (why) return toast(why);
-    if (!any && isIncomplete(name)) return toast(name + " is incomplete: it cannot open, duplicate, rename or export; d deletes it");
+    // A disk project's refusals are the flows' (CLI only; not ok on disk).
+    if (!any && isIncomplete(name) && !isDisk(name)) return toast(name + " is incomplete: it cannot open, duplicate, rename or export; d deletes it");
     return f(name);
   }
 
   function openSel() {
     if (showsExample()) return newFrom();
-    return verb((name) => (isOpen(name) ? toast(name + " is open already") : flows.openProject(name)));
+    return verb((name) => (isOpen(name) ? toast(label(name) + " is open already") : flows.openProject(name)));
   }
 
   function newFrom() {
@@ -538,7 +635,9 @@ export function createProjectsWS(ctx, P, flows) {
       case ">": return { run: () => move(1e9) };
       case "1": return { run: () => focusPanel("projects") };
       case "2": return { run: () => focusPanel("examples") };
-      case "3": return { run: () => focusPanel("main") };
+      case "3": return { run: () => focusPanel("disk") };
+      case "4": return { run: () => focusPanel("main") };
+      case "c": return { run: () => verb(flows.copyProject) };
       case "[": return { run: () => switchTab(-1) };
       case "]": return { run: () => switchTab(1) };
       case "Enter": case "l": return { run: enterKey };
@@ -564,7 +663,7 @@ export function createProjectsWS(ctx, P, flows) {
 
   function enterKey() {
     if (W.focus === "examples") return newFrom();
-    if (W.focus === "projects") return openSel();
+    if (W.focus === "projects" || W.focus === "disk") return openSel();
     if (TABS[W.tab] === "Settings") return editSettings();
     return null;
   }
@@ -574,6 +673,9 @@ export function createProjectsWS(ctx, P, flows) {
     if (W.focus === "projects") {
       W.cur = clamp(W.cur + d, names().length);
       W.sel = names()[W.cur] || "";
+    } else if (W.focus === "disk") {
+      W.dcur = clamp(W.dcur + d, diskKeys().length);
+      W.dsel = diskKeys()[W.dcur] || "";
     } else if (W.focus === "examples") {
       W.tcur = clamp(W.tcur + d, page.templates.length);
       W.tsel = page.templates[W.tcur] ? page.templates[W.tcur].name : "";
@@ -601,7 +703,16 @@ export function createProjectsWS(ctx, P, flows) {
     if (!quiet) render();
     if (p === "projects") $("l-projects").focus();
     else if (p === "examples") $("l-examples").focus();
+    else if (p === "disk") $("l-disk").focus();
     else ($("p-files") || $("p-settings") || $("p-body")).focus();
+  }
+
+  function clickDisk(key) {
+    W.dsel = key;
+    W.focus = "disk";
+    W.last = "disk";
+    render();
+    $("l-disk").focus();
   }
 
   function clickProject(name) {
@@ -623,7 +734,7 @@ export function createProjectsWS(ctx, P, flows) {
 
   function handledClick(el) {
     if (!el || !el.closest) return false;
-    if (el.closest("#l-projects li.row, #l-examples li.row, #p-tabs [role=tab], #p-settings tr, #p-files li.row")) return true;
+    if (el.closest("#l-projects li.row, #l-examples li.row, #l-disk li.row, #p-tabs [role=tab], #p-settings tr, #p-files li.row")) return true;
     const b = el.closest("button");
     return !!b && wsEl.contains(b);
   }
@@ -631,10 +742,10 @@ export function createProjectsWS(ctx, P, flows) {
   // ---- help, palette, actions -----------------------------------------------
 
   const HELP = [
-    ["1 2 3", "focus Projects, Examples, the main pane"], ["j k ↑ ↓", "move"], ["< >", "first, last"], ["enter l", "open the project; on an example, create from it; Settings: edit"],
+    ["1 2 3 4", "focus Projects in this browser, Examples, On this machine (serve --project), the main pane"], ["j k ↑ ↓", "move"], ["< >", "first, last"], ["enter l", "open the project; on an example, create from it; Settings: edit"],
     ["esc h", "back to the panel"], ["[ ]", "previous, next tab: Overview, Settings, Files, Imports (read-only: import add|rm|pin are CLI only)"],
     ["n", "new project (blank; from the example in [2])"], ["o", "open the project"], ["D", "duplicate (project duplicate: new identities)"], ["r", "rename its directory"],
-    ["d", "delete (type its name)"], ["x", "export .zip"], ["e", "Settings: edit the open project's name, namespace, schema.org version"], ["u U", "undo, redo (Settings)"],
+    ["d", "delete (type its name)"], ["x", "export .zip"], ["c", "copy a project on disk into this browser (rename, delete and duplicate of one are CLI only)"], ["e", "Settings: edit the open project's name, namespace, schema.org version"], ["u U", "undo, redo (Settings)"],
     ["!", "problems"], [":", "command palette"], [";", "focus the command bar"], ["g p  g d  g s  g f  g o  g l", "Projects, Domain, Schema, Flows, Generate, Log"], ["?", "this help"],
   ];
 
@@ -643,13 +754,15 @@ export function createProjectsWS(ctx, P, flows) {
     const t = showsExample() ? template() : null;
     const busy = () => flows.switching();
     const onSel = () => busy() || (name ? "" : "No project selected");
+    const cliOnly = () => (isDisk(name) ? DISK_CLI(label(name)) : "");
     return [
       act({ id: "new", key: "n", toolbar: true, title: () => (t ? "New from " + (t.title || t.name) : "New project"), cli: () => cliOf(cmd(["init"], ["NAME"], t ? [["--template", t.name]] : [])), enabled: busy, run: newFrom }),
       act({ id: "open", key: "o", toolbar: () => !t, title: () => "Open", cli: () => "", enabled: () => onSel() || (isOpen(name) ? name + " is open already" : ""), run: openSel }),
-      act({ id: "duplicate", key: "D", toolbar: () => !t, title: () => "Duplicate", cli: () => (name ? flows.duplicateLine(name, name + "-copy", "") : ""), enabled: onSel, run: () => verb(flows.duplicateProject) }),
-      act({ id: "rename", key: "r", toolbar: () => !t, title: () => "Rename", cli: () => "", enabled: () => onSel() || (isOpen(name) && !page.writable ? "Read-only: another tab holds it" : ""), run: () => verb(flows.renameProject) }),
-      act({ id: "delete", key: "d", toolbar: () => !t, title: () => "Delete", cli: () => "", enabled: onSel, run: () => verb(flows.deleteProject, true) }),
-      act({ id: "export", key: "x", toolbar: () => !t, title: () => "Export .zip", cli: () => "", enabled: onSel, run: () => verb(flows.exportProject) }),
+      act({ id: "duplicate", key: "D", toolbar: () => !t && !isDisk(name), title: () => "Duplicate", cli: () => (name && !isDisk(name) ? flows.duplicateLine(name, name + "-copy", "") : ""), enabled: () => onSel() || cliOnly(), run: () => verb(flows.duplicateProject) }),
+      act({ id: "rename", key: "r", toolbar: () => !t && !isDisk(name), title: () => "Rename", cli: () => "", enabled: () => onSel() || cliOnly() || (isOpen(name) && !page.writable ? "Read-only: another tab holds it" : ""), run: () => verb(flows.renameProject) }),
+      act({ id: "delete", key: "d", toolbar: () => !t && !isDisk(name), title: () => "Delete", cli: () => "", enabled: () => onSel() || cliOnly(), run: () => verb(flows.deleteProject, true) }),
+      act({ id: "export", key: "x", toolbar: () => !t, title: () => "Export .zip", cli: () => "", enabled: () => onSel() || flows.diskRefusal(name), run: () => verb(flows.exportProject) }),
+      act({ id: "copy", key: "c", toolbar: () => !t && isDisk(name), title: () => "Copy into this browser", cli: () => "", enabled: () => onSel() || (isDisk(name) ? flows.diskRefusal(name) : "Copy into this browser is for a project on disk"), run: () => verb(flows.copyProject) }),
       act({ id: "edit", key: "e", write: true, toolbar: () => !t && TABS[W.tab] === "Settings", title: () => "Edit settings", cli: () => cliOf(cmd(["project", "edit"], [], [["--name", "NAME"]])), enabled: () => (isOpen(name) ? "" : "Settings change the open project: open it first"), run: editSettings }),
       ...undoActions(P),
       ...TABS.map((label, i) => act({ id: "tab-" + i, key: "", title: () => "Show " + label, run: () => { W.tab = i; focusPanel("main"); } })),
@@ -686,6 +799,7 @@ export function createProjectsWS(ctx, P, flows) {
   };
   $("l-projects").addEventListener("focus", () => focusList("projects"));
   $("l-examples").addEventListener("focus", () => focusList("examples"));
+  $("l-disk").addEventListener("focus", () => focusList("disk"));
   $("p-body").addEventListener("focusin", () => { if (W.focus !== "main") { W.focus = "main"; F.chrome(); } });
   $("p-tabs").addEventListener("keydown", (ev) => {
     if (ev.key !== "ArrowRight" && ev.key !== "ArrowLeft") return;
@@ -717,7 +831,7 @@ export function createProjectsWS(ctx, P, flows) {
   }
 
   // Simplified's cards (projects-simple.js): the same verbs.
-  const PS = projectsSimple({ W, P, page, flows, ctx, render, verb, focusPanel, names, isOpen, isIncomplete });
+  const PS = projectsSimple({ W, P, page, flows, ctx, render, verb, focusPanel, names, isOpen, isIncomplete, diskKeys, diskOf, clickDisk });
 
   const view = P.view({
     render,
@@ -742,7 +856,7 @@ export function createProjectsWS(ctx, P, flows) {
       const fl = W.files.get(selected());
       return {
         focus: W.focus, last: W.last, sel: selected(), example: showsExample() ? W.tsel : "", tab: TABS[W.tab],
-        projects: [...names()], toast: W.toast, reads: W.reads, ignored: P.ignored,
+        projects: [...names()], disk: diskKeys(), dsel: W.dsel, toast: W.toast, reads: W.reads, ignored: P.ignored,
         info: inf && inf.data ? { files: inf.data.files, bytes: inf.data.bytes, yaml: inf.data.yaml, held: inf.data.held } : null,
         files: fl && fl.data ? fl.data.files.map((f) => f.path) : null,
         show: W.show && W.show.data ? { gen: W.show.gen, generation: W.show.data.generation || null } : null,

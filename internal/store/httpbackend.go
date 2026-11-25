@@ -224,6 +224,24 @@ func (h *HTTPBackend) ProjectName(dir string) string {
 	return "(a disk project)"
 }
 
+// LoadedStamp is the files API's stamp of the first tree this command
+// loaded of the project at dir ("" when it loaded none): the stamp the
+// page compares GET /{id}/stamp with (docs/playground.md, Changes on
+// disk). It is the tree the command read, before any write of its own.
+func (h *HTTPBackend) LoadedStamp(dir string) string {
+	id, ok := DiskID(dir)
+	if !ok {
+		return ""
+	}
+	h.mu.Lock()
+	st := h.states[id]
+	h.mu.Unlock()
+	if st == nil || !st.loaded {
+		return ""
+	}
+	return st.stamp
+}
+
 // Load implements Backend.
 func (h *HTTPBackend) Load(dir string) (map[string][]byte, []string, error) {
 	t, err := h.LoadTree(dir)

@@ -2,9 +2,9 @@
 (***************************************************************************)
 (* The browser playground's OPFS projects across tabs (web/worker.js,      *)
 (* web/opfs.js): each tab's worker handles its requests one at a time      *)
-(* (worker.js:907-926, the queue), and each await inside a handler is one  *)
+(* (worker.js onmessage's queue), and each await inside a handler is one  *)
 (* step here, so another tab, the lock manager, this tab's own wait()      *)
-(* callback (worker.js:200-251, which runs outside the queue) and a tab    *)
+(* callback (worker.js wait(), which runs outside the queue) and a tab    *)
 (* closing interleave at every await. A tab closing (a crash) drops its    *)
 (* handler where it was, lets go of its locks, and its queued lock request *)
 (* goes; the tab is then a fresh one (a new tab on the same origin).       *)
@@ -114,7 +114,7 @@ Mut(t, n, d) ==
     /\ dir' = [dir EXCEPT ![n] = [d EXCEPT !.ver = dir[n].ver + Bump]]
     /\ g' = [g EXCEPT !.badWrite = @ \/ lock[n].holder # t]
 
-\* close(t) (worker.js:261-266) on locks L: state.release lets go of the
+\* close(t) (worker.js close) on locks L: state.release lets go of the
 \* open project's lock (only when writable), and state.waiting.abort()
 \* drops a queued request (a granted one runs its callback, which sees the
 \* switch and lets go).
@@ -124,7 +124,7 @@ LocksAfterClose(t, L) ==
     ELSE [L EXCEPT ![p] = [holder |-> IF tab[t].writable /\ L[p].holder = t THEN NoTab ELSE L[p].holder,
                            queue |-> SelectSeq(L[p].queue, LAMBDA x : x # t)]]
 
-\* adopt(t, n, withLock) (worker.js:300-310): close, then n is open, with
+\* adopt(t, n, withLock) (worker.js adopt): close, then n is open, with
 \* the lock the caller holds, or read-only with a request queued (wait).
 Adopt(t, n, withLock, L) ==
     LET L1 == LocksAfterClose(t, L) IN
@@ -145,7 +145,7 @@ OpenCheck(n, ok) == g' = [g EXCEPT !.badOpen = @ \/ Kind(n) \notin ok]
 \* in the order posted (with two tabs, one queue per receiver is exact).
 Post(t, m) == [u \in Tabs |-> IF u = t THEN msgs[u] ELSE Append(msgs[u], m)]
 
-\* announce({names: [n]}) (worker.js:157-161): n is a project now, so this
+\* announce({names: [n]}) (worker.js announce): n is a project now, so this
 \* tab drops its rename record for n and tells the others to (146-148).
 Ann(t, n) ==
     /\ rmap' = IF FixNames THEN [rmap EXCEPT ![t][n] = NoRec] ELSE rmap
@@ -173,7 +173,7 @@ Init ==
             copiedMarked |-> FALSE]
 
 -----------------------------------------------------------------------------
-(* Starting a request: worker.js:907-917, one at a time per tab.           *)
+(* Starting a request: worker.js onmessage, one at a time per tab.           *)
 
 Start(t, op, n, m) ==
     /\ op \in Ops
@@ -223,7 +223,7 @@ Rm(t) ==
     /\ UNCHANGED <<lock, tab, cb, rmap, msgs>>
 
 -----------------------------------------------------------------------------
-(* open (worker.js:623-631, open() 268-296).                               *)
+(* open (worker.js handlers.open, open()).                               *)
 
 OpenStep(t) ==
     LET n == h[t].n IN
@@ -249,7 +249,7 @@ OpenStep(t) ==
     /\ UNCHANGED cb
 
 -----------------------------------------------------------------------------
-(* claim (worker.js:379-396) as the first steps of create, import and      *)
+(* claim (worker.js claim) as the first steps of create, import and      *)
 (* rename's target: the name's lock taken first, then the kind under it;  *)
 (* an unfinished import is removed and the kind looked at again.          *)
 
@@ -268,7 +268,7 @@ ClaimKind(t, n, next, failTo) ==
     /\ UNCHANGED <<dir, lock, tab, g>>
 
 -----------------------------------------------------------------------------
-(* create (worker.js:603-618) and the page's init run that follows it.     *)
+(* create (worker.js handlers.create) and the page's init run that follows it.     *)
 
 CreateStep(t) ==
     LET n == h[t].n IN
@@ -303,7 +303,7 @@ CreateStep(t) ==
     /\ UNCHANGED cb
 
 -----------------------------------------------------------------------------
-(* import (worker.js:487-551); duplicate's directory protocol too.         *)
+(* import (worker.js handlers.import); duplicate's directory protocol too.         *)
 
 ImportStep(t) ==
     LET n == h[t].n IN
@@ -347,7 +347,7 @@ ImportStep(t) ==
     /\ UNCHANGED cb
 
 -----------------------------------------------------------------------------
-(* remove (worker.js:638-676): this tab's lock, or one no tab holds.       *)
+(* remove (worker.js handlers.remove): this tab's lock, or one no tab holds.       *)
 
 DeleteStep(t) ==
     LET n == h[t].n IN
@@ -386,7 +386,7 @@ DeleteStep(t) ==
     /\ UNCHANGED <<dir, cb, rmap, msgs>>
 
 -----------------------------------------------------------------------------
-(* rename (worker.js:762-829): n to m, a copy then a remove.               *)
+(* rename (worker.js handlers.rename): n to m, a copy then a remove.               *)
 
 RenameStep(t) ==
     LET n == h[t].n
@@ -471,7 +471,7 @@ RenameDone(t) ==
     /\ h[t].op = "rename" /\ h[t].st = "adopt"
 
 -----------------------------------------------------------------------------
-(* list's cleanup (worker.js:568-579): an unfinished import no tab holds  *)
+(* list's cleanup (worker.js handlers.list): an unfinished import no tab holds  *)
 (* is removed under its lock.                                              *)
 
 ListStep(t) ==
@@ -496,7 +496,7 @@ ListStep(t) ==
     /\ UNCHANGED <<tab, cb, rmap, msgs>>
 
 -----------------------------------------------------------------------------
-(* close (worker.js:633-636).                                              *)
+(* close (worker.js handlers.close).                                              *)
 
 CloseStep(t) ==
     /\ h[t].op = "close" /\ h[t].st = "check"
@@ -506,7 +506,7 @@ CloseStep(t) ==
     /\ UNCHANGED <<dir, cb, rmap, msgs, g>>
 
 -----------------------------------------------------------------------------
-(* A write run of the open project (run, worker.js:417-461): a model      *)
+(* A write run of the open project (worker.js handlers.run): a model      *)
 (* write is several OPFS calls (a context rename writes the new files,    *)
 (* then removes the old ones); two steps here.                             *)
 
@@ -535,7 +535,7 @@ WriteStep(t) ==
 MidWrite(n) == \E u \in Tabs : h[u].op = "write" /\ h[u].st = "w2" /\ h[u].n = n
 
 -----------------------------------------------------------------------------
-(* export of a project (worker.js:467-480) through consistent (322-359):  *)
+(* export of a project (worker.js handlers.export) through consistent:  *)
 (* this tab's own lock (its writes are this worker's), else the lock      *)
 (* ifAvailable, else the signature before and after the read must agree.  *)
 (* A read is two steps (a and b: two files, or two parts of the walk).    *)
@@ -603,7 +603,7 @@ Grant(n) ==
        /\ cb' = [cb EXCEPT ![t][n] = "granted"]
     /\ UNCHANGED <<dir, tab, h, rmap, msgs, g>>
 
-\* The wait() callback (worker.js:202-248), outside the request queue.
+\* The wait() callback (worker.js wait), outside the request queue.
 LetGo(t, n) ==
     /\ lock' = [lock EXCEPT ![n].holder = IF @ = t THEN NoTab ELSE @]
     /\ cb' = [cb EXCEPT ![t][n] = "none"]
@@ -646,7 +646,7 @@ Callback(t, n) ==
           /\ UNCHANGED rmap
     /\ UNCHANGED <<dir, h, msgs>>   \* sweep's clearing of a crashed run's sentinel (241) is not modelled here
 
-\* A broadcast arrives (worker.js:146-154): names (new = NoName) drop the
+\* A broadcast arrives (worker.js projectsChannel.onmessage): names (new = NoName) drop the
 \* records for those names (148); renamed sets old -> new, and drops the
 \* new name's own record (150-151, the defence FixNames turns on).
 Deliver(u) ==

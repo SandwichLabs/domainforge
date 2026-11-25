@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/SandwichLabs/domainforge/internal/bridge"
+	"github.com/SandwichLabs/domainforge/internal/filesapi"
 	"github.com/SandwichLabs/domainforge/internal/store"
 )
 
@@ -45,5 +46,20 @@ func TestLimits_DefaultsAreGos(t *testing.T) {
 			n *= k
 		}
 		assert.Equal(t, v, n, "opfs.js's %s is store's", name)
+	}
+
+	// disk.js's caps on the worker's own files API calls are filesapi's.
+	disk, err := os.ReadFile("disk.js")
+	require.NoError(t, err)
+	for name, v := range map[string]int{"MAX_RESPONSE": filesapi.MaxResponse, "MAX_ENTRIES": filesapi.MaxEntries} {
+		m := regexp.MustCompile(`const ` + name + ` = ([0-9 *]+);`).FindSubmatch(disk)
+		require.NotNil(t, m, "disk.js declares %s", name)
+		n := 1
+		for _, f := range strings.Split(string(m[1]), "*") {
+			k, err := strconv.Atoi(strings.TrimSpace(f))
+			require.NoError(t, err, name)
+			n *= k
+		}
+		assert.Equal(t, v, n, "disk.js's %s is filesapi's", name)
 	}
 }

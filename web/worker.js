@@ -6,13 +6,25 @@
 // rules.
 "use strict";
 
-importScripts("wasm_exec.js", "opfs.js");
+importScripts("wasm_exec.js", "opfs.js", "disk.js");
 
 const LOCK = (name) => "domainforge:project:" + name;
 const API = self.location.origin + "/api/schema";
+// A disk project (serve --project; docs/playground.md, Disk projects) is
+// keyed "disk:<id>" (no OPFS name has a colon): its lock is
+// domainforge:disk:<id>, its engine directory /disk/<id>, and none of the
+// OPFS sweeps, markers or leftovers below run for it.
+const isDisk = (key) => self.dfDisk.isKey(key);
+const lockOf = (key) => (isDisk(key) ? self.dfDisk.lock(key) : LOCK(key));
+const dirOf = (key) => (isDisk(key) ? self.dfDisk.dir(key) : self.dfProjects.dir(key));
+// diskOpts are a bridge call's files API options for a disk project.
+const diskOpts = (key) => (isDisk(key) ? { filesApi: self.dfDisk.base, token: self.dfDisk.token } : {});
+// DISK_CLI refuses the verbs a disk project does not have here.
+const DISK_CLI = (label) => label + " is a project on disk (domainforge serve --project): rename, delete and duplicate are CLI only; here it opens, exports .zip and copies into this browser";
 
 const state = {
-  project: "", // the open project's name
+  project: "", // the open project's key: its OPFS name, or disk:<id>
+  label: "", // what messages call it: the OPFS name, or the disk project's name
   writable: false, // this tab holds its lock
   release: null, // lets go of the lock
   waiting: null, // aborts the queued request for the lock
@@ -49,6 +61,17 @@ async function testPause(point) {
   pauses.delete(point);
 }
 self.dfPause = testPause;
+// With ?dftest, every fetch of the files API from this worker is counted
+// (testDiskCalls): disk.js's and the engine's alike.
+let filesFetches = 0;
+if (TESTING) {
+  const real = self.fetch.bind(self);
+  self.fetch = (input, init) => {
+    const u = typeof input === "string" ? input : (input && input.url) || String(input);
+    if (u.includes("/api/files")) filesFetches++;
+    return real(input, init);
+  };
+}
 
 // cancelledReply is what a run cancelled before it started gets.
 function cancelledReply(argv) {
@@ -66,9 +89,20 @@ function cancelledReply(argv) {
 
 // switchedReply refuses a request made for another project than the one
 // open now (the page sent it before a switch it had not seen land).
+// A disk project is named by its name, never its key (disk:<id>): the
+// reply reaches the Log.
 function switchedMessage(expect) {
-  return "this request was for " + (expect ? "project " + expect : "no project") + ", but " +
-    (state.project ? "project " + state.project : "no project") + " is open now, so nothing ran; try again";
+  return "this request was for " + (expect ? "project " + labelOf(expect) : "no project") + ", but " +
+    (state.project ? "project " + labelOf(state.project) : "no project") + " is open now, so nothing ran; try again";
+}
+// labelOf is what a message calls the project keyed key: an OPFS
+// project's name; a disk project's name (the open one's label, else the
+// last list's), never its key.
+function labelOf(key) {
+  key = String(key ?? "");
+  if (!isDisk(key)) return key;
+  if (key === state.project && state.label) return state.label;
+  return self.dfDisk.nameOf(key);
 }
 function switchedReply(argv, expect) {
   const json = Array.isArray(argv) && (argv.includes("--json") || argv.includes("-ojson"));
@@ -86,7 +120,7 @@ function switchedReply(argv, expect) {
 const stale = (msg) => Object.hasOwn(msg, "expect") && String(msg.expect ?? "") !== state.project;
 
 function status(extra = {}) {
-  return { type: "status", project: state.project, writable: state.writable, ...extra };
+  return { type: "status", project: state.project, label: state.label || labelOf(state.project), writable: state.writable, ...extra };
 }
 
 // dead rejects when the Go instance exits (a fatal error kills it): every
@@ -166,7 +200,7 @@ function listen(name) {
   if (state.channel) state.channel.close();
   state.channel = null;
   if (!name || typeof BroadcastChannel !== "function") return;
-  state.channel = new BroadcastChannel(LOCK(name));
+  state.channel = new BroadcastChannel(lockOf(name));
   state.channel.onmessage = () => postMessage(status({ files: "changed" }));
 }
 
@@ -181,7 +215,7 @@ async function sweep(name) {
 // take tries for the project's lock without waiting; held until release.
 function take(name) {
   return new Promise((resolve, reject) => {
-    navigator.locks.request(LOCK(name), { ifAvailable: true }, (lock) => {
+    navigator.locks.request(lockOf(name), { ifAvailable: true }, (lock) => {
       if (!lock) {
         resolve(null);
         return undefined;
@@ -250,6 +284,44 @@ function wait(name) {
   return ac;
 }
 
+// waitDisk is wait for a disk project: the tab turns writable when the
+// other tab lets go of domainforge:disk:<id>, only while the server still
+// lists the project ok; one no longer ok (its directory gone, or no
+// longer the one served: missing; no domainforge.yaml: incomplete) or
+// unreadable closes with a notice, never left silently read-only.
+function waitDisk(key) {
+  const ac = new AbortController();
+  navigator.locks.request(lockOf(key), { signal: ac.signal }, async (lock) => {
+    if (!lock || state.project !== key || state.writable) return undefined;
+    let e = null;
+    let why = "";
+    try {
+      e = await self.dfDisk.entry(key);
+    } catch (err) {
+      why = String((err && err.message) || err).slice(0, 200);
+    }
+    if (state.project !== key || state.writable) return undefined;
+    if (!e || e.status !== "ok") {
+      const label = labelOf(key);
+      state.waiting = null;
+      close();
+      const what = why ? " could not be read (" + why + "): it was closed"
+        : !e ? " is no longer served by domainforge serve: it was closed"
+          : e.status === "incomplete" ? " has no domainforge.yaml any more: it was closed (On this machine lists it as incomplete)"
+            : " is missing on disk (its directory is gone or was replaced): it was closed";
+      postMessage(status({ removed: key, notice: "project " + label + what }));
+      return undefined;
+    }
+    return new Promise((release) => {
+      state.release = release;
+      state.writable = true;
+      state.waiting = null;
+      postMessage(status({ changed: true }));
+    });
+  }).catch(() => { /* aborted: the tab closed or switched project */ });
+  return ac;
+}
+
 // markedTarget is the new name a rename's marker on its old directory
 // records ("renamed to NAME"), or "".
 async function markedTarget(name) {
@@ -262,7 +334,61 @@ function close() {
   if (state.release) state.release();
   if (state.waiting) state.waiting.abort();
   listen("");
-  Object.assign(state, { project: "", writable: false, release: null, waiting: null, openedHash: "" });
+  Object.assign(state, { project: "", label: "", writable: false, release: null, waiting: null, openedHash: "" });
+}
+
+// openDisk opens a disk project, only one the server lists ok: with its
+// Web Lock taken ifAvailable, else read-only, waiting for it (waitDisk).
+// The lock is the page's convenience (one origin and profile); the server's
+// lease serialises writers (docs/playground.md, Two tabs, two browsers
+// and the CLI). No sweep, marker or leftovers: the disk is serve's.
+async function openDisk(key) {
+  const e = await self.dfDisk.entry(key);
+  if (!e) throw new Error("no such project on this machine (domainforge serve no longer serves it?)");
+  if (e.status !== "ok") throw new Error("project " + e.name + (e.status === "incomplete" ? " has no domainforge.yaml: it cannot open" : " is missing on disk: it cannot open"));
+  if (state.project === key) return status();
+  const release = await take(key);
+  close();
+  state.project = key;
+  state.label = e.name || self.dfDisk.nameOf(key);
+  listen(key);
+  if (release) {
+    state.writable = true;
+    state.release = release;
+  } else {
+    state.waiting = waitDisk(key);
+  }
+  return status();
+}
+
+// diskEntry is the served project key names, refused unless it is ok
+// (an incomplete or missing one is not opened, exported or copied).
+async function diskEntry(key) {
+  const e = await self.dfDisk.entry(key);
+  if (!e) throw new Error("no such project on this machine (domainforge serve no longer serves it?)");
+  if (e.status !== "ok") throw new Error("project " + e.name + " is " + e.status + " on disk: it cannot be opened, exported or copied");
+  return e;
+}
+
+// diskList is list's part for disk projects: {disk: [{key, id, name,
+// status, files, bytes, held}], diskError, diskToken}. Without a token
+// nothing is sent (diskToken false). held: another tab of this browser
+// holds its Web Lock (held, from navigator.locks.query, takes nothing).
+async function diskList(held) {
+  if (!self.dfDisk.has()) return { disk: [], diskError: "", diskToken: false };
+  try {
+    const ps = await self.dfDisk.list();
+    for (const p of ps) p.held = held.has(lockOf(p.key)) && !(p.key === state.project && state.writable);
+    return { disk: ps, diskError: "", diskToken: true };
+  } catch (e) {
+    return { disk: [], diskError: String((e && e.message) || e), diskToken: true };
+  }
+}
+
+// slug is a disk project's name as a file or OPFS name.
+function slug(name) {
+  const s = String(name || "").toLowerCase().replace(/[^a-z0-9._-]+/g, "-").replace(/^[^a-z0-9]+/, "").slice(0, 64);
+  return s || "disk-project";
 }
 
 async function open(name) {
@@ -416,7 +542,7 @@ async function sameIdent(name, msg) {
 const handlers = {
   async run(msg) {
     const df = await Promise.race([engine, dead]);
-    if (state.writable && state.project) {
+    if (state.writable && state.project && !isDisk(state.project)) {
       // What a failed write of an earlier run could not remove at once.
       try { await self.dfOPFS.sweepLeftovers(self.dfProjects.dir(state.project)); } catch { /* the run reports it */ }
     }
@@ -426,21 +552,28 @@ const handlers = {
       if (split.error) return { exit: 2, stdout: "", stderr: "error: " + split.error + "\n", wrote: false };
       argv = split.argv;
     }
+    // run.held:<command> (the browser tests): this run held before it
+    // starts, as a long run queued ahead of others would be; a cancel
+    // meanwhile answers it cancelled.
+    if (TESTING) await testPause("run.held:" + argv.filter((a) => !String(a).startsWith("-")).slice(0, 2).join(" "));
     if (state.stop === msg.id) return cancelledReply(argv);
     if (stale(msg)) return switchedReply(argv, msg.expect);
     const project = state.project;
     // A write run of the open project marks it before its first OPFS write
     // (opfs.js writingMark) and unmarks it after: a tab reading it without
     // the lock (consistent) waits for the whole write, however it pauses.
-    const writing = state.writable && project ? { dir: self.dfProjects.dir(project), made: false } : null;
+    // A disk project has no sentinel: the server's lease keeps its writes
+    // out of other readers (docs/playground.md, Writes and conflicts).
+    const writing = state.writable && project && !isDisk(project) ? { dir: self.dfProjects.dir(project), made: false } : null;
     self.dfWriting = writing;
     let res;
     try {
       res = await Promise.race([df.run(argv, {
         id: msg.id,
-        project: project ? self.dfProjects.dir(project) : "",
+        project: project ? dirOf(project) : "",
         writable: state.writable,
         api: API,
+        ...diskOpts(project),
         files: msg.files ?? state.attached,
         stdin: typeof msg.stdin === "string" ? msg.stdin : "",
         inproc: !!msg.inproc,
@@ -457,7 +590,7 @@ const handlers = {
     if (res.wrote && state.channel && state.project === project) state.channel.postMessage({ wrote: true });
     // init made a project the other tabs' lists can show now.
     if (res.wrote && argv.find((a) => !a.startsWith("-")) === "init") announce();
-    return { argv, line: df.line(argv), exit: res.exit, stdout: res.stdout, stderr: res.stderr, inproc: res.inproc, wrote: !!res.wrote, stamp: res.stamp };
+    return { argv, line: df.line(argv), exit: res.exit, stdout: res.stdout, stderr: res.stderr, inproc: res.inproc, wrote: !!res.wrote, stamp: res.stamp, diskStamp: res.diskStamp };
   },
 
   // export zips the open project (Export .zip): {ok, data (bytes), files,
@@ -466,6 +599,17 @@ const handlers = {
   // x), zipped without its lock, as a read-only tab reads.
   async export(msg) {
     if (stale(msg)) return { ok: false, code: "project.switched", error: switchedMessage(msg.expect) };
+    const target = msg.project !== undefined ? String(msg.project) : state.project;
+    if (isDisk(target)) {
+      // One tree: one state (the server's lease keeps a command's writes
+      // out of it); skipped entries are never in the zip. No consistent():
+      // that is OPFS's.
+      const e = await diskEntry(target);
+      const df = await Promise.race([engine, dead]);
+      const res = await Promise.race([df.exportZip({ project: dirOf(target), specsOnly: !!msg.specsOnly, ...diskOpts(target) }), dead]);
+      if (!res.ok) return { ok: false, code: res.code || "", error: res.error };
+      return { ok: true, data: res.data, files: res.files, name: slug(e.name) };
+    }
     let name = state.project;
     if (msg.project !== undefined && String(msg.project) !== state.project) {
       name = String(msg.project);
@@ -550,6 +694,20 @@ const handlers = {
     }
   },
 
+  // copy is "copy into this browser": a disk project's export, imported as
+  // a new OPFS project named dest through import's own path (claim, the
+  // marker, all or nothing), which then opens, as an import does.
+  async copy(msg) {
+    const key = String(msg.project ?? "");
+    if (!isDisk(key)) throw new Error("copy into this browser is for a project on disk");
+    const e = await diskEntry(key);
+    const df = await Promise.race([engine, dead]);
+    const zip = await Promise.race([df.exportZip({ project: dirOf(key), specsOnly: false, ...diskOpts(key) }), dead]);
+    if (!zip.ok) return { ok: false, code: zip.code || "", error: zip.error, ...status() };
+    const res = await handlers.import({ project: msg.dest, kind: "zip", data: zip.data });
+    return { ...res, source: e.name };
+  },
+
   // attach keeps the page's attached files for every later run (sent once,
   // when they change, not with each command).
   async attach(msg) {
@@ -597,7 +755,7 @@ const handlers = {
       const kind = await self.dfProjects.kind(name);
       if (kind === "incomplete" || kind === "importing" || kind === "empty") incomplete.push(name);
     }
-    return { ok: true, projects: await self.dfProjects.list(), incomplete, ...status() };
+    return { ok: true, projects: await self.dfProjects.list(), incomplete, ...(await diskList(held)), ...status() };
   },
 
   async create(msg) {
@@ -622,6 +780,7 @@ const handlers = {
   // one.
   async open(msg) {
     const name = String(msg.project ?? "");
+    if (isDisk(name)) return { ok: true, ...(await openDisk(name)) };
     if (self.dfProjects.valid(name) && name !== state.project) {
       const kind = await self.dfProjects.kind(name);
       if (kind === "importing") throw new Error("project " + name + " is being imported (or its import never finished): it opens once the import is done");
@@ -638,6 +797,7 @@ const handlers = {
   // remove needs the project's lock: this tab's, or one no tab holds.
   async remove(msg) {
     const name = String(msg.project ?? "");
+    if (isDisk(name)) throw new Error(DISK_CLI(name === state.project ? state.label : "this project"));
     if (!self.dfProjects.valid(name)) throw new Error("not a project name: " + name);
     if (state.project === name) {
       if (!state.writable) throw new Error("project " + name + " is open in another tab; close it there first");
@@ -678,6 +838,15 @@ const handlers = {
   // files: the open project's files as text; with sizes, any project's
   // file list with sizes (a listing, no lock).
   async files(msg) {
+    // A disk project's, from its tree (no OPFS read, no lock).
+    const target = msg.sizes ? String(msg.project ?? state.project) : state.project;
+    if (isDisk(target)) {
+      if (msg.sizes) {
+        await diskEntry(target);
+        return { ok: true, project: target, files: await self.dfDisk.sizes(target) };
+      }
+      return { ok: true, files: await self.dfDisk.files(target) };
+    }
     if (msg.sizes) {
       const name = String(msg.project ?? state.project);
       await finished(name);
@@ -692,6 +861,18 @@ const handlers = {
   // tab holds its lock now (navigator.locks.query takes nothing).
   async info(msg) {
     const name = String(msg.project ?? "");
+    if (isDisk(name)) {
+      // The server's list entry (a walk that reads nothing), and whether
+      // another tab holds its lock: never taken to show it.
+      const e = await self.dfDisk.entry(name);
+      if (!e) throw new Error("no such project on this machine (domainforge serve no longer serves it?)");
+      let held = false;
+      try {
+        held = ((await navigator.locks.query()).held || []).some((l) => l.name === lockOf(name));
+      } catch { /* unknown: shown as not held */ }
+      const mine = name === state.project && state.writable;
+      return { ok: true, project: name, disk: true, name: e.name, status: e.status, files: e.files, bytes: e.bytes, yaml: e.status === "ok", held: held && !mine, mine };
+    }
     await finished(name);
     const st = await self.dfProjects.stat(name);
     let held = false;
@@ -718,6 +899,7 @@ const handlers = {
   async duplicate(msg) {
     const src = String(msg.source ?? "");
     const dest = String(msg.dest ?? "");
+    if (isDisk(src) || isDisk(dest)) throw new Error(DISK_CLI("this project") + " (copy into this browser makes an OPFS copy)");
     await finished(src);
     if (!self.dfProjects.valid(dest)) throw new Error("a project name is lower case letters, digits and . _ -, up to 64 characters");
     const df = await Promise.race([engine, dead]);
@@ -762,6 +944,7 @@ const handlers = {
   async rename(msg) {
     const from = String(msg.project ?? "");
     const to = String(msg.to ?? "");
+    if (isDisk(from) || isDisk(to)) throw new Error(DISK_CLI(from === state.project ? state.label : "this project"));
     await finished(from);
     if (!self.dfProjects.valid(to)) throw new Error("a project name is lower case letters, digits and . _ -, up to 64 characters");
     if (to === from) throw new Error("the new name is the project's name");
@@ -854,6 +1037,48 @@ self.onmessage = (e) => {
       cancelled = true;
     }
     postMessage({ id: msg.id, ok: true, cancelled });
+    return;
+  }
+  // disk is the page's files token and the files API's base (the page
+  // read the token from #t=; workers have no sessionStorage): not queued,
+  // so it lands before the list the page sends after it.
+  if (msg.type === "disk") {
+    self.dfDisk.configure(String(msg.filesApi ?? ""), String(msg.token ?? ""));
+    postMessage({ id: msg.id, ok: true, token: self.dfDisk.has() });
+    return;
+  }
+  // stamp is GET /{id}/stamp of the open disk project, {project} the one
+  // the page asked for: not queued (a fetch, no wasm, never behind a run),
+  // so it never holds input. A request for another project than the one
+  // open is answered stale, nothing sent; the page drops a reply for a
+  // project no longer open (docs/specs/PageSwitch.tla, StampGuard).
+  if (msg.type === "stamp") {
+    const key = String(msg.project ?? "");
+    if (!isDisk(key) || key !== state.project) {
+      postMessage({ id: msg.id, ok: false, stale: true, project: key });
+      return;
+    }
+    self.dfDisk.stamp(key).then(
+      async (stamp) => {
+        await testPause("stamp.reply");
+        postMessage({ id: msg.id, ok: true, project: key, stamp });
+      },
+      (err) => postMessage({ id: msg.id, ok: false, project: key, code: (err && err.code) || "", error: String((err && err.message) || err) }),
+    );
+    return;
+  }
+  // testDiskCalls is how many files API calls the worker made: disk.js's
+  // (calls) and every fetch of /api/files from this worker, the engine's
+  // (Go's net/http over fetch) among them (fetches): only with ?dftest.
+  if (msg.type === "testDiskCalls") {
+    postMessage(TESTING ? { id: msg.id, ok: true, calls: self.dfDisk.calls, fetches: filesFetches } : { id: msg.id, ok: false, error: "test pauses are off (no ?dftest)" });
+    return;
+  }
+  // testDiskTimeout shortens disk.js's deadline (ms; 0: the default):
+  // only with ?dftest (a stalled serve fails in seconds, not 35).
+  if (msg.type === "testDiskTimeout") {
+    if (TESTING) self.dfDisk.setTimeout(msg.ms);
+    postMessage(TESTING ? { id: msg.id, ok: true } : { id: msg.id, ok: false, error: "test pauses are off (no ?dftest)" });
     return;
   }
   // testRunning is the id of the run in flight (0 for none): not queued,

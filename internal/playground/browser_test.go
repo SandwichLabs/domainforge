@@ -165,9 +165,10 @@ func native(t *testing.T, bin string, env []string, dir string, args ...string) 
 }
 
 // serve starts domainforge serve on a free loopback port and returns its URL.
-func serve(t *testing.T, bin, assets string, env []string) string {
+// extra goes after serve's own flags (--project DIR: disk_browser_test.go).
+func serve(t *testing.T, bin, assets string, env []string, extra ...string) string {
 	t.Helper()
-	cmd := exec.Command(bin, "serve", "--addr", "127.0.0.1:0", "--assets", assets)
+	cmd := exec.Command(bin, append([]string{"serve", "--addr", "127.0.0.1:0", "--assets", assets}, extra...)...)
 	cmd.Env = env
 	out, err := cmd.StdoutPipe()
 	require.NoError(t, err)

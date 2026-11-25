@@ -36,6 +36,14 @@ const page = {
   writable: false,
   projects: [],
   incomplete: [], // directories in OPFS projects/ that are no finished project (Projects lists them with delete)
+  // Disk projects (serve --project; docs/playground.md, Disk projects):
+  // the served list [{key: "disk:<id>", id, name, status, files, bytes,
+  // held}], why it could not be read, and whether this tab has the token.
+  disk: [],
+  diskError: "",
+  diskToken: !!(window.dfFiles && window.dfFiles.token),
+  label: "", // what the header and messages call the open project (a disk project's name)
+  stamps: { asked: 0, dropped: 0, reloads: 0, notices: 0 }, // the disk stamp checks (session.js checkDisk; the exit test)
   listGen: 0, // lists of projects loaded (the Projects workspace's reads of other projects follow it)
   entries: [],
   busy: 0,
@@ -54,6 +62,19 @@ page.send = (type, payload) => bridge.send(type, payload);
 page.bridge = bridge; // the exit test fakes an engine death through it
 bridge.expect = () => page.project;
 window.dfPage = page;
+// isDisk: a disk project's key; nameOf is what the page calls a project
+// (a disk project by its name, never its id or /disk/<id>).
+const isDisk = (key) => /^disk:[0-9a-f]{16}$/.test(String(key));
+function nameOf(key) {
+  if (!isDisk(key)) return key;
+  if (key === page.project && page.label) return page.label;
+  const e = page.disk.find((p) => p.key === key);
+  return e && e.name ? e.name : "a project on disk";
+}
+page.nameOf = nameOf;
+page.isDisk = isDisk;
+// The files token goes to the worker before anything it would serve.
+bridge.send("disk", { token: (window.dfFiles && window.dfFiles.token) || "", filesApi: (window.dfFiles && window.dfFiles.base) || "" });
 
 const store = {
   get(key, fallback) {
@@ -110,9 +131,10 @@ function say(text) {
 // read-only one, or none), dropping a refusal an earlier verb left.
 function lockNotice() {
   if (page.error) return;
-  if (page.project && !page.writable) notice("Read-only: " + page.project + " is open in another tab, so this tab refuses writes. It becomes writable when the other tab closes the project.");
+  if (page.project && !page.writable) notice(readOnlyText(nameOf(page.project)));
   else notice("");
 }
+const readOnlyText = (name) => "Read-only: " + name + " is open in another tab, so this tab refuses writes. It becomes writable when the other tab closes the project.";
 
 function showStatus(s) {
   if (s.error) {
@@ -137,16 +159,21 @@ function showStatus(s) {
     const moved = s.project !== page.project || !!s.writable !== page.writable;
     page.project = s.project;
     page.writable = !!s.writable;
-    $("project-button").textContent = (s.project || "no project") + " ▾";
+    page.label = isDisk(s.project) && typeof s.label === "string" ? s.label : "";
+    $("project-button").textContent = (s.project ? nameOf(s.project) + (isDisk(s.project) ? " (disk)" : "") : "no project") + " ▾";
     const lock = $("lock-state");
     lock.hidden = !s.project || s.writable;
     lock.textContent = "read-only";
     if (!moved) { /* the notice stays */ } else if (s.project && !s.writable && !page.error) {
-      notice("Read-only: " + s.project + " is open in another tab, so this tab refuses writes. It becomes writable when the other tab closes the project.");
+      notice(readOnlyText(nameOf(s.project)));
     } else if (!page.error) {
       notice("");
     }
     if (s.project) store.set("project", s.project);
+    // The banner says where the open project lives.
+    $("banner").textContent = isDisk(s.project)
+      ? "This project is on disk, served by domainforge serve: writes go to its files (the CLI, an editor or git may change them too; the page reloads when they do)."
+      : "This project is stored only in this browser. Export it to keep it or to open it in the CLI.";
   }
   if (s.removed) {
     // Another tab removed the project this one was waiting on.
@@ -255,8 +282,17 @@ async function run(line, extra = {}) {
       $("run-cancel").hidden = true;
     }
     page.busy--;
+    session.checkDisk(); // after each command: a disk project's stamp
   }
 }
+
+// A disk project's stamp is asked again when the tab comes back: it is
+// visible again, or the window has the focus (session.js checkDisk; a
+// read that never holds input).
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") session.checkDisk();
+});
+window.addEventListener("focus", () => session.checkDisk());
 
 function setLast(text) {
   $("last").textContent = text;
@@ -919,7 +955,9 @@ page.shell = shell;
   switchTo(store.get("workspace", "domain"));
   await projects.loadProjects();
   const last = store.get("project", "");
-  if (last && page.projects.includes(last)) await projects.openProject(last);
+  // A disk project's id is stable across launches: it reopens while it is
+  // served ok.
+  if (last && (page.projects.includes(last) || page.disk.some((p) => p.key === last && p.status === "ok"))) await projects.openProject(last);
   // In Simplified the bar is in the closed command sheet: no focus there.
   if (!wsOf(page.workspace).focus(true) && !shell.simple()) $("cmd").focus();
 })();

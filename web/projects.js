@@ -22,6 +22,12 @@ export const isProjectName = (name) => NAME.test(String(name));
 // INCOMPLETE: the worker's words for a name an incomplete directory holds.
 const INCOMPLETE = (name) => name + " is an incomplete project directory (no domainforge.yaml, or an import, duplicate or rename that did not finish): delete it in Projects (d) first, or choose another name";
 const NAME_RULE = "A project name is lower case letters, digits and . _ -, up to 64 characters.";
+// Disk projects (serve --project): keyed disk:<id>; no OPFS name has a colon.
+export const isDiskKey = (key) => /^disk:[0-9a-f]{16}$/.test(String(key));
+// NO_TOKEN: the page has no files token (docs/playground.md, The token).
+export const NO_TOKEN = "No disk projects here: to model a project directory on disk, start domainforge serve --project DIR and open the URL it prints (it carries this launch's token after #t=).";
+// DISK_CLI: the verbs a disk project does not have in the page.
+export const DISK_CLI = (name) => name + " is a project on disk: rename, delete and duplicate are CLI only (domainforge project …). Here it opens, exports .zip (x) and copies into this browser (c).";
 
 export function createProjects(ctx) {
   const { bridge, page, store, session, notice } = ctx;
@@ -78,6 +84,9 @@ export function createProjects(ctx) {
     if (res.ok) {
       page.projects = res.projects;
       page.incomplete = Array.isArray(res.incomplete) ? res.incomplete : [];
+      page.disk = Array.isArray(res.disk) ? res.disk : [];
+      page.diskError = String(res.diskError || "");
+      page.diskToken = !!res.diskToken;
       page.listGen++;
       ctx.showStatus(res);
     }
@@ -106,6 +115,29 @@ export function createProjects(ctx) {
       const li = h("li", { class: name === page.project ? "current" : "", "data-project": name }, label, openBtn, rm);
       list.append(li);
     }
+    // Disk projects: open only (copy and export are the Projects
+    // workspace's); never removed from here.
+    const dl = $("disk-list");
+    dl.replaceChildren();
+    if (!page.disk.length) dl.append(h("li", { class: "empty" }, diskEmpty()));
+    for (const p of page.disk) {
+      const open = p.key === page.project;
+      const label = h("span", { class: "grow" }, oneLine(p.name || "a project on disk") + (open ? (page.writable ? "  (open)" : "  (open, read-only)") : p.status !== "ok" ? "  (" + p.status + ")" : p.held ? "  (open in another tab)" : ""));
+      const li = h("li", { class: open ? "current" : "", "data-disk": p.key }, label);
+      if (p.status === "ok") {
+        const b = h("button", { type: "button", class: "btn plain small", "data-action": "open" }, "Open");
+        b.onclick = () => openProject(p.key);
+        li.append(b);
+      }
+      dl.append(li);
+    }
+  }
+
+  // diskEmpty is why no disk project is listed.
+  function diskEmpty() {
+    if (!page.diskToken) return NO_TOKEN;
+    if (page.diskError) return "The files API could not be read: " + oneLine(page.diskError, 300);
+    return "domainforge serve serves no project directory (start it with --project DIR).";
   }
 
   // ---- the gate -------------------------------------------------------------
@@ -155,7 +187,7 @@ export function createProjects(ctx) {
   // ---- open -----------------------------------------------------------------
 
   function openProject(name) {
-    const why = switching();
+    const why = switching() || diskRefusal(name);
     if (why) return Promise.resolve(refuse(why));
     return switchSpan(() => openProjectNow(name));
   }
@@ -253,6 +285,7 @@ export function createProjects(ctx) {
   function duplicateProject(src) {
     const why = switching();
     if (why) return refuse(why);
+    if (isDiskKey(src)) return refuse(DISK_CLI(page.nameOf(src)));
     openForm({
       title: "Duplicate " + src,
       note: "A new project with new identities: the model, the schema.org release and the generator settings (never the generated files). " + src + " is not changed.",
@@ -316,6 +349,7 @@ export function createProjects(ctx) {
   async function renameProject(name) {
     const why = switching();
     if (why) return refuse(why);
+    if (isDiskKey(name)) return refuse(DISK_CLI(page.nameOf(name)));
     if (name === page.project && !page.writable) return refuse("Read-only: " + name + " is open in another tab, which holds it; rename it there");
     if (page.incomplete.includes(name)) return refuse(name + " is incomplete: delete it (d)");
     const id = await identOf(name);
@@ -373,6 +407,7 @@ export function createProjects(ctx) {
   async function deleteProject(name) {
     const why = switching();
     if (why) return refuse(why);
+    if (isDiskKey(name)) return refuse(DISK_CLI(page.nameOf(name)));
     const id = await identOf(name);
     if (id === null) return "";
     openForm({
@@ -415,8 +450,69 @@ export function createProjects(ctx) {
   function exportProject(name) {
     const why = switching();
     if (why) return refuse(why);
+    const bad = diskRefusal(name);
+    if (bad) return refuse(bad);
     ctx.openExport(name);
     return "";
+  }
+
+  // diskRefusal is why a disk project cannot be opened, exported or copied
+  // ("" when it can, or name is no disk project): only an ok one can.
+  function diskRefusal(name) {
+    if (!isDiskKey(name)) return "";
+    const p = page.disk.find((x) => x.key === name);
+    if (!p) return "That project is no longer served by domainforge serve";
+    if (p.status !== "ok") return oneLine(p.name) + " is " + p.status + " on disk: it cannot be opened, exported or copied";
+    return "";
+  }
+
+  // ---- copy into this browser -----------------------------------------------
+
+  // slug is a disk project's name as an OPFS project name.
+  const slug = (s) => String(s || "").toLowerCase().replace(/[^a-z0-9._-]+/g, "-").replace(/^[^a-z0-9]+/, "").slice(0, 64) || "disk-project";
+
+  // copyProject is c on a disk project: a form for the new OPFS project's
+  // name, then the worker's copy (the project's export, imported through
+  // import's own path); the copy opens, as an import does. The disk
+  // project is not changed.
+  function copyProject(key) {
+    const why = switching();
+    if (why) return refuse(why);
+    if (!isDiskKey(key)) return refuse("Copy into this browser is for a project on disk; D duplicates a project in this browser");
+    const bad = diskRefusal(key);
+    if (bad) return refuse(bad);
+    const label = page.nameOf(key);
+    openForm({
+      title: "Copy " + label + " into this browser",
+      note: "A new project in this browser with " + label + "'s files (its export: dot files, .github/ and node_modules are left out). The files on disk are not changed; the copy opens.",
+      submitLabel: "Copy",
+      fields: [{ name: "dest", label: "New project in this browser (lower case, digits, . _ -)", value: freeName(slug(label)), required: true }],
+      onSubmit: async (v) => {
+        const dest = v.dest.trim();
+        const err = nameError(dest) || switching();
+        if (err) return { error: err };
+        return switchSpan(() => copyNow(key, label, dest));
+      },
+    });
+    return "";
+  }
+
+  async function copyNow(key, label, dest) {
+    const res = await bridge.send("copy", { project: key, dest });
+    if (!res.ok) {
+      await loadProjects();
+      const err = (res.code ? res.code + ": " : "") + (res.error || "the copy failed");
+      report("Can't copy " + label + ": " + oneLine(err), true);
+      return { error: oneLine(err, 1000) };
+    }
+    ctx.showStatus(res);
+    touch(dest);
+    ctx.log({ shown: "(copy " + oneLine(label) + " → " + dest + ")", exit: 0, summary: "copied the project on disk into this browser: " + (res.files || 0) + " files" });
+    await loadProjects();
+    await ctx.refreshCounts();
+    for (const f of listeners) f({ select: dest });
+    report("✓ Copied " + label + " into this browser as " + dest);
+    return true;
   }
 
   // ---- the picker's examples ------------------------------------------------
@@ -461,6 +557,7 @@ export function createProjects(ctx) {
 
   return {
     loadProjects, openProject, switching, createProject, renderExamples, newProject, duplicateProject, renameProject, deleteProject, exportProject,
+    copyProject, diskRefusal,
     duplicateLine, nameError,
     lastOpened: (name) => opened.get(name) || "",
     INCOMPLETE,

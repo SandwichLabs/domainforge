@@ -583,3 +583,39 @@ func TestAgreesWithBundle(t *testing.T) {
 		assert.Equal(t, bundle.IsTemp(n), filesapi.IsTemp(n), n)
 	}
 }
+
+// GET /{id}/sizes is the tree's file list with sizes from a walk that
+// reads nothing: no data, no sentinel, the skipped entries left out (they
+// are not files a tree reads), sorted; the guards and caps of a tree.
+func TestSizes(t *testing.T) {
+	dir := project(t)
+	write(t, dir, ".env", "TOKEN="+sentinel)
+	write(t, dir, "node_modules/pkg/index.js", sentinel)
+	write(t, dir, "gen/.manifest", "files: []\n")
+	s := serve(t, filesapi.Roots{}, dir)
+	id := s.projects[0].ID
+	r := s.get(t, "/"+id+"/sizes", nil)
+	require.True(t, r.env.OK, r.body)
+	assert.NotContains(t, r.body, sentinel)
+	assert.NotContains(t, r.body, `"sha256"`, "no file's hash or bytes")
+	assert.Equal(t, 1, strings.Count(r.body, `"data"`), "the envelope's data only, no file's bytes")
+	assert.NotContains(t, r.body, dir)
+	var out filesapi.SizesOut
+	require.NoError(t, json.Unmarshal(*r.env.Data, &out))
+	assert.Equal(t, []filesapi.SizeWire{
+		{Path: "contexts/ordering/context.yaml", Size: int64(len("name: Ordering\n"))},
+		{Path: "domainforge.yaml", Size: int64(len("project:\n  name: Shop\n  namespace: com.example.shop\n"))},
+		{Path: "gen/.manifest", Size: int64(len("files: []\n"))},
+	}, out.Files)
+
+	assert.Equal(t, filesapi.CodeNotFound, s.get(t, "/0123456789abcdef/sizes", nil).code())
+	assert.Equal(t, http.StatusUnauthorized, s.get(t, "/"+id+"/sizes", map[string]string{filesapi.TokenHeader: ""}).status)
+
+	many := filepath.Join(dir, "gen", "many")
+	require.NoError(t, os.MkdirAll(many, 0o755))
+	for i := range filesapi.MaxEntries {
+		require.NoError(t, os.WriteFile(filepath.Join(many, "f"+itoa(i)), nil, 0o644))
+	}
+	r = s.get(t, "/"+id+"/sizes", nil)
+	assert.Equal(t, "project.too_large", r.code())
+}

@@ -43,6 +43,29 @@ another tab has open cannot be renamed or deleted from this one. The header's
 picker does the same through the same steps. There is no archive in the
 browser: it keeps no list of projects besides its storage.
 
+### Projects on disk
+
+`domainforge serve --project DIR` (repeatable) also serves those project
+directories to the page, which then models them in place: no import, no
+export. serve prints the URL with a token after `#t=`; open that URL (the
+page keeps the token for the tab, even across a reload, and takes it out
+of the address bar). Without it the page shows no project on disk and says
+to open the URL serve printed. `[3]` On this machine (`3`) lists them with
+their state, file count and size; `o` or `enter` opens one (its name and
+`(disk)` in the header), and every command, workspace and `gen` then
+reads and writes its files on disk. `x` exports it as a zip (dot files,
+`.github/` and `node_modules` left out), `c` copies it into this browser
+as a new project; rename, delete and duplicate are CLI only. A second tab
+on it is read-only until the first lets go, as for a project in the
+browser. When something else changes its files (the CLI, an editor, git),
+the page notices when you come back to the tab, on focus or after your
+next command, reloads, and says "changed on disk; reloaded"; a write
+aimed at what was shown before is refused rather than written over the
+change, and a write that races another writer is refused with
+`model.conflict` ("X changed on disk since this command read it; run it
+again", or another command is writing it, or its write lease expired).
+The main pane's keys move to `4`.
+
 ## Domain
 
 The Domain workspace (`g d`, the default) is the TUI's Domain workspace in
@@ -327,6 +350,9 @@ contexts, objects and requirements; another's when you last opened it),
 the open project's problems, and Resume (its Domain) or Open. `···` has
 Details and settings, Duplicate, Rename, Export .zip and Delete; + New
 project, Import and Start from an example are above and below the cards.
+On this machine lists the projects on disk (serve --project) as cards with
+their state, files and size, Open, and `···` with Details, Export .zip and
+Copy into this browser.
 
 **Domain** on a phone is a drill-down: the contexts, then a context's
 objects (‹ Contexts goes back, About shows the context), then an object;

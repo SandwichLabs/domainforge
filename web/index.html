@@ -51,6 +51,10 @@
     <p class="muted">Stored in this browser. Export a project to keep it or to open it in the CLI.</p>
     <div class="pc-actions"><button type="button" class="btn primary" id="pc-new">+ New project</button><button type="button" class="btn" id="pc-import">Import</button></div>
     <ul class="cards" id="pc-list" aria-label="Projects in this browser"></ul>
+    <section class="pc-disk" aria-labelledby="pc-disk-h">
+      <h2 class="pc-sub" id="pc-disk-h">On this machine</h2>
+      <ul class="cards" id="pc-disk" aria-labelledby="pc-disk-h"></ul>
+    </section>
     <section class="assist-box" aria-labelledby="pc-ex-h">
       <div class="assist-head" id="pc-ex-h">Start from an example</div>
       <ul class="list" id="pc-examples"></ul>
@@ -67,6 +71,12 @@
     <section class="panel list-panel" id="s-examples" aria-labelledby="h-examples-ws">
       <div class="panel-head"><span class="grow" id="h-examples-ws">2 · Examples</span></div>
       <ul class="rows" role="listbox" id="l-examples" tabindex="0" aria-labelledby="h-examples-ws"></ul>
+    </section>
+    <section class="panel list-panel" id="s-disk" aria-labelledby="h-disk">
+      <div class="panel-head"><span class="grow" id="h-disk">3 · On this machine</span><span id="n-disk"></span></div>
+      <button type="button" class="btn plain more" id="u-disk" hidden></button>
+      <ul class="rows" role="listbox" id="l-disk" tabindex="0" aria-labelledby="h-disk"></ul>
+      <button type="button" class="btn plain more" id="m-disk" hidden></button>
     </section>
   </div>
   <section class="panel mainpane" id="p-main" aria-labelledby="p-title">
@@ -342,7 +352,7 @@
   <span><b>n</b> new</span><span><b>e</b> edit</span><span><b>d</b> delete</span><span><b>s</b> find schema type</span><span><b>f</b> flows</span><span><b>/</b> filter</span><span><b>.</b> quick fix (problems)</span><span id="g-pending" hidden><b>g</b> … p Projects · d Domain · s Schema · f Flows · r Rules · o Generate · l Log</span>
 </footer>
 <footer class="keys" id="keys-projects" hidden>
-  <span><b>n</b> new</span><span><b>o</b> open</span><span><b>D</b> duplicate</span><span><b>r</b> rename</span><span><b>d</b> delete</span><span><b>x</b> export</span><span><b>e</b> settings</span>
+  <span><b>n</b> new</span><span><b>o</b> open</span><span><b>D</b> duplicate</span><span><b>r</b> rename</span><span><b>d</b> delete</span><span><b>x</b> export</span><span><b>c</b> copy into this browser</span><span><b>e</b> settings</span>
 </footer>
 <footer class="keys" id="keys-flows" hidden>
   <span><b>n</b> new</span><span><b>a</b> transition from</span><span><b>c</b> guard</span><span><b>d</b> delete</span><span><b>x</b> simulate</span><span><b>F</b> failure</span><span><b>o</b> open in Domain</span><span><b>[ ]</b> tabs</span>
@@ -362,6 +372,8 @@
 <dialog id="projects" aria-label="Projects">
   <div class="panel-head"><span class="grow">Projects in this browser</span><button type="button" class="btn plain small" id="projects-close">Close</button></div>
   <ul id="project-list" class="list"></ul>
+  <div class="muted small picker-sub" id="disk-head">On this machine (domainforge serve --project)</div>
+  <ul id="disk-list" class="list" aria-labelledby="disk-head"></ul>
   <form id="create-form" class="create">
     <label for="project-name" class="muted">New project (lower case, digits, . _ -)</label>
     <div class="bar-row">

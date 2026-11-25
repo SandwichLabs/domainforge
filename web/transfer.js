@@ -36,7 +36,7 @@ export function createTransfer(ctx) {
     }
     target = name;
     $("export-error").textContent = "";
-    $("export-title").textContent = "Export " + name + ".zip";
+    $("export-title").textContent = "Export " + (page.nameOf ? page.nameOf(name) : name) + ".zip";
     $("export-dlg").showModal();
     $("export-go").focus();
   }

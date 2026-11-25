@@ -586,14 +586,14 @@ The page posts `{id, type, ...}` to the worker (`web/worker.js`) and gets
 exactly one reply `{id, ...}` per request, in the order sent: the worker
 handles one request at a time, except `exprLex` (the expression editor's
 lexer, pure and quick, answered at once so highlighting never waits behind
-a run), `diagram` (the Flows Diagram's layout, pure, answered at once), `complete` (the command sheet's completion, pure, answered at once) and `cancel` `{target}`, which is
+a run), `diagram` (the Flows Diagram's layout, pure, answered at once), `complete` (the command sheet's completion, pure, answered at once), `disk` and `stamp` (disk projects, below: a token kept, a fetch) and `cancel` `{target}`, which is
 answered at once (`{ok, cancelled}`): a target run in flight has its
 context cancelled, a target still queued is answered at once (out of
 order) with exit 4 and `run.cancelled` and never runs, and any other target
 is a no-op (`cancelled: false`). A run cancelled while it ran ends
 `run.cancelled` (exit 4, message `cancelled`), never 70.
 Messages without an `id` are status pushes `{type: "status", project,
-writable, engine?, load_ms?, limits?: {files, bytes, archive, expr, argBytes, payload,
+label, writable, engine?, load_ms?, limits?: {files, bytes, archive, expr, argBytes, payload,
 simEvents, sources, effects, suggestTargets, severities, expectations} (`bridge.Limits`), templates?: [{name,
 title, summary, contains}], error?, fatal?,
 changed?, files?: "changed", projects?: "changed", removed?, notice?}`: `changed` when the lock
@@ -604,30 +604,33 @@ removed a project (the `BroadcastChannel` `domainforge:projects`; the page
 reloads its list), `removed` (with `notice`) when the project this tab
 waited on was removed in another tab (the tab closes it rather than take
 its lock; `was renamed to NEW in another tab` when a rename removed it),
-`fatal` when the engine is gone:
+`fatal` when the engine is gone. `project` is the open project's key: its OPFS name, or `disk:<id>` for a disk project (no OPFS name has a colon; [playground.md, Disk projects](playground.md#disk-projects)), and `label` what messages call it (the disk project's name; never its id or a path):
 every request in flight and after is answered `{ok: false, fatal: true,
 error}` and the page offers a reload.
 
 | type | request | reply |
 |---|---|---|
-| `run` | `argv: [..]` or `line: "..."` (split by `cliform.Split`, one leading `domainforge` dropped); `files?: {path: content}`; `stdin?`; `inproc?`; `stamp?`; `guard?`; `guardShown?`; `expect?` | `{argv, line, exit, stdout, stderr, wrote, inproc?, stamp?}`: `line` is the command as the CLI prints it (`cliform.Line`), `wrote` whether it changed the project's files, `stamp` (with `stamp: true`) the fingerprint of the project's files as the command loaded them |
+| `run` | `argv: [..]` or `line: "..."` (split by `cliform.Split`, one leading `domainforge` dropped); `files?: {path: content}`; `stdin?`; `inproc?`; `stamp?`; `guard?`; `guardShown?`; `expect?` | `{argv, line, exit, stdout, stderr, wrote, inproc?, stamp?, diskStamp?}`: `line` is the command as the CLI prints it (`cliform.Line`), `wrote` whether it changed the project's files, `stamp` (with `stamp: true`) the fingerprint of the project's files as the command loaded them, and for a disk project `diskStamp` the files API's stamp of the tree it loaded (what `stamp` below is compared with) |
 | `cancel` | `target`: a run's id | `{ok, cancelled}` at once |
 | `exprLex` | `text`, `cursor` (UTF-16 units) | `{ok, roles, in_string, token_start, token}` at once (`internal/exprlex`, the TUI's lexer): `roles` has one digit per UTF-16 unit (0 plain, 1 identifier, 2 function, 3 operator, 4 string, 5 number); `in_string` and `token_start`/`token` (the field path before the cursor) are for completion; text over `core.MaxCheckExpr` units is `{ok, error: "too_large"}` |
 | `diagram` | `machine` (a machine as `export` has it, JSON) | `{ok, layout}` at once (`internal/diagram`, the TUI's layout, no focus): `layout` is JSON `{rows, roles, boxes: [{name, x, y, w, h}], edges: [{key, row, x, cells}], other: [{key, kind}], width, height, heavy}`; a row is one code point per cell (a wide rune's tail is U+0000), its roles one digit per cell (`internal/diagram`'s roles), `heavy` the light-to-heavy glyph pairs the focus is drawn with; JSON over 1 MiB (checked on the length first), over 300 states or 1 000 transitions or a canvas over 4 Mi cells is `{ok, error: "too_large"}`, anything else that is no machine `{ok, error}` |
 | `complete` | `line`, `cursor` (UTF-16 units) | `{ok, start, end, items: [{text, kind, usage}], command, usage, summary, read_only, dry_run, preview?}` at once (`internal/bridge`'s `Complete` over the generated catalog): `items` (at most 50, `kind` `command` or `flag`) replace `start`..`end`, the word the cursor ends: the next word of a command's path while the line names none, else the command's flags and the global ones not given already (a repeatable one again); none in a word with a quote or a backslash, inside an open quote, after `--` or for a flag's value. `command`, `usage`, `summary`, `read_only` and `dry_run` (the command has `--dry-run`) describe the command the line names (`""` and false for none); `preview` is the whole line's argv with `--json --dry-run` after the command's path and the line's output flags (`--json`, `--output`, `-o`, with their values) left out, only when it splits into at most 4096 words of at most 64 KiB in all and names a command with `--dry-run` that gives neither `--dry-run` nor `--help` and does not end on a flag waiting for its value. A line over `cliform.MaxLine` is `{ok, error: "too_large"}` |
 | `attach` | `files: {path: content}` | `{ok, files: n}`: the files every later run's file flags read (a run's own `files` replace them) |
-| `list` | | `{ok, projects: [names], incomplete: [names], project, writable}`: only finished projects (a `domainforge.yaml`, no import marker); imports, duplicates and renames that never finished (the marker) are removed here by a tab that can take their lock; `incomplete` names the other directories no tab holds (no `domainforge.yaml`, empty, or a marker that would not go) |
+| `disk` | `token`, `filesApi` | `{ok, token: bool}` at once: the files token the page read from the URL's `#t=` (workers have no `sessionStorage`) and the files API's base; without a token no files API call is ever made |
+| `stamp` | `project` (a disk project's key) | `{ok, project, stamp}` at once (a fetch of `GET /api/files/{id}/stamp`, outside the queue, never behind a run); `{ok: false, stale: true}` for a project that is not the open one (nothing sent); a failure `{ok: false, code, error}` |
+| `copy` | `project` (a disk project's key), `dest` | `import`'s reply (`kind: "zip"`, the disk project's export as the archive): a new OPFS project `dest`, opened; the disk project is not changed |
+| `list` | | `{ok, projects: [names], incomplete: [names], disk: [{key, id, name, status, files, bytes, held}], diskError, diskToken, project, writable}`: `disk` is `GET /api/files/`'s list (none, and nothing sent, without a token: `diskToken` false; `diskError` why it could not be read), `held` whether another tab of this browser holds its Web Lock (`domainforge:disk:<id>`); only finished projects (a `domainforge.yaml`, no import marker); imports, duplicates and renames that never finished (the marker) are removed here by a tab that can take their lock; `incomplete` names the other directories no tab holds (no `domainforge.yaml`, empty, or a marker that would not go) |
 | `create` | `project` | `{ok, project, writable}`: the name's lock taken first, then made in OPFS and opened under it (an empty directory of that name is reused; an incomplete one refuses) |
-| `open` | `project` | `{ok, project, writable}`; refused for a directory without `domainforge.yaml` or with the import marker |
+| `open` | `project` | `{ok, project, writable}`; refused for a directory without `domainforge.yaml` or with the import marker; a disk project (`disk:<id>`) only while serve lists it `ok`, with its Web Lock `domainforge:disk:<id>` taken `ifAvailable`, else read-only, waiting for it (writable when it comes, only if still `ok`; else closed with `removed` and a notice) |
 | `close` | | `{ok, ...}` |
-| `remove` | `project`, `ident?` | `{ok, ...}`; refused while another tab holds the project, for a name that is not there, and when `ident` is given and the project's is another now |
+| `remove` | `project`, `ident?` | `{ok, ...}`; refused for a disk project (CLI only; so are `rename` and `duplicate`), while another tab holds the project, for a name that is not there, and when `ident` is given and the project's is another now |
 | `ident` | `project` | `{ok, project, ident}`: the SHA-256 of its `domainforge.yaml` (empty when it has none) and its file count, as `HASH:COUNT`, for a delete or rename form to send back |
-| `files` | `sizes?`, `project?` | `{ok, files: {path: text}}`: the open project's files, without `model.WriteTemp`'s temp files; with `sizes: true`, `{ok, project, files: [{path, size}]}` for `project` (default the open one): a listing in path order, no lock taken, temp files and the import marker left out |
-| `info` | `project` | `{ok, project, files, bytes, yaml, held, mine}`: a walk of a finished project's directory (file count, total size, whether it has `domainforge.yaml`) and whether another tab holds its lock now (`navigator.locks.query`, which takes nothing); never its lock, never a load |
+| `files` | `sizes?`, `project?` | `{ok, files: {path: text}}`: the open project's files, without `model.WriteTemp`'s temp files; with `sizes: true`, `{ok, project, files: [{path, size}]}` for `project` (default the open one): a listing in path order, no lock taken, temp files and the import marker left out; a disk project's from its `sizes` (`GET /{id}/sizes`, no file's bytes), the open one's text from its `tree` |
+| `info` | `project` | `{ok, project, files, bytes, yaml, held, mine}`: a walk of a finished project's directory (file count, total size, whether it has `domainforge.yaml`) and whether another tab holds its lock now (`navigator.locks.query`, which takes nothing); never its lock, never a load; a disk project's is serve's list entry: `{ok, project, disk: true, name, status, files, bytes, yaml, held, mine}` |
 | `duplicate` | `source`, `dest`, `name?` | `{ok, run: {argv, line, exit, stdout, stderr}, project, writable}`: core's `project duplicate /projects/SOURCE /projects/DEST [--name NAME] --json`, the source opened read-only and read consistently (below), the destination made under its own lock with the import marker first and removed again on any failure; the open project stays open. Only this request gives the bridge directories besides the open project (`others`) |
 | `rename` | `project`, `to`, `ident?` | `{ok, from, to, warning, project, writable}`: the project's directory copied to `to` (bytes; OPFS directories have no `move()`) under both names' locks with the import marker on the copy, the marker removed (the commit), then the old directory marked and removed (a failure after the commit is `ok` with `warning`); refused while another tab holds the project, when `to` exists or is incomplete, when `ident` is given and differs, and in a tab that has the project read-only. The open project reopens as `to`, keeping its lock throughout |
 | `status` | | `{ok, project, writable}` |
-| `export` | `specsOnly?`; `project?`; `expect?` | `{ok, data: Uint8Array, files: [paths], name}`: the open project as a zip (read-only tabs too), or `project`, another finished project |
+| `export` | `specsOnly?`; `project?`; `expect?` | `{ok, data: Uint8Array, files: [paths], name}`: the open project as a zip (read-only tabs too), or `project`, another finished project; a disk project's (`ok` only) from one `tree` through the bridge, skipped entries left out, `name` its name as a file name |
 | `import` | `project`, `kind: "zip"` with `data` (the archive's bytes), or `kind: "document"` with `data` (text) and `filename` | `{ok, files: n, skipped: [{path, why}], wrapper, runs: [{argv, line, exit, stdout, stderr}], project, writable}`; a refusal is `{ok: false, code, error, runs}` |
 
 A failed non-`run` request is `{id, ok: false, error}`.
@@ -804,6 +807,7 @@ directory's real path); no response names a server path.
 | `GET /` | `{projects: [{id, name, status, files, bytes}]}`: `status` `ok`, `incomplete` (no `domainforge.yaml`: it does not open) or `missing` (the directory no longer opens); `name` the project's, else the directory's base name |
 | `GET /{id}/tree` | `{name, files: [{path, size, sha256, data, mtime_ns}], dirs: [path], links: [{path, target}], skipped: [{path, kind, size, why}], case_insensitive, stamp}`: one walk that follows no link, `.git` and temp files left out entirely, dot entries and `node_modules` listed in `skipped` and never read (but `gen/.manifest`); `kind` is `file`, `dir` or `other`; `ETag: "<stamp>"`, and `If-None-Match: "<stamp>"` answers 304 when the stamp is unchanged |
 | `GET /{id}/stamp` | `{stamp}` (B's change notice) |
+| `GET /{id}/sizes` | `{files: [{path, size}]}`: the files a `tree` would read, in path order, from a walk that reads nothing (the list's: no data, no hash; skipped entries left out); it does not wait for a lease (a listing); the tree's caps (`project.too_large`). The Projects workspace's file list, never a whole `tree` for that |
 | `POST /{id}/begin` `{stamp}` | `{lease, ttl_ms}`: `files.changed` when the tree's stamp is not `stamp`, `files.busy` while another lease is live |
 | `POST /{id}/write` `{path, data, lease}` | `{sha256}`: an exclusive create of a temp file's name (`.<base>.<16 hex>.tmp`, else `files.bad_path`), parents made, never through a link |
 | `POST /{id}/rename` `{from, to, if_match, to_if_match \| to_if_absent, lease}` | `{path}`: `from` a temp file this lease wrote (in `to`'s directory), replacing `to`, whose mode it keeps; `path` is `to` as the disk spells it after the rename (a disk that folds case may leave another spelling) |
@@ -819,6 +823,8 @@ code an OPFS load gives), 16 MiB a file (a file over it is not a
 refusal: it is listed in `skipped` with its size and not read), a `write` body 24 MiB and any other body 64 KiB
 (`files.too_large`); deadlines 30 s for `tree`, `stamp` and `begin`, 10 s
 for the rest.
+
+The worker's own calls (`web/disk.js`: the list, `sizes`, a `tree` for text, the stamp) run under one deadline from the request to the body's last byte (35 s; `files.unavailable`, "did not answer within"), with `redirect: "error"`, and read the body through a stream capped at 96 MiB (`filesapi.MaxResponse`; over it `files.unavailable`); a `tree` reply over 10 000 files is `project.too_large`. The caps are `disk.js`'s `MAX_RESPONSE` and `MAX_ENTRIES`, pinned to Go's by `web/limits_test.go`.
 
 The engine (`store.HTTPBackend`) turns the wire's failures into the
 envelope a command prints:

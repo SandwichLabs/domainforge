@@ -12,10 +12,11 @@ import { h, $, fill, oneLine } from "./dom.js";
 import { panel } from "./forms.js";
 import { plural } from "./session.js";
 import { needs } from "./layout.js";
+import { NO_TOKEN } from "./projects.js";
 
 export function projectsSimple(o) {
-  needs("projects-simple", o, ["W", "P", "page", "flows", "ctx", "render", "verb", "focusPanel", "names", "isOpen", "isIncomplete"]);
-  const { W, P, page, flows, ctx, render, verb, focusPanel, names, isOpen, isIncomplete } = o;
+  needs("projects-simple", o, ["W", "P", "page", "flows", "ctx", "render", "verb", "focusPanel", "names", "isOpen", "isIncomplete", "diskKeys", "diskOf", "clickDisk"]);
+  const { W, P, page, flows, ctx, render, verb, focusPanel, names, isOpen, isIncomplete, diskKeys, diskOf } = o;
 
   // chipOf is a card's state.
   function chipOf(name) {
@@ -104,6 +105,76 @@ export function projectsSimple(o) {
       h("div", { class: "pcard-foot" }, h("span", { class: "grow mono strong" }, problemsOf(name)), dots, act)));
   }
 
+  // ---- On this machine: disk projects (serve --project) --------------------
+
+  // selectDisk puts a disk card's project under the verbs (by key).
+  function selectDisk(key) {
+    W.dsel = key;
+    W.focus = "disk";
+    W.last = "disk";
+  }
+
+  function diskChip(p) {
+    if (p.status !== "ok") return [p.status === "incomplete" ? "Incomplete" : "Missing", "lock"];
+    if (isOpen(p.key)) return page.writable ? ["Open now", "open"] : ["Read-only", "lock"];
+    if (p.held) return ["Open in another tab", "lock"];
+    return ["On disk", "kind"];
+  }
+
+  function diskMore(p) {
+    selectDisk(p.key);
+    render();
+    panel(oneLine(p.name || "a project on disk"), (dlg, close) => {
+      const body = h("div", { class: "fields more-sheet" });
+      const row = (id, text, run, off = false) => {
+        const b = h("button", { type: "button", class: "btn plain more-row", id: "pk-" + id }, text);
+        if (off) b.disabled = true;
+        b.addEventListener("click", () => {
+          close();
+          selectDisk(p.key);
+          run();
+        });
+        return b;
+      };
+      const bad = p.status !== "ok";
+      body.append(h("div", { class: "more-group", role: "group", "aria-label": "Project on disk" },
+        row("details", "Details", () => focusPanel("main")),
+        row("export", "Export .zip", () => verb(flows.exportProject), bad),
+        row("copy", "Copy into this browser", () => verb(flows.copyProject), bad)),
+      h("p", { class: "muted small" }, "Rename, delete and duplicate of a project on disk are CLI only."));
+      dlg.append(body);
+    }, "sheet");
+    $("pk-details").focus();
+  }
+
+  function diskCard(key, i) {
+    const p = diskOf(key);
+    const [chip, cls] = diskChip(p);
+    const open = isOpen(key);
+    const bad = p.status !== "ok";
+    const act = h("button", { type: "button", class: "btn dark", id: "pk-act-" + i, "data-disk": key }, open ? "Resume" : "Open");
+    if (bad) act.disabled = true;
+    act.onclick = () => {
+      selectDisk(key);
+      if (open) return ctx.switchTo("domain");
+      return verb(flows.openProject);
+    };
+    const dots = h("button", { type: "button", class: "btn", id: "pk-more-" + i, "aria-label": "More actions for " + oneLine(p.name || "a project on disk") }, "···");
+    dots.onclick = () => diskMore(p);
+    const meta = bad ? (p.status === "incomplete" ? "no domainforge.yaml: it cannot open" : "its directory is gone: it cannot open")
+      : plural(p.files, "file") + " · " + (p.bytes < 1024 ? p.bytes + " bytes" : (p.bytes / 1024).toFixed(1) + " KiB");
+    return h("li", {}, h("article", { class: "pcard" + (open ? " open" : ""), "data-disk": key },
+      h("div", { class: "pcard-head" }, h("h2", {}, oneLine(p.name || "a project on disk", 200)), h("span", { class: "chip " + cls }, chip)),
+      h("div", { class: "mono small muted pcard-meta" }, meta),
+      h("div", { class: "pcard-foot" }, h("span", { class: "grow mono strong" }, open ? problemsOf(key) : null), dots, act)));
+  }
+
+  function diskEmpty() {
+    if (!page.diskToken) return NO_TOKEN;
+    if (page.diskError) return "The files API could not be read: " + oneLine(page.diskError, 300);
+    return "domainforge serve serves no project directory (start it with --project DIR).";
+  }
+
   function exampleRow(t) {
     const b = h("button", { type: "button", class: "btn plain more-row example-row", "data-template": t.name },
       h("span", { class: "grow" }, h("strong", {}, oneLine(t.title || t.name)), h("br"), h("span", { class: "mono small muted" }, oneLine(t.summary || "", 160))),
@@ -118,6 +189,9 @@ export function projectsSimple(o) {
     const ns = names();
     fill($("pc-list"), ...ns.map(card));
     if (!ns.length) $("pc-list").append(h("li", { class: "muted" }, "No projects in this browser yet: start from an example, or a blank one."));
+    const ds = diskKeys();
+    fill($("pc-disk"), ...ds.map(diskCard));
+    if (!ds.length) $("pc-disk").append(h("li", { class: "muted", id: "pc-disk-empty" }, diskEmpty()));
     fill($("pc-examples"), ...page.templates.map(exampleRow));
     const wsEl = $("ws-projects");
     wsEl.dataset.detail = W.focus === "main" ? "1" : "0";
