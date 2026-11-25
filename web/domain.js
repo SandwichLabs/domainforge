@@ -1188,6 +1188,10 @@ export function createDomain(ctx, P) {
         filter: { ...S.filter },
         lc: S.lcSel, lcRow: S.lcRow, lcRows: (() => { const so = selObject(); return so ? lcRows(so.o).map((r) => r.key) : []; })(),
         recent: [...S.recent],
+        // The Language panel's imported terms (imports.js): the reads
+        // asked, the one in flight, and what is installed for which
+        // snapshot (the tests' view).
+        imported: { reads: IT.state.reads, reading: !!IT.state.read, gen: IT.state.have ? IT.state.have.gen : -1, error: IT.state.have ? IT.state.have.error : "" },
       };
     },
     // The open forms' expression fields (expr.js): settled when each shows

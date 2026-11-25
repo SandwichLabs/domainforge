@@ -32,8 +32,25 @@
   // project.too_large, never read on into memory.
   const MAX_RESPONSE = 96 * 1024 * 1024;
   const MAX_ENTRIES = 10000;
+  // MAX_IMPORTS is how many imports a stamp check asks for (Go's
+  // model.MaxImports, which store.HTTPImports.Stamps caps its lines at;
+  // pinned by web/limits_test.go): a project with more never reloads on
+  // a focus for the lines one side would leave out.
+  const MAX_IMPORTS = 64;
   const TIMEOUT_MS = 35000; // filesapi's 30 s walk deadline plus 5 s
   let timeoutMs = TIMEOUT_MS; // the browser tests shorten it (testDiskTimeout)
+
+  // byCodePoint orders strings by code point, as Go's string order does
+  // (store.HTTPImports.Stamps sorts its paths so): JavaScript's < compares
+  // UTF-16 code units, which puts an astral character (a surrogate pair,
+  // D800–DFFF) before U+E000–U+FFFF.
+  function byCodePoint(a, b) {
+    const n = Math.min(a.length, b.length);
+    for (let i = 0; i < n; i++) {
+      if (a.charCodeAt(i) !== b.charCodeAt(i)) return a.codePointAt(i) < b.codePointAt(i) ? -1 : 1;
+    }
+    return a.length - b.length;
+  }
 
   // body reads resp's body through a stream, at most cap bytes.
   async function body(resp, cap) {
@@ -208,7 +225,7 @@
       if (!id) throw new DiskError("files.not_found", "not a disk project");
       const d = await call("/" + id + "/stamp");
       let out = String((d && d.stamp) || "");
-      const paths = [...new Set(Array.isArray(imports) ? imports.map(String) : [])].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)).slice(0, 64);
+      const paths = [...new Set(Array.isArray(imports) ? imports.map(String) : [])].sort(byCodePoint).slice(0, MAX_IMPORTS);
       for (const p of paths) {
         let s;
         try {

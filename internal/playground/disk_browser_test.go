@@ -90,6 +90,13 @@ func (p *filesProxy) take(path string) http.HandlerFunc {
 	return nil
 }
 
+// clear drops every fake: serve answers again.
+func (p *filesProxy) clear() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.fakes = nil
+}
+
 func (p *filesProxy) count(route string) int {
 	p.mu.Lock()
 	defer p.mu.Unlock()

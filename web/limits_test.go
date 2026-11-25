@@ -13,6 +13,7 @@ import (
 
 	"github.com/SandwichLabs/domainforge/internal/bridge"
 	"github.com/SandwichLabs/domainforge/internal/filesapi"
+	"github.com/SandwichLabs/domainforge/internal/model"
 	"github.com/SandwichLabs/domainforge/internal/store"
 )
 
@@ -51,7 +52,7 @@ func TestLimits_DefaultsAreGos(t *testing.T) {
 	// disk.js's caps on the worker's own files API calls are filesapi's.
 	disk, err := os.ReadFile("disk.js")
 	require.NoError(t, err)
-	for name, v := range map[string]int{"MAX_RESPONSE": filesapi.MaxResponse, "MAX_ENTRIES": filesapi.MaxEntries} {
+	for name, v := range map[string]int{"MAX_RESPONSE": filesapi.MaxResponse, "MAX_ENTRIES": filesapi.MaxEntries, "MAX_IMPORTS": model.MaxImports} {
 		m := regexp.MustCompile(`const ` + name + ` = ([0-9 *]+);`).FindSubmatch(disk)
 		require.NotNil(t, m, "disk.js declares %s", name)
 		n := 1

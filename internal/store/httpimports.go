@@ -116,7 +116,9 @@ func (h *HTTPImports) open(projectDir, path string) (*core.ImportDir, error) {
 	b, err := OpenBrowser(&importTree{t: t, label: "import path " + path}, "/", importReadOnly())
 	if err != nil {
 		// The engine's own caps, or two spellings of one name: the import
-		// does not load here.
+		// does not load here. serve answered it, so its stamp is the
+		// tree's (what the page's stamp check gets), not the refusal's.
+		h.note(path, out.Stamp)
 		code, msg := model.CodeImportUnreadable, err.Error()
 		if ps := contract.ProblemsOf(err); len(ps) > 0 {
 			msg = ps[0].Message
@@ -132,9 +134,12 @@ func (h *HTTPImports) open(projectDir, path string) (*core.ImportDir, error) {
 
 // Stamps is what the page compares, with the project's own stamp, to see
 // an outside edit (docs/playground.md, Changes on disk): one line per
-// import this command read, in path order, "\n" path "\t" its tree's
-// stamp (or "!" and the code that refused it); "" when it read none.
-// web/disk.js's importStamps builds the same string.
+// import this command read, in path order (by code point: Go's string
+// order, which web/disk.js's byCodePoint matches), at most
+// model.MaxImports of them (the first; disk.js's MAX_IMPORTS, pinned by
+// web/limits_test.go), "\n" path "\t" its tree's stamp (or "!" and the
+// code that refused it); "" when it read none. web/disk.js's stamp
+// builds the same string.
 func (h *HTTPImports) Stamps() string {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -143,6 +148,7 @@ func (h *HTTPImports) Stamps() string {
 		paths = append(paths, p)
 	}
 	slices.Sort(paths)
+	paths = paths[:min(len(paths), model.MaxImports)]
 	var b strings.Builder
 	for _, p := range paths {
 		b.WriteString("\n" + p + "\t" + h.stamps[p])

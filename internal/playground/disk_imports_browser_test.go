@@ -10,10 +10,13 @@ package playground
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -21,10 +24,21 @@ import (
 	"github.com/chromedp/chromedp"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/SandwichLabs/domainforge/internal/store"
 )
 
-func TestBrowser_DiskImports(t *testing.T) {
-	t.Parallel()
+// fedSession is condo (served) importing rlto (not served) under one
+// import root, behind the files proxy.
+type fedSession struct {
+	diskSession
+	root, condo, rlto string
+	direct            string // serve's own URL (the proxy's target)
+	cli               func(dir string, args ...string)
+}
+
+func newFedSession(t *testing.T) fedSession {
+	t.Helper()
 	if runtime.GOOS != "linux" && os.Getenv("DOMAINFORGE_CHROME") == "" {
 		t.Skip("set DOMAINFORGE_CHROME to run the browser test here")
 	}
@@ -65,8 +79,9 @@ func TestBrowser_DiskImports(t *testing.T) {
 		cli(condo, a...)
 	}
 	served := serve(t, bin, assets, env, "--project", condo)
-	base, token, ok := strings.Cut(served, "#t=")
+	direct, token, ok := strings.Cut(served, "#t=")
 	require.True(t, ok, served)
+	proxy, base := newFilesProxy(t, direct)
 	opts := append(chromedp.DefaultExecAllocatorOptions[:],
 		chromedp.ExecPath(chrome(t)),
 		chromedp.UserDataDir(filepath.Join(tmp, "chrome")),
@@ -74,7 +89,13 @@ func TestBrowser_DiskImports(t *testing.T) {
 	)
 	actx, cancel := chromedp.NewExecAllocator(context.Background(), opts...)
 	t.Cleanup(cancel)
-	s := diskSession{session: session{tmp: tmp, home: home, url: served, bin: bin, env: env, actx: actx}, base: base, token: token, dirs: []string{condo}}
+	s := diskSession{session: session{tmp: tmp, home: home, url: base + "#t=" + token, bin: bin, env: env, actx: actx}, base: base, token: token, dirs: []string{condo}, proxy: proxy}
+	return fedSession{diskSession: s, root: root, condo: condo, rlto: rlto, direct: direct, cli: cli}
+}
+
+func TestBrowser_DiskImports(t *testing.T) {
+	t.Parallel()
+	s := newFedSession(t)
 	b := s.open(t, nil, "?dftest", true)
 	key := b.diskKey("Condo")
 	b.openDisk(key)
@@ -88,7 +109,7 @@ func TestBrowser_DiskImports(t *testing.T) {
 	assert.Equal(t, "../rlto", im.List[0].Path)
 	pb := b.pBody()
 	assert.Contains(t, pb, "Tenant")
-	assert.NotContains(t, pb, root, "no server path")
+	assert.NotContains(t, pb, s.root, "no server path")
 
 	// Domain's Language panel: the imported term, marked, not a row.
 	b.domain()
@@ -102,10 +123,42 @@ func TestBrowser_DiskImports(t *testing.T) {
 	assert.NotContains(t, out, "import.unavailable")
 	assert.NotContains(t, out, "model.unknown_type")
 
+	// Nothing changed on disk: focus checks the stamp (the project's and
+	// the import's lines) and reloads nothing.
+	ds := eval[string](b, `dfPage.session.S.snap.diskStamp`)
+	require.Contains(t, ds, "\n../rlto\t", "the snapshot's stamp carries the import's")
+	b.focusWindow()
+	b.focusWindow()
+	assert.Zero(t, b.stamps().Reloads, "no edit, no reload")
+	assert.Zero(t, b.stamps().Notices)
+
+	// The page's stamp check builds its import lines as Go does
+	// (store.HTTPImports.Stamps): at most model.MaxImports of them, in
+	// code point order (an astral character after U+E000–U+FFFF, where
+	// JavaScript's < puts it before), so a run that read more imports, or
+	// such paths, does not reload on every focus.
+	paths := []string{"../x", "../x\U0001F600", "../x�", "../xa", "../x\U00010000", "../xé", "../rlto"}
+	for i := len(paths); i < 70; i++ {
+		paths = append(paths, "../n"+strconv.Itoa(i))
+	}
+	pj, err := json.Marshal(paths)
+	require.NoError(t, err)
+	js := eval[string](b, fmt.Sprintf(`dfPage.bridge.send("stamp", {project: %q, imports: %s}).then((r) => r.ok ? r.stamp : "failed: " + r.error)`, key, pj))
+	first, jsLines, ok := strings.Cut(js, "\n")
+	require.True(t, ok, js)
+	h := &store.HTTPImports{Base: strings.TrimSuffix(s.direct, "/") + "/api/files", Token: s.token}
+	for _, p := range paths {
+		_, _ = h.Open(store.DiskPrefix+strings.TrimPrefix(key, "disk:"), p)
+	}
+	assert.Equal(t, h.Stamps(), "\n"+jsLines, "the page's import lines are Go's")
+	eval[bool](b, fmt.Sprintf(`(() => { dfPage.session.S.snap.diskStamp = %q; return true })()`, first+h.Stamps()))
+	b.focusWindow()
+	assert.Zero(t, b.stamps().Reloads, "a run's 70 imports' stamp is the page's")
+
 	// An outside edit to the import (not to the project): focus reloads
 	// the page, and the import shows its pin drift.
 	gen := b.snapGen()
-	cli(rlto, "term", "add", "Landlord", "--definition", "One who lets.")
+	s.cli(s.rlto, "term", "add", "Landlord", "--definition", "One who lets.")
 	b.focusWindow()
 	poll[bool](b, fmt.Sprintf(`dfPage.session.S.gen > %d && dfPage.busy === 0`, gen), 20*time.Second)
 	assert.GreaterOrEqual(t, b.stamps().Notices, 1, "changed on disk; reloaded")
@@ -116,4 +169,60 @@ func TestBrowser_DiskImports(t *testing.T) {
 	assert.Contains(t, b.pBody(), "changed (pin drift)")
 	warn := b.run("validate --json").Stdout
 	assert.Contains(t, warn, "import.changed")
+}
+
+// An import list for the Language panel that fails (here its run's tree:
+// serve answers files.busy) installs its error for its snapshot and shows
+// it; it is not asked again off its own render (no loop), only for a new
+// snapshot, which reads the terms once serve answers again.
+func TestBrowser_DiskImportsFailedListNotRetried(t *testing.T) {
+	t.Parallel()
+	s := newFedSession(t)
+	b := s.open(t, nil, "?dftest", true)
+	key := b.diskKey("Condo")
+	// The Language panel's read is held before it starts; then every tree
+	// serve is asked for fails.
+	b.arm("run.held:import list")
+	b.projectsWS()
+	b.pkeys("3")
+	sel := fmt.Sprintf(`#l-disk li[data-disk=%q]`, key)
+	poll[bool](b, fmt.Sprintf(`!!document.querySelector(%q)`, sel), wait)
+	b.click(sel)
+	b.pjSettled()
+	b.do(chromedp.KeyEvent("o")) // not pkeys: the held read keeps the page busy
+	b.await("run.held:import list")
+	s.proxy.answer("/tree", -1, func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("X-Domainforge-Exit", "5")
+		w.WriteHeader(http.StatusConflict)
+		_, _ = w.Write([]byte(`{"ok":false,"data":null,"problems":[{"code":"files.busy","severity":"error","message":"another command (another tab or browser) is writing this project","hint":"run the command again"}],"next":[]}`))
+	})
+	reads := eval[int](b, `dfPage.domain.state.imported.reads`)
+	require.Equal(t, 1, reads)
+	b.resume("run.held:import list")
+	poll[bool](b, `(() => { const i = dfPage.domain.state.imported; return i.reads > 1 || (i.error !== "" && !i.reading) })()`, wait)
+	// Worker round trips, then renders (the workspaces shown) ask nothing
+	// more.
+	for range 3 {
+		eval[bool](b, `dfPage.send("testRunning").then(() => true)`)
+	}
+	require.Equal(t, reads, eval[int](b, `dfPage.domain.state.imported.reads`), "a failed read is not asked again off its own render")
+	b.domain()
+	b.projectsWS()
+	b.domain()
+	assert.Equal(t, reads, eval[int](b, `dfPage.domain.state.imported.reads`), "a failed read is not asked again for its snapshot")
+	xt := eval[string](b, `document.getElementById("x-terms").textContent`)
+	assert.Contains(t, xt, "Imported terms could not be read")
+	assert.Contains(t, xt, "another command")
+	assert.False(t, eval[bool](b, `document.getElementById("x-terms").hidden`))
+
+	// serve answers again; a new snapshot (an outside edit, focus) reads
+	// the terms once.
+	s.proxy.clear()
+	gen := b.snapGen()
+	editOutside(t, s.condo, "domainforge.yaml", "name: Condo", "name: Condo2")
+	b.focusWindow()
+	poll[bool](b, fmt.Sprintf(`dfPage.session.S.gen > %d && dfPage.busy === 0 && !dfPage.domain.state.imported.reading`, gen), 20*time.Second)
+	poll[bool](b, `document.getElementById("x-terms").textContent.includes("Tenant") && dfPage.busy === 0`, wait)
+	assert.Equal(t, reads+1, eval[int](b, `dfPage.domain.state.imported.reads`))
 }

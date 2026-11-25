@@ -20,6 +20,7 @@
 import { oneLine } from "./dom.js";
 import { problemText } from "./forms.js";
 import { Stack, entryOf, restoreDoc, line as undoLine, sha256 } from "./undo.js";
+import { limits } from "./limits.js";
 
 // WIN and windowStart are dom.js's (windowed lists), here for the callers
 // that import them from the session.
@@ -303,7 +304,9 @@ export function createSession(ctx) {
     page.busy++;
     // The imports its run read follow the project's stamp, one line each
     // ("\n" path "\t" stamp): asked again with it.
-    const imports = want.split("\n").slice(1).map((l) => l.split("\t")[0]);
+    // At most limits.imports (Go's model.MaxImports: the lines the run's
+    // stamp carries; disk.js caps them too).
+    const imports = want.split("\n").slice(1, 1 + limits.imports).map((l) => l.split("\t")[0]);
     bridge.send("stamp", { project, imports }).then((r) => {
       if (ask !== stampAsk) return; // a newer ask replaced it
       if (page.project !== project || S.gen !== gen || r.stale) {

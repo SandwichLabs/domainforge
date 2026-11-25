@@ -7,6 +7,7 @@
 // panel (importedTerms). import add, rm and pin are the CLI's. Model text only through
 // textContent (h, cell, oneLine).
 import { h, oneLine, cell } from "./dom.js";
+import { problemText } from "./forms.js";
 
 const IDENT = /^[A-Za-z][A-Za-z0-9_]*$/;
 
@@ -65,9 +66,12 @@ function termItem(v, t) {
 // tab's: latest wins, a write's writing hook or a reset cancels it, and a
 // reply installs only for the project and snapshot it was asked for).
 // Only a project on disk reads one: in this browser every import is
-// unloaded, so none has terms.
+// unloaded, so none has terms. A read that fails installs its error for
+// its snapshot as the Imports tab does ({gen, project, error}), so it is
+// asked again only for a new snapshot (a reload, the stamp's among them),
+// never in a loop off its own render.
 export function importedTerms(bridge, page, snap) {
-  const st = { have: null, read: null }; // have: {gen, project, list}; read: {id, gen, project}
+  const st = { have: null, read: null, reads: 0 }; // have: {gen, project, list, error}; read: {id, gen, project}
   const cancel = () => {
     if (st.read) bridge.send("cancel", { target: st.read.id });
     st.read = null;
@@ -87,15 +91,25 @@ export function importedTerms(bridge, page, snap) {
       const project = page.project;
       const { id, done } = bridge.start("run", { argv: ["--json", "import", "list"], files: {} });
       st.read = { id, gen, project };
+      st.reads++;
       page.busy++;
       done.then((res) => {
         if (!st.read || st.read.id !== id) return; // cancelled or replaced
         st.read = null;
         if (page.project !== project || snap().gen !== gen) return; // another project or snapshot since
         let env = null;
-        try { env = JSON.parse(res.stdout || ""); } catch { /* none */ }
-        if (!env || !env.ok || !env.data) return; // the Imports tab says why
-        st.have = { gen, project, list: (env.data.imports || []).filter((v) => termsOf(v).length) };
+        try { env = JSON.parse((res && res.stdout) || ""); } catch { /* none */ }
+        if (env && (env.problems || []).some((p) => p.code === "run.cancelled")) return; // asked again by the next render
+        if (!env || !env.ok || !env.data) {
+          const error = env ? problemText(env.problems) : (res && (res.error || res.stderr)) || "import list failed";
+          st.have = { gen, project, list: [], error: String(error || "import list failed") };
+          return;
+        }
+        st.have = { gen, project, list: (env.data.imports || []).filter((v) => termsOf(v).length), error: "" };
+      }, (err) => {
+        if (!st.read || st.read.id !== id) return;
+        st.read = null;
+        if (page.project === project && snap().gen === gen) st.have = { gen, project, list: [], error: String((err && err.message) || err || "import list failed") };
       }).finally(() => {
         page.busy--;
         onDone();
@@ -105,7 +119,8 @@ export function importedTerms(bridge, page, snap) {
     // (filtered by filter, matched as the local list is), or [].
     body(gen, filter, matches) {
       const have = st.have;
-      if (!have || have.gen !== gen || have.project !== page.project || !have.list.length) return [];
+      if (!have || have.gen !== gen || have.project !== page.project) return [];
+      if (have.error) return [h("li", { class: "imported-error dim", role: "presentation" }, "Imported terms could not be read: " + oneLine(have.error, 300))];
       const out = [];
       for (const v of have.list) {
         const ts = termsOf(v).filter((t) => !filter || matches(String((t && t.name) || ""), filter));

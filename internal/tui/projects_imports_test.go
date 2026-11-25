@@ -6,9 +6,11 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -208,6 +210,20 @@ func TestImports_TermsInTheLanguagePanel(t *testing.T) {
 	}
 	assert.Less(t, h.m.lists[pTerms].cursor, n, "imported terms are not rows")
 
+	// A click on an imported line, or a wheel over one, never selects it:
+	// the cursor stays on a local term.
+	h.m.lists[pTerms].cursor = 0
+	sel := h.m.selKey()
+	for _, line := range []string{"⇲RLTO Tenant", "⇲RLTO Landlord", "⇲RLTO imported, read-only"} {
+		h.click(line, 0)
+		assert.Equal(t, 0, h.m.lists[pTerms].cursor, "a click on %q", line)
+		assert.Equal(t, sel, h.m.selKey(), "a click on %q selects nothing", line)
+	}
+	for range n + 3 {
+		h.wheel("⇲RLTO Tenant", 0, true)
+	}
+	assert.Equal(t, n-1, h.m.lists[pTerms].cursor, "the wheel stops at the last local term")
+
 	// Held: a reload lands before the read's result; the older result
 	// never shows, and the newer snapshot's read replaces it.
 	h.m.imp.snap = -1 // as if this snapshot's read had not run: it is held
@@ -231,4 +247,34 @@ func TestImports_NoTermsWithoutTheSeam(t *testing.T) {
 	h.run(h.m.wants())
 	assert.False(t, h.m.imp.busy)
 	assert.NotContains(t, h.frame(), "imported, read-only")
+}
+
+// In a Language panel too short for the local and imported lines, the
+// imported ones overflow below: the cursor, moved to the last local term
+// by key or wheel, stays drawn, its counter says n/n, and a click on the
+// panel's last drawn line selects only a local term.
+func TestImports_TermsOverflowTheLanguagePanel(t *testing.T) {
+	h := importsHarness(t, 80, 10, withImportRoot)
+	h.press("g", "d")
+	h.run(h.m.wants())
+	require.NotEmpty(t, h.m.importedTerms(78, ""), "this snapshot's terms were read")
+	h.m.focus = pTerms
+	names := h.m.names(pTerms)
+	n := len(names)
+	for range n + 5 {
+		h.press("j")
+	}
+	require.Equal(t, n-1, h.m.lists[pTerms].cursor)
+	f := h.frame()
+	assert.Contains(t, f, names[n-1], "the cursor's row is drawn:\n%s", f)
+	assert.Contains(t, f, strconv.Itoa(n)+"/"+strconv.Itoa(n))
+	r := h.m.rects[pTerms]
+	require.Greater(t, r.h, 2)
+	assert.Less(t, r.h-2, n+len(h.m.importedTerms(r.w-2, "")), "the panel is too short for every line: it overflows")
+	h.send(tea.MouseClickMsg{X: r.x + 2, Y: r.y + r.h - 2, Button: tea.MouseLeft})
+	assert.Less(t, h.m.lists[pTerms].cursor, n)
+	assert.Equal(t, "term", h.m.selKind())
+	h.press("k")
+	assert.Contains(t, h.frame(), names[n-2])
+	_ = h.frame() // exactly w×h, checked by frame
 }

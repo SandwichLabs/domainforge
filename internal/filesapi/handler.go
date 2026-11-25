@@ -47,6 +47,10 @@ type Project struct {
 	// afterLstat, when set (tests only, before serving), runs in each walk
 	// between an entry's Lstat and its open.
 	afterLstat func(rel string)
+	// imp is the last import call's reading of domainforge.yaml, reused
+	// while the file's metadata is unchanged (importConfig; under impMu).
+	impMu sync.Mutex
+	imp   *importConfig
 	// afterRename, when set (tests only, before serving), runs after each
 	// rename: a test's stand-in for a disk that leaves another spelling.
 	afterRename func(root *os.Root, to string)

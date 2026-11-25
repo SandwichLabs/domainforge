@@ -39,15 +39,6 @@ const (
 // ImportQuery is the query parameter naming an import's path.
 const ImportQuery = "path"
 
-// ImportScope are the names an import's tree walks at its root: what
-// model.Load reads (domainforge.yaml, the glossary and requirements as a
-// file or shards, contexts/), nothing else of the imported directory
-// (docs/project-federation.md, Who allows the read, step 5).
-var ImportScope = map[string]bool{
-	"domainforge.yaml": true, "glossary.yaml": true, "glossary": true,
-	"requirements.yaml": true, "requirements": true, "contexts": true,
-}
-
 // Headers.
 const (
 	// ExitHeader carries the exit code, as the schema API's does.

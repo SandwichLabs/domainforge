@@ -421,7 +421,10 @@ every import is unloaded with `import.unavailable`, references to it are
 not errors, `meta.refs` entries are kept, writes of new qualified names
 are refused and real generation refuses. A project on disk served by
 `domainforge serve --project` reads its imports as natively: the page
-sends only the entry's path, serve resolves it from the served directory
+sends only the entry's path, and serve answers only a path that an
+`imports:` entry of the served project's own `domainforge.yaml` (read from
+disk at the call) names exactly as written, so the page can never choose
+a directory of its own; serve resolves it from the served directory
 with `store.Imports` under the serving user's `import_roots` (as
 `config.Load` resolved them when serve started; a served project's
 `domainforge.yaml` that sets it is a config error there, as natively, and
@@ -429,10 +432,12 @@ never widens them), and returns the import's model files only
 (`domainforge.yaml`, the glossary and requirements, `contexts/`) through
 the files API's walk: no link followed, dot entries never read. Pin drift
 is `import.changed` as natively; imported terms, refs and embedded types
-resolve as natively. Two differences, both stricter: a dot file in an
-import is never read, and one import's tree has the disk project's caps
+resolve as natively. The differences: a dot file in an
+import is never read; one import's tree has the disk project's caps
 (10 000 entries, 64 MiB, 16 MiB a file; `import.too_large` over them)
-rather than a share of 256 MiB ([playground.md, Imports](playground.md#imports-c)). Later, an import there may name only a
+rather than a share of 256 MiB; and `import add` (or `apply`) of a new
+entry, which loads it before it is written, sees it `import.not_allowed`
+for that one command ([playground.md, Imports](playground.md#imports-c)). Later, an import there may name only a
 sibling OPFS project, `path: ../<name>` with one `..` and a valid project
 name (all OPFS projects on the origin are the user's own), read
 consistently (`consistent` in `worker.js`) without taking its lock, under

@@ -769,8 +769,10 @@ func ExprLex(args []Value) (res Reply) {
 // attached file, archive for an import, expr for an expression, argBytes
 // for a run's arguments in all, payload for one payload, simEvents for a
 // simulation, sources for an element's sources, effects for a
-// transition's, suggestTargets for a batch suggest, and the rule
-// severities and test expectations a form offers.
+// transition's, suggestTargets for a batch suggest, imports for the
+// imports a disk project's stamp check asks for (store.HTTPImports'
+// Stamps lines; web/disk.js's MAX_IMPORTS), and the rule severities and
+// test expectations a form offers.
 func Limits() map[string]any {
 	return map[string]any{
 		"files":          MaxFiles,
@@ -783,6 +785,7 @@ func Limits() map[string]any {
 		"sources":        model.MaxSources,
 		"effects":        model.MaxEffects,
 		"suggestTargets": core.MaxSuggestTargets,
+		"imports":        model.MaxImports,
 		"severities":     model.RuleSeverities(),
 		"expectations":   model.RuleExpectations(),
 	}

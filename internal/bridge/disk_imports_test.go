@@ -246,6 +246,11 @@ func TestDiskImports_RefusalsParity(t *testing.T) {
 	require.NoError(t, err)
 	mustNative(t, nil, outside, "init", "Out", "--namespace", "gov.out")
 	require.NoError(t, os.Symlink(f.rlto, filepath.Join(f.root, "rlto-link")))
+	// A project whose domainforge.yaml is a link, and one that is a
+	// directory: neither loads, natively or through serve.
+	require.NoError(t, os.MkdirAll(filepath.Join(f.root, "linkfile"), 0o755))
+	require.NoError(t, os.Symlink(filepath.Join(f.rlto, "domainforge.yaml"), filepath.Join(f.root, "linkfile", "domainforge.yaml")))
+	require.NoError(t, os.MkdirAll(filepath.Join(f.root, "dirfile", "domainforge.yaml"), 0o755))
 	require.NoError(t, os.Symlink(f.root, filepath.Join(f.root, "parent-link")))
 	rel, err := filepath.Rel(f.condo, outside)
 	require.NoError(t, err)
@@ -258,6 +263,9 @@ func TestDiskImports_RefusalsParity(t *testing.T) {
 		{"import", "add", "Self", "--path", "../condo", "--namespace", "gov.chicago.condo"},
 		{"import", "add", "Again", "--path", "../rlto", "--namespace", "gov.chicago.rlto"},
 		{"import", "add", "Up", "--path", "../..", "--namespace", "gov.up"},
+		{"import", "add", "Root", "--path", "..", "--namespace", "gov.root"},
+		{"import", "add", "LinkFile", "--path", "../linkfile", "--namespace", "gov.linkfile"},
+		{"import", "add", "DirFile", "--path", "../dirfile", "--namespace", "gov.dirfile"},
 	} {
 		mustNative(t, f.roots, f.condo, w...)
 	}
@@ -282,7 +290,8 @@ func TestDiskImports_RefusalsParity(t *testing.T) {
 		"RLTO": "ok loaded", "Out": "not_allowed import.not_allowed", "Linked": "not_allowed import.not_allowed",
 		"Parent": "not_allowed import.not_allowed", "Gone": "missing import.not_found",
 		"Wrong": "error import.namespace_mismatch", "Self": "error import.self", "Again": "error import.duplicate",
-		"Up": "not_allowed import.not_allowed",
+		"Up": "not_allowed import.not_allowed", "Root": "missing import.not_found",
+		"LinkFile": "error import.unreadable", "DirFile": "error import.unreadable",
 	}, status)
 }
 
@@ -314,7 +323,9 @@ func TestDiskImports_WireRefusals(t *testing.T) {
 		{"ok", f.id, "../rlto", "", 200},
 		{"absolute", f.id, f.rlto, "import.not_allowed", 400},
 		{"dot dot out of the roots", f.id, "../..", "import.not_allowed", 400},
-		{"dot dot to the root itself (no project there: its Load says so)", f.id, "..", "", 200},
+		{"dot dot to the root itself, which no entry names", f.id, "..", "import.not_allowed", 400},
+		{"a project under the roots no entry names", f.id, "../condo", "import.not_allowed", 400},
+		{"the entry's path spelled another way", f.id, "../RLTO", "import.not_allowed", 400},
 		{"a backslash", f.id, `..\rlto`, "import.not_allowed", 400},
 		{"empty", f.id, "", "import.not_allowed", 400},
 		{"not served", "0123456789abcdef", "../rlto", "files.not_found", 404},
@@ -466,16 +477,21 @@ func TestDiskImports_CapsAndBombs(t *testing.T) {
 	}{
 		{"over the entry cap", func(t *testing.T, f *fedDisk) {
 			for i := range filesapi.MaxEntries + 1 {
-				require.NoError(t, os.WriteFile(filepath.Join(objects(f), "x"+strconv.Itoa(i)+".yml"), nil, 0o644))
+				require.NoError(t, os.Mkdir(filepath.Join(f.rlto, "contexts", "c"+strconv.Itoa(i)), 0o755))
 			}
 		}, "error import.too_large"},
-		{"too deep", func(t *testing.T, f *fedDisk) {
+		{"many files Load never reads (left out, not counted)", func(t *testing.T, f *fedDisk) {
+			for i := range filesapi.MaxEntries + 1 {
+				require.NoError(t, os.WriteFile(filepath.Join(objects(f), "x"+strconv.Itoa(i)+".yml"), []byte(secret), 0o644))
+			}
+		}, "ok loaded"},
+		{"deep directories where Load never reads (left out)", func(t *testing.T, f *fedDisk) {
 			p := filepath.Join(f.rlto, "contexts", "leasing", "flows")
 			for range filesapi.MaxDepth + 1 {
 				p = filepath.Join(p, "d")
 			}
 			require.NoError(t, os.MkdirAll(p, 0o755))
-		}, "error import.too_large"},
+		}, "ok loaded"},
 		{"a sparse file over the file cap", func(t *testing.T, f *fedDisk) {
 			fh, err := os.Create(filepath.Join(objects(f), "big.yaml"))
 			require.NoError(t, err)
@@ -515,4 +531,34 @@ func TestDiskImports_CapsAndBombs(t *testing.T) {
 			}
 		})
 	}
+}
+
+// import add through the page: serve reads only an entry the project's
+// domainforge.yaml names, and the new entry is not written yet when
+// import add loads it, so the add (and its dry run) shows the new import
+// import.not_allowed where natively it loads, and --pin is refused; once
+// written, the next command reads it as natively (docs/playground.md,
+// Imports (C), Where the page differs from native).
+func TestDiskImports_AddThroughThePage(t *testing.T) {
+	f := newFedDisk(t)
+	require.NoError(t, os.CopyFS(filepath.Join(f.root, "rlto2"), os.DirFS(f.rlto)))
+	b := diskBridge()
+	add := func(words ...string) Reply {
+		req := f.req(append([]string{"import", "add", "Two", "--path", "../rlto2", "--namespace", "gov.chicago.rlto", "--json"}, words...)...)
+		req.Writable = true
+		return b.Run(req)
+	}
+	pin := add("--pin")
+	assert.NotEqual(t, 0, pin["exit"], "--pin needs it loaded: %s", pin["stdout"])
+	assert.Contains(t, pin["stdout"], "import.not_allowed")
+	res := add()
+	assert.Equal(t, 0, res["exit"], "%s%s", res["stdout"], res["stderr"])
+	yml, err := os.ReadFile(filepath.Join(f.condo, "domainforge.yaml"))
+	require.NoError(t, err)
+	assert.Contains(t, string(yml), "../rlto2")
+	// Written, it is an entry: read as natively (here a duplicate of
+	// RLTO's namespace).
+	assert.Equal(t, "error import.duplicate", f.importStatus(t, b, "Two"))
+	n, p := f.both(t, b, f.req("import", "list", "--json"))
+	assert.Equal(t, n, p)
 }
