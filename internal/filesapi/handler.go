@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -78,6 +79,7 @@ func newHandler(projects []*Project, token string, log *slog.Logger) (*handler, 
 	mux.HandleFunc("GET "+PathList+"{$}", h.list)
 	mux.HandleFunc("GET "+PathTree, h.tree)
 	mux.HandleFunc("GET "+PathStamp, h.stamp)
+	mux.HandleFunc("GET "+PathSizes, h.sizes)
 	mux.HandleFunc("POST "+PathBegin, h.begin)
 	mux.HandleFunc("POST "+PathWrite, h.write)
 	mux.HandleFunc("POST "+PathRename, h.rename)
@@ -330,6 +332,30 @@ func (h *handler) stamp(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeEnvelope(w, h.log, contract.Success(StampOut{Stamp: t.Stamp}, nil, nil), nil)
+}
+
+// sizes is GET /{id}/sizes: the list's walk (it reads nothing) of one
+// project, under its mutex as the list's is (it never waits for a lease:
+// a listing, not a state a command wrote).
+func (h *handler) sizes(w http.ResponseWriter, r *http.Request) {
+	p, err := h.project(r)
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	p.mu.Lock()
+	t, err := walkLocked(r.Context(), p, walkCount)
+	p.mu.Unlock()
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	out := SizesOut{Files: make([]SizeWire, 0, len(t.Files))}
+	for _, f := range t.Files {
+		out.Files = append(out.Files, SizeWire{Path: f.Path, Size: f.Size})
+	}
+	sort.Slice(out.Files, func(i, j int) bool { return out.Files[i].Path < out.Files[j].Path })
+	writeEnvelope(w, h.log, contract.Success(out, nil, nil), nil)
 }
 
 // serveCall is one write call: its body read (at most max bytes; over it

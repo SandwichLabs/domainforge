@@ -61,6 +61,17 @@ async function testPause(point) {
   pauses.delete(point);
 }
 self.dfPause = testPause;
+// With ?dftest, every fetch of the files API from this worker is counted
+// (testDiskCalls): disk.js's and the engine's alike.
+let filesFetches = 0;
+if (TESTING) {
+  const real = self.fetch.bind(self);
+  self.fetch = (input, init) => {
+    const u = typeof input === "string" ? input : (input && input.url) || String(input);
+    if (u.includes("/api/files")) filesFetches++;
+    return real(input, init);
+  };
+}
 
 // cancelledReply is what a run cancelled before it started gets.
 function cancelledReply(argv) {
@@ -78,9 +89,20 @@ function cancelledReply(argv) {
 
 // switchedReply refuses a request made for another project than the one
 // open now (the page sent it before a switch it had not seen land).
+// A disk project is named by its name, never its key (disk:<id>): the
+// reply reaches the Log.
 function switchedMessage(expect) {
-  return "this request was for " + (expect ? "project " + expect : "no project") + ", but " +
-    (state.project ? "project " + state.project : "no project") + " is open now, so nothing ran; try again";
+  return "this request was for " + (expect ? "project " + labelOf(expect) : "no project") + ", but " +
+    (state.project ? "project " + labelOf(state.project) : "no project") + " is open now, so nothing ran; try again";
+}
+// labelOf is what a message calls the project keyed key: an OPFS
+// project's name; a disk project's name (the open one's label, else the
+// last list's), never its key.
+function labelOf(key) {
+  key = String(key ?? "");
+  if (!isDisk(key)) return key;
+  if (key === state.project && state.label) return state.label;
+  return self.dfDisk.nameOf(key);
 }
 function switchedReply(argv, expect) {
   const json = Array.isArray(argv) && (argv.includes("--json") || argv.includes("-ojson"));
@@ -98,7 +120,7 @@ function switchedReply(argv, expect) {
 const stale = (msg) => Object.hasOwn(msg, "expect") && String(msg.expect ?? "") !== state.project;
 
 function status(extra = {}) {
-  return { type: "status", project: state.project, label: state.label || state.project, writable: state.writable, ...extra };
+  return { type: "status", project: state.project, label: state.label || labelOf(state.project), writable: state.writable, ...extra };
 }
 
 // dead rejects when the Go instance exits (a fatal error kills it): every
@@ -280,7 +302,7 @@ function waitDisk(key) {
     }
     if (state.project !== key || state.writable) return undefined;
     if (!e || e.status !== "ok") {
-      const label = state.label || key;
+      const label = labelOf(key);
       state.waiting = null;
       close();
       const what = why ? " could not be read (" + why + "): it was closed"
@@ -328,7 +350,7 @@ async function openDisk(key) {
   const release = await take(key);
   close();
   state.project = key;
-  state.label = e.name || key;
+  state.label = e.name || self.dfDisk.nameOf(key);
   listen(key);
   if (release) {
     state.writable = true;
@@ -530,6 +552,10 @@ const handlers = {
       if (split.error) return { exit: 2, stdout: "", stderr: "error: " + split.error + "\n", wrote: false };
       argv = split.argv;
     }
+    // run.held:<command> (the browser tests): this run held before it
+    // starts, as a long run queued ahead of others would be; a cancel
+    // meanwhile answers it cancelled.
+    if (TESTING) await testPause("run.held:" + argv.filter((a) => !String(a).startsWith("-")).slice(0, 2).join(" "));
     if (state.stop === msg.id) return cancelledReply(argv);
     if (stale(msg)) return switchedReply(argv, msg.expect);
     const project = state.project;
@@ -1041,10 +1067,18 @@ self.onmessage = (e) => {
     );
     return;
   }
-  // testDiskCalls is how many files API calls the worker made (disk.js;
-  // the engine's own are Go's): only with ?dftest.
+  // testDiskCalls is how many files API calls the worker made: disk.js's
+  // (calls) and every fetch of /api/files from this worker, the engine's
+  // (Go's net/http over fetch) among them (fetches): only with ?dftest.
   if (msg.type === "testDiskCalls") {
-    postMessage(TESTING ? { id: msg.id, ok: true, calls: self.dfDisk.calls } : { id: msg.id, ok: false, error: "test pauses are off (no ?dftest)" });
+    postMessage(TESTING ? { id: msg.id, ok: true, calls: self.dfDisk.calls, fetches: filesFetches } : { id: msg.id, ok: false, error: "test pauses are off (no ?dftest)" });
+    return;
+  }
+  // testDiskTimeout shortens disk.js's deadline (ms; 0: the default):
+  // only with ?dftest (a stalled serve fails in seconds, not 35).
+  if (msg.type === "testDiskTimeout") {
+    if (TESTING) self.dfDisk.setTimeout(msg.ms);
+    postMessage(TESTING ? { id: msg.id, ok: true } : { id: msg.id, ok: false, error: "test pauses are off (no ?dftest)" });
     return;
   }
   // testRunning is the id of the run in flight (0 for none): not queued,

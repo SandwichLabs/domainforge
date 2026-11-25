@@ -124,7 +124,7 @@ export function projectsSimple(o) {
   function diskMore(p) {
     selectDisk(p.key);
     render();
-    panel(oneLine(p.name || p.id), (dlg, close) => {
+    panel(oneLine(p.name || "a project on disk"), (dlg, close) => {
       const body = h("div", { class: "fields more-sheet" });
       const row = (id, text, run, off = false) => {
         const b = h("button", { type: "button", class: "btn plain more-row", id: "pk-" + id }, text);
@@ -159,12 +159,12 @@ export function projectsSimple(o) {
       if (open) return ctx.switchTo("domain");
       return verb(flows.openProject);
     };
-    const dots = h("button", { type: "button", class: "btn", id: "pk-more-" + i, "aria-label": "More actions for " + oneLine(p.name || p.id) }, "···");
+    const dots = h("button", { type: "button", class: "btn", id: "pk-more-" + i, "aria-label": "More actions for " + oneLine(p.name || "a project on disk") }, "···");
     dots.onclick = () => diskMore(p);
     const meta = bad ? (p.status === "incomplete" ? "no domainforge.yaml: it cannot open" : "its directory is gone: it cannot open")
       : plural(p.files, "file") + " · " + (p.bytes < 1024 ? p.bytes + " bytes" : (p.bytes / 1024).toFixed(1) + " KiB");
     return h("li", {}, h("article", { class: "pcard" + (open ? " open" : ""), "data-disk": key },
-      h("div", { class: "pcard-head" }, h("h2", {}, oneLine(p.name || p.id, 200)), h("span", { class: "chip " + cls }, chip)),
+      h("div", { class: "pcard-head" }, h("h2", {}, oneLine(p.name || "a project on disk", 200)), h("span", { class: "chip " + cls }, chip)),
       h("div", { class: "mono small muted pcard-meta" }, meta),
       h("div", { class: "pcard-foot" }, h("span", { class: "grow mono strong" }, open ? problemsOf(key) : null), dots, act)));
   }

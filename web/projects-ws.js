@@ -314,10 +314,10 @@ export function createProjectsWS(ctx, P, flows) {
     const st = diskState(p);
     const li = h("li", { role: "option", id: "pd-" + i, "data-disk": p.key, "aria-selected": on ? "true" : "false", class: "row" + (on ? " on" : "") + (p.status !== "ok" ? " incomplete" : "") },
       h("span", { class: "glyph mono", "aria-hidden": "true" }, isOpen(p.key) ? "●" : p.status !== "ok" ? "!" : "·"),
-      cell(p.name || p.id, "grow strong"),
+      cell(p.name || "a project on disk", "grow strong"),
       h("span", { class: "dim mono" }, plural(p.files, "file") + " · " + size(p.bytes)),
       st ? h("span", { class: "dim" }, st) : null);
-    li.setAttribute("aria-label", oneLine(p.name || p.id) + ", on disk" + (st ? ", " + st : ""));
+    li.setAttribute("aria-label", oneLine(p.name || "a project on disk") + ", on disk" + (st ? ", " + st : ""));
     li.onclick = () => clickDisk(p.key);
     return li;
   }

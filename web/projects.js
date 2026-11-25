@@ -122,7 +122,7 @@ export function createProjects(ctx) {
     if (!page.disk.length) dl.append(h("li", { class: "empty" }, diskEmpty()));
     for (const p of page.disk) {
       const open = p.key === page.project;
-      const label = h("span", { class: "grow" }, oneLine(p.name || p.id) + (open ? (page.writable ? "  (open)" : "  (open, read-only)") : p.status !== "ok" ? "  (" + p.status + ")" : p.held ? "  (open in another tab)" : ""));
+      const label = h("span", { class: "grow" }, oneLine(p.name || "a project on disk") + (open ? (page.writable ? "  (open)" : "  (open, read-only)") : p.status !== "ok" ? "  (" + p.status + ")" : p.held ? "  (open in another tab)" : ""));
       const li = h("li", { class: open ? "current" : "", "data-disk": p.key }, label);
       if (p.status === "ok") {
         const b = h("button", { type: "button", class: "btn plain small", "data-action": "open" }, "Open");

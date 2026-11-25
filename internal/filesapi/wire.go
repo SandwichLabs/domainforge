@@ -22,6 +22,7 @@ const (
 	PathList   = "/"
 	PathTree   = "/{id}/tree"
 	PathStamp  = "/{id}/stamp"
+	PathSizes  = "/{id}/sizes"
 	PathBegin  = "/{id}/begin"
 	PathWrite  = "/{id}/write"
 	PathRename = "/{id}/rename"
@@ -182,6 +183,20 @@ type SkippedWire struct {
 }
 
 // StampOut is GET /{id}/stamp's data.
+// SizesOut is GET /{id}/sizes's data: the files a tree would read and
+// their sizes, from a walk that reads nothing (the list's walk), sorted by
+// path. The Projects workspace lists a project's files with it, never
+// downloading a tree for that.
+type SizesOut struct {
+	Files []SizeWire `json:"files"`
+}
+
+// SizeWire is one file's path and size.
+type SizeWire struct {
+	Path string `json:"path"`
+	Size int64  `json:"size"`
+}
+
 type StampOut struct {
 	Stamp string `json:"stamp"`
 }

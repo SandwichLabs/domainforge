@@ -223,7 +223,12 @@ export function createSession(ctx) {
   // disk); any other ask while it is in flight makes it an ordinary one.
   function reload(reason = "foreign") {
     if (!loading) quiet = reason === "disk";
-    else if (reason !== "disk") quiet = false;
+    else if (reason !== "disk" && quiet) {
+      // Another reload joins the quiet one in flight: an ordinary one now,
+      // so the workspaces' reads in flight are cancelled as it would have.
+      quiet = false;
+      each("writing");
+    }
     // Every reload but the one after this tab's own write (and the disk
     // stamp's) holds writes, and the workspaces ignore input until it
     // lands (busy).
@@ -238,7 +243,13 @@ export function createSession(ctx) {
       return loading;
     }
     page.busy++;
-    each("writing");
+    // The workspaces' reads in flight are cancelled (they would delay the
+    // load in the worker's queue), but not for a disk stamp's quiet reload:
+    // it never interrupts what the viewer started (a rule test, a
+    // simulation, a search). Their replies land before the load's (one
+    // queue), so the new snapshot's loaded hooks and render come after
+    // them (a rule test's result is kept by the stamp it ran on).
+    if (!quiet) each("writing");
     loading = (async () => {
       do {
         again = false;
@@ -279,11 +290,15 @@ export function createSession(ctx) {
       return;
     }
     stampPending = false;
-    if (!S.snap || !S.snap.diskStamp) return;
+    if (!S.snap) return;
     const ask = ++stampAsk;
     const project = page.project;
     const gen = S.gen;
-    const want = S.snap.diskStamp;
+    // A snapshot without a disk stamp is one whose load failed (files.busy,
+    // serve gone): any stamp differs from it, so the next focus, visible
+    // tab or command loads it again, without the notice (nothing is known
+    // to have changed).
+    const want = S.snap.diskStamp || "";
     page.stamps.asked++;
     page.busy++;
     bridge.send("stamp", { project }).then((r) => {
@@ -300,7 +315,7 @@ export function createSession(ctx) {
       }
       page.stamps.reloads++;
       reload("disk").then(() => {
-        if (page.project !== project) return;
+        if (page.project !== project || !want) return;
         page.stamps.notices++;
         toast("changed on disk; reloaded");
         ctx.say("changed on disk; reloaded");

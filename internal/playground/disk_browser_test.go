@@ -15,11 +15,15 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/http"
+	"net/http/httputil"
+	neturl "net/url"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -30,11 +34,117 @@ import (
 )
 
 // diskSession is a session whose serve serves dirs with --project: base is
-// the page's URL without the fragment, token the one serve printed.
+// the page's URL without the fragment, token the one serve printed. The
+// page reaches serve through proxy (filesProxy), which counts every files
+// API request and can stall one.
 type diskSession struct {
 	session
 	base, token string
 	dirs        []string
+	proxy       *filesProxy
+}
+
+// filesProxy stands between the page and serve (a reverse proxy on
+// loopback that keeps the request's Host, so serve's Host and same-origin
+// checks see the page's own): it counts each /api/files request by its
+// last path segment ("" for the list), and answers a request whose path
+// ends in stall with its headers and the start of a body, then nothing
+// until the request is cancelled (a serve that stalls mid-body).
+type filesProxy struct {
+	mu     sync.Mutex
+	counts map[string]int
+	stall  string
+	fakes  []*fake
+}
+
+// fake answers the next n requests whose path ends in suffix in serve's
+// place (n < 0: every one).
+type fake struct {
+	suffix string
+	n      int
+	answer http.HandlerFunc
+}
+
+// answer makes the proxy answer the next n requests whose path ends in
+// suffix with h instead of serve.
+func (p *filesProxy) answer(suffix string, n int, h http.HandlerFunc) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.fakes = append(p.fakes, &fake{suffix: suffix, n: n, answer: h})
+}
+
+// take is the fake for path, if one is armed (under mu).
+func (p *filesProxy) take(path string) http.HandlerFunc {
+	for i, f := range p.fakes {
+		if !strings.HasSuffix(path, f.suffix) || f.n == 0 {
+			continue
+		}
+		if f.n > 0 {
+			f.n--
+		}
+		if f.n == 0 {
+			p.fakes = append(p.fakes[:i:i], p.fakes[i+1:]...)
+		}
+		return f.answer
+	}
+	return nil
+}
+
+func (p *filesProxy) count(route string) int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.counts[route]
+}
+
+func (p *filesProxy) stallOn(suffix string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.stall = suffix
+}
+
+// newFilesProxy serves on loopback in front of target and returns its URL
+// (target's, with the proxy's port).
+func newFilesProxy(t *testing.T, target string) (*filesProxy, string) {
+	t.Helper()
+	tu, err := neturl.Parse(target)
+	require.NoError(t, err)
+	p := &filesProxy{counts: map[string]int{}}
+	rp := &httputil.ReverseProxy{
+		Rewrite: func(pr *httputil.ProxyRequest) {
+			pr.SetURL(tu)
+			pr.Out.Host = pr.In.Host
+		},
+		FlushInterval: -1,
+	}
+	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if rest, ok := strings.CutPrefix(r.URL.Path, "/api/files"); ok {
+			route := rest[strings.LastIndex(rest, "/")+1:]
+			p.mu.Lock()
+			p.counts[route]++
+			stall := p.stall != "" && strings.HasSuffix(r.URL.Path, p.stall)
+			fk := p.take(r.URL.Path)
+			p.mu.Unlock()
+			if fk != nil {
+				fk(w, r)
+				return
+			}
+			if stall {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusOK)
+				_, _ = w.Write([]byte(`{"ok":true,"data":{"name":"Checkout","files":[`))
+				http.NewResponseController(w).Flush()
+				<-r.Context().Done()
+				return
+			}
+		}
+		rp.ServeHTTP(w, r)
+	})
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	srv := &http.Server{Handler: h, ReadHeaderTimeout: 10 * time.Second}
+	go func() { _ = srv.Serve(ln) }()
+	t.Cleanup(func() { _ = srv.Close() })
+	return p, "http://" + ln.Addr().String() + "/"
 }
 
 // newDiskSession copies the checkout example into n project directories
@@ -55,9 +165,11 @@ func newDiskSession(t *testing.T, n int) diskSession {
 		dirs = append(dirs, dir)
 		args = append(args, "--project", dir)
 	}
-	url := serve(t, bin, assets, env, args...)
-	base, token, ok := strings.Cut(url, "#t=")
-	require.True(t, ok, "serve --project prints the URL with its token: %s", url)
+	served := serve(t, bin, assets, env, args...)
+	direct, token, ok := strings.Cut(served, "#t=")
+	require.True(t, ok, "serve --project prints the URL with its token: %s", served)
+	proxy, base := newFilesProxy(t, direct)
+	url := base + "#t=" + token
 	opts := append(chromedp.DefaultExecAllocatorOptions[:],
 		chromedp.ExecPath(chrome(t)),
 		chromedp.UserDataDir(filepath.Join(tmp, "chrome")),
@@ -65,7 +177,7 @@ func newDiskSession(t *testing.T, n int) diskSession {
 	)
 	actx, cancel := chromedp.NewExecAllocator(context.Background(), opts...)
 	t.Cleanup(cancel)
-	return diskSession{session: session{tmp: tmp, home: home, url: url, bin: bin, env: env, actx: actx}, base: base, token: token, dirs: dirs}
+	return diskSession{session: session{tmp: tmp, home: home, url: url, bin: bin, env: env, actx: actx}, base: base, token: token, dirs: dirs, proxy: proxy}
 }
 
 // open is a tab at base?query, with the token's fragment when withToken.
@@ -209,7 +321,13 @@ func TestBrowser_DiskOpenEditExportCopy(t *testing.T) {
 	_, err := os.Stat(filepath.Join(dir, "domainforge.yaml"))
 	require.NoError(t, err, "nothing removed")
 
-	// Export .zip: no dot entries, no node_modules.
+	// Export .zip: no dot entries, no node_modules; gen/.manifest is in it
+	// (gen writes it: a dot file read and exported as any file).
+	ok(t, b.run("gen all"))
+	_, err = os.Stat(filepath.Join(dir, "gen", ".manifest"))
+	require.NoError(t, err, "gen wrote gen/.manifest on disk")
+	b.projectsWS()
+	b.pkeys("3")
 	b.pkeys("x")
 	b.dialog("Export Checkout.zip")
 	b.click("#export-go")
@@ -218,8 +336,9 @@ func TestBrowser_DiskOpenEditExportCopy(t *testing.T) {
 	require.NoError(t, json.Unmarshal([]byte(eval[string](b, `JSON.stringify(dfPage.lastExport.files)`)), &files))
 	require.NotEmpty(t, files)
 	assert.Contains(t, files, "domainforge.yaml")
+	assert.Contains(t, files, "gen/.manifest")
 	for _, f := range files {
-		assert.False(t, f != "gen/.manifest" && (strings.HasPrefix(f, ".") || strings.Contains(f, "/.")) || strings.Contains(f, "node_modules"), "a dot entry or node_modules in the zip: %s", f)
+		assert.False(t, dotOrNodeModules(f), "a dot entry or node_modules in the zip: %s", f)
 	}
 	// The zip's bytes say the same (the worker's export, by its key).
 	raw := eval[string](b, fmt.Sprintf(`dfPage.send("export", {project: %q}).then((r) => { let s = ""; for (const x of r.data) s += String.fromCharCode(x); return btoa(s); })`, key))
@@ -227,13 +346,13 @@ func TestBrowser_DiskOpenEditExportCopy(t *testing.T) {
 	require.NoError(t, err)
 	zr, err := zip.NewReader(bytes.NewReader(zb), int64(len(zb)))
 	require.NoError(t, err)
+	var names []string
 	for _, f := range zr.File {
-		if f.Name != "gen/.manifest" {
-			assert.NotContains(t, f.Name, "/.", f.Name)
-		}
-		assert.NotContains(t, f.Name, ".env")
-		assert.NotContains(t, f.Name, "node_modules")
+		names = append(names, f.Name)
+		assert.False(t, dotOrNodeModules(f.Name), "a dot entry or node_modules in the zip's bytes: %s", f.Name)
 	}
+	assert.Contains(t, names, "gen/.manifest", "the zip's bytes carry gen/.manifest")
+	assert.Contains(t, names, "domainforge.yaml")
 
 	// Copy into this browser: a new OPFS project, open; the disk unchanged.
 	before := readDisk(t, dir, ctxFile)
@@ -263,6 +382,21 @@ func TestBrowser_DiskOpenEditExportCopy(t *testing.T) {
 	b.tapWS("#ws-tab-projects", "projects")
 	poll[bool](b, fmt.Sprintf(`document.querySelector(%q).textContent.includes("Open now")`, card), wait)
 	b.noHScroll("the open disk card")
+}
+
+// dotOrNodeModules: a path with a segment that is a dot entry (but
+// exactly gen/.manifest) or node_modules: what a zip of a disk project
+// never holds.
+func dotOrNodeModules(p string) bool {
+	if p == "gen/.manifest" {
+		return false
+	}
+	for _, seg := range strings.Split(strings.TrimSuffix(p, "/"), "/") {
+		if strings.HasPrefix(seg, ".") || seg == "node_modules" {
+			return true
+		}
+	}
+	return false
 }
 
 // An outside edit then the window's focus: the stamp differs, the snapshot
@@ -508,9 +642,13 @@ func TestBrowser_DiskTwoTabsAndNoToken(t *testing.T) {
 	three.pkeys("3")
 	assert.Contains(t, eval[string](three, `document.getElementById("disk-empty").textContent`), "open the URL it prints")
 	assert.Equal(t, 0, eval[int](three, `dfPage.send("testDiskCalls").then((r) => r.ok ? r.calls : -1)`))
+	assert.Equal(t, 0, three.diskFetches(), "no files API fetch from the worker: disk.js's or the engine's")
 	assert.Empty(t, eval[[]string](three, `dfPage.disk.map((p) => p.key)`))
 	// Opening a disk project by its key anyway is refused, still with no call.
 	r := eval[string](three, fmt.Sprintf(`dfPage.send("open", {project: %q}).then((r) => r.ok ? "ok" : r.error)`, key))
 	assert.Contains(t, r, "no files token")
+	// A command run as if it were open: the engine sends nothing either.
+	ok(t, three.run("version"))
 	assert.Equal(t, 0, eval[int](three, `dfPage.send("testDiskCalls").then((r) => r.ok ? r.calls : -1)`))
+	assert.Equal(t, 0, three.diskFetches(), "no files API fetch from the worker: disk.js's or the engine's")
 }
