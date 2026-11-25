@@ -1,6 +1,6 @@
 terms:
   - name: DomainForge
-    definition: 'The product: a CLI, MCP server, TUI and browser playground that model a domain in DDD terms, ground it in schema.org and generate OpenAPI and JSON Schema from the model. Every name in code is domainforge.'
+    definition: 'The product: a CLI, MCP server, TUI and browser playground that model a domain in DDD terms, ground it in schema.org and generate OpenAPI, JSON Schema, TLA+ and Markdown documentation from the model. Every name in code is domainforge.'
     forbidden: [SpecForge]
   - name: Project
     definition: A directory of YAML files rooted at domainforge.yaml - one model, its glossary and its requirements.
@@ -64,7 +64,7 @@ terms:
     definition: The resolved settings - flag over DOMAINFORGE_* variable over the project's domainforge.yaml over the user config file over the default.
     synonyms: [Configuration]
   - name: Target
-    definition: A generator output format - OpenAPI 3.1 or JSON Schema.
+    definition: A generator output format - OpenAPI 3.1, JSON Schema, TLA+ (tla) or Markdown documentation (docs); tla and docs are off unless enabled.
   - name: Lifecycle
     definition: An object's states over time - a state machine bound to its status field, with one initial state, terminal states, and transitions fired by domain events.
     synonyms: [State machine]

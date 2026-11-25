@@ -1,0 +1,1257 @@
+# Machines, rules and flows
+
+DomainForge models behaviour beside the structure: an aggregate's lifecycle
+(a state machine), business rules, field constraints, and flows (use cases).
+All of it is plain YAML in the project files, round-trips through `export`
+and `apply` like the rest, and is checked by `validate`.
+
+Part of the [project format](project-format.md): the files, identity and
+references in general, `apply` and `export`, the commands and validation
+are there; how the tla target translates what is here is in
+[tla.md](tla.md).
+
+- [Where things live, and why](#where-things-live-and-why)
+- [Machines](#machines)
+  - [Effects](#effects)
+- [Rules](#rules)
+  - [CEL](#cel)
+- [Exact decimals](#exact-decimals)
+  - [The decimal type](#the-decimal-type)
+  - [`scale:`](#scale)
+  - [Decision table](#decision-table)
+  - [How decimals are checked](#how-decimals-are-checked)
+  - [Decimal payloads](#decimal-payloads)
+  - [Decimal results](#decimal-results)
+  - [Migration to exact decimals](#migration-to-exact-decimals)
+  - [Dates](#dates)
+- [Rule kinds](#rule-kinds)
+  - [Enforcement](#enforcement)
+- [Flows](#flows)
+  - [Instances and interruptions](#instances-and-interruptions)
+  - [Locks: `holds:` and `releases:`](#locks-holds-and-releases)
+- [What a flow means](#what-a-flow-means)
+  - [A failure path no guard can take](#a-failure-path-no-guard-can-take)
+- [Identity, URIs and references](#identity-uris-and-references)
+  - [Removal and renames](#removal-and-renames)
+- [Analysis and simulation](#analysis-and-simulation)
+  - [Every machine of the object takes the event](#every-machine-of-the-object-takes-the-event)
+  - [Effects in a simulation](#effects-in-a-simulation)
+  - [Rules in a simulation](#rules-in-a-simulation)
+  - [Simulating in a flow](#simulating-in-a-flow)
+  - [Running a flow](#running-a-flow)
+
+## Where things live, and why
+
+- **Machines and rules are part of their object** and are written in its
+  file (`machines:`, `rules:`). A lifecycle is bound to one of the object's
+  fields and a rule reads its fields, so they change with it: renaming or
+  moving the object moves them with no reference to rewrite, removing it
+  removes them, and a diff of the aggregate shows its behaviour beside its
+  structure.
+- **Flows are a context's, one file each** (`contexts/<ctx>/flows/<flow>.yaml`,
+  kebab-case like objects). A flow is large, crosses objects and often
+  contexts, and has no single owning object; one per file keeps diffs
+  small, and the context directory carries it through a context rename or
+  removal.
+- **Field constraints are on the field** (`min`, `max`, …): they are the
+  rules JSON Schema already expresses.
+
+## Machines
+
+```yaml
+# contexts/ordering/objects/order.yaml (after fields:)
+machines:
+  - name: lifecycle                    # an identifier; lifecycle by default
+    field: status                      # the object's field that holds the state
+    description: An order from checkout to delivery.
+    states:
+      - {name: Draft, initial: true}   # exactly one initial state
+      - {name: Placed}
+      - {name: Paid}
+      - {name: Delivered, terminal: true}
+    transitions:
+      - from: Placed
+        to: Paid
+        event: PaymentReceived         # an event object: Name, or Context.Name
+        guard: event.amount == total   # CEL, optional
+        actions: [Mark the order paid] # optional prose
+```
+
+- **Keys:** a machine has `name`, `field`, `description`, `sources`,
+  `states`, `transitions`; a state `name`, `initial`, `terminal`,
+  `description`; a transition `from`, `to`, `event`, `command`, `guard`,
+  `effects`, `actions`, `description`, `sources`.
+- **`command`** (optional) is the verb that asks for the transition
+  (`cancel`, `pay`): an identifier, which names the generated action
+  operation (`POST /orders/{id}/cancel`). Transitions with one command must
+  fire one event (`Draft → Cancelled` and `Placed → Cancelled` on
+  `OrderCancelled` may both be `cancel`); otherwise, or when it is not an
+  identifier, it is `machine.bad_command` (error, semantic).
+  (`event`, not `on`: YAML 1.1 readers take `on` for a boolean.)
+- **A transition is named `From:Event:To`** (`Placed:PaymentReceived:Paid`):
+  that is its key in `meta.machines.<name>.transitions` and in references.
+  Two transitions with one name are a `model.duplicate_name`; join their
+  guards with `||`.
+- **Events are object references** of the object file: they resolve and
+  follow renames and moves like field types (they are in `meta.refs`). An
+  event of the machine's own context is written bare: `machine transition
+  add|edit`, `apply` and `fmt` write `Ordering.PaymentReceived` as
+  `PaymentReceived` in Ordering, so one transition has one name; two
+  transitions with the same states whose events are one object, however
+  spelt, are `model.duplicate_name`.
+  `machine transition add` creates an unqualified event that does not exist
+  yet, as an `event` object in the machine's context.
+- **The status field's `enum`, when it has one, names the states**,
+  compared ignoring case, `_` and `-` (`placed` is `Placed`);
+  `machine.state_mismatch` warns when they differ (its fix keeps the
+  enum's spellings) or when two states are one value (`OnHold`,
+  `On_Hold`). Without an enum the states define the values. The status
+  field should be text (`machine.field_type`, a warning otherwise), and
+  two machines of one object should not share it (`machine.shared_field`).
+- **Renaming the status field rebinds the machine; renaming a state
+  rewrites its machine's transitions.**
+
+### Effects
+
+A transition may set fields of its object as it fires:
+
+```yaml
+transitions:
+  - from: Submitted
+    to: Submitted
+    event: AttemptRejected
+    guard: attempts < 3
+    effects:                           # field: CEL expression
+      attempts: attempts + 1
+      lastReason: event.reason
+```
+
+- **`effects`** maps a field name of the machine's object (a top-level
+  field: `total`, never `total.amount`) to a CEL expression over the
+  same variables as the transition's guard: the object's fields, `self`
+  and `event`. Keys are written sorted; their order means nothing. A key
+  must be an identifier (a field name): any other (`a=b`, a space, `a.b`,
+  a newline, an empty one) is `model.invalid` (structural), so `apply`
+  and every write refuse it; the editors show such a row read-only. A
+  null value in a file is a key left out (absent), as null is elsewhere
+  in the files.
+- **Assignment is simultaneous.** When the transition fires, every
+  effect is evaluated against the object as it was **before** the
+  transition (the status field still holds `from`), then all the fields
+  are set at once, then the status field is set to `to`. So `{a: b, b: a}`
+  swaps two fields. Guards and effects of later transitions, later steps
+  of a flow and the object's rules read the new values.
+- **Targets.** The target must be a field of the object (an error,
+  `machine.effect_unknown_field`, otherwise), not the status field of any
+  of the object's machines (`machine.effect_status`: the transition sets
+  its own; another machine's status moves only by its own transitions),
+  and not an identity field (`machine.effect_identity`).
+- **Types.** The expression's CEL type must be assignable to the field's
+  ([the table below](#rules)): the same type; an `int` where a `double`
+  or a `decimal` is declared, a decimal into a `number` and a double into a
+  `decimal` (converted, as payloads are; a value past the field's `scale`
+  errs when it is evaluated); for an
+  embedded object, that object's type or a map (`{'amount': 1,
+  'currency': 'EUR'}`, checked field by field when it is evaluated); for
+  a list, a list whose elements are assignable; `dyn` (checked when it is
+  evaluated). A literal that the field cannot hold is a type error too: a
+  string outside the field's `enum`, or a value that reads nothing (a
+  number or list literal, `7`, `['a', 'b']`) outside its `enum`, `min`,
+  `max`, `min_length` or `max_length`. Anything else, and an expression that does not parse or
+  type-check, is `machine.effect_type` (error, semantic). There is no
+  `null`: setting an optional field makes it present, and nothing
+  removes one.
+- **Two machines of one object** may both take one event (they move
+  together, [What a flow means](#what-a-flow-means)); two of their transitions on
+  that event must not set the same field (`machine.effect_conflict`,
+  error, semantic), so the order they apply in never matters.
+- **Limits** are a guard's: each expression at most 4096 bytes
+  (`model.too_large` from the commands, `machine.effect_type` in a file),
+  the same CEL cost and time limits, and at most 64 effects per
+  transition (more is one `model.invalid` per transition in a file or an
+  apply document, structural: a write refuses it, and the type checks of
+  that transition's effects are skipped; `model.too_large`, exit 2, from
+  the commands). After
+  the effects of a transition are applied the object is checked against
+  the payload limits (64 KiB, 1024 items, depth 32): an object an effect
+  would grow past them is an error of that effect.
+- **An effect that errs** when evaluated (it reads a field the object
+  leaves out, a cost overrun, a value that does not fit the field) stops
+  the event as an erring guard does: the transition does not fire, nor
+  any after it. A rule that the new values break is no error of the
+  effect: rules are checked by `validate` on their test cases, and
+  `machine simulate` reports the rules that fail after each transition
+  (below).
+- **Renames and removals.** Renaming a field renames the effect keys that
+  target it (on its object's transitions) and the `with:` keys of the
+  instances of its object (below); the expressions are text and are not
+  rewritten (like a guard: `machine.effect_type` reports them, and `rm`
+  and `rename` list the transition among `also`). Removing a field leaves
+  its effects, which become `machine.effect_unknown_field`, and lists
+  each transition with one (`broken`).
+
+## Rules
+
+```yaml
+# contexts/ordering/objects/order.yaml (after machines:)
+rules:
+  - id: R-001                          # R-nnn, unique in the project
+    severity: warning                  # error (the default), warning or info
+    expression: total.amount == lines.map(l, l.price.amount * double(l.quantity)).sum()
+    message: The order total equals the sum of its lines.
+    requirements: [REQ-001]
+    tests:                             # sample payloads: the object's fields
+      - name: lines add up
+        expect: pass                   # pass or fail
+        payload:
+          lines:
+            - price: {amount: 10, currency: EUR}
+              quantity: 2
+          total: {amount: 20, currency: EUR}
+```
+
+- **A rule's `id` is how people quote it; its identity is a ULID** in
+  `meta.rules` (keyed by ID), like a field's. Rule IDs are project-wide:
+  `rule add` takes the next free `R-nnn`, and `rule add --id`, `rename` and
+  `apply` refuse an ID another object's rule has (`model.exists`, exit 5
+  from `rule add`, exit 1 from `apply`). Two rules of one object with one ID
+  are `model.duplicate_name` (structural: the meta key). The same ID on two
+  objects can still come from a copied file: that is `rule.duplicate_id`, an
+  error that does not block writes. The rule that keeps the ID is the one
+  whose own meta URI names it with that ID (the oldest such, as ULIDs sort
+  by time); every other gets the error, each with its own next free ID as
+  its fix (or `domainforge fmt` first, while a copy still shares the
+  original's identity). A bare `R-001` naming two rules is ambiguous, and
+  the message names each one's object and meta URI.
+- **A rule without an `expression` is prose** (enforcement `docs`).
+- **A test case is named by its `name`, else by its number** (1 is the
+  first): `rule case edit|rm R-001 2`. A name is matched first, so a name
+  that is all digits would hide the case of that number: `rule case add`
+  and `rule case edit --name` refuse one (`model.invalid_name`, exit 2), and
+  `validate` warns of one written by hand (`model.invalid_name`, a warning,
+  so the project still loads) with the rename as its hint. `rule case add
+  --case '{"name": …, "expect": …, "payload": {…}}'` (repeatable, at most
+  64) adds several cases in one write: all or none.
+  A reference is matched as a name exactly first, then trimmed of white
+  space, then against the names trimmed, and only then as a number, so a
+  name with space around it (written by hand: `validate` warns,
+  `rule.case_space`) is the case it names, never a sibling. `rule case
+  add` and `rule case edit --name` refuse a name another case of the rule
+  has, or has once trimmed (`core.exists`, exit 5).
+- **Payloads are plain YAML values.** Mapping keys are written sorted, small
+  mappings of plain values inline, and a whole number is an integer however
+  it was written (`25.0` is `25`), so YAML and JSON documents read the same.
+  A payload's values are converted to the declared types before evaluation
+  (an integer where a decimal is declared), so the notation never matters.
+- **Field constraints:** `min` and `max` bound `integer`, `number` and
+  `decimal`; `min_length` and `max_length` bound text (`string`, `text`,
+  `uuid`, `uri`, `email`) and lists; `pattern` (RE2 syntax) and `format` (a
+  JSON Schema format: `email`, `uri`, `date-time`, `uuid`, …) apply to text.
+  A constraint on the wrong type, a `min` above `max`, or a pattern that
+  does not compile is `rule.bad_constraint` (error); an unknown format is a
+  warning, as is an `enum` value that is not a value of the field's type
+  (`high` on an `integer`, `yes` on a `boolean`: generators would write it
+  as a string, which no valid instance can be). A pattern over 4 KiB or a format over 128 bytes is
+  `model.invalid` (structural: a write refuses it, before compiling it).
+  Constraints cannot be cleared through `apply` (a number has no
+  empty value); use `object field edit … --min ''`.
+
+### CEL
+
+Rules and guards are [CEL](https://cel.dev) expressions
+(`cel.dev/cel-go`), type-checked against the model:
+
+| Field type | CEL type |
+|---|---|
+| `string`, `text`, `uuid`, `uri`, `email` | `string` |
+| `integer` | `int` |
+| `number` | `double` |
+| `decimal` | `decimal`, exact ([Exact decimals](#exact-decimals)) |
+| `boolean` | `bool` |
+| `date`, `datetime` | `google.protobuf.Timestamp` (payloads: RFC 3339, or `2006-01-02`) |
+| `duration` | `google.protobuf.Duration` (payloads: `1h30m`) |
+| `ref X` | `string` (the identity) |
+| an embedded object `X` | the struct type `Context.X`, with `X`'s fields (a map at run time) |
+| `list T` | `list(T)` |
+| a type that does not resolve | `dyn` |
+
+(`decimal` is CEL's exact `decimal`, not a double, and fractional literals
+are decimals unless they meet a double: [Exact decimals](#exact-decimals).
+`number` stays `double`.)
+
+- **Variables:** a rule sees its object's fields by name and the whole
+  object as `self`; a guard sees the same, plus `event`, the event's payload
+  (typed as the event object). A field called `self` or `event` wins.
+- **Functions:** the CEL standard library, the `strings`, `math` and `lists`
+  extensions, and `<list>.sum()` for lists of `int` or `double`. Struct
+  literals (`Ordering.Money{…}`) cannot be built; use maps.
+- **Mixed numbers compare** (`quantity > 1.5`); arithmetic does not mix
+  them (`double(quantity)`).
+- **Limits.** Memory and time stay bounded whatever an expression or a
+  payload says:
+  - an expression is at most 4096 characters and 64 levels deep;
+  - `replace`, `join`, `format` and `lists.range` cannot be used: they build
+    values far larger than their input, and the cost limit is only checked
+    after each operation (one call could allocate gigabytes first). Such an
+    expression is a `rule.type_error`;
+  - one evaluation has a CEL cost limit of 1,000,000 and two seconds; over
+    either is an error ("too costly", "took too long"), never a hang;
+  - a whole validation's rule cases have 30 seconds. Once that budget is
+    spent the cases not yet run are not run (nor the one it cut short), and
+    `validate` warns once: `rule.unchecked`, "N rule cases not run: the
+    validation time budget ran out". They are not failures, so which
+    cases a slow machine reached never shows as a problem. Each distinct
+    case (payload with its value types, so `2` is not `2.0`; expression;
+    the types it sees) runs once per validation, and an edit's "before"
+    and "after" validations share the outcomes of the cases that ran: an
+    unchanged case runs once, and "after" runs only the cases "before" did
+    not reach, within its own budget. A validation its caller cancels says
+    "N rule cases not run: the validation was cancelled";
+  - a sample payload (a rule case, `rule test --payload`, a simulated
+    object or event) is at most 64 KiB (counting strings and keys, 8 bytes
+    per other value), 1024 items per list or mapping and 32 levels deep. A
+    stored case over it fails (`rule.test_failed`); a payload given on the
+    command line or over MCP is `model.too_large` (exit 2).
+- **An expression must be a `bool`.** One that does not parse or type-check
+  is `rule.type_error` ("rule R-001 does not type-check (line 1, column 6):
+  …", CEL's own words after ours): a semantic error, so the write goes ahead
+  (work in progress can be saved) and `validate` exits 1.
+- **Payload values are converted in the model, not the engine**
+  (`model.Check.Bind`): the payload is bounded, then each value converted
+  to its declared type, so any engine behind the seam sees the same
+  well-typed values. A case key the object does not declare (a typo, a
+  renamed field) is `model.unknown_payload_key` (warning).
+- **Every rule's tests run in `validate`.** A test whose result is not its
+  `expect`, or that cannot be evaluated (a field the payload lacks, a value
+  of the wrong shape), is `rule.test_failed` (error, semantic).
+- The checker sits behind `model.Options.Expressions` (`core.Deps.Expressions`,
+  default `internal/expr`), so a front end can swap it. Without one,
+  `validate` warns once (`rule.unchecked`), as it does when the time
+  budget runs out.
+
+## Exact decimals
+
+Issue #59, items 4 and 5: **exact decimals everywhere**. A `decimal` value
+means its decimal text, so `rule test`, `machine simulate`, `flow
+simulate` and the TLA+ target (tla.md, *Exact decimals and time
+ticks*) give one answer, and money never rounds unless the
+expression says where.
+
+### The decimal type
+
+A `decimal` field (a `Money`'s `amount` too: a value
+object's field is a field like any other) is a CEL value of the type
+`decimal` (`internal/decimal`, plain Go on `math/big`, so it builds for
+`GOOS=js` and the playground evaluates the same way): an exact number `c ×
+10^-s`, at most 38 significant digits and 38 places. Its value is the
+number, not the text: `1.50 == 1.5`. `number` stays a CEL `double`
+(binary floating point, as JSON Schema's `number` is read by most tools);
+`validate` suggests `decimal` where a rule or guard compares a double
+with `==` or `!=` (`rule.number_equality`, info: `0.1 + 0.2` is not `0.3`
+in doubles).
+
+### `scale:`
+
+`scale:` (a field option, `decimal` only, 0 to 18; written after
+`max`): the most digits after the point the field holds. A payload value
+with more places is refused (the mismatch error a value of the wrong
+type is), an effect that would set one **errs** (it stops the event, as an
+erring guard does), and nothing is ever rounded to fit: `decimals.round`
+says where. Without `scale:` a decimal holds any places up to 38, and an
+exact result past that errs ("decimal overflow"). `min`, `max` or an
+`enum` value with more places than the scale, or a scale on anything but
+a decimal or past 18, is `rule.bad_constraint`. `object field add|edit
+--scale N` sets it (`--scale ''` clears); `apply` and `export` carry it;
+JSON Schema and OpenAPI write it (generation.md: the decimal's pattern
+takes at most N places, `multipleOf: 0.01` with `decimal: number`). The
+checkout example's `Money.amount` has `scale: 2`, as the `commerce` and
+`event-sourced` templates' money fields do.
+
+### Decision table
+
+`d`, `e` are decimals, `i` an int, `x` a double (a
+`number` field, `double(…)`, a `math` result), `v` a `dyn` holding a value.
+
+| Expression | Type checks? | Result |
+|---|---|---|
+| a fractional literal (`1.25`, `-0.5`, `1e3`, `2.0`) | yes | a `decimal`, read from **its source text** (not the parser's double); **except** where it meets a double, where it is the nearest double, as before. "Meets" is expected-type propagation: an operand of an operator whose other operand is a double, an element of a list (or the right of `in`) beside doubles, a branch of `?:` whose other branch is a double, an argument of a function with a double argument or with no decimal overload (`math.sqrt`, `math.greatest(x, 0.5)`). A subexpression of literals only (`2.0 / 3.0`, `0.1 + 0.2`) is typed as a whole: `ratio >= 2.0 / 3.0`, `x == 0.1 + 0.2`, `x in [0.5, 1.5]`, `b ? 0.5 : x` keep their `number` meaning |
+| `0.1 + 0.2 == 0.3`, `1.00 == 1.0`, `1.5 in [1.50, 2.0]` | yes | `true` |
+| `d + e`, `d - e`, `d * e`, `-d` | yes | exact; past 38 digits or places an error, never a rounding |
+| `d + i`, `i * d`, `d < i`, `i >= d` | yes | `i` exactly (`decimal(i)`) |
+| `d * x`, `x - d`, `d < x` | yes | `x` becomes `decimal(x)`, its shortest text: so checkout's `l.price.amount * double(l.quantity)` is exact |
+| `d == i`, `d == x`, `d in [1, 2]`, `d in xs` (`xs` doubles) | **no** | CEL's `==` takes one type on both sides (`1 == 1.0` is refused too): `d == decimal(i)`, `d == 2.0`, `d in [1.0, 2.0]` |
+| `dyn(d) == x`, `dyn(d) == dyn(x)` | **no** | refused where the checker sees a decimal under `dyn` beside a double |
+| `v == x`, `v in xs` with `v` a decimal at run time | yes | an **error** ("a decimal compares only with a decimal, not a double"), never a silent `false`; `v == 2` (an int) compares exactly |
+| `d / e`, `d % e`, `10.0 / 3.0` | **no** | division rounds, so it says how: the message names `decimals.divide` |
+| `decimals.divide(a, b, n[, mode])` | `a`, `b` decimal or int, `n` an int literal 0 to 18, `mode` a string literal | the exact quotient rounded to `n` places; `b` zero errs. `decimals.divide(10.0, 3.0, 4)` is `3.3333`, `decimals.divide(1, 8, 2)` `0.13`, with `'half_even'` `0.12` |
+| `decimals.round(d, n[, mode])` | as above | `2.345` → `2.35` (`half_even`: `2.34`), `-2.5` at 0 → `-3` (`half_even`: `-2`) |
+| rounding modes | | `half_up` (the default: half away from zero, as `math.round`), `half_even` |
+| `int(d)` | yes | truncated toward zero (`int(-2.7)` is `-2`); past int64 errs |
+| `double(d)`, `string(d)` | yes | the nearest double; the canonical text (`"1.5"`, `"20"`) |
+| `decimal(i)`, `decimal("1.25")`, `decimal(x)` | yes | exact; a bad string errs; `x`'s shortest text (`decimal(0.1)` is `0.1`), NaN and ±Inf err |
+| `<list(decimal)>.sum()`, `math.abs(d)`, `math.sign(d)` | yes | exact (`math.greatest`/`least` take doubles only) |
+| a decimal into a `number` field, a double into a `decimal` field (an effect) | yes | `double(d)`, `decimal(x)` |
+
+### How decimals are checked
+
+CEL's operators dispatch on their first operand
+at run time (`int + decimal` would reach `Int.Add`), and an overload of
+`==` across types collides with CEL's own `_==_(A, A)`, so the decimal
+overloads of `+`, `-`, `*`, unary `-` and the comparisons (these also take
+a `uint`: `uint(n) > 0.5`, exactly) are declarations for the type checker
+only. **An expression in which no decimal appears and that reads a
+double** (a `number` field, `double(…)`, a `math` result, a comprehension
+variable over doubles) is checked as it was before this type, every
+literal a double, whatever its shape (`xs.map(a, a * 2.0).sum() == 4.0`,
+`math.abs(x - 0.25) == 0.25`, `(b ? 0.5 : x) == 0.5`), so a rule on
+numbers keeps its meaning (one that reads a `dyn` value, which may hold a
+decimal, does not: `v == 0.5 && x > 0.25` follows the decimal rule); there a literal-only part is a double too (`x >
+0.25 && 0.1 + 0.2 == 0.3` is false, as before). Any other is checked in two
+passes (`internal/expr`, `checkDecimals`): the first collapses each
+literal-only subtree with a fractional literal into a placeholder, checks,
+and reads each one's expected type (above), looking through what the
+placeholder's `dyn` hides (a `?:` branch, a map's body, a comprehension's
+variable, `math.abs`, `sum()`, list `+`); the second rewrites the decimal
+ones' literals in place, from their source text (by code points, a folded
+minus with any space or comment after it included; text that cannot be
+read is an error, never the double's rounding), and checks again. When the
+first pass fails, its errors are the expression's own (an undeclared name,
+not the literal typing) and are the ones reported. Then every operator call
+a decimal or a `dyn` reaches is rewritten into a private bound function
+(`@dec.add`, `@dec.eq`, …: names an expression cannot write) that handles
+every pair of operand types, and decimal literals are folded into
+constants. A decimal operation costs one CEL cost unit, as an int one
+does (a value is at most 38 digits, so each is bounded work); `sum()`,
+`in` and `==` over lists and maps of them cost one per item they walk, so
+the cost limit stops a nested one; the limits are unchanged. Equality of
+lists and maps compares element by element, and a decimal element beside
+a double is the error a decimal beside a double is, in either order
+(`[d] == dyn(xs)`), never a silent `true` or `false`.
+
+### Decimal payloads
+
+A `decimal` field's payload value is a number read from
+**its text** exactly (YAML scalars, and JSON, which every payload input
+decodes keeping numbers as text: `0.1` is `0.1`, a whole number past
+int64 is kept as decimal text), or a string of the wire format (`"10.50"`,
+the pattern OpenAPI and JSON Schema write by default). A payload's
+fractional numbers are exact decimals in the model too (a `number` field
+converts them to the nearest double), so a number the type cannot hold
+(more than 38 significant digits or places: `1e-400`, 45 places) is
+refused where the payload is read (`model.bad_payload`, exit 2, on the
+command line and over MCP; a load problem in a file), never rounded. Files are formatted as before: a
+whole number is an integer however written (`25.0` is `25`), any other
+written with its digits (`10.50` is `10.5`: the value is the number).
+`2` and `2.0` in a decimal field are one rule case, as they are one value.
+
+### Decimal results
+
+`machine simulate` and `flow simulate` write a decimal value
+(an object's field, a change's before and after) as a **string** of its
+exact text (`"10.5"`, `"20"`), on the CLI and over MCP alike (a JSON
+number loses digits in JavaScript); a decimal field accepts that string
+back as a payload.
+
+### Migration to exact decimals
+
+The semantics change is deliberate, with this note; there
+is no legacy-double setting.
+
+- **Results that can change**: a rule, guard or effect that computes with
+  decimals and compares for equality, or near a threshold, now gets the
+  exact answer (`price * 3 == 0.3` with a price of `0.1` becomes true; a
+  sum of cents equals its total). A tolerance (`math.abs(a - b) < 0.0001`)
+  still works.
+- **Expressions that stop type-checking** (`rule.type_error`,
+  `machine.guard_type`, `machine.effect_type`: semantic errors, so writes
+  go ahead; the message names the rewrite): equality between a decimal and
+  a double or an int (`double(level) == d` becomes `decimal(level) == d`;
+  `d in [1, 2]` becomes `d in [1.0, 2.0]`), and `/` or `%` with a decimal
+  operand, a literal-only one beside a decimal included (`d > 2.0 / 3.0`:
+  `decimals.divide(2, 3, 4)`). Nothing in `spec/`, the checkout example or
+  the templates does either (checked by a grep of their expressions);
+  hostile's R-045 and R-046 did (`double(level) == d`) and are rewritten.
+- **A run-time error where there was a value**: a decimal under `dyn`
+  compared with a double (above). A decimal field set past its scale by an
+  effect now stops the event.
+- **Expectations that changed, with their reason**: the type error message
+  says `decimal` where it said `double` (`behaviour_rule_add_type_error`,
+  `behaviour_rule_report_type_error`); simulations write decimals as
+  strings (`behaviour_flow_simulate*`, `behaviour_machine_simulate*`, core's
+  `TestWith_Ops`, `TestFlowSimulate_EffectsAndInstances`); `Money.amount`'s
+  `scale: 2` changes the example's schemas (the pattern), its export, its
+  file lines and the generation diffs that show them (`project_export*`,
+  `project_delete_dry_run`, `project_validate_errors`, `gen_targets`,
+  `gen_trace_file`, `check_gen_diff_stale`, `crud_object_mv_dry_run`,
+  `crud_object_rm_needs_yes`, `project_edit_namespace_dry_run`, the TUI's
+  `generate_blocked` frame); the tla target's checkout rules module is
+  exact and trustworthy (`check_gen_check`, tla.md, *What changed in the
+  fixtures*, as measured); the differential rows `d + 0.1 == 0.3` and `d *
+  3.0 == 0.6` (`d` at scale 1, 0.2) flip from false to true in CEL and are
+  exact in TLA+, the `double(n) == d` rows are `decimal(n) == d`, and the
+  rules-domain fuzzer's corpus and seeds (`decimal(level) == d`) ran
+  unchanged otherwise; `TestFieldExprType` (`decimal` is its own kind,
+  `date` a midnight); payloads hold `decimal.Decimal`, not `float64`
+  (`TestBehaviour_SavesAndLoadsBack`, `TestBehaviour_PayloadsReadStrictly`).
+
+### Dates
+
+A `date` field holds a UTC midnight only (`2024-02-29`): a
+payload value with a time of day is refused, and an effect that would set
+one errs. `datetime` is any instant; both are CEL timestamps, as before.
+
+## Rule kinds
+
+`rule list` reports every rule with a kind, computed, not
+stored:
+
+| Kind | What |
+|---|---|
+| `field` | a field's constraints, or an expression that reads one field |
+| `cross_field` | an expression over several plain fields (`endDate > startDate`) |
+| `invariant` | an expression that reaches into a list or an embedded object (a comprehension, `total.amount`); an aggregate's rule that does not type-check |
+| `guard` | a transition's guard |
+
+### Enforcement
+
+Enforcement says how the generators can enforce a rule:
+
+| Enforcement | Which rules | What a generator does |
+|---|---|---|
+| `native` | field constraints (with `enum` and `required`, which are already field options) | JSON Schema / OpenAPI keywords: `minimum`, `maximum`, `minLength`/`minItems`, `maxLength`/`maxItems`, `pattern`, `format` |
+| `extension` | rules and guards with an expression | an `x-domainforge-rules` (or `x-domainforge-lifecycle`) extension carrying the CEL; only aware tools honour it |
+| `docs` | rules in prose (no expression) | the message, as documentation; code must implement it |
+
+The classification is a fixed table by what a rule is, not an analysis of
+its expression: a CEL rule that happens to say `quantity >= 1` is still an
+extension (write it as a field constraint to make it native).
+
+## Flows
+
+```yaml
+# contexts/ordering/flows/place-order.yaml
+name: PlaceOrder                       # an identifier; it names the file
+description: A customer checks out and pays for the order.
+requirements: [REQ-001, REQ-002]
+steps:
+  - command: PlaceOrder                # an identifier; it names the step
+    actor: Customer                    # prose
+    aggregate: Order                   # an object: Name, or Context.Name
+    event: OrderPlaced                 # the event that results
+    policy: When an order is placed, request payment for its total.
+    failures:
+      - when: The card is declined
+        event: OrderCancelled          # optional event raised
+        compensation: Cancel the order
+meta:
+  uri: df://com.example.checkout/ordering/flow:PlaceOrder#01JD…
+  steps:
+    PlaceOrder: df://com.example.checkout/ordering/flow:PlaceOrder/PlaceOrder#01JD…
+  refs:
+    Order: df://com.example.checkout/ordering/Order#01JD…
+```
+
+- **Steps reference real objects**: `aggregate`, `event` and failure
+  `event`s resolve like field types (bare in the flow's context, else
+  `Context.Name`), through `meta.refs`, and follow renames and moves. One
+  that does not resolve is `flow.unknown_object` (error); one of the wrong
+  kind (an event that is not an `event`) is `flow.wrong_kind` (warning).
+- **A step is named by its command**; two steps with one command are
+  `model.duplicate_name`. A step's `failures` are values, not elements.
+
+### Instances and interruptions
+
+A flow may name the instances its steps
+drive, and what may cut it short at any step:
+
+```yaml
+# contexts/tooling/flows/rename-project.yaml
+name: RenameProject
+instances:
+  - name: old                          # an identifier, unique in the flow
+    aggregate: ProjectDirectory        # an object, like a step's aggregate
+    start: Complete                    # optional: a state of its machine
+    shared: true                       # optional: one aggregate every run drives
+  - name: new
+    aggregate: ProjectDirectory        # start left out: the initial state
+    with: {conflicts: 0}               # optional: field values it starts with
+  - name: rename
+    aggregate: ProjectRename
+steps:
+  - command: MarkOld
+    instances: [old, rename]           # instead of aggregate: (instance: for one)
+    event: OldDirectoryMarked
+    failures:
+      - when: The old directory changed
+        event: RenameAbandoned
+        instance: rename               # optional: where its event goes
+interruptions:
+  - when: The tab closes               # what happens; it names the interruption
+    event: TabClosed                   # optional: delivered as compensation
+    instances: [old, new, rename]      # optional: where (default every instance)
+    compensation: What is left is listed as incomplete
+```
+
+- **`instances`** is a list of `{name, aggregate, start, with, shared}`. `name` is an
+  identifier unique in the flow (`model.invalid_name`,
+  `model.duplicate_name`: structural); `aggregate` is an object reference
+  resolved like a step's (bare in the flow's context, else
+  `Context.Name`, through `meta.refs`, following renames and moves:
+  `flow.unknown_object`, `flow.wrong_kind` as for a step); `start`, when
+  given, is a state of the aggregate's machine (`flow.unknown_state`,
+  error, when it names none). When the aggregate has several machines,
+  `start` is `Machine/State` (a bare state name is then
+  `flow.unknown_state`); with one machine either form works, and a
+  renamed state or machine rewrites it (apply too, for a machine or
+  state the document renames by fragment); `machine add` of a second
+  machine rewrites each bare `start` to `First/State` first (listed as
+  `rewritten`). The other machines of that aggregate start in their
+  initial states.
+- **`with`** (optional) maps fields of the instance's aggregate to the
+  values it starts with: plain YAML values, like a rule case's payload
+  (keys written sorted). A key the object does not have is
+  `flow.with_unknown_field`; a value that is not of the field's type
+  (converted as payloads are: `25` is fine for a `decimal`), or outside
+  its `enum`, `min`/`max` or length constraints, or a `with:` over the payload limits, is `flow.with_value`;
+  the status field of one of its machines is `flow.with_status` (`start`
+  says where it starts). All three are errors (semantic). The fields it
+  leaves out may hold any value of their type, as before. A key inside a
+  value that its type does not declare (`{amout: 1}` in a `Money`) is
+  `model.unknown_payload_key` (warning), as in a rule case. `machine
+  simulate --flow --instance` starts from these values (`--object`
+  overrides them key by key, at the top level: a field given there
+  replaces the instance's whole value), and the `tla` target's flow
+  module starts the instance's record there. Changing an instance's
+  aggregate (`flow instance edit --aggregate`) drops the `with:` values
+  that are not fields of the new one (or are its status fields), and
+  `also_refs` says which (`changed`).
+- **`shared`** (optional, `true`; absent is false) says the instance is
+  one aggregate for every run of the flow when several runs are checked
+  together (the `tla` target's `runs` setting, [What a flow
+  means](#what-a-flow-means)): two tabs on one project directory. An unshared
+  instance is each run's own. With one run (`flow simulate`, `machine
+  simulate`, validate, and `runs: 1`) it changes nothing.
+- **A step names its target by `aggregate:`, by `instance:` (one declared
+  instance) or by `instances:` (a list of them)**, exactly one: two of
+  them is `flow.bad_step` (error); none is `flow.bad_step` (warning: the
+  step just completes, as before). A name `instances:` repeats is
+  `flow.bad_step` (error); an empty `instances: []` is as if absent. A
+  name that is no instance of the flow is `flow.unknown_instance` (error,
+  at the field: `instance`, or `instances/<i>`). `instances: [x]` means
+  what `instance: x` means; each is written as given (the commands write
+  `instance:` for one name and `instances:` for several). A step,
+  failure path or interruption names at most 64 instances, each name
+  at most as long as any name (more is `model.invalid_name`,
+  structural: a write refuses it). A step with
+  `aggregate:` only drives the **implicit instance** of that object: one
+  per object (two steps naming the same aggregate, in any spelling that
+  resolves to it, share it), starting in its machines' initial states.
+  An implicit instance is never one of the declared ones, even one with
+  the same name: a step that writes `aggregate: X` in a flow that declares
+  instances of `X` drives a third `X` of its own, which is
+  `flow.bad_step` (warning).
+- **`interruptions`** is a list of `{when, event, instance, instances,
+  compensation}`, the shape of a failure path, named by `when`
+  (`flow.failure_space` warns of white space around it, as for a
+  failure; `flow interruption add` refuses an empty or repeated one).
+  Its `event` resolves like a failure's (`flow.unknown_object`,
+  `flow.wrong_kind`).
+- **Compensation targets.** A failure path and an interruption may name
+  where their event goes: `instance:` (one declared instance) or
+  `instances:` (several). Left out, a failure path's event goes to its
+  step's instance (each of them, for a step with `instances:`; the
+  implicit instance for a step with `aggregate:`) and an interruption's
+  to every instance, as before. Both `instance:` and `instances:`, or a
+  name repeated, is `flow.bad_target` (error); a name that is no instance
+  of the flow is `flow.unknown_instance` (error, at
+  `failures/<i>/instance`, `failures/<i>/instances/<j>`, or
+  `interruptions/<i>/…` on the flow). Only declared instances can be
+  named: to compensate an implicit one, declare it. A target with no
+  event delivers nothing.
+- **Instances and interruptions are values of the flow**, like a step's
+  failures: they have no meta identity, are matched by `name` and `when`,
+  and a present list in an apply document replaces the whole list.
+  A flow that declares neither is written exactly as before. A step's
+  `instances` in an apply document is like its `instance`: absent or
+  null keeps it (null is absent, as everywhere in a document), `[]`
+  clears it, a list replaces it (the document says
+  every target field it means: naming two is `flow.bad_step`). Removing
+  an instance (`flow instance rm`) leaves every step, failure path and
+  interruption that names it (`flow.unknown_instance`) and lists them.
+
+### Locks: `holds:` and `releases:`
+
+Locks: `holds:` and `releases:` (REQ-044). A step may take the lock
+of a `shared` instance for its run, as a tab takes a project's Web Lock:
+while one run holds it, no other run's step, failure path or interruption
+reaches that instance.
+
+```yaml
+# contexts/tooling/flows/rename-project.yaml
+steps:
+  - command: TakeLocks
+    instances: [rename, old]
+    holds: [old]                       # this run holds old's lock from here
+    event: LocksTaken
+    failures:
+      - when: Another tab holds the old lock, the name is taken or the project changed
+        event: RenameRefused
+        instance: rename
+  - command: RemoveOld
+    instances: [old, rename]
+    event: DirectoryRemoved
+    # releases: [old] would let it go here; left out, it goes when the run ends
+```
+
+- **`holds`** and **`releases`** (optional) are lists of declared
+  instances' names on a step, written only when present (`holds: [old]`,
+  never a single-name form), after `instances`. A held instance need not
+  be one of the step's targets: a step may take a lock and deliver
+  elsewhere, or drive nothing at all (no `flow.bad_step` warning for a
+  step that only names locks). They are values of the step, like
+  `instances`: in an apply document absent or null keeps them, `[]`
+  clears, a list replaces; at most 64 names, each at most as long as any
+  name (`model.invalid_name`, structural); renaming an instance rewrites
+  them (the step is listed as rewritten), and `flow instance rm` leaves
+  them (`flow.unknown_instance`, the step listed). The commands are `flow
+  step add|edit --holds old,new --releases old` (comma-separated; `''`
+  clears; a name twice is `flow.bad_lock`, exit 2), CLI only (agents use
+  `model_apply`). `flow show` lists them per step; the TUI's and the
+  playground's Flows show them read-only on the step's row and card.
+- **A held instance** is one some step of the flow `holds` and that is
+  `shared`. Only these have a lock; every other instance, and every flow
+  without `holds`, means exactly what it meant before.
+- **Who is refused.** A run's step that names a held instance (as a
+  target, in `holds` or in `releases`) while another run holds its lock
+  is **blocked**, whether or not the step itself says `holds`: it takes a
+  failure path (any) and ends `failed`, else the run is `stuck`. A step
+  that just completes (no event, no machine, no target) is no exception:
+  it still tests the lock, and takes what it holds. It never waits (a
+  lock asked for `ifAvailable`). The lock test and the machines' taking
+  of the event are one, all or none: a step that holds takes its locks
+  only when it succeeds, and a blocked one takes nothing. A lock that is
+  free or this run's own refuses nothing, so holding and releasing an
+  instance the step does not target says "this step needs it free".
+- **What reaches a held instance.** A failure path's or an interruption's
+  compensation (its named targets or its defaults) is delivered to a held
+  instance only when the lock is free or this run's: while another run
+  holds it, that target is skipped, as a machine that cannot take the
+  event stays where it is. A tab that closes without the lock leaves the
+  other tab's directory alone. **This is the one rule that removes
+  behaviour**: declaring `holds` asserts that every writer of that
+  instance respects the lock. It is an assumption the model makes (the
+  worker's OPFS writes all run under the lock), not a fact any check
+  proves, and the generated module's header says so.
+- **Release.** A step's `releases` lets go after the step succeeds.
+  Every lock a run holds goes when the run ends: `done`, `failed` (after
+  its compensation is delivered) and `interrupted` (after the
+  interruption's compensation is delivered, which reaches what the run
+  held). A `stuck` run keeps its locks: a hung tab keeps holding, and
+  what that blocks in another run is part of the finding. No run ever
+  releases another run's lock.
+- **No deadlock.** Two locks taken in opposite orders cannot deadlock:
+  nothing waits, so each run that finds a lock held fails (its failure
+  path) or is stuck, and either is what the check reports. A waiting hold
+  (a queued request, the worker's `wait()`) is not modelled (backlog).
+- **One run** (`flow simulate`, `machine simulate --flow`, validate,
+  `runs: 1`): a lock is never contended, so `holds` changes no outcome;
+  `flow simulate --held INSTANCE` ([below](#analysis-and-simulation))
+  stands in for the other run.
+
+spec/'s `RenameProject` and `DeleteProject` use them: `TakeLocks` says
+`holds: [old]` (`LocksTaken` lost `oldLockFree`; the rename's guard is
+`event.nameFree && event.sameIdent`), and `StartRemoval` says `holds:
+[dir]` (`RemovalStarted` lost `lockHeld`). While a tab holds `old`, only
+its own `MarkOld` moves it out of `Complete` (the other tab's steps on
+it are refused, its `TabClosed` skips it), so the holder's `MarkOld` and
+`RemoveOld` find it `Complete` and then `RenamedAway`, and a second tab
+is refused at `TakeLocks`, by the lock or, once the first has ended,
+because `old` is no longer `Complete`. This is the worker's rename
+(web/worker.js `rename`, docs/specs/OpfsProjects.tla `RenameStep`): the
+old lock is taken `ifAvailable` (`take`, `takeOld`) and refused without a
+write when another tab holds it, held to the `finally` (`adopt`), and a
+closing tab lets go of only its own locks (`Crash`). What the model
+leaves out: a tab that has the project open writable holds the lock
+before the rename starts (the model takes it at `TakeLocks`, a superset
+of the orders); the new name's lock (`claim`) stays in `nameFree`, since
+`new` is each run's own, so two tabs renaming to the same new name are
+out of scope; and the old marker's failed write (`MarkCanFail`, a
+warning in the worker, which leaves `old` `Complete` for a second tab)
+has no path, so "two tabs never both rename" is the model's, not the
+worker's.
+
+## What a flow means
+
+A flow is one run of a use case over its
+instances: each declared instance, and one implicit instance of each
+object its steps name as `aggregate` (every step that names `Order` names
+the same order). The rules below are what generated specifications (the
+`tla` target, [tla.md](tla.md)), `flow simulate` (one
+run of them with concrete payloads, [below](#analysis-and-simulation)),
+`machine simulate --flow` and validate's `flow.failure_unreachable` read;
+validate checks nothing else of a flow against machines.
+
+- **Steps run in declared order, one at a time.** Each instance starts
+  in its `start` state, or, without one (and always for an implicit
+  instance), in its machines' initial state (each one of them, when a
+  machine has several: every start is explored).
+- **A step's `event` is delivered to the machines of the step's
+  instance, and only to those**: no other instance's machine reacts, even
+  one of the same object, nor any other object's, even one with a
+  transition on that event. When the instance's aggregate has no machine
+  or does not resolve, the instance is unknown, or the step has no event
+  or one that does not resolve, the step just completes.
+- **A step with `instances:` delivers one event, with one payload, to
+  each of them at once**: each instance takes it by the rules below from
+  the values before the step (an instance's guards and effects read only
+  its own fields and the event, so no order among them could matter),
+  and the step succeeds only when every one of them takes it, all or
+  none, as the machines of one instance do: if any is blocked, none
+  moves and the step is blocked. An instance among them whose aggregate
+  has no machine or does not resolve, or that is unknown, is left out;
+  when every one is, the step just completes.
+- **The step succeeds when the aggregate's machine takes the event**: some
+  transition of that machine from its current state on that event whose
+  guard holds; the machine moves to that transition's `to`. Any such
+  transition may fire (generated specifications explore each one; `machine
+  simulate` fires the first, and `validate` warns when two can fire
+  together, `machine.overlapping_guards`). **A guard that errs** (it reads
+  a field the value leaves out, say) stops the whole event, as in `machine
+  simulate`: neither its transition nor any after it in declaration order
+  fires, so when no earlier one fired the step is blocked. An effect of a
+  transition whose guard holds that errs does the same. An aggregate with several
+  machines: each machine that has a transition on the event anywhere must
+  take it now, and they move together; a machine with no transition on the
+  event ignores it. When none of its machines has a transition on the
+  event at all, the step is blocked.
+- **Otherwise the step is blocked.** With failure paths, the flow takes one
+  of them (any: each is explored) and ends `failed`. A failure path that
+  names an `event` delivers it, as compensation, to its targets: the
+  instances it names (`instance:`, `instances:`), else the step's own
+  (every one of a step with `instances:`). One payload goes to all of
+  them, and each machine of each target moves on its own, by the rule
+  above; a machine that cannot take it stays where it is. With no failure
+  path, the flow is `stuck`: a dead end that can be reached.
+- **An interruption may happen at any point before the flow ends**
+  (before any step, between two, or instead of the next): while the flow
+  has not ended `done`, `failed`, `stuck` or `interrupted`, any of its
+  interruptions may happen in place of the next step. Its `event`, if
+  any, is delivered as compensation to the instances it names, else to
+  every instance: one payload, and each machine that can take it moves
+  on its own (by the rules above), one that cannot stays where it is.
+  The flow then ends `interrupted`. So a tab closing at any step is one
+  interruption, not a guard on every event and a failure path on every
+  step.
+- **The flow ends `done` after its last step succeeds.** A flow without
+  steps is `done` at once.
+- **Payloads are unconstrained**: an event's fields, and the aggregate's
+  own fields that guards and effects read, may hold any value of their
+  type (within the bounds a check is run with) when the flow starts,
+  except those the instance's `with:` sets. A transition changes its
+  machine's state and the fields its `effects` set (per instance: an
+  effect on one instance's transition never changes another instance's
+  fields), evaluated on the values before it fires; every other field
+  keeps its value for the rest of the flow, so a later step's guards read
+  what earlier effects wrote. When several machines of the instance take
+  the event, each one's fired transition applies its effects, all from
+  the values before the event. An effect that errs stops the event like
+  an erring guard (below).
+- **A field that is not `required` (nor an identity) may be absent** from
+  an event's payload or an object. Reading an absent field is an error in
+  CEL: a guard that errs stops the event (above), and a rule that errs
+  fails, as in `machine simulate` and `rule test`. A check that cannot
+  know whether the field is there treats the read as every outcome: true,
+  false or an error. Once an effect has set it (or `with:` started it),
+  it is there for the rest of the flow (nothing removes a field).
+- **Several runs** (the `tla` target's `runs` setting, [tla.md](tla.md);
+  one run everywhere else): N runs of the flow at once, interleaved one
+  step at a time. Each run has its own place in the steps and its own
+  copy of every instance that is not `shared` (declared or implicit,
+  starting where the flow starts it); a `shared` instance is one
+  aggregate every run's steps, failure paths and interruptions drive (two
+  tabs on one directory: what one run's step changes, the other's next
+  step reads). At each point any run that has not ended may take its next
+  step, or one of its interruptions may happen, by the rules above for
+  that run alone; an interruption of a run delivers to that run's
+  instances (its own copies and the shared ones, or the ones it names).
+  Each run ends on its own (`done`, `failed`, `stuck`, `interrupted`);
+  `stuck` in any run is the dead end the check looks for. Runs are copies
+  of one another, so whatever one run can do another can.
+- **Locks** (`holds:`, [above](#locks-holds-and-releases)): each held
+  instance's lock is free or one run's. A run's step that names it while
+  another run holds it is blocked; a compensation skips it while another
+  run holds it; a step that holds takes it when it succeeds; a run's
+  `releases`, and its end (`done`, `failed`, `interrupted`, never
+  `stuck`), let go of the run's own locks only.
+
+### A failure path no guard can take
+
+A failure path no guard can take (`flow.failure_unreachable`,
+warning, at the step's URI). A step's failure paths are taken only when
+its delivery is blocked; validate warns when it provably never is, so a
+failure path that is prose, which no generated check ever explores,
+shows. It warns only when every part of this holds, and stays silent
+whenever any part cannot be settled exactly:
+
+1. the step has failure paths, and its instance (declared or implicit)
+   and its aggregate resolve, as does its event when it has one;
+2. the step just completes (the aggregate has no machine, or the step no
+   event), or:
+3. no transition that takes the step's event (from any state of the
+   instance's machines) has a guard or effects (an effect can err), and
+   at least one of its machines has a transition on the event; and
+4. every combination of states the instance's machines can be in when
+   the step runs has, for each machine with a transition on the event, a
+   transition from its state on the event. The combinations are worked
+   out from the instance's start (its `start`, else its machines'
+   initial states; a machine with no initial state, or a `start` that
+   names no state of it, such as a bare `start` on an object with two
+   machines, settles nothing)
+   through each earlier step on the same instance, firing only the
+   transitions that take that step's event (each one that can, when
+   several can: all of them are explored): if any of those has a guard
+   or effects,
+   or the combinations pass 4096 (checked as each machine's moves are
+   added, never after), nothing is settled; a step after which no step
+   on the same instance has failure paths moves nothing. A combination an earlier
+   step cannot take from is dropped (the flow ends there and never
+   reaches this step); when none is left, the step is never reached and
+   nothing is said.
+
+A step with `instances:` warns only when each of its instances whose
+aggregate has a machine passes 1 to 4 on its own (any one that could be
+blocked blocks the step); each instance's combinations follow every
+step that names it, alone or in a list. A name that is no instance of
+the flow, or a step that names two targets, settles nothing; nor does a
+step that names a `shared` instance (another run may move it between
+any two steps), nor one that names a held instance in `holds` or
+`releases` (another run's lock may block it), even one that just
+completes.
+Interruptions, compensations and other instances' steps never change an
+instance's state before a step in one run (an interruption or a failure
+ends the flow), so they play no part; another run can change a shared
+instance's, which is why a step on one settles nothing. The warning is about the model as written: a failure that names a
+real condition no guard expresses (a declined card the model has no
+field for) warns, and the fix is a guard that says when the step is
+blocked, or a field the guard can read.
+
+The checkout example's `PlaceOrder` flow, read this way: it declares
+two instances, `order` (an `Order`) and `payment` (a
+`Payments.Payment`). `PlaceOrder`, on `order`, delivers `OrderPlaced`,
+which takes the order from `Draft` to `Placed` only when `size(lines) >
+0`, so its failure path ("The order has no lines") is taken when the
+guard fails. `CapturePayment`, on `instances: [payment, order]`,
+delivers one `PaymentReceived` to both: the payment is captured
+(`Pending` to `Captured`) only when `event.amount == amount` and the
+order paid (`Placed` to `Paid`) only when `event.amount == total`, all
+or none, so one payment is what both see. When either does not hold the
+step is blocked and its failure path ("The amount received is not the
+payment's amount or the order's total") delivers
+`Payments.PaymentDeclined` to `instances: [order, payment]`: the payment
+moves to `Declined` and the order to `Cancelled`, and the flow ends
+`failed`. Every failure path can be taken, so the example validates
+with no `flow.failure_unreachable`.
+
+## Identity, URIs and references
+
+Machines, states, transitions, rules, flows and steps have ULIDs like every
+other element. Their URIs mark their kind so no path is mistaken for a
+field's or an object's (identifiers cannot hold `:`):
+
+```
+df://ns/ordering/Order/machine:lifecycle#ULID                  a machine
+df://ns/ordering/Order/machine:lifecycle/Draft#ULID            a state
+df://ns/ordering/Order/machine:lifecycle/Draft:OrderPlaced:Placed#ULID
+                                                               a transition
+df://ns/ordering/Order/rule:R-001#ULID                         a rule
+df://ns/ordering/flow:PlaceOrder#ULID                          a flow
+df://ns/ordering/flow:PlaceOrder/PlaceOrder#ULID               a step
+```
+
+On the command line and over MCP (`rm`, `rename` and the commands below):
+
+| Reference | Names |
+|---|---|
+| `Ordering.Order#lifecycle`, `machine:Ordering.Order#lifecycle` | a machine; `machine:Ordering.Order` and, in the machine commands, a bare `Ordering.Order` mean `#lifecycle` |
+| `Ordering.Order#lifecycle/Draft` | a state |
+| `Ordering.Order#lifecycle/Draft:OrderPlaced:Placed` | a transition; `Draft:Placed` or `Draft:OrderPlaced` when that is unique |
+| `R-001`, `rule:R-001` | a rule |
+| `Ordering.PlaceOrder`, `flow:Ordering.PlaceOrder`, a bare `PlaceOrder` if unique | a flow |
+| `Ordering.PlaceOrder/PlaceOrder` | a step |
+
+`#` needs no quoting mid-word in a POSIX shell; `:` none at all.
+
+### Removal and renames
+
+Removal and renames follow the general rules: removing a state leaves
+the transitions that name it (`machine.unknown_state`) and the instances
+that start in it (`flow.unknown_state`), removing an event or aggregate
+object leaves the transitions, steps, instances and interruptions that
+name it (`machine.unknown_event`, `flow.unknown_object`), and `also`
+lists them. Renaming a state or a machine rewrites the `start` of every
+instance of its object that names it.
+Renaming or removing a field does not rewrite rule or guard expressions
+(CEL text is kept as written): they are reported (`rule.type_error`) and
+listed in `also`, wherever they are: the field's own object, objects that
+embed it (`Order`'s rules read `total.amount`, a `Money` field), and guards
+of transitions its object fires (`event.amount`). Removing a machine's
+status field lists the machine too. A transition has no name of its own: change its states or
+event instead.
+
+## Analysis and simulation
+
+`machine analyze` (and `validate`) check each machine:
+
+- exactly one initial state (`machine.no_initial`, `machine.multiple_initial`: errors);
+- every transition names states of the machine (`machine.unknown_state`:
+  error) and an event object (`machine.unknown_event`: error;
+  `machine.not_an_event`: warning; the edit commands refuse both, and a
+  name that is not an identifier or `Context.Event`, before writing:
+  docs/contract.md, Machines, rules, flows; `apply` refuses only the
+  malformed name and reports the others: apply and export above);
+- the machine is bound to a field the object has (`machine.unknown_field`:
+  error) whose enum matches the states (`machine.state_mismatch`: warning);
+- every state is reachable from the initial one (`machine.unreachable_state`:
+  warning), every non-terminal state has a way out to another state
+  (`machine.dead_end`: warning; a transition back to itself is not one) and
+  no terminal one does (`machine.terminal_exit`: warning);
+- no two transitions from one state on one event can both fire
+  (`machine.overlapping_guards`: warning). Only provable overlap is
+  reported: one of them has no guard, or both have the same guard (ignoring
+  only surrounding space: inside a string literal space matters). Guards
+  that might overlap are not, since deciding that is undecidable in
+  general;
+- a machine on something other than an aggregate or entity is
+  `machine.wrong_kind` (warning).
+
+Structural problems that are not errors are warnings because a lifecycle is
+built up a state at a time; the errors are what a generator could not emit.
+
+`machine simulate` steps a machine through events: from `--from` (default
+the initial state), with the object's payload (`--object`, whose status
+field is set to each state as it goes) and each event's payload
+(`--event Name=PAYLOAD`): each `--event` carries its own, so the same
+event given twice is evaluated on each payload in turn (a short payment
+blocked, then the full one taken). Each event's payload, and the
+interruption's, converts to its event's fields before anything runs (a
+value that does not is `model.bad_value`, exit 2; a key the event does
+not declare, `model.unknown_payload_key`, a warning). For each event every transition from the current
+state on it is a candidate, in order, with its guard's result (`pass`,
+`fail`, or `error` when it cannot be evaluated); the first that passes
+fires. A guard that cannot be evaluated stops the event there (`blocked`:
+a later transition firing in its place would hide the fault). An event no
+transition takes from the state is `rejected`; one that is no event
+object and fires no transition at all is `unknown`; one whose guards all
+fail is `blocked`. None of these change the state; each is an info problem
+(`machine.event_rejected`, `machine.event_unknown`,
+`machine.event_blocked`). A simulation takes at most 1000 events and ten
+seconds in all (`model.too_large`, exit 2); the object's payload is
+converted once, then changes from step to step: its status field is set
+to each state, and a fired transition's effects set their fields.
+
+### Every machine of the object takes the event
+
+As in a flow ([What a
+flow means](#what-a-flow-means)), an event is delivered to every machine of the
+object, each starting in its initial state (or, with `--flow --instance`,
+the instance's `start` for it): each machine with a transition on the
+event must take it, and they move together; when one of them cannot (no
+transition from its state, no guard passed, an error), none moves and the
+step is `blocked`, its note naming that machine. The output follows the
+machine asked for; a step's `others` lists what each other machine with a
+transition on the event did. Effects of every fired transition are
+evaluated on the object before the event and set at once
+(`machine.effect_conflict` keeps two machines from setting one field).
+
+### Effects in a simulation
+
+The candidate that fires has its effects
+evaluated on the object before the event (its guard passed on the same
+values), and the step lists what its effects changed, in `changes`: each
+value that differs, by path, with its value before and after
+(`total.amount: 10 → 15` for an embedded object's field; a list or a
+scalar is one change), in field order. Values are written as payloads are
+(an RFC 3339 timestamp, a `1h30m` duration), so the final object can be
+given back as `--object`. A value whose JSON is over 256 bytes is cut and
+shown as text ending `… (truncated: N bytes)`, marked `truncated`; once a
+run's changes pass 64 KiB no more are listed and the output says so
+(`changes_cut`, `note`), in the CLI and over MCP alike. An effect that
+errs makes the candidate's result `error` (`error` says which effect and
+why) and the step `blocked`, like a guard that cannot be evaluated:
+nothing changes and no later transition is tried; an object the effects
+would grow past the payload limits blocks the step too.
+
+### Rules in a simulation
+
+The object's rules with an expression are
+evaluated on the starting object first: those that fail or cannot be
+evaluated there are `start_rules`, the baseline. After each step that
+changes a field a rule reads, it is evaluated again, and the step's
+`rules` lists only the rules whose result changed (`was` → `result`: a
+rule that now fails, cannot be evaluated, or holds again); each rule that
+comes to fail or err is said once as an info problem
+(`machine.rule_failed`): a report, never a stop. A rule that reads a field
+the object leaves out is not evaluated: it is listed in `unchecked` with
+the fields it misses, and one info problem says how many
+(`machine.rule_unchecked`, "N rules not checked: the object leaves out
+…"). The output's `object` is the object at the end (the status fields
+included). In a flow with `--instance`, the instance's `with:` values are
+the starting object, under the `--object` payload, which wins key by key
+at the top level (a `total` given in `--object` replaces the instance's
+whole `total`).
+
+### Simulating in a flow
+
+In a flow (`--flow FLOW`): the machine starts where that flow starts
+it, unless `--from` says otherwise: in the `start` of the instance
+`--instance NAME` names (it must be an instance of the machine's object;
+a `start` naming another machine of it leaves this one in its initial
+state), or, without `--instance`, in the initial state (the implicit
+instance). `--interrupt WHEN` (it needs `--flow`) then names one of the
+flow's interruptions (by its `when`: exact first, then trimmed, then its
+number): after the events, its event, if any, is delivered as
+compensation by the same rules (output `interruption`: its `when`, its
+event and that step; a machine that cannot take it stays), and the run
+ends interrupted (`interrupted: true`). An interruption without an event
+changes no state, and neither does one that names other instances
+(`instance:`, `instances:`; the implicit instance is never one): its
+`note` says so, and `--interrupt-payload` is then `model.bad_value`. Without `--flow` the output is as before. The flow
+gives only the instance's start and the interruption: the events are the
+`--event`s given, never the flow's steps (a run that does not follow the
+steps is not refused). `flow simulate` follows them.
+
+### Running a flow
+
+Running a flow (`flow simulate FLOW`; over MCP, `machine_simulate`
+with `flow` and no `machine`, its output in `run`): one run of the flow by
+[What a flow means](#what-a-flow-means), with concrete payloads, through the
+simulator `machine simulate` uses (so an event does the same in both:
+the instance's machines take it together, the first transition whose
+guard passes fires, a guard or effect that errs stops the event, effects
+apply at once from the values before, rules are reported as they
+change). Read-only.
+
+- **Instances.** The run drives the flow's declared instances, in order,
+  then one implicit instance per object its steps name as `aggregate`,
+  named by the object's qualified name (`Ordering.Order`, which no
+  declared instance can be called). Each starts where the flow starts it
+  (its `start`, else its machines' initial states; a machine with no
+  initial state never moves) with its `with:` values. `--object
+  INSTANCE=PAYLOAD` (repeatable; JSON or YAML) gives an instance's
+  starting object, over its `with:` values key by key at the top level
+  (as `machine simulate --instance`); `INSTANCE` is a declared instance's
+  name, else an object a step names as `aggregate` (as the step spells
+  it, or `Context.Name`) for its implicit instance; `Context.Name` always
+  means the implicit instance, so a declared instance named like an
+  object never hides it (the TUI and the playground use that key). A key
+  that names no instance of the run is `model.not_found` (exit 3, listing
+  them). Fields
+  left out are absent: a guard that reads one errs, which blocks.
+- **Steps run in order.** `--payload STEP=PAYLOAD` (repeatable; `STEP` the
+  step's command, or its number, 1 the first) is the step's event payload
+  (empty when not given). Every payload (a step's, a failure path's, the
+  interruption's) is converted to its event's field types before anything
+  runs: a value that does not convert is `model.bad_value` (exit 2), and
+  a key the event does not declare is `model.unknown_payload_key` (a
+  warning), as for an object. A step's event goes to its instance's machines,
+  spelt as the instance's object reads it (`PaymentReceived` in Ordering
+  is `Ordering.PaymentReceived` to `Payments.Payment`): the step is
+  `fired` when they take it, `completed` when it drives nothing (no
+  instance, an aggregate with no machine or that does not resolve, no
+  event, an event that does not resolve) and `blocked` otherwise
+  (no machine of the instance has a transition on the event, a guard
+  failed or erred, one machine cannot take it while another could). A
+  step with `instances:` delivers its one payload to each of them, from
+  the objects before the step, and fires only when every one takes it:
+  its `instances` lists each instance's `machines`, `changes`, `rules`
+  and `note` in the step's order (a step with one instance has none),
+  and its own `instance`, `machines`, `changes` and `rules` are the
+  first's; when
+  one is blocked none of them moves (each one that could have taken it
+  is reported `blocked`, its note naming the instance that could not).
+- **A blocked step** takes a failure path and the flow ends `failed`:
+  its first, or the one `--failure STEP=WHEN` names (its `when`, exact
+  first then trimmed, else its number). Its event, if any, goes as
+  compensation to the failure path's targets (`instance:`,
+  `instances:`, in the order named), else to the step's instances, with
+  the payload `--failure-payload STEP=PAYLOAD` gives (empty when not
+  given; a failure path with no event takes none, `model.bad_value`):
+  each machine that can take it moves on its own, one that cannot stays
+  (a guard that reads a field the payload leaves out errs, so its
+  machine stays). With several targets, the failure's `deliveries` list
+  what it did to each (`delivery` is the first, as with one). A blocked step with no
+  failure path ends the flow `stuck`.
+- **Locks.** With one run a lock is never contended: each step reports
+  the instances the run holds after it (`holding`, absent when none),
+  and the run's end lets go of them. `--held INSTANCE` (repeatable; over
+  MCP `held`) says another run holds that lock throughout: a step that
+  names it is `blocked` (`locked` names the instance, the note says the
+  lock is another run's) and takes a failure path as above, whose
+  compensation, like an interruption's, skips that instance (its
+  delivery says `skipped: locked`, with no machines; an interruption
+  lists it only when a machine of the instance has a transition on the
+  event, as it lists an unlocked delivery). A name that is no
+  declared instance is `model.not_found` (exit 3, listing them); a
+  declared one with no lock (no step holds it, or it is not shared) is
+  `model.bad_value` (exit 2). So the refusal a lock causes can be run and
+  `--expect`ed (`--held old --expect failed@TakeLocks`).
+- **An interruption** (`--interrupt WHEN`, matched as `machine simulate`
+  matches it, with `--interrupt-at STEP`, the step whose place it takes:
+  its command or number, 1 before the first step; and `--interrupt-payload`
+  for its event) happens instead of that step: its event, if any, goes to
+  the instances it names, else every instance, as compensation (each
+  machine on its own), and the flow ends `interrupted`. A run that ends before that step (failed or stuck)
+  never reaches it, and its `note` says so. A flow ends `done` after its
+  last step, so no interruption follows it.
+- **Output**: `instances` (each with its machines' start states and the
+  rules that fail on its starting object), `steps` (each with its
+  `outcome`, the `machines` that have a transition on its event with
+  their candidates and guards, its `changes` and `rules`, a `note`, and
+  for a blocked step the `failure` path taken with what its event did),
+  the `interruption`, `end` (`done`, `failed`, `stuck` or
+  `interrupted`), `at` and `at_step` (the step it ended at), and `final`:
+  each instance's machines' states, object and unchecked rules (an
+  instance whose aggregate does not resolve has no `object`; once the
+  final objects pass 64 KiB in all, each later one is cut like a change's
+  value, marked `truncated`, and `note` says so). Info problems:
+  `flow.step_blocked` per blocked step, `machine.rule_failed` once per
+  instance and rule, `machine.rule_unchecked` per instance, and
+  `flow.input_ignored` per input the run did not use (an object for an
+  instance whose aggregate does not resolve, a payload for a step that
+  just completes, a failure path or its payload for a step that was not
+  blocked).
+- **One run.** A run is one run of the flow: `shared` changes nothing
+  in it, and runs interleaved together are the `tla` target's (`runs`),
+  which explores every interleaving rather than one.
+- **A run reports; `--expect` makes it a check.** It exits 0 whatever
+  its end, as `machine simulate` does. `--expect END` (`done`, `failed`,
+  `stuck` or `interrupted`), or `END@STEP` (`failed@2`,
+  `stuck@CapturePayment`) for the step it ends at (given but blank is
+  `model.bad_value`, never "no check"), fails with
+  `flow.unexpected_end` (exit 1) when the run ends otherwise (docs/contract.md,
+  Checks): a scenario test for CI, one line per path.
+- **Limits** are `machine simulate`'s: each payload and object 64 KiB,
+  1024 items, 32 levels (`model.too_large`, exit 2); at most 1000 of each
+  repeatable input; a flow of more than 1000 steps or 1000 declared
+  instances is not run (`model.too_large`); ten seconds and 64 KiB of listed changes for the
+  whole run, across its instances, compensations included (a deadline
+  that passes delivering one is `model.too_large` too; a run its caller
+  cancels is `run.cancelled`, as any command). A payload or object given twice for
+  one step or instance, a payload for a step with no event, or a value
+  that does not convert to its field's type is `model.bad_value` (exit
+  2).
+
+The checkout example, one run per end (`examples/checkout`; the
+`scripts/checkout.sh` gate runs them):
+
+```sh
+O='order={"lines": [{"quantity": 1, "price": {"amount": 10, "currency": "EUR"}}], "total": {"amount": 10, "currency": "EUR"}}'
+P='payment={"amount": {"amount": 10, "currency": "EUR"}}'
+TEN='{"amount": {"amount": 10, "currency": "EUR"}}'
+NINE='{"amount": {"amount": 9, "currency": "EUR"}}'
+domainforge flow simulate PlaceOrder --object "$O" --object "$P" --payload "CapturePayment=$TEN" --expect done
+domainforge flow simulate PlaceOrder --object 'order={"lines": []}' --expect failed@PlaceOrder
+domainforge flow simulate PlaceOrder --object "$O" --object "$P" --payload "CapturePayment=$NINE" --expect failed@CapturePayment
+domainforge flow simulate PlaceOrder --object "$O" --object 'payment={"amount": {"amount": 9, "currency": "EUR"}}' --payload "CapturePayment=$TEN" --expect failed@CapturePayment
+```
+

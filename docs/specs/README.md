@@ -1,7 +1,7 @@
 # DomainForge's own protocols in TLA+
 
 Hand-written TLA+ specifications of the protocols the `tla` generation
-target cannot express ([generation.md](../generation.md#tla) models one
+target cannot express ([tla.md](../tla.md) models one
 object's machine or one sequential flow; these are concurrent), checked by
 TLC in CI with the generated modules (REQ-038). Each models the code as it
 is, one step per `await` or message, and cites the lines it models.
@@ -30,19 +30,19 @@ TLA_SCOPE=auto task tla:check     # these only when the change touches them or w
 `TLA_SCOPE=auto` (and `scripts/gate.sh full`'s `tla-h`) decides by the
 files in `H_PATHS` in `scripts/tla-check.sh`: these specs, the files they
 cite, the Go checker and the script. A spec that starts modelling another
-file adds it there (generation.md, *Jobs and scopes*).
+file adds it there (tla-checking.md, *Jobs and scopes*).
 
 The Go checker (`internal/tlacheck`, issue #50) covers them since its phase
 2: every one of the 64 runs agrees with TLC on its verdict, its whole state
 space's count and its violated invariants' depth, with every core on every
 run (its counts do not depend on the workers), in about half TLC's wall
-clock on 32 cores (tla-native-feasibility.md, *Phase 2*). Its small runs
+clock on 32 cores (tla-checking.md, *How it was built, and measured*). Its small runs
 are also in `go test` (`TestCheck_SmallHandWrittenSpecsAgreeWithTLC`), and
 it parses and resolves every one (`TestLoad_HandWrittenSpecs`), so a
-construct a new spec takes from outside its subset (generation.md, *The Go
+construct a new spec takes from outside its subset (tla-checking.md, *The Go
 checker*) shows in `go test`.
 
-The playground's `gen check` (generation.md, *Checking the TLA+*) adds no
+The playground's `gen check` (tla-checking.md, *Checking the TLA+*) adds no
 step to `OpfsProjects.tla`: it is a read-only run in the worker's queue
 like `validate`, reading the project once as any command does. A long one
 yields to the worker's event loop about every 50 ms

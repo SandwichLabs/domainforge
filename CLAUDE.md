@@ -1,7 +1,7 @@
 # DomainForge
 
-A Go CLI, MCP server, TUI and browser playground for modelling a domain in DDD terms and generating OpenAPI
-and JSON Schema from it. The product was called SpecForge in the planning docs (the "SpecForge — Project Plan"
+A Go CLI, MCP server, TUI and browser playground for modelling a domain in DDD terms and generating OpenAPI,
+JSON Schema, TLA+ (for model checking) and Markdown documentation from it. The product was called SpecForge in the planning docs (the "SpecForge — Project Plan"
 and "SpecForge TUI — UX Brief" docs); every name in code is `domainforge`.
 
 ## Required reading by area
@@ -12,8 +12,10 @@ Read the area's doc before changing it: it holds the rules that area's reviews k
 |---|---|
 | `internal/tui`, `internal/cli/tui.go`, `internal/exprlex`, `internal/cliform` | [docs/tui.md](docs/tui.md) (internals), [docs/tui-guide.md](docs/tui-guide.md) (keys) |
 | `web/`, `internal/playground`, `internal/bridge`, `cmd/domainforge/main_js.go`, `internal/store/browser.go`, `internal/schemaapi`, `internal/bundle`, `internal/exprlex`, `internal/cliform` | [docs/playground.md](docs/playground.md), [docs/playground-guide.md](docs/playground-guide.md) |
-| `internal/model`, `internal/expr`, `internal/core/edit.go`, `load.go`, `internal/core/templates`, `examples/checkout`, `internal/projects`, any op that writes | [docs/model-internals.md](docs/model-internals.md), [docs/project-format.md](docs/project-format.md) (the spec) |
-| `internal/gen`, `internal/core/gen_*.go` | [docs/generation.md](docs/generation.md) |
+| `internal/model`, `internal/expr`, `internal/decimal`, `internal/core/edit.go`, `load.go`, `internal/core/templates`, `examples/checkout`, `internal/projects`, any op that writes | [docs/model-internals.md](docs/model-internals.md), [docs/project-format.md](docs/project-format.md) (the spec), with [docs/project-behaviour.md](docs/project-behaviour.md) (machines, rules, decimals, flows) and [docs/project-federation.md](docs/project-federation.md) (imports) |
+| `internal/gen`, `internal/core/gen_*.go` | [docs/generation.md](docs/generation.md); the `tla` target (`internal/gen/tla*.go`): [docs/tla.md](docs/tla.md) |
+| `internal/tlacheck`, `tools/tlacheck`, `internal/core/gen_check.go`, `scripts/tla-check.sh`, `scripts/tla-expect.txt` | [docs/tla-checking.md](docs/tla-checking.md), and [docs/tla.md](docs/tla.md#rules-for-changing-the-target) |
+| `scripts/` (the gates, smoke runs, the checkout build) | `scripts/gate.sh`'s header, and [Working in this repo](#working-in-this-repo-agents) below |
 | `internal/contract`, problem codes, MCP, config, the worker protocol, the schema API | [docs/contract.md](docs/contract.md) |
 | `docs/specs/` (TLA+), and any change to the OPFS project protocol (`web/worker.js`, `web/opfs.js`, `web/session.js`'s load) or the TUI's session switch (`switchTo`, epochs, held input, the executor) | [docs/specs/README.md](docs/specs/README.md): change the protocol's spec with it |
 
@@ -59,6 +61,8 @@ web/                  the playground page (package web embeds it): app.js (shell
                       domain-lifecycle.js, domain-forms.js, domain-simple.js (Simplified Domain), problems.js (!, every workspace);
                       projects-ws.js with projects-simple.js (Simplified Projects' cards); schema.js,
                       generate.js, schema-batch.js; sources.js (every element's sources); dom.js (windowed), forms.js, palette.js, undo.js, lifecycle.js, picker.js, expr.js;
+                      flows.js (the Flows workspace) with flows-view.js (Diagram, Table, Swimlane), flows-sim.js (Simulate),
+                      flows-run.js (Run flow); rules.js (the Rules workspace) with rules-view.js and rules-edit.js (its verbs);
                       Simplified Schema, Generate, Flows, Rules and Log: schema-simple.js, generate-simple.js, flows-simple.js,
                       rules-simple.js, log-simple.js
 internal/
@@ -96,22 +100,23 @@ internal/
   textsafe/           OneLine/Clean: model text made safe for a cell (the TUI's oneLine, the diagram); plain Go
   bundle/             the playground's zip export and import (caps, path checks, deterministic zips), Fingerprint
   gen/                OpenAPI 3.1, JSON Schema 2020-12, TLA+ and Markdown docs (tla and docs, off unless enabled) generators, their trace, gen/.manifest; plain Go
-  tlacheck/           the Go TLA+ model checker (issue #50): parser, values, evaluator, a parallel level-synchronous BFS
-                      over a compact exact store, liveness by SCC; plain Go, builds for js; behind gen check and tools/tlacheck
-  tlacheck/           the Go model checker for the TLA+ the tla target emits (issue #50): lexer, parser, .cfg, values, actions,
-                      BFS, <>P under WF by SCC, caps; refuses what is outside its subset by name; plain Go, no filesystem
+  tlacheck/           the Go model checker for the TLA+ the tla target emits and docs/specs (issue #50): lexer, parser, .cfg,
+                      values, actions, a parallel level-synchronous BFS over a compact exact store, <>P under WF by SCC, caps;
+                      refuses what is outside its subset by name; plain Go, builds for js, no filesystem; behind gen check
   store/              native core.Files: os.Root, WriteFile makes parent dirs, Rename replaces (!js); Imports, the
                       import opener (import_roots, no links); Browser:
                       the playground's core.Files over a Backend (OPFS in opfs_js.go, MemBackend in tests); plain Go
   projects/           native core.Projects: the list of projects, projects.json in the data directory (!js)
 tools/opgen/          generator: core.Operations to Cobra commands, MCP tools, the agent describe catalog and cliform
-tools/tlacheck/       internal/tlacheck as a command (one line of JSON a run): the Go checker tla-check.sh calls
-tools/tlacheck/       the Go checker's command line (tla-check.sh's TLA_CHECKER=go|both): one line of JSON per run
+tools/tlacheck/       internal/tlacheck as a command (tla-check.sh's TLA_CHECKER=go|both): one line of JSON per run
 tools/dbbuild/        builds dist/db/v1/{schemaorg-<v>-<sha12>.db.zst, manifest.json}
 deploy/data/          Worker serving the R2 bucket at domainforge.sandwichlabs.dev/data/
 spec/                 DomainForge modelled as a DomainForge project (dogfood); must stay valid; its TLA+ (tla off, as in the example) is generated and checked from a copy by tla:check
 docs/specs/           hand-written TLA+ of DomainForge's own protocols (OPFS projects, the TUI's and the page's session switch)
-scripts/              wasm-smoke.mjs, checkout.sh (the checkout example built from the edit commands)
+scripts/              gate.sh (the gates, fast and full), tla-check.sh with tla-expect.txt (task tla:check), web-smoke.sh (web
+                      smoke with the flake rule), wasm-smoke.mjs, checkout.sh (the checkout example built from the edit
+                      commands), pele-check.mjs (task docs:diagrams), check-blobs.sh, lint-openapi.sh with redocly.yaml,
+                      scripts-test.sh (task scripts:test), testdata/
 ```
 
 **Rules that keep the front ends honest**
@@ -213,7 +218,24 @@ These follow Slaw (`../vibe`) and deli:
 - Schema checks go through `SchemaDB.Lookup`, one batch per validation, which never pulls a database. Never
   use `Show` or `Search` for a check: on the lazy native DB they may auto-pull.
 
-- The `tla` target is off unless enabled (`Target.Off`); while off and not enabled (`Config.Idle`), `gen targets`, `gen locate` and `project delete` do not generate it, and `gen trace FILE` generates only the target that writes FILE (tests: `Deps.generated`). It must stay total and linear on any model (Take/Fire once per instance and event, a later run's copy its own; a flow's runs × parts × instances capped before it is built; modules over 4 MiB are not written). Guards and rules are translated from CEL's checked AST (`expr.Checker`), never from text; what does not map, or maps only inexactly (CEL's binary doubles, a decimal with no declared `scale:` in arithmetic, a time literal finer than `time_ticks`, a field that is not required, anything under a comprehension's binder), over-approximates as an independent unknown at the nearest position on the boolean spine (root, `&&`/`||`/`!` operands, boolean `?:` branches) outside every binder, never under-approximates; a guard that may err stops the event (a flow's Take/Fire carry an error boolean per such guard); an optional field an effect sets is read exactly only under its presence flag (known written), the unknown otherwise; a "holds" is trustworthy only in a module with no unknowns, and witnesses in one with unknowns are marked optimistic. Every domain and `Initial` has an `ASSUME … /= {}`. The differential module (`TestTLA_DifferentialGolden`, CEL's own results as ASSUMEs) is how a new construct is proven: add it there. Every TLA+ name goes through the module's used-set (`tlaNames`). Flow semantics are the ones in project-format.md (What a flow means); change them there first. Effects: an inexact one takes any value of its field's domain; a field another machine of the object sets has a `Havoc_` action in a machine module (checks are about `Move`); a module whose effects may leave the bounds has `CONSTRAINT InBounds` and checks `INVARIANT InBounds`, and every holds there (properties and witnesses alike) is trustworthy only if InBounds also holds, otherwise optimistic (`internal/gen/tla_effects.go`). `task tla:check` runs each check alone and compares with `scripts/tla-expect.txt`, which lists every check as `violated` or `holds` with TLC's distinct-state count (`states=`) and a violated invariant's trace length (`depth=`; a violated run is on one worker, where the count is deterministic): a change is a finding to fix or list with its reason, and a count that moves is one too (`TLA_ACTUAL=FILE` writes the new ones). The checker seam (`TLA_CHECKER`, `TLA_SCOPE`, the Go checker's command line and JSON verdict) is in generation.md, *Running TLC*. The Go checker (`internal/tlacheck`) must agree with TLC on every verdict, whole state space's count and violated invariant's depth of the generated modules and of `docs/specs` (a violated invariant's `states=` depends on TLC's successor order and is not compared for it); its results must not depend on its workers (each BFS level merged in one fixed order: `TestCheck_ParallelIsDeterministic`) and its seen-set is exact (a fingerprint match is confirmed by the states' bytes): keep both; `TestTLA_GoCheckerAgreesWithTLC` checks that in `go test`, so a generator change that leaves the Go checker's subset, or a new expect line, shows there first. A construct the generator starts to emit is added to the checker (and its tests) with it, never approximated. `domainforge gen check` (CLI only; a gate, `--report` for the data) checks what the model generates now with it (generation.md, *Checking the TLA+*): a should-hold check violated or not finished fails it, a witness never does, every result carries its module's trust (`optimistic` with unknowns, inexact effects or `InBounds` not holding), and its caps come from `Deps.CheckCaps` (the playground's are `bridge.BrowserCheckCaps`).
+## The `tla` target
+
+Its rules are in [docs/tla.md, Rules for changing the target](docs/tla.md#rules-for-changing-the-target), and how
+its output is checked in [docs/tla-checking.md](docs/tla-checking.md). The ones every change must keep:
+
+- Off unless enabled (`Target.Off`); total and linear on any model (caps before anything is built; modules over
+  4 MiB are not written).
+- Guards and rules are translated from CEL's checked AST (`expr.Checker`), never from text. What does not map
+  exactly over-approximates as an independent unknown, never under-approximates; a "holds" is trustworthy only in
+  a module with no unknowns (and, with inexact effects, only if `InBounds` holds), and witnesses there are
+  optimistic.
+- A new construct is proven in the differential module (`TestTLA_DifferentialGolden`) and added to the Go checker
+  (`internal/tlacheck`, which must agree with TLC: `TestTLA_GoCheckerAgreesWithTLC`) with its tests, never
+  approximated. Every TLA+ name goes through `tlaNames`.
+- Flow semantics are the ones in [project-behaviour.md, What a flow means](docs/project-behaviour.md#what-a-flow-means);
+  change them there first.
+- `scripts/tla-expect.txt` lists every check's verdict and counts: a change in it is a finding to fix or list
+  with its reason.
 
 ## The spec
 
@@ -257,7 +279,7 @@ defaults) in the spec or the area's doc before building on them, not in review.
 - Gates come in two tiers (`scripts/gate.sh`). A builder or fix agent runs `task gate:fast` every round
   (`task check`, the Go checker on G, `go test -race` of the touched packages and their importers). The
   lead runs the full tier once, on the final tree, one gate a call: `scripts/gate.sh full --only GATE`
-  for check, tla-g, tla-h, property, tui-smoke, web-smoke, wasm-smoke and checkout, then
+  for check, tla-g, tla-h, property, tui-smoke, web-smoke, wasm-smoke, checkout and pele, then
   `scripts/gate.sh status`. Results are keyed by the tree (HEAD plus uncommitted changes) in
   `dist/gates/<key>/`; paste the status table, and trust it for the same key instead of rerunning.
 - web-smoke in the gate runs once and reruns only failed tests (twice at most); a fail-then-pass is a FLAKY

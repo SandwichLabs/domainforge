@@ -1,5 +1,11 @@
 # Checking TLA+ without the JVM: a feasibility study
 
+> **Archived 2026-11-24.** Kept as the record of the decision. What is still in force (the subset, the
+> design, the measurements, what remains open) is in [tla-checking.md](../tla-checking.md#the-go-checker-internaltlacheck),
+> *How it was built, and measured*. The sections it names below as generation.md's (*Running TLC*, *The Go
+> checker*, *Reading a counterexample*) are now [tla-checking.md](../tla-checking.md)'s; the CLAUDE.md rules it
+> cites are in [tla.md](../tla.md#rules-for-changing-the-target).
+
 Status: study, 2026-11-22; phase 0 (the oracle's counts, the checker seam and the third-party measurements) done the
 same day: see *Phase 0: third-party checkers*. Phase 1, `internal/tlacheck` for the generated modules (G), done: see
 *Phase 1: internal/tlacheck for G*. Phase 2, H at TLC's speed and the product (`gen check`, the playground's
