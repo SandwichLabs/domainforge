@@ -21,7 +21,10 @@
 (* - The project is two files, each holding one of a few contents (Vals);  *)
 (*   a stamp hashes contents, so it is the tree itself here, and a write   *)
 (*   back of the same bytes (ABA) reads as no change, as the server's      *)
-(*   hashes do.                                                            *)
+(*   hashes do. The real stamp is finer than the model's: it also hashes   *)
+(*   names, kinds, link targets and a dot file's size and time (its bytes  *)
+(*   are never read), so it tells apart trees the model calls equal; a     *)
+(*   finer stamp only refuses more (begin, a 304), the safe direction.     *)
 (* - Every /api/files call is one atomic step: the server holds the        *)
 (*   project's mutex for the call. The external writer does not take that *)
 (*   mutex (nothing locks against the CLI), and its write of one file is   *)
@@ -51,6 +54,13 @@
 (*   tree (the next Load is a full one); without it, it patches its own     *)
 (*   writes into the kept tree and keeps end's stamp, which hides an       *)
 (*   external write made during the lease.                                 *)
+(*                                                                         *)
+(* Not modelled: the external writer only rewrites the two files. It never *)
+(* creates a file a command then creates (write's exclusive create, a      *)
+(* rename's to_if_absent), never removes one a command removes (remove's   *)
+(* if_match) and makes no directory; those preconditions are the same      *)
+(* check as to_if_match on another state, and are filesapi's tests. Links, *)
+(* case folding, caps and skipped entries are store tests.                 *)
 (*                                                                         *)
 (* Switches: FixTarget (rename's precondition names the target too:       *)
 (* to_if_match / to_if_absent from Load's hashes; without it only the      *)
@@ -104,7 +114,7 @@ Init ==
     /\ n = [t \in Tabs |-> 0]
     /\ g = [ext |-> 0, expires |-> 0, done |-> 0, lost |-> FALSE, torn |-> FALSE,
             stale |-> FALSE, conflict |-> FALSE, midConflict |-> FALSE, busy |-> FALSE,
-            expired |-> FALSE, nm |-> FALSE]
+            expired |-> FALSE, midExpired |-> FALSE, nm |-> FALSE]
 
 \* t's command holds the project's live lease (always, without leases).
 Live(t) == FixLease => (lease.holder = t /\ lease.id = mine[t])
@@ -231,7 +241,7 @@ Expire ==
     /\ pc[lease.holder] \in {"w", "r", "end"}
     /\ tmp' = [tmp EXCEPT ![lease.holder] = NoVal]
     /\ lease' = [lease EXCEPT !.holder = NoTab]
-    /\ g' = [g EXCEPT !.expires = @ + 1]
+    /\ g' = [g EXCEPT !.expires = @ + 1, !.midExpired = @ \/ at[lease.holder] = 2]
     /\ UNCHANGED <<disk, pc, at, base, cache, cstamp, mine, n>>
 
 \* The CLI, the TUI, an editor or git writes a file (no lock, no lease).
@@ -276,6 +286,7 @@ Witness_Conflict == ~g.conflict
 Witness_MidConflict == ~g.midConflict
 Witness_Busy == ~g.busy
 Witness_Expired == ~g.expired
+Witness_MidExpired == ~g.midExpired
 Witness_NotModified == ~g.nm
 
 =============================================================================

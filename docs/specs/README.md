@@ -34,7 +34,7 @@ cite, the Go checker and the script. A spec that starts modelling another
 file adds it there (tla-checking.md, *Jobs and scopes*).
 
 The Go checker (`internal/tlacheck`, issue #50) covers them since its phase
-2: every one of the 64 runs then (77 with DiskProjects') agrees with TLC on its verdict, its whole state
+2: every one of the 64 runs then (78 with DiskProjects') agrees with TLC on its verdict, its whole state
 space's count and its violated invariants' depth, with every core on every
 run (its counts do not depend on the workers), in about half TLC's wall
 clock on 32 cores (tla-checking.md, *How it was built, and measured*). Its small runs

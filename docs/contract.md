@@ -800,7 +800,7 @@ directory's real path); no response names a server path.
 | request | data |
 |---|---|
 | `GET /` | `{projects: [{id, name, status, files, bytes}]}`: `status` `ok`, `incomplete` (no `domainforge.yaml`: it does not open) or `missing` (the directory no longer opens); `name` the project's, else the directory's base name |
-| `GET /{id}/tree` | `{files: [{path, size, sha256, data}], dirs: [path], links: [{path, target}], skipped: [{path, kind, why}], case_insensitive, stamp}`: one walk that follows no link; `If-None-Match: "<stamp>"` answers 304 when the stamp is unchanged (A2) |
+| `GET /{id}/tree` | `{files: [{path, size, sha256, data}], dirs: [path], links: [{path, target}], skipped: [{path, kind, size, why}], case_insensitive, stamp}`: one walk that follows no link, `.git` and temp files left out entirely, dot entries and `node_modules` listed in `skipped` and never read (but `gen/.manifest`); `If-None-Match: "<stamp>"` answers 304 when the stamp is unchanged (A2) |
 | `GET /{id}/stamp` | `{stamp}` (B's change notice) |
 | `POST /{id}/begin` `{stamp}` | `{lease, ttl_ms}` (A2): `files.changed` when the tree's stamp is not `stamp`, `files.busy` while another lease is live |
 | `POST /{id}/write` `{path, data, lease}` | `{sha256}`: an exclusive create, parents made |
@@ -810,9 +810,9 @@ directory's real path); no response names a server path.
 
 `tree` and `stamp` wait while another command holds the project's lease
 (up to 10 s, then `files.busy`). Caps: 10 000 entries, 32 directories
-deep, 16 MiB a file and 64 MiB a tree (over either is `project.too_large`,
-exit 2, the code an OPFS load gives; a file over 16 MiB is listed in
-`skipped` and not read), a `write` body 24 MiB and any other body 64 KiB
+deep and 64 MiB a tree (over one is `project.too_large`, exit 2, the
+code an OPFS load gives), 16 MiB a file (a file over it is not a
+refusal: it is listed in `skipped` with its size and not read), a `write` body 24 MiB and any other body 64 KiB
 (`files.too_large`); deadlines 30 s for `tree`, `stamp` and `begin`, 10 s
 for the rest.
 
@@ -821,9 +821,12 @@ envelope a command prints:
 
 | on the wire | in the command's envelope |
 |---|---|
-| a Load's `project.too_large`, `files.unauthorized` (hint: open the URL serve printed), `api.busy` | the same |
+| `project.too_large` on a Load; `files.unauthorized` (hint: open the URL serve printed) and `api.busy` on a Load or a write | the same (a write passes them through: the command did not fail because of a file) |
+| `files.busy` on a Load (another command's lease outlived the 10 s wait) | the same (exit 5): another command (another tab or browser) is writing this project; run it again |
 | a Load's `files.not_found` | `project.not_found` (exit 3) |
-| `files.changed`, `files.busy`, `files.lease_lost` on a write | `model.conflict` (exit 5), naming the file: it changed on disk since the command read it (or another command is writing the project); run it again |
+| `files.changed` on a write or `begin` | `model.conflict` (exit 5), naming the file: it changed on disk since the command read it; run it again |
+| `files.busy` at `begin` | `model.conflict` (exit 5): another command (another tab or browser) is writing this project; run it again |
+| `files.lease_lost` on a write | `model.conflict` (exit 5): this command's write lease expired before it finished (a pause over 30 s); what it already wrote stays; run it again |
 | `files.link`, `files.bad_path`, `files.too_large` on a write | `project.write_failed` (exit 4) with the wire's message |
 | no answer, not an envelope, a response over 96 MiB, an exit 70, a call past its deadline | `files.unavailable` (exit 4), never 70; the caller's own cancellation stays `run.cancelled` |
 
