@@ -4,9 +4,12 @@ A large domain (a city's municipal code: hundreds of chapters that cite one
 another) is many projects, each reviewable on its own, that share terms,
 types and requirements. A project **imports** another, read-only: it can
 name the other's terms, value objects, objects held by `ref` and
-requirements, qualified by the import's name, and nothing else. Natively
-only; the TUI and the playground show imports and the imported names a
-project uses read-only (below), and the playground reads none.
+requirements, qualified by the import's name, and nothing else. Natively,
+and in the playground for a project on disk (`domainforge serve
+--project`), which reads its imports through serve under the same rules;
+the TUI and the playground show imports, the imported names a project
+uses and a loaded import's terms read-only (below), and a project in the
+browser's own storage reads none.
 
 Part of the [project format](project-format.md); what the generators do
 with imported names is in [generation.md](generation.md#imports).
@@ -144,7 +147,10 @@ neighbour, or in the user's list of projects.
   resolved `import_roots`; **nil is unavailable** (the browser, tests that
   do not set it): every import is then unloaded with one
   `import.unavailable` warning. So a clone reads, at most, the model files
-  of DomainForge projects under a directory the user named.
+  of DomainForge projects under a directory the user named. In the
+  playground a disk project's opener is `store.HTTPImports`, a client of
+  serve, which runs this same check (`store.Imports`) from the served
+  directory over the serving user's `import_roots` ([The browser](#the-browser)).
 
 ## What is imported, and where names may stand
 
@@ -410,10 +416,23 @@ type).
 
 ### The browser
 
-The playground has no `Deps.Imports`: every import is
-unloaded with `import.unavailable`, references to it are not errors,
-`meta.refs` entries are kept, writes of new qualified names are refused
-and real generation refuses. Later, an import there may name only a
+A project in the browser's own storage (OPFS) has no `Deps.Imports`:
+every import is unloaded with `import.unavailable`, references to it are
+not errors, `meta.refs` entries are kept, writes of new qualified names
+are refused and real generation refuses. A project on disk served by
+`domainforge serve --project` reads its imports as natively: the page
+sends only the entry's path, serve resolves it from the served directory
+with `store.Imports` under the serving user's `import_roots` (as
+`config.Load` resolved them when serve started; a served project's
+`domainforge.yaml` that sets it is a config error there, as natively, and
+never widens them), and returns the import's model files only
+(`domainforge.yaml`, the glossary and requirements, `contexts/`) through
+the files API's walk: no link followed, dot entries never read. Pin drift
+is `import.changed` as natively; imported terms, refs and embedded types
+resolve as natively. Two differences, both stricter: a dot file in an
+import is never read, and one import's tree has the disk project's caps
+(10 000 entries, 64 MiB, 16 MiB a file; `import.too_large` over them)
+rather than a share of 256 MiB ([playground.md, Imports](playground.md#imports-c)). Later, an import there may name only a
 sibling OPFS project, `path: ../<name>` with one `..` and a valid project
 name (all OPFS projects on the origin are the user's own), read
 consistently (`consistent` in `worker.js`) without taking its lock, under
@@ -430,11 +449,17 @@ field's type, embedded or by `ref`, and requirement links), each with the
 local element that writes it. The TUI's is Projects' Imports tab for the
 open project ([tui.md](tui.md#projects)); the playground's is Projects'
 Imports tab and the Simplified More sheet ([playground.md](playground.md#imports)),
-where every import is unloaded. Each shows the entry's path as written,
+where an OPFS project's imports are unloaded and a disk project's load. Each shows the entry's path as written,
 never a resolved one. Both mark imported names (`⇲` and the import) where
 they draw them (field types, requirement links), syntactically from the
 snapshot, and no verb acts on an imported element; `import add|rm|pin`
-stay on the command line. Imported terms are not shown: a local glossary
-holds none, and no read lists the imported terms that satisfy
-`glossary.missing_term`.
+stay on the command line. `import list` carries each loaded import's
+terms (`terms`: name, qualified name, definition and synonyms, the first
+500 by name; `term_count` the total), and both front ends list them in
+the Language panel below the local terms, marked `⇲ NAME`, read-only and
+never rows (no cursor, no verb): the TUI's from the session's `import
+list` read (`Model.imp`, read once per snapshot while Domain shows and
+Deps can read imports), the playground's for a disk project
+([playground.md, Marks](playground.md#imports)). The local glossary never
+holds them; they are the ones that satisfy `glossary.missing_term`.
 

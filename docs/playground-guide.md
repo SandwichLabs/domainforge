@@ -30,10 +30,11 @@ whether another tab has it open, when you last opened it), Settings (the
 open project's name, namespace and schema.org release: `e` edits them in
 one `project edit`, undoable), Files (every file with its size) and
 Imports (the open project's imports from `import list`, read-only: each
-one's path, pin, fingerprint, status, here always unloaded since the
-browser cannot read another project, and the names this project uses from
-it; `import add`, `rm` and `pin` are CLI only; Domain marks those names
-`⇲ NAME`). `n`
+one's path, pin, fingerprint, status, the names this project uses from it
+and a loaded import's terms; `import add`, `rm` and `pin` are CLI only;
+Domain marks those names `⇲ NAME`). A project in the browser cannot read
+another project, so its imports are always unloaded; a project on disk
+reads them through serve (below). `n`
 makes a project (from the example under the cursor in `[2]`), `o` or
 `enter` opens one, `D` duplicates it (`project duplicate`: the model with
 new identities, its generator settings, never its generated files; the
@@ -65,6 +66,17 @@ change, and a write that races another writer is refused with
 `model.conflict` ("X changed on disk since this command read it; run it
 again", or another command is writing it, or its write lease expired).
 The main pane's keys move to `4`.
+
+A project on disk reads its imports as the CLI does: serve resolves each
+entry's path from the project's directory, and only under your own
+`import_roots` (`domainforge config set import_roots DIR`, or
+`DOMAINFORGE_IMPORT_ROOTS`, set where serve starts; a project's own
+`domainforge.yaml` can never set it). Projects › Imports then shows each
+one ok, changed (pin drift), not allowed or missing, and Domain's Language
+panel lists a loaded import's terms under the local ones, marked
+`⇲ NAME` and read-only. An edit to an imported project made elsewhere
+reloads the page as an edit to the project does, and a pin that no longer
+matches is a warning (`validate --check` an error).
 
 ## Domain
 

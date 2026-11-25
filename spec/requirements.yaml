@@ -399,7 +399,7 @@ requirements:
       - A project without imports generates exactly the bytes it did; with them, gen inlines the value objects and gen diff --check refuses a stale pin with gen.blocked alone
   - id: REQ-053
     title: Disk projects in the playground
-    status: accepted
+    status: done
     body: 'domainforge serve --project DIR lets the playground open and model a project directory on the local disk in place, with no zip import into OPFS: a third store.Backend (store.HTTPBackend) over /api/files, answered by serve from store.OSFiles, behind a per-launch token, a write lease and preconditions on every target (docs/playground.md, Disk projects; docs/specs/DiskProjects.tla). Slices: A0 semantics, DiskProjects.tla, apiguard, links and case folding in store.Browser; A1 read-only end to end, with the conditional tree; A2 writes and the lease; B the page; C imports over the API.'
     acceptance:
       - serve serves only the directories named by --project (repeatable), refuses duplicate or overlapping roots, / and the home directory, and refuses --project with --allow-remote; ids are the first 16 hex digits of SHA-256(realpath) and the wire never carries a server path
@@ -409,3 +409,4 @@ requirements:
       - 'a write lease per project: begin verifies the loaded tree''s stamp, renames carry the target''s hash or its absence, removes the file''s hash; an outside write between Load and a write is model.conflict (exit 5), never lost; no tree or export reads a command''s write part way'
       - the page's On this machine panel opens, exports and copies a disk project, reloads on a changed stamp with a notice, and a second tab opens read-only; rename, delete, duplicate and init stay CLI only
       - DiskProjects.tla's design configuration holds (NoLostUpdate, NoTornRead, LoadSeesDisk), and its before configurations keep the lost update, the torn read and the stale 304 visible
+      - a disk project's imports resolve on the server by store.Imports under the serving user's import_roots (GET /{id}/import, only the model files, read-only, no link followed, never under a lease); an OPFS project keeps import.unavailable; import list, validate (and --check with pin drift), show and gen dry runs are byte-equal natively and through the page; an outside edit to an import reloads the page; imported terms show in both front ends' Language panels

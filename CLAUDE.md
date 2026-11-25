@@ -184,7 +184,9 @@ scripts/              gate.sh (the gates, fast and full), tla-check.sh (execs to
   - `IDs`: mints ULIDs for new model elements; nil is the system clock and crypto/rand. Tests pass a seeded
     source (`cli.Options.IDs`), shared by every command in one test or two runs mint the same IDs.
   - `Imports`: reads an imported project read-only (federation): natively `store.Imports`, only under the
-    user-only `import_roots`, never through a link; nil in the browser (every import `import.unavailable`).
+    user-only `import_roots`, never through a link; in the browser `store.HTTPImports` for a disk project
+    (serve's `GET /{id}/import`, resolved by serve's `store.Imports`), nil for an OPFS project (every import
+    `import.unavailable`).
   - `RealPath` (a directory's canonical name), `ProjectDir` (the directory `Files` opens), `OpenFiles`
     (another directory's files; nil in the browser) and `Projects` (the user's list of projects, user data,
     never a config key; nil in the browser and in tests that do not set `cli.Options.Projects`).
