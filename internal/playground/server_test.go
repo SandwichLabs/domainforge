@@ -19,6 +19,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/SandwichLabs/domainforge/internal/contract"
+	"github.com/SandwichLabs/domainforge/internal/filesapi"
 )
 
 func TestCheckAddr_RefusesNonLoopback(t *testing.T) {
@@ -180,4 +181,57 @@ func TestServe_AllowRemote(t *testing.T) {
 	require.True(t, strings.HasPrefix(u, "http://127.0.0.1:"), u)
 	assert.Contains(t, all.String(), "all interfaces")
 	assert.Equal(t, http.StatusOK, status(t, u, "192.168.1.2:8765"))
+}
+
+// With --project, the URL carries the launch's token in its fragment and
+// /api/files/ is mounted; without, neither.
+func TestServe_FilesAndToken(t *testing.T) {
+	files := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = io.WriteString(w, "files:"+r.URL.Path) })
+	u := serveUntil(t, Options{Addr: "127.0.0.1:0", Assets: t.TempDir(), Files: files, Token: "tok_EN"})
+	base, frag, ok := strings.Cut(u, "#")
+	require.True(t, ok, u)
+	assert.Equal(t, "t=tok_EN", frag)
+	resp, err := http.Get(base + "api/files/abc/tree")
+	require.NoError(t, err)
+	body, _ := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	assert.Equal(t, "files:/abc/tree", string(body))
+
+	plain := serveUntil(t, Options{Addr: "127.0.0.1:0", Assets: t.TempDir()})
+	assert.NotContains(t, plain, "#")
+	resp, err = http.Get(plain + "api/files/")
+	require.NoError(t, err)
+	_ = resp.Body.Close()
+	assert.Equal(t, http.StatusNotFound, resp.StatusCode)
+}
+
+// Through the playground's whole handler (serve --project always checks
+// the Host: --allow-remote is refused with it), a rebound Host gets the
+// playground's plain-text 421 before the files API sees the request; the
+// files API's own 403 envelope is the check behind it.
+func TestHandler_FilesBehindTheHostCheck(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "domainforge.yaml"), []byte("project:\n  name: Shop\n"), 0o644))
+	ps, err := filesapi.OpenProjects([]string{dir}, filesapi.Roots{})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = ps[0].Close() })
+	files, err := filesapi.Handler(ps, "tok", nil)
+	require.NoError(t, err)
+	get := func(h http.Handler, host string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodGet, "http://"+host+"/api/files/"+ps[0].ID+"/tree", nil)
+		req.Header.Set(filesapi.TokenHeader, "tok")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec
+	}
+	full := handler(Options{Files: files}, true)
+	rec := get(full, "evil.example")
+	assert.Equal(t, http.StatusMisdirectedRequest, rec.Code)
+	assert.True(t, strings.HasPrefix(rec.Header().Get("Content-Type"), "text/plain"), rec.Header().Get("Content-Type"))
+	assert.Empty(t, rec.Header().Get(filesapi.ExitHeader), "the files API never saw it")
+	assert.Equal(t, http.StatusOK, get(full, "127.0.0.1:8765").Code)
+
+	rec = get(handler(Options{Files: files}, false), "evil.example")
+	assert.Equal(t, http.StatusForbidden, rec.Code, "without the playground's check, the files API's own")
+	assert.Contains(t, rec.Body.String(), `"api.forbidden"`)
 }

@@ -53,7 +53,13 @@ type Options struct {
 	// API serves /api/schema/* (schemaapi.Handler), mounted with the
 	// prefix stripped.
 	API http.Handler
-	Log *slog.Logger
+	// Files serves /api/files/* (filesapi.Handler, serve --project),
+	// mounted with the prefix stripped; nil mounts nothing there.
+	Files http.Handler
+	// Token is the files API's launch token: the URL printed carries it
+	// in its fragment (#t=<token>), never sent in a request.
+	Token string
+	Log   *slog.Logger
 	// Warn receives what the operator must know (--allow-remote's
 	// warning, where an unspecified address listens); nil discards it.
 	Warn io.Writer
@@ -86,6 +92,9 @@ func handler(o Options, hostCheck bool) http.Handler {
 	mux := http.NewServeMux()
 	if o.API != nil {
 		mux.Handle("/api/schema/", http.StripPrefix("/api/schema", o.API))
+	}
+	if o.Files != nil {
+		mux.Handle("/api/files/", http.StripPrefix("/api/files", o.Files))
 	}
 	mux.HandleFunc("GET /"+WasmFile, func(w http.ResponseWriter, r *http.Request) { serveAsset(w, r, o.Log, o.Assets, WasmFile) })
 	mux.HandleFunc("GET /"+WasmExecFile, func(w http.ResponseWriter, r *http.Request) { serveAsset(w, r, o.Log, o.Assets, WasmExecFile) })
@@ -215,6 +224,9 @@ func Serve(ctx context.Context, o Options, ready func(url string)) error {
 	}
 	if o.Log != nil {
 		srv.ErrorLog = slog.NewLogLogger(o.Log.Handler(), slog.LevelWarn)
+	}
+	if o.Token != "" {
+		url += "#t=" + o.Token
 	}
 	ready(url)
 	done := make(chan error, 1)

@@ -54,6 +54,10 @@ type Tree struct {
 	Skipped []Skipped
 	// CaseInsensitive: the storage folds case, so every lookup does.
 	CaseInsensitive bool
+	// ModTimes are the files' modification times, where the storage has
+	// them (a disk; OPFS has none: the zero time). project show's
+	// generation time is the manifest's.
+	ModTimes map[string]time.Time
 }
 
 // Skipped is an entry a Load listed and did not read.
@@ -113,10 +117,12 @@ func Locked(name string) *contract.Error {
 type Browser struct {
 	b       Backend
 	dir     string
+	label   string // how messages name the project: dir, or a Namer's name
 	files   map[string][]byte
 	dirs    map[string]bool
 	links   map[string]string
 	skipped map[string]Skipped
+	mtimes  map[string]time.Time // a loaded file's, until it is written
 	fold    bool
 	index   map[string]string // fold key -> the stored spelling, when fold
 	locked  error             // non-nil: every write fails with it
@@ -136,12 +142,16 @@ func OpenBrowser(b Backend, dir string, locked error) (*Browser, error) {
 	if err != nil {
 		return nil, err
 	}
+	label := dir
+	if nm, ok := b.(Namer); ok {
+		label = nm.ProjectName(dir)
+	}
 	if n := len(t.Files) + len(t.Dirs) + len(t.Links) + len(t.Skipped); n > MaxBrowserEntries {
-		return nil, TooLarge(dir, strconv.Itoa(n)+" files and directories, over "+strconv.Itoa(MaxBrowserEntries))
+		return nil, TooLarge(label, strconv.Itoa(n)+" files and directories, over "+strconv.Itoa(MaxBrowserEntries))
 	}
 	f := &Browser{
-		b: b, dir: dir, files: make(map[string][]byte, len(t.Files)), dirs: map[string]bool{".": true},
-		links: map[string]string{}, skipped: map[string]Skipped{}, fold: t.CaseInsensitive, locked: locked,
+		b: b, dir: dir, label: label, files: make(map[string][]byte, len(t.Files)), dirs: map[string]bool{".": true},
+		links: map[string]string{}, skipped: map[string]Skipped{}, mtimes: map[string]time.Time{}, fold: t.CaseInsensitive, locked: locked,
 	}
 	if f.fold {
 		f.index = map[string]string{}
@@ -168,14 +178,14 @@ func loadTree(b Backend, dir string) (Tree, error) {
 // of a name on a folding storage.
 func (f *Browser) entry(name string, dirDepth int) error {
 	if !fs.ValidPath(name) || name == "." {
-		return fmt.Errorf("load %s: bad path %q", f.dir, name)
+		return badLoad(f.label, "it names a bad path "+strconv.Quote(name), "run the command again")
 	}
 	if depth(name)+dirDepth > MaxBrowserDepth {
-		return TooLarge(f.dir, "nested over "+strconv.Itoa(MaxBrowserDepth)+" directories deep")
+		return TooLarge(f.label, "nested over "+strconv.Itoa(MaxBrowserDepth)+" directories deep")
 	}
 	if f.fold {
 		if other, ok := f.index[foldKey(name)]; ok && other != name {
-			return fmt.Errorf("load %s: %q and %q are one name on a case-insensitive disk", f.dir, other, name)
+			return twoSpellings(f.label, other, name)
 		}
 	}
 	return nil
@@ -194,9 +204,9 @@ func (f *Browser) fill(t Tree) error {
 	total := 0
 	for name, data := range t.Files {
 		if total += len(data); total > MaxBrowserBytes {
-			return TooLarge(f.dir, "over "+strconv.Itoa(MaxBrowserBytes>>20)+" MiB")
+			return TooLarge(f.label, "over "+strconv.Itoa(MaxBrowserBytes>>20)+" MiB")
 		}
-		if err := add(name, 0, func() { f.files[name] = data }); err != nil {
+		if err := add(name, 0, func() { f.files[name] = data; f.mtimes[name] = t.ModTimes[name] }); err != nil {
 			return err
 		}
 	}
@@ -223,16 +233,29 @@ func (f *Browser) fill(t Tree) error {
 func (f *Browser) oneKindPerName() error {
 	for p := range f.links {
 		if _, ok := f.files[p]; ok || f.dirs[p] {
-			return fmt.Errorf("load %s: %q is listed as a link and as something else", f.dir, p)
+			return badLoad(f.label, strconv.Quote(p)+" is listed as a link and as something else", "run the command again")
 		}
 	}
 	for p := range f.skipped {
 		_, isLink := f.links[p]
 		if _, ok := f.files[p]; ok || f.dirs[p] || isLink {
-			return fmt.Errorf("load %s: %q is listed as skipped and as something else", f.dir, p)
+			return badLoad(f.label, strconv.Quote(p)+" is listed as skipped and as something else", "run the command again")
 		}
 	}
 	return nil
+}
+
+// badLoad is a load the Browser refuses (exit 4, project.unreadable),
+// naming the project as messages do (its label: a disk project's name).
+func badLoad(label, why, hint string) error {
+	return contract.Fail(contract.ExitUnavailable, model.CodeUnreadable, "cannot load project "+label+": "+why, hint)
+}
+
+// twoSpellings is a load holding two spellings of one name on a folding
+// disk.
+func twoSpellings(label, a, b string) error {
+	return badLoad(label, strconv.Quote(a)+" and "+strconv.Quote(b)+" are one name on a case-insensitive disk",
+		"rename one of them on disk")
 }
 
 // depth is how many directories a path is under: a.yaml 0, a/b.yaml 1.
@@ -301,7 +324,7 @@ func (f *Browser) loadParents(name string) error {
 	if f.fold {
 		for d := path.Dir(name); d != "."; d = path.Dir(d) {
 			if other, ok := f.index[foldKey(d)]; ok && other != d {
-				return fmt.Errorf("load %s: %q and %q are one name on a case-insensitive disk", f.dir, other, d)
+				return twoSpellings(f.label, other, d)
 			}
 		}
 	}
@@ -432,7 +455,7 @@ func (f *Browser) Open(name string) (fs.File, error) {
 		return nil, err
 	}
 	if data, ok := f.files[r]; ok {
-		return &memFile{info: memInfo{name: path.Base(name), size: int64(len(data))}, r: bytes.NewReader(data)}, nil
+		return &memFile{info: memInfo{name: path.Base(name), size: int64(len(data)), mod: f.mtimes[r]}, r: bytes.NewReader(data)}, nil
 	}
 	if f.dirs[r] {
 		return &memDir{info: memInfo{name: path.Base(name), dir: true}, entries: f.entries(r)}, nil
@@ -452,7 +475,7 @@ func (f *Browser) entries(dir string) []fs.DirEntry {
 	}
 	for p, data := range f.files {
 		if n, ok := child(p); ok {
-			out = append(out, fs.FileInfoToDirEntry(memInfo{name: n, size: int64(len(data))}))
+			out = append(out, fs.FileInfoToDirEntry(memInfo{name: n, size: int64(len(data)), mod: f.mtimes[p]}))
 		}
 	}
 	for p := range f.dirs {
@@ -501,7 +524,7 @@ func (f *Browser) Lstat(name string) (fs.FileInfo, error) {
 	}
 	base := path.Base(name)
 	if data, ok := f.files[r]; ok {
-		return memInfo{name: base, size: int64(len(data))}, nil
+		return memInfo{name: base, size: int64(len(data)), mod: f.mtimes[r]}, nil
 	}
 	if f.dirs[r] {
 		return memInfo{name: base, dir: true}, nil
@@ -571,6 +594,7 @@ func (f *Browser) WriteFile(name string, data []byte) error {
 		return fmt.Errorf("write %s: %w", name, err)
 	}
 	f.files[r] = bytes.Clone(data)
+	delete(f.mtimes, r)
 	f.note(r)
 	f.addParents(r)
 	return nil
@@ -640,6 +664,8 @@ func (f *Browser) Rename(oldname, newname string) error {
 	}
 	delete(f.files, ro)
 	f.forget(ro)
+	f.mtimes[rn] = f.mtimes[ro]
+	delete(f.mtimes, ro)
 	f.files[rn] = data
 	f.note(rn)
 	f.addParents(rn)
@@ -671,6 +697,7 @@ func (f *Browser) Remove(name string) error {
 		return fmt.Errorf("remove %s: %w", name, err)
 	}
 	delete(f.files, r)
+	delete(f.mtimes, r)
 	delete(f.dirs, r)
 	f.forget(r)
 	return nil
@@ -681,6 +708,7 @@ type memInfo struct {
 	size int64
 	dir  bool
 	typ  fs.FileMode // a link's or an irregular entry's type bits
+	mod  time.Time
 }
 
 func (i memInfo) Name() string { return i.name }
@@ -694,7 +722,7 @@ func (i memInfo) Mode() fs.FileMode {
 	}
 	return i.typ | 0o644
 }
-func (i memInfo) ModTime() time.Time { return time.Time{} }
+func (i memInfo) ModTime() time.Time { return i.mod }
 func (i memInfo) IsDir() bool        { return i.dir }
 func (i memInfo) Sys() any           { return nil }
 

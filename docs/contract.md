@@ -81,7 +81,7 @@ Codes in use (the registry is `contract.Codes` in `internal/contract/codes.go`, 
 | Machines, rules, flows: validate, rule test | From `validate`: `machine.*`, `rule.*` and `flow.*`, listed in [project-format.md](project-format.md#validate) (`rule.number_equality`, info: a rule or guard compares a `number`, a binary double, with `==` or `!=`; a `decimal` field compares exactly); `rule.unchecked` (a warning) also counts the rule cases a validation did not run because its 30-second budget ran out, instead of failing them. `rule test` with no rule runs every rule's cases (every rule with an expression and cases, in model order, as `rule report` does); `rule.test_failed`, `rule.type_error` and `rule.unchecked` (exit 1 from `rule test` with no rule and from `rule report --check`: a case that fails or errs, a rule that does not type-check, cases the 30-second budget did not reach; a gate never passes on cases that did not run) |
 | init | `project.exists` (exit 5), `project.bad_name`, `init.bad_template` (the message lists the templates), `project.bad_namespace`, `project.bad_version` (exit 2; the same codes and checks as `project edit` and `duplicate`: a name that is empty, not UTF-8, has control characters or line breaks (U+2028 and U+2029 included; format characters such as ZWJ are allowed), or is over 128 bytes), `init.default_namespace` (info), `projects.unreadable` (warning: the project was written but not added to the list of projects), `project.linked_dir` (exit 5: making or opening the project directory would go through a symbolic link: the nearest existing part of a missing path is one, the directory is a dangling one, or a `..` leaves one; init, `project duplicate` and their dry runs refuse, nothing is made) |
 | Projects (CLI only) | `projects.unavailable` (exit 4: no list of projects here, the browser), `projects.unreadable` (warning on `project list`: the list file does not read, so it reads as empty; an error, exit 4 or 5, when it cannot be written or is a symbolic link), `projects.not_registered` (exit 3: `archive`/`unarchive` of a directory not in the list), `project.not_found` (exit 3: the directory does not open), `project.bad_dir` (exit 2), `project.exists` (exit 5: `duplicate` into a directory with a project), `project.bad_name`, `project.bad_namespace`, `project.bad_version` (exit 2, as for init), `model.nothing_to_change` (exit 2: `edit` with nothing given), `confirm.required` and `project.confirm_name` (exit 2: `delete` without `--yes`, or with a `--confirm-name` that is not the project's name), `project.foreign_files` and `project.linked_files` (exit 5: `delete` found files DomainForge did not write in `contexts/` or `gen/`, or a symbolic link among the project's paths; each is listed and nothing is removed), `project.changed_files` (exit 5: `delete` found a generated file edited since), `project.changed_since_dry_run` (exit 5: `delete --expect` with files that changed since the dry run), `project.not_removed` (exit 4: `delete` could not remove a file; run it again), `project.nested` (exit 2: `duplicate` into or around its source), `projects.newer_version` (warning on `list`; exit 5 on a change: the list was written by a newer DomainForge), `projects.locked` (exit 4: another process held the list's lock) |
-| serve (CLI only) | `serve.bad_addr` (exit 2: `--addr` is not `host:port`), `serve.not_loopback` (exit 2: without `--allow-remote`, an `--addr` reachable from other machines, or one whose name bound an address that is not loopback), `serve.listen` (exit 4: the address cannot be listened on), `serve.bad_project` (exit 2: a `--project` that is not a directory, named twice, inside another, `/` or the home directory), `serve.remote_files` (exit 2: `--project` with `--allow-remote`) |
+| serve (CLI only) | `serve.bad_addr` (exit 2: `--addr` is not `host:port`), `serve.not_loopback` (exit 2: without `--allow-remote`, an `--addr` reachable from other machines, or one whose name bound an address that is not loopback), `serve.listen` (exit 4: the address cannot be listened on), `serve.bad_project` (exit 2: a `--project` that is not a directory, named twice (compared by `os.SameFile`, so two spellings of one directory on a disk that folds case are one), inside another, `/`, the home directory or one that holds it; or two with one id), `serve.remote_files` (exit 2: `--project` with `--allow-remote`) |
 | Disk projects (being built, REQ-053) | The [Files API](#files-api)'s codes: `files.unauthorized` (exit 2, HTTP 401: no token, or not this launch's), `files.not_found` (exit 3: no served project has that id; a `-f` file is `file.not_found`), `files.bad_path` (exit 2: a path that is not a clean relative slash path, or a rename whose source is not a temp file this lease wrote), `files.too_large` (exit 2, HTTP 413: a request body, or a written file, over its cap; a tree over the project caps is `project.too_large`, a schema API body `api.too_large`), `files.link` (exit 5: a write at, or a path through, a symbolic link), `files.changed` (exit 5: a precondition failed: the file, or the tree at `begin`, is not what the command read), `files.busy` (exit 5: another command holds the project's write lease), `files.lease_lost` (exit 5: a call's lease is not the project's live one), `files.unavailable` (exit 4: serve did not answer, or not with an envelope, in time; or serve's generic answer to a bug of its own) |
 | TUI (native only) | `tui.no_terminal` (exit 2: stdin or stdout is not a terminal), `tui.bad_workspace` (exit 2: `--workspace` names none of the TUI's workspaces), `tui.failed` (the TUI stopped with an error; an internal failure, exit 70). In the TUI's problems panel only, never in an envelope: `tui.read_only` (a write to an archived project, refused), `editor.failed` (`$EDITOR` did not start, failed, or its file did not read back), `open.failed` (the browser did not open a link), `git.commit_failed` (Generate's commit: `git commit` failed; the message ends with its last lines of output) |
 | apply | `apply.no_document`, `apply.too_large` (exit 2), `apply.not_in_document` and `apply.id_in_use` (warnings), `apply.would_change` (exit 1 from `apply --check`: one per element the document would create or update, then one per file it would write, located at the file; see [Checks](#checks)) |
@@ -644,7 +644,7 @@ projects now).
 
 Under the worker, the wasm build's `domainforge` object (`internal/bridge`)
 answers one reply shape, which the worker maps onto the rows above:
-`run(argv, opts)` (`opts.others`: at most two `/projects/<name>` directories, each `true` writable or `false` read-only, that the command may open besides the open project; anything else refuses the request) resolves `{exit, stdout, stderr, wrote, inproc?, stamp?}`
+`run(argv, opts)` (`opts.others`: at most two `/projects/<name>` directories, each `true` writable or `false` read-only, that the command may open besides the open project; anything else refuses the request; `opts.filesApi` and `opts.token`: the files API's base and the launch's token, for a `/disk/<id>` project, which is read-only in A1 and on which `init`, `project delete` and `project duplicate` are `project.unavailable`) resolves `{exit, stdout, stderr, wrote, inproc?, stamp?}`
 always, a request it refuses included (exit 2, `stderr` `error: …`,
 `wrote: false`); `exportZip`, `checkZip` and `importZip` resolve `{ok:
 true, ...}` or `{ok: false, code, error}`, where `code` is the first
@@ -779,15 +779,17 @@ downloads a database, and nothing returns `embed.url` or a key.
 ### Files API
 
 Being built (REQ-053; [playground.md, Disk projects](playground.md#disk-projects)
-holds the rules and says which slice lands what: A1 the reads, A2 the
-writes, the lease and the conditional tree). `domainforge serve
+holds the rules and says which slice lands what: A1 the reads and the
+conditional tree, A2 the writes and the lease). `domainforge serve
 --project DIR` (repeatable) answers under `/api/files` for those
 directories only; without `--project` nothing is mounted there. Envelopes
 as the Schema API's, with the exit code in `X-Domainforge-Exit`; HTTP
 statuses follow it (0 → 200, 2 → 400, with 401 for `files.unauthorized`,
 403 for `api.forbidden` and 413 for `files.too_large`, 3 → 404, 4 → 503,
 5 → 409), and a conditional `tree` that is unchanged is 304 with no body.
-The schema API's guards apply (loopback `Host`, same origin, JSON POSTs
+The schema API's guards apply (loopback `Host`: with `--project` the
+playground's check answers a bad one with a plain-text 421 first, the
+files API's own 403 `api.forbidden` behind it; same origin, JSON POSTs
 only, 16 requests in flight, else `api.busy`), and every request carries
 the launch's token as `X-Domainforge-Token` (the URL serve prints has it
 in its fragment, `#t=<base64url>`, 32 bytes); missing or wrong is
@@ -800,7 +802,7 @@ directory's real path); no response names a server path.
 | request | data |
 |---|---|
 | `GET /` | `{projects: [{id, name, status, files, bytes}]}`: `status` `ok`, `incomplete` (no `domainforge.yaml`: it does not open) or `missing` (the directory no longer opens); `name` the project's, else the directory's base name |
-| `GET /{id}/tree` | `{files: [{path, size, sha256, data}], dirs: [path], links: [{path, target}], skipped: [{path, kind, size, why}], case_insensitive, stamp}`: one walk that follows no link, `.git` and temp files left out entirely, dot entries and `node_modules` listed in `skipped` and never read (but `gen/.manifest`); `If-None-Match: "<stamp>"` answers 304 when the stamp is unchanged (A2) |
+| `GET /{id}/tree` | `{name, files: [{path, size, sha256, data, mtime_ns}], dirs: [path], links: [{path, target}], skipped: [{path, kind, size, why}], case_insensitive, stamp}`: one walk that follows no link, `.git` and temp files left out entirely, dot entries and `node_modules` listed in `skipped` and never read (but `gen/.manifest`); `kind` is `file`, `dir` or `other`; `ETag: "<stamp>"`, and `If-None-Match: "<stamp>"` answers 304 when the stamp is unchanged |
 | `GET /{id}/stamp` | `{stamp}` (B's change notice) |
 | `POST /{id}/begin` `{stamp}` | `{lease, ttl_ms}` (A2): `files.changed` when the tree's stamp is not `stamp`, `files.busy` while another lease is live |
 | `POST /{id}/write` `{path, data, lease}` | `{sha256}`: an exclusive create, parents made |
@@ -809,8 +811,10 @@ directory's real path); no response names a server path.
 | `POST /{id}/end` `{lease}` | `{}`: lets the lease go; a lease already gone is no error |
 
 `tree` and `stamp` wait while another command holds the project's lease
-(up to 10 s, then `files.busy`). Caps: 10 000 entries, 32 directories
-deep and 64 MiB a tree (over one is `project.too_large`, exit 2, the
+(up to 10 s, then `files.busy`); one `tree` at a time is walked and
+encoded, another waiting under its deadline, then `api.busy`. Caps: 10 000
+entries, 32 directories deep, 64 MiB a tree and 8 MiB of names (paths and
+link targets as encoded) (over one is `project.too_large`, exit 2, the
 code an OPFS load gives), 16 MiB a file (a file over it is not a
 refusal: it is listed in `skipped` with its size and not read), a `write` body 24 MiB and any other body 64 KiB
 (`files.too_large`); deadlines 30 s for `tree`, `stamp` and `begin`, 10 s
@@ -824,6 +828,8 @@ envelope a command prints:
 | `project.too_large` on a Load; `files.unauthorized` (hint: open the URL serve printed) and `api.busy` on a Load or a write | the same (a write passes them through: the command did not fail because of a file) |
 | `files.busy` on a Load (another command's lease outlived the 10 s wait) | the same (exit 5): another command (another tab or browser) is writing this project; run it again |
 | a Load's `files.not_found` | `project.not_found` (exit 3) |
+| a tree the engine refuses to load (two spellings of one name on a disk that folds case) | `project.unreadable` (exit 4), naming the project |
+| a tree reply that is not one (a bad path, a path named twice, a size or hash that does not match) | `files.unavailable` (exit 4) |
 | `files.changed` on a write or `begin` | `model.conflict` (exit 5), naming the file: it changed on disk since the command read it; run it again |
 | `files.busy` at `begin` | `model.conflict` (exit 5): another command (another tab or browser) is writing this project; run it again |
 | `files.lease_lost` on a write | `model.conflict` (exit 5): this command's write lease expired before it finished (a pause over 30 s); what it already wrote stays; run it again |

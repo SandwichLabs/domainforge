@@ -11,7 +11,7 @@ Read the area's doc before changing it: it holds the rules that area's reviews k
 | Working in | Read first |
 |---|---|
 | `internal/tui`, `internal/cli/tui.go`, `internal/exprlex`, `internal/cliform` | [docs/tui.md](docs/tui.md) (internals), [docs/tui-guide.md](docs/tui-guide.md) (keys) |
-| `web/`, `internal/playground`, `internal/bridge`, `cmd/domainforge/main_js.go`, `internal/store/browser.go`, `internal/schemaapi`, `internal/bundle`, `internal/exprlex`, `internal/cliform` | [docs/playground.md](docs/playground.md), [docs/playground-guide.md](docs/playground-guide.md) |
+| `web/`, `internal/playground`, `internal/bridge`, `cmd/domainforge/main_js.go`, `internal/store/browser.go`, `internal/store/httpbackend.go`, `internal/schemaapi`, `internal/filesapi`, `internal/apiguard`, `internal/bundle`, `internal/exprlex`, `internal/cliform` | [docs/playground.md](docs/playground.md), [docs/playground-guide.md](docs/playground-guide.md) |
 | `internal/model`, `internal/expr`, `internal/decimal`, `internal/core/edit.go`, `load.go`, `internal/core/templates`, `examples/checkout`, `internal/projects`, any op that writes | [docs/model-internals.md](docs/model-internals.md), [docs/project-format.md](docs/project-format.md) (the spec), with [docs/project-behaviour.md](docs/project-behaviour.md) (machines, rules, decimals, flows) and [docs/project-federation.md](docs/project-federation.md) (imports) |
 | `internal/gen`, `internal/core/gen_*.go` | [docs/generation.md](docs/generation.md); the `tla` target (`internal/gen/tla*.go`): [docs/tla.md](docs/tla.md) |
 | `internal/tlacheck`, `tools/tlacheck`, `tools/tlarun`, `internal/core/gen_check.go`, `scripts/tla-check.sh`, `scripts/tla-expect.txt` | [docs/tla-checking.md](docs/tla-checking.md), and [docs/tla.md](docs/tla.md#rules-for-changing-the-target) |
@@ -75,6 +75,8 @@ internal/
   cliform/            an op's input as its command line (Split, its inverse, is the command bar's tokenizer); generated
   playground/         domainforge serve (!js): page, wasm bundle, schema API on loopback; browser_test.go (tag browser)
   schemaapi/          /api/schema/*: Handler (serves a SchemaDB) and Client (the browser's SchemaDB); plain Go
+  filesapi/           /api/files/* (serve --project, REQ-053): the wire (plain Go); Handler, the walk that follows no link,
+                      OpenProjects (roots, ids, the case probe) and the token (!js); A1 read-only
   bridge/             the worker's domainforge object: requests and their caps, options, guard/stamp, read-only
                       refusal, zip calls, one reply shape; plain Go, tested natively over store.MemBackend; the
                       js.Value glue in js_js.go (not in jsbridge: store imports jsbridge)
@@ -109,7 +111,8 @@ internal/
                       refuses what is outside its subset by name; plain Go, builds for js, no filesystem; behind gen check
   store/              native core.Files: os.Root, WriteFile makes parent dirs, Rename replaces (!js); Imports, the
                       import opener (import_roots, no links); Browser:
-                      the playground's core.Files over a Backend (OPFS in opfs_js.go, MemBackend in tests); plain Go
+                      the playground's core.Files over a Backend (OPFS in opfs_js.go, MemBackend in tests, HTTPBackend
+                      for a /disk/<id> project over filesapi); plain Go
   projects/           native core.Projects: the list of projects, projects.json in the data directory (!js)
 tools/opgen/          generator: core.Operations to Cobra commands, MCP tools, the agent describe catalog and cliform
 tools/tlacheck/       internal/tlacheck as a command (tla:check's TLA_CHECKER=go|both): one line of JSON per run
