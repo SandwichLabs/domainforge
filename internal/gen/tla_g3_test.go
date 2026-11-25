@@ -111,12 +111,21 @@ func TestTLA_TwoRuns(t *testing.T) {
 	assert.Contains(t, smod, "Fire_payment_PaymentReceived_lifecycle(ev_9) /\\ Fire_order_2_PaymentReceived_lifecycle(ev_9)", "run 2's step fires the one payment's operators")
 
 	// Two orders and one payment: only one run captures it, so both runs
-	// never end done together, and neither is ever stuck.
+	// never end done together, and neither is ever stuck. Money's currency
+	// is one value here: as a string it ranges over every string the module
+	// compares with (eleven), which made the space 909,315 states (~290 s
+	// under -race) for a property no currency touches; it is 765 now.
 	f.Steps[1].Failures[0].Instances = nil // the default: the step's instances
-	small := tlaOf(t, p, map[string]string{"decimal_scale": "off", "runs": "2", "int_min": "0", "int_max": "1", "string_values": "1", "list_max": "1"})
+	model.FieldNamed(model.ObjectNamed(model.ContextNamed(p, "Ordering"), "Money"), "currency").Enum = []string{"EUR"}
+	smallSettings := map[string]string{"decimal_scale": "off", "runs": "2", "int_min": "0", "int_max": "1", "string_values": "1", "list_max": "1"}
+	small := tlaOf(t, p, smallSettings)
 	assert.Equal(t, tlacheck.Holds, check(t, small, "Ordering_PlaceOrder", "Ordering_PlaceOrder.cfg", "NeverStuck").Verdict)
 	assert.Equal(t, tlacheck.Holds, check(t, small, "Ordering_PlaceOrder", "Ordering_PlaceOrder.witness.cfg", "Reachable_all_done").Verdict)
 	assert.Equal(t, tlacheck.Violated, check(t, small, "Ordering_PlaceOrder", "Ordering_PlaceOrder.witness.cfg", "Reachable_done").Verdict)
+	// The contrast: with a payment each, both runs can end done.
+	f.Instances[1].Shared = false
+	apart := tlaOf(t, p, smallSettings)
+	assert.Equal(t, tlacheck.Violated, check(t, apart, "Ordering_PlaceOrder", "Ordering_PlaceOrder.witness.cfg", "Reachable_all_done").Verdict, "two payments")
 }
 
 // runs past its bounds is a setting error; a flow whose runs × parts ×

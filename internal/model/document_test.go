@@ -4,9 +4,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"runtime"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -551,9 +551,14 @@ func billionLaughs() string {
 func TestAliasesOfCollectionsAreRefused(t *testing.T) {
 	doc := billionLaughs()
 	require.Less(t, len(doc), 40_000)
-	start := time.Now()
+	// Expanded, the aliases would be 27 million fields: refused first,
+	// parsing allocates a bounded amount.
+	var before, after runtime.MemStats
+	runtime.GC()
+	runtime.ReadMemStats(&before)
 	_, err := ParseDocument([]byte(doc))
-	assert.Less(t, time.Since(start), time.Second)
+	runtime.ReadMemStats(&after)
+	assert.Less(t, after.TotalAlloc-before.TotalAlloc, uint64(64<<20), "allocated")
 	ps := contract.ProblemsOf(err)
 	require.NotEmpty(t, ps)
 	assert.Equal(t, CodeParseError, ps[0].Code)

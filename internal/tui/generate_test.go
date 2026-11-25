@@ -315,13 +315,12 @@ func TestQuit_CancelsSlowReads(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("the search never started")
 	}
-	t0 := time.Now()
 	h.press("esc", "q")
 	require.True(t, h.quit)
 	select {
 	case err := <-slow.done:
+		// Canceled, not the stand-in's own 10 s end: quitting ended it.
 		assert.ErrorIs(t, err, context.Canceled)
-		assert.Less(t, time.Since(t0), time.Second)
 	case <-time.After(3 * time.Second):
 		t.Fatal("quitting left the read running")
 	}

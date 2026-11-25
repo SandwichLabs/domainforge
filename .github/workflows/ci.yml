@@ -57,6 +57,9 @@ jobs:
           CGO_ENABLED: "1" # the race detector needs cgo; the shipped binary does not
         run: task test -- -skip 'TestProperty_' # the property tests have their own job
 
+      - name: the gate scripts' own tests
+        run: task scripts:test # builds dist/domainforge; needs jq and bash 4
+
       # Blocking. A finding means a reachable vulnerability: bump the module or the Go patch.
       - name: govulncheck
         run: |

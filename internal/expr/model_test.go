@@ -7,7 +7,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -287,11 +286,9 @@ func TestValidate_HostileRulesAreBounded(t *testing.T) {
 		var before, after runtime.MemStats
 		runtime.GC()
 		runtime.ReadMemStats(&before)
-		start := time.Now()
 		probs := validate(p)
 		runtime.ReadMemStats(&after)
 		assert.Contains(t, codes(probs), model.CodeRuleTypeError, src)
-		assert.Less(t, time.Since(start), 2*time.Second, src)
 		assert.Less(t, after.TotalAlloc-before.TotalAlloc, uint64(64<<20), src)
 	}
 }
@@ -309,8 +306,9 @@ func TestValidate_OversizedCase(t *testing.T) {
 }
 
 // Simulations are bounded: more than MaxSimEvents events is refused, and
-// the most events on a large object finish fast, because the object is
-// converted once and only its status field changes per step.
+// the most events on a large object allocate little, because the object is
+// converted once and only its status field changes per step (converting
+// its 900 lines at every step would allocate hundreds of MiB).
 func TestSimulate_Limits(t *testing.T) {
 	p := example(t)
 	c, order := object(p, "Ordering", "Order")
@@ -333,10 +331,14 @@ func TestSimulate_Limits(t *testing.T) {
 	for i := range events {
 		events[i] = model.SimEvent{Name: "PaymentReceived", Payload: map[string]any{"amount": map[string]any{"amount": int64(900), "currency": "EUR"}}}
 	}
-	start := time.Now()
+	var before, after runtime.MemStats
+	runtime.GC()
+	runtime.ReadMemStats(&before)
 	out, err := model.Simulate(context.Background(), p, sc, c, order, order.Machines[0], model.SimInput{From: "Placed", Object: obj, Events: events})
+	runtime.ReadMemStats(&after)
 	require.NoError(t, err)
+	assert.Len(t, out.Steps, model.MaxSimEvents)
 	assert.Equal(t, model.SimFired, out.Steps[0].Outcome)
 	assert.Equal(t, model.SimRejected, out.Steps[1].Outcome)
-	assert.Less(t, time.Since(start), 3*time.Second)
+	assert.Less(t, after.TotalAlloc-before.TotalAlloc, uint64(64<<20), "allocated") // ~9 MiB
 }

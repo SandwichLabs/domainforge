@@ -249,7 +249,7 @@ tasks:
       - scripts/tla-check.sh dist/domainforge
 
   gate:fast:
-    desc: "The builder's gate, every round (scripts/gate.sh fast): check, the Go checker on G, go test -race of the touched packages; one table in dist/gates/<tree>/"
+    desc: "The builder's gate, every round (scripts/gate.sh fast): check, the Go checker on G, go test -race of the touched packages check did not run fresh, the gate scripts' tests; one table in dist/gates/<tree>/"
     cmds:
       - scripts/gate.sh fast {{.CLI_ARGS}}
 
@@ -259,7 +259,7 @@ tasks:
       - scripts/gate.sh full {{.CLI_ARGS}}
 
   scripts:test:
-    desc: "The gate scripts' own tests (scripts/scripts-test.sh): the blob check's working tree, tla-check.sh's pool against a stand-in checker, web-smoke.sh's flake rule"
+    desc: "The gate scripts' own tests (scripts/scripts-test.sh): the blob check's working tree, tla-check.sh's pool against a stand-in checker, web-smoke.sh's flake rule, gate.sh's test-touched filter (the scripts gate in both tiers; CI's check job)"
     deps: [build]
     cmds:
       - scripts/scripts-test.sh

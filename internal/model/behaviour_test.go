@@ -1,13 +1,13 @@
 package model
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -475,7 +475,8 @@ func dig(t *testing.T, v any, path ...any) any {
 }
 
 // Reading a long JSON document finds each node's line without recounting
-// from the start (it was quadratic).
+// from the start (it was quadratic): the newlines are indexed once, on the
+// first lookup, and every later one reads the index, not the data.
 func TestParseDocument_LongJSONIsLinear(t *testing.T) {
 	var b strings.Builder
 	b.WriteString("{\"glossary\": [\n")
@@ -486,12 +487,24 @@ func TestParseDocument_LongJSONIsLinear(t *testing.T) {
 		fmt.Fprintf(&b, "{\"name\": \"T%d\"}", i)
 	}
 	b.WriteString("\n]}\n")
-	start := time.Now()
 	doc, err := ParseDocument([]byte(b.String()))
 	require.NoError(t, err)
 	assert.Len(t, doc.Glossary, 50_000)
 	assert.Equal(t, 50_001, doc.Glossary[49_999].line)
-	assert.Less(t, time.Since(start), 2*time.Second)
+
+	data := []byte(b.String())
+	last := int64(bytes.LastIndex(data, []byte(`{"name": "T49999"}`)))
+	j := &jsonReader{data: data}
+	require.Equal(t, 50_001, j.line(last))
+	require.Len(t, j.nl, 50_002, "every newline, indexed on the first lookup")
+	// Blank the newlines: a lookup that counted them in the data again
+	// would now answer 1.
+	for i := range data {
+		if data[i] == '\n' {
+			data[i] = ' '
+		}
+	}
+	assert.Equal(t, 50_001, j.line(last), "later lookups read the index")
 }
 
 // Space inside string literals is part of a guard: these two do not

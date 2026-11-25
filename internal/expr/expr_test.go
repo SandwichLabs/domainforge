@@ -5,7 +5,6 @@ import (
 	"runtime"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -162,7 +161,9 @@ func TestEval_Errors(t *testing.T) {
 	require.ErrorContains(t, err, "not a date")
 }
 
-// A hostile expression stops at the cost limit instead of running for ages.
+// A hostile expression stops at the cost limit instead of running for ages:
+// a billion steps unchecked would allocate gigabytes, stopped they allocate
+// a bounded amount.
 func TestEval_CostLimit(t *testing.T) {
 	s := checkoutScope(t)
 	tags := make([]any, 1000)
@@ -171,11 +172,14 @@ func TestEval_CostLimit(t *testing.T) {
 	}
 	e, iss := s.Compile(orderVars(false), "tags.map(a, tags.map(b, tags.map(c, a + b + c))).size() > 0")
 	require.Empty(t, iss)
-	start := time.Now()
+	var before, after runtime.MemStats
+	runtime.GC()
+	runtime.ReadMemStats(&before)
 	_, err := e.Eval(context.Background(), map[string]any{"tags": tags})
+	runtime.ReadMemStats(&after)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "too costly")
-	assert.Less(t, time.Since(start), 2*time.Second)
+	assert.Less(t, after.TotalAlloc-before.TotalAlloc, uint64(64<<20), "allocated")
 }
 
 // Functions that build values far larger than their input are refused at
@@ -196,7 +200,7 @@ func TestCompile_RefusesGrowthFunctions(t *testing.T) {
 
 // What growth remains (concatenation) is linear in the expression and stops
 // at the cost limit: a 50 KB value concatenated sixty times allocates a
-// bounded amount, fast.
+// bounded amount.
 func TestEval_ConcatenationIsBounded(t *testing.T) {
 	s := checkoutScope(t)
 	big := strings.Repeat("a", 50_000)
@@ -206,12 +210,10 @@ func TestEval_ConcatenationIsBounded(t *testing.T) {
 	var before, after runtime.MemStats
 	runtime.GC()
 	runtime.ReadMemStats(&before)
-	start := time.Now()
 	_, err := e.Eval(context.Background(), map[string]any{"customer": big})
 	runtime.ReadMemStats(&after)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "too costly")
-	assert.Less(t, time.Since(start), 2*time.Second)
 	assert.Less(t, after.TotalAlloc-before.TotalAlloc, uint64(64<<20), "allocated")
 }
 

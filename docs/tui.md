@@ -97,7 +97,7 @@ TUI (`tui.read_only`), as are `$EDITOR` and the commit.
 ## Frame and snapshot
 
 - `internal/tui` is a front end like `internal/cli` (`cli` imports it, never the reverse). It gets the `core.Deps` the CLI's `setup` built (with `Log` discarded: stderr is the screen) and runs operations in process: `export`, `validate` and `term list --usage` for a snapshot, the `show` ops lazily for the selection, the write ops for every edit. It never reads project files or `internal/model` itself (rendering `model.Document` from `export` is fine); if a read is missing, add it to core (`object show --source` exists for the Source tab).
-- The snapshot is three loads (export, validate, `term list --usage`): keep it that way (`TestSnapshot_500ObjectsIsFast`, < 300 ms for 500 objects). Never call a show op per element in it.
+- The snapshot is three loads (export, validate, `term list --usage`): keep it that way (`TestSnapshot_500ObjectsIsThreeLoads`: each file read three times, for 500 objects as for ten; `BenchmarkSnapshot500` times it). Never call a show op per element in it.
 - `View`/`Render` draw a copy and never change the model; `Update` runs the layout pass (`frame()`) after each message, which records panel rectangles and scroll offsets.
 - Selection is anchored by identity (URI fragment, then name) across reloads, for the lists and the Fields cursor.
 - Every model, disk or operation string drawn goes through `oneLine` (single-line cells: newlines shown as `\n`, controls dropped) or `clean`/`wrap`; UI text with Unicode glyphs goes through `glyphs.text` so ASCII mode stays ASCII (`TestASCIIGlyphsAreASCII`).

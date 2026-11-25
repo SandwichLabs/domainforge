@@ -5,6 +5,7 @@ package tui
 import (
 	"context"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"strings"
 	"sync"
@@ -87,35 +88,97 @@ func writeFlows(b *strings.Builder) {
 	}
 }
 
-// A snapshot is three loads (export, validate, term list --usage),
-// whatever the project's size: under 300 ms for 500 objects and 50 terms,
-// 100 machines with guarded transitions and 30 flows (Flows reads them all
-// from it).
-func TestSnapshot_500ObjectsIsFast(t *testing.T) {
-	if raceEnabled || testing.Short() {
-		t.Skip("timing is meaningless under -race; BenchmarkSnapshot500 measures it")
-	}
-	d := bigProject(t, 10, 500, 50)
-	loadSnapshot(context.Background(), d, 1) // warm the file cache
-	best := time.Hour
-	for range 3 {
-		start := time.Now()
-		s := loadSnapshot(context.Background(), d, 1)
-		best = min(best, time.Since(start))
-		require.Equal(t, stateReady, s.state)
-		require.Len(t, s.terms, 50)
-		machines, flows := 0, 0
-		for _, c := range s.doc.Contexts {
-			flows += len(c.Flows)
-			for _, o := range c.Objects {
-				machines += len(o.Machines)
-			}
+// countingFiles counts each file's reads (ReadFile, and Open of what is not
+// a directory), forwarding Stat, Lstat and ReadLink so loads behave as on
+// the real files.
+type countingFiles struct {
+	core.Files
+	mu    sync.Mutex
+	reads map[string]int
+}
+
+func (c *countingFiles) count(name string) {
+	c.mu.Lock()
+	c.reads[name]++
+	c.mu.Unlock()
+}
+
+func (c *countingFiles) ReadFile(name string) ([]byte, error) {
+	c.count(name)
+	return c.Files.ReadFile(name)
+}
+
+func (c *countingFiles) Open(name string) (fs.File, error) {
+	f, err := c.Files.Open(name)
+	if err == nil {
+		if info, serr := f.Stat(); serr == nil && !info.IsDir() {
+			c.count(name)
 		}
-		require.Equal(t, 100, machines, "the snapshot carries every machine: Flows needs no read per machine")
-		require.Equal(t, 30, flows)
 	}
-	t.Logf("snapshot of 500 objects: %v", best)
-	assert.Less(t, best, 300*time.Millisecond)
+	return f, err
+}
+
+func (c *countingFiles) Stat(name string) (fs.FileInfo, error) { return fs.Stat(c.Files, name) }
+
+func (c *countingFiles) Lstat(name string) (fs.FileInfo, error) {
+	if l, ok := c.Files.(fs.ReadLinkFS); ok {
+		return l.Lstat(name)
+	}
+	return fs.Stat(c.Files, name)
+}
+
+func (c *countingFiles) ReadLink(name string) (string, error) {
+	if l, ok := c.Files.(fs.ReadLinkFS); ok {
+		return l.ReadLink(name)
+	}
+	return "", &fs.PathError{Op: "readlink", Path: name, Err: fs.ErrInvalid}
+}
+
+// snapshotReads takes one snapshot of d and returns how often it read each
+// file.
+func snapshotReads(t *testing.T, d core.Deps) map[string]int {
+	t.Helper()
+	files, err := d.Files()
+	require.NoError(t, err)
+	c := &countingFiles{Files: files, reads: map[string]int{}}
+	d.Files = func() (core.Files, error) { return c, nil }
+	s := loadSnapshot(context.Background(), d, 1)
+	require.Equal(t, stateReady, s.state)
+	return c.reads
+}
+
+// A snapshot is three loads (export, validate, term list --usage),
+// whatever the project's size: each file is read as often for 500 objects
+// and 50 terms, 100 machines with guarded transitions and 30 flows (Flows
+// reads them all from it) as for a project of ten objects, and no read is
+// per element. BenchmarkSnapshot500 measures its time.
+func TestSnapshot_500ObjectsIsThreeLoads(t *testing.T) {
+	d := bigProject(t, 10, 500, 50)
+	s := loadSnapshot(context.Background(), d, 1)
+	require.Equal(t, stateReady, s.state)
+	require.Len(t, s.terms, 50)
+	machines, flows := 0, 0
+	for _, c := range s.doc.Contexts {
+		flows += len(c.Flows)
+		for _, o := range c.Objects {
+			machines += len(o.Machines)
+		}
+	}
+	require.Equal(t, 100, machines, "the snapshot carries every machine: Flows needs no read per machine")
+	require.Equal(t, 30, flows)
+
+	big := snapshotReads(t, d)
+	small := snapshotReads(t, bigProject(t, 2, 10, 5))
+	// Ten contexts of a context file, three flows and 51 objects (Happened
+	// too), plus the project, glossary and requirements files.
+	assert.Len(t, big, 10*(1+3+51)+3)
+	assert.Len(t, small, 2*(1+3+6)+3)
+	for name, n := range big {
+		assert.Equal(t, 3, n, "%s: one read a load", name)
+	}
+	for name, n := range small {
+		assert.Equal(t, 3, n, "%s: one read a load", name)
+	}
 }
 
 func BenchmarkSnapshot500(b *testing.B) {

@@ -2,17 +2,20 @@
 # The gates, in two tiers (CLAUDE.md, Working in this repo):
 #
 #   scripts/gate.sh fast                 the builder's, every round: check,
-#                                        tla-g-go, test-touched
+#                                        tla-g-go, test-touched, scripts
 #   scripts/gate.sh full                 the lead's, once, on the final tree:
 #                                        check, tla-g, tla-h, property,
 #                                        tui-smoke, web-smoke, wasm-smoke,
-#                                        checkout, pele
+#                                        checkout, pele, scripts
 #   scripts/gate.sh fast|full --only GATE[,GATE]   only those gates, added
 #                                        to the tree's table (each fits a
 #                                        9-minute tool call)
 #   scripts/gate.sh status [fast|full]   the table for the current tree
 #                                        (default full); exits 1 unless
 #                                        every gate of the tier passed
+#   scripts/gate.sh fresh DIR            the packages (./dir) DIR's check
+#                                        ran fresh: test-touched's filter,
+#                                        for scripts-test.sh
 #
 # Each gate runs as its own step under a time limit, logs to
 # dist/gates/<key>/<gate>.log and leaves its result in <gate>.result; the
@@ -29,7 +32,10 @@
 #                 TLA_SCOPE=G)
 #   test-touched  go test -race -count=1 on the packages the change against
 #                 GATE_BASE (default origin/main) touches, and their direct
-#                 importers (skipped when no Go package changed)
+#                 importers, less those this tree's check already ran fresh
+#                 (passed, and its log has an ok line with a time, not
+#                 "(cached)": the same go test -race, so the same coverage);
+#                 skipped when no Go package changed or check ran them all
 #   tla-g         TLC and the Go checker on the generated modules
 #                 (TLA_CHECKER=both TLA_SCOPE=G)
 #   tla-h         the same on docs/specs, when TLA_SCOPE=auto says the change
@@ -43,30 +49,33 @@
 #   pele          task docs:diagrams: every Mermaid diagram the docs target
 #                 writes (checkout, spec/, the hostile fixture) through the
 #                 pinned Pele under node; skipped (a pass) without node 22+
+#   scripts       scripts/scripts-test.sh (task scripts:test without its
+#                 build): the gate scripts' own tests
 #
 # The binary is built once (task build) before the gates; the TLA+ and
 # checkout gates use it, never a task with build as a dependency. Without
-# --only, gates that do not contend run together (wasm-smoke and checkout
-# beside tla-g, tla-g-go beside test-touched); check, tla-h, property,
+# --only, gates that do not contend run together (wasm-smoke, checkout,
+# pele and scripts beside tla-g; tla-g-go and scripts beside test-touched,
+# which follows check: it reads check's log); check, tla-h, property,
 # tui-smoke and web-smoke each run alone.
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 cd "$ROOT"
 
-FAST="check tla-g-go test-touched"
-FULL="check tla-g tla-h property tui-smoke web-smoke wasm-smoke checkout pele"
+FAST="check tla-g-go test-touched scripts"
+FULL="check tla-g tla-h property tui-smoke web-smoke wasm-smoke checkout pele scripts"
 BASE=${GATE_BASE:-origin/main}
 
 usage() {
-	echo "usage: scripts/gate.sh fast|full [--only GATE[,GATE]] | status [fast|full]" >&2
+	echo "usage: scripts/gate.sh fast|full [--only GATE[,GATE]] | status [fast|full] | fresh DIR" >&2
 	exit 2
 }
 
 # limit GATE prints its time limit in seconds.
 limit() {
 	case $1 in
-	tla-g-go | wasm-smoke | checkout | pele) echo 300 ;;
+	tla-g-go | wasm-smoke | checkout | pele | scripts) echo 300 ;;
 	tui-smoke) echo 360 ;;
 	*) echo 540 ;;
 	esac
@@ -118,6 +127,20 @@ touched_packages() {
 	} | sort -u | sed "s|^$mod\$|.|; s|^$mod/|./|"
 }
 
+# fresh DIR prints the packages (./dir) DIR's check ran rather than took
+# from the test cache: an "ok <import path> <seconds>s" line in check.log,
+# and only when check.result says pass. Anything else (no result, a failed
+# or killed check, no log, a cached or FAIL line) prints nothing for it, so
+# test-touched runs it: the filter fails closed.
+fresh() {
+	local dir=$1 mod
+	[[ -f $dir/check.result && -f $dir/check.log ]] || return 0
+	[[ $(cut -f2 "$dir/check.result") == pass ]] || return 0
+	mod=$(go list -m)
+	sed -n -E 's|^ok[[:space:]]+([^[:space:]]+)[[:space:]]+[0-9]+(\.[0-9]+)?s([[:space:]].*)?$|\1|p' "$dir/check.log" |
+		grep -E "^$mod(/|\$)" | sed "s|^$mod\$|.|; s|^$mod/|./|" | sort -u
+}
+
 # run_gate GATE runs one gate and writes its .log and .result.
 run_gate() {
 	local g=$1 dir=$2 log rc=0 start end secs note=
@@ -145,6 +168,19 @@ run_gate() {
 			if [[ -z $pkgs ]]; then
 				echo "skipped: no Go package changed against $BASE"
 				rc=skip
+			elif [[ $pkgs != ./... ]] && ran=$(fresh "$dir") && [[ -n $ran ]] &&
+				left=$(comm -23 <(echo "$pkgs" | sort -u) <(echo "$ran")) &&
+				covered=$(comm -12 <(echo "$pkgs" | sort -u) <(echo "$ran")) &&
+				[[ -n $covered ]]; then
+				echo "touched: $(echo "$pkgs" | tr '\n' ' ')"
+				echo "check ran fresh: $(echo "$covered" | tr '\n' ' ')"
+				pkgs=$left
+			fi
+			if [[ $rc == skip ]]; then
+				:
+			elif [[ -z $pkgs ]]; then
+				echo "skipped: check ran every touched package fresh on this tree"
+				rc=skip
 			else
 				echo "packages: $(echo "$pkgs" | tr '\n' ' ')"
 				# shellcheck disable=SC2086 # one package a word
@@ -156,6 +192,7 @@ run_gate() {
 		web-smoke) timeout -k 10 "$lim" task web:smoke:gate || rc=$? ;;
 		wasm-smoke) timeout -k 10 "$lim" task wasm:smoke || rc=$? ;;
 		checkout) timeout -k 10 "$lim" scripts/checkout.sh dist/domainforge || rc=$? ;;
+		scripts) timeout -k 10 "$lim" scripts/scripts-test.sh || rc=$? ;;
 		pele)
 			major=$(node --version 2>/dev/null | sed -n 's/^v\([0-9][0-9]*\)\..*/\1/p')
 			if [[ -z $major || $major -lt 22 ]]; then
@@ -230,6 +267,11 @@ status)
 	table "$tier" "$dir"
 	exit $?
 	;;
+fresh)
+	[[ $# -eq 1 ]] || usage
+	fresh "$1"
+	exit 0
+	;;
 fast) all=$FAST ;;
 full) all=$FULL ;;
 *) usage ;;
@@ -277,10 +319,10 @@ step() {
 
 if [[ $cmd == fast ]]; then
 	step check
-	step tla-g-go test-touched
+	step tla-g-go test-touched scripts
 else
 	step check
-	step tla-g wasm-smoke checkout pele
+	step tla-g wasm-smoke checkout pele scripts
 	step tla-h
 	step property
 	step tui-smoke
