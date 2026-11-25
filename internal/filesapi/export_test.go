@@ -56,3 +56,6 @@ func HandlerWaiting(projects []*Project, token string, log *slog.Logger) (http.H
 	}
 	return hh, func() int { return int(h.waiting.Load()) }, nil
 }
+
+// LeaseWaiters is how many reads wait for p's lease.
+func LeaseWaiters(p *Project) int { return int(p.leaseWaiting.Load()) }

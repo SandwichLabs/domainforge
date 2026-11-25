@@ -140,3 +140,45 @@ func TestHTTPBackend_WriteFailuresKeepTheirCode(t *testing.T) {
 }
 
 func itoa(i int) string { return string(rune('0' + i)) }
+
+// Two opens of one disk project in one command share its backend: Browser
+// A loads, an outside writer edits a file, Browser B loads. B's load
+// never re-bases the command's preconditions (it is model.conflict), so
+// A's write of that file is a conflict, never a write over the outside
+// edit.
+func TestHTTPBackend_SecondLoadNeverRebases(t *testing.T) {
+	dir := mkProject(t, "Shop")
+	hb, at := serveWith(t, dir, filesapi.Roots{}, nil)
+	defer func() { _ = hb.Close() }()
+	a, err := store.OpenBrowser(hb, at, nil)
+	require.NoError(t, err)
+	put(t, dir, "contexts/ordering/context.yaml", "name: Ordering\n# edited outside\n")
+	_, err = store.OpenBrowser(hb, at, nil)
+	require.Error(t, err)
+	assert.Equal(t, model.CodeConflict, code(err))
+	assert.Equal(t, contract.ExitConflict, contract.ExitCode(err))
+
+	_, err = model.Apply(a, &model.Changes{Files: []model.Change{{Op: model.OpUpdate, Path: "contexts/ordering/context.yaml", Data: []byte("name: Sales\n")}}})
+	require.Error(t, err)
+	assert.Equal(t, model.CodeConflict, code(err))
+	b, err := os.ReadFile(filepath.Join(dir, "contexts/ordering/context.yaml"))
+	require.NoError(t, err)
+	assert.Equal(t, "name: Ordering\n# edited outside\n", string(b), "the outside edit is never lost")
+}
+
+// A second open after the command's own writes, with nothing outside in
+// between, agrees with it (its writes are what the command knows).
+func TestHTTPBackend_SecondLoadAfterOwnWrites(t *testing.T) {
+	dir := mkProject(t, "Shop")
+	hb, at := serveWith(t, dir, filesapi.Roots{}, nil)
+	defer func() { _ = hb.Close() }()
+	a, err := store.OpenBrowser(hb, at, nil)
+	require.NoError(t, err)
+	_, err = model.Apply(a, &model.Changes{Files: []model.Change{{Op: model.OpUpdate, Path: "contexts/ordering/context.yaml", Data: []byte("name: Sales\n")}}})
+	require.NoError(t, err)
+	b, err := store.OpenBrowser(hb, at, nil)
+	require.NoError(t, err)
+	got, err := b.ReadFile("contexts/ordering/context.yaml")
+	require.NoError(t, err)
+	assert.Equal(t, "name: Sales\n", string(got))
+}

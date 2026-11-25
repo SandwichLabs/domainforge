@@ -134,7 +134,8 @@ type HTTPBackend struct {
 
 // diskState is what one command knows of one disk project.
 type diskState struct {
-	stamp  string            // the stamp of its last Load
+	loaded bool              // a Load gave the stamp and hashes below
+	stamp  string            // the stamp of its first Load
 	hashes map[string]string // each file's SHA-256 by path: its last Load's, with its own writes
 	lease  string            // the write lease it holds ("" none)
 }
@@ -151,6 +152,44 @@ func (h *HTTPBackend) state(id string) *diskState {
 		h.states[id] = st
 	}
 	return st
+}
+
+// based takes a Load's stamp and hashes as the command's preconditions.
+// A command's first Load sets them; a later one (a second open of the
+// project in one command) never replaces them: it must hold the files the
+// command knows, as it knows them (its first Load with its own writes,
+// temp files aside), else it is model.conflict. Re-basing on it would let
+// the first open's writes land over an outside edit made in between.
+func (st *diskState) based(stamp string, hashes map[string]string) error {
+	if !st.loaded {
+		st.loaded, st.stamp, st.hashes = true, stamp, maps.Clone(hashes)
+		return nil
+	}
+	known := 0
+	for p, sum := range st.hashes {
+		if filesapi.IsTemp(p) {
+			continue
+		}
+		known++
+		if hashes[p] != sum {
+			return loadConflict(p)
+		}
+	}
+	if len(hashes) != known {
+		for p := range hashes {
+			if _, ok := st.hashes[p]; !ok {
+				return loadConflict(p)
+			}
+		}
+	}
+	return nil
+}
+
+func loadConflict(p string) error {
+	return &contract.Error{Exit: contract.ExitConflict, Problems: []contract.Problem{{
+		Code: model.CodeConflict, Severity: contract.SeverityError, Location: p,
+		Message: p + " changed on disk since this command read it; run it again",
+	}}}
 }
 
 var _ SpellingRenamer = (*HTTPBackend)(nil)
@@ -359,6 +398,10 @@ func (h *HTTPBackend) callCtx(parent context.Context, id, route string, in, out 
 	}
 	req.Header.Set(filesapi.TokenHeader, h.Token)
 	req.Header.Set("Content-Type", "application/json")
+	if l := h.state(id).lease; l != "" {
+		// The lease's own calls take no request slot (filesapi's limit).
+		req.Header.Set(filesapi.LeaseHeader, l)
+	}
 	resp, err := h.client().Do(req)
 	if err != nil {
 		return failedIn(parent, ctx, timeout, "the request failed")
@@ -465,7 +508,9 @@ func (h *HTTPBackend) LoadTree(dir string) (Tree, error) {
 		if !haveKept {
 			return Tree{}, unavailable("a 304 for a tree this session does not hold")
 		}
-		st.stamp, st.hashes = kept.stamp, maps.Clone(kept.hashes)
+		if err := st.based(kept.stamp, kept.hashes); err != nil {
+			return Tree{}, err
+		}
 		return kept.tree, nil
 	}
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, filesapi.MaxResponse+1))
@@ -487,7 +532,9 @@ func (h *HTTPBackend) LoadTree(dir string) (Tree, error) {
 	for _, f := range out.Files {
 		hashes[f.Path] = f.SHA256 // treeOf checked each against its bytes
 	}
-	st.stamp, st.hashes = out.Stamp, hashes
+	if err := st.based(out.Stamp, hashes); err != nil {
+		return Tree{}, err
+	}
 	if h.Session != nil {
 		if st.lease == "" {
 			h.Session.put(key, id, out.Name, keptTree{stamp: out.Stamp, tree: t, hashes: maps.Clone(hashes)})

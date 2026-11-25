@@ -36,6 +36,10 @@ type Project struct {
 	mu   sync.Mutex  // one call at a time per project
 	// lease is the project's write lease, nil when none is live (under mu).
 	lease *lease
+	// liveID is lease's id, for the slot guard to read without mu.
+	liveID atomic.Pointer[string]
+	// leaseWaiting counts the reads waiting for a lease (the tests' view).
+	leaseWaiting atomic.Int32
 	// leaseTTL and leaseWait, when set (tests only, before serving),
 	// stand in for LeaseTTL and LeaseWait.
 	leaseTTL, leaseWait time.Duration
@@ -89,7 +93,7 @@ func newHandler(projects []*Project, token string, log *slog.Logger) (*handler, 
 		Forbidden: func(what string) error { return apiguard.Forbidden("the files API", what) },
 		Busy:      func() error { return apiguard.Busy("the files API") },
 	}
-	limited := apiguard.Limit(rf, apiguard.NewSlots(MaxConcurrent), WalkTimeout, mux)
+	limited := h.limit(rf, apiguard.NewSlots(MaxConcurrent), WalkTimeout, mux)
 	return h, hostCheck(rf, apiguard.SameOrigin(rf, tokenCheck(h, token, limited))), nil
 }
 
@@ -394,6 +398,12 @@ func (h *handler) begin(w http.ResponseWriter, r *http.Request) {
 		l, err := p.begin()
 		if err != nil {
 			return BeginOut{}, err
+		}
+		if ctx.Err() != nil {
+			// The client went (or the call ran out) before it could read
+			// the lease: nobody could end it, so it goes now.
+			p.release(l)
+			return BeginOut{}, apiguard.Busy("the files API")
 		}
 		return BeginOut{Lease: l.id, TTLms: p.ttl().Milliseconds()}, nil
 	})

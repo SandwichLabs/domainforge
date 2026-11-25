@@ -110,6 +110,7 @@ func (p *Project) release(l *lease) {
 	l.timer.Stop()
 	close(l.done)
 	p.lease = nil
+	p.liveID.Store(nil)
 }
 
 // held is the live lease when id is it, renewed; else files.lease_lost.
@@ -144,17 +145,26 @@ func (p *Project) begin() (*lease, error) {
 		}
 	})
 	p.lease = l
+	p.liveID.Store(&l.id)
 	return l, nil
 }
 
 // lockFree takes p.mu with no lease live but the caller's own (mine, the
 // LeaseHeader's value), waiting for another command's lease at most until
-// end; then files.busy. It returns with p.mu held, or an error without it.
+// end; then files.busy. While it waits it holds no request slot (it gives
+// its own back and takes one again, never waiting, when the lease goes:
+// none free is api.busy), so waiting readers never starve the lease's own
+// calls. It returns with p.mu held, or an error without it.
 func (p *Project) lockFree(ctx context.Context, mine string, end time.Time) error {
+	s := slotOf(ctx)
 	for {
 		p.mu.Lock()
 		l := p.live()
 		if l == nil || (mine != "" && sameLease(l.id, mine)) {
+			if !s.take() {
+				p.mu.Unlock()
+				return apiguard.Busy("the files API")
+			}
 			return nil
 		}
 		done, exp := l.done, l.expires
@@ -163,16 +173,22 @@ func (p *Project) lockFree(ctx context.Context, mine string, end time.Time) erro
 		if left <= 0 {
 			return busy()
 		}
+		s.release()
+		p.leaseWaiting.Add(1)
 		// Woken when it goes, or at its expiry (live expires it then).
 		t := time.NewTimer(min(left, time.Until(exp)+time.Millisecond))
+		var gone bool
 		select {
 		case <-done:
 		case <-t.C:
 		case <-ctx.Done():
-			t.Stop()
-			return busy()
+			gone = true
 		}
 		t.Stop()
+		p.leaseWaiting.Add(-1)
+		if gone {
+			return busy()
+		}
 	}
 }
 
