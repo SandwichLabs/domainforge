@@ -131,18 +131,9 @@ var (
 // OpenBrowser loads dir from b. With locked set, the files are read-only
 // and every write returns locked.
 func OpenBrowser(b Backend, dir string, locked error) (*Browser, error) {
-	var t Tree
-	if tl, ok := b.(TreeLoader); ok {
-		var err error
-		if t, err = tl.LoadTree(dir); err != nil {
-			return nil, err
-		}
-	} else {
-		files, dirs, err := b.Load(dir)
-		if err != nil {
-			return nil, err
-		}
-		t = Tree{Files: files, Dirs: dirs}
+	t, err := loadTree(b, dir)
+	if err != nil {
+		return nil, err
 	}
 	if n := len(t.Files) + len(t.Dirs) + len(t.Links) + len(t.Skipped); n > MaxBrowserEntries {
 		return nil, TooLarge(dir, strconv.Itoa(n)+" files and directories, over "+strconv.Itoa(MaxBrowserEntries))
@@ -154,69 +145,94 @@ func OpenBrowser(b Backend, dir string, locked error) (*Browser, error) {
 	if f.fold {
 		f.index = map[string]string{}
 	}
-	entry := func(name string, dirDepth int) error {
-		if !fs.ValidPath(name) || name == "." {
-			return fmt.Errorf("load %s: bad path %q", dir, name)
+	if err := f.fill(t); err != nil {
+		return nil, err
+	}
+	if err := f.oneKindPerName(); err != nil {
+		return nil, err
+	}
+	return f, nil
+}
+
+// loadTree is b's LoadTree when it has one, else its Load.
+func loadTree(b Backend, dir string) (Tree, error) {
+	if tl, ok := b.(TreeLoader); ok {
+		return tl.LoadTree(dir)
+	}
+	files, dirs, err := b.Load(dir)
+	return Tree{Files: files, Dirs: dirs}, err
+}
+
+// entry refuses a loaded path that is bad, too deep, or a second spelling
+// of a name on a folding storage.
+func (f *Browser) entry(name string, dirDepth int) error {
+	if !fs.ValidPath(name) || name == "." {
+		return fmt.Errorf("load %s: bad path %q", f.dir, name)
+	}
+	if depth(name)+dirDepth > MaxBrowserDepth {
+		return TooLarge(f.dir, "nested over "+strconv.Itoa(MaxBrowserDepth)+" directories deep")
+	}
+	if f.fold {
+		if other, ok := f.index[foldKey(name)]; ok && other != name {
+			return fmt.Errorf("load %s: %q and %q are one name on a case-insensitive disk", f.dir, other, name)
 		}
-		if depth(name)+dirDepth > MaxBrowserDepth {
-			return TooLarge(dir, "nested over "+strconv.Itoa(MaxBrowserDepth)+" directories deep")
+	}
+	return nil
+}
+
+// fill takes t into memory, checking each entry and the byte cap.
+func (f *Browser) fill(t Tree) error {
+	add := func(name string, dirDepth int, put func()) error {
+		if err := f.entry(name, dirDepth); err != nil {
+			return err
 		}
-		if f.fold {
-			if other, ok := f.index[foldKey(name)]; ok && other != name {
-				return fmt.Errorf("load %s: %q and %q are one name on a case-insensitive disk", dir, other, name)
-			}
-		}
+		put()
+		f.note(name)
+		f.addParents(name)
 		return nil
 	}
 	total := 0
 	for name, data := range t.Files {
-		if err := entry(name, 0); err != nil {
-			return nil, err
-		}
 		if total += len(data); total > MaxBrowserBytes {
-			return nil, TooLarge(dir, "over "+strconv.Itoa(MaxBrowserBytes>>20)+" MiB")
+			return TooLarge(f.dir, "over "+strconv.Itoa(MaxBrowserBytes>>20)+" MiB")
 		}
-		f.files[name] = data
-		f.note(name)
-		f.addParents(name)
+		if err := add(name, 0, func() { f.files[name] = data }); err != nil {
+			return err
+		}
 	}
 	for _, d := range t.Dirs {
-		if err := entry(d, 1); err != nil {
-			return nil, err
+		if err := add(d, 1, func() { f.dirs[d] = true }); err != nil {
+			return err
 		}
-		f.dirs[d] = true
-		f.note(d)
-		f.addParents(d)
 	}
 	for name, target := range t.Links {
-		if err := entry(name, 0); err != nil {
-			return nil, err
+		if err := add(name, 0, func() { f.links[name] = target }); err != nil {
+			return err
 		}
-		f.links[name] = target
-		f.note(name)
-		f.addParents(name)
 	}
 	for _, s := range t.Skipped {
-		if err := entry(s.Path, 0); err != nil {
-			return nil, err
+		if err := add(s.Path, 0, func() { f.skipped[s.Path] = s }); err != nil {
+			return err
 		}
-		f.skipped[s.Path] = s
-		f.note(s.Path)
-		f.addParents(s.Path)
 	}
-	// One kind per name: a backend that lists a path twice is broken.
+	return nil
+}
+
+// oneKindPerName refuses a load that lists a path as two kinds: a backend
+// that does is broken.
+func (f *Browser) oneKindPerName() error {
 	for p := range f.links {
 		if _, ok := f.files[p]; ok || f.dirs[p] {
-			return nil, fmt.Errorf("load %s: %q is listed as a link and as something else", dir, p)
+			return fmt.Errorf("load %s: %q is listed as a link and as something else", f.dir, p)
 		}
 	}
 	for p := range f.skipped {
 		_, isLink := f.links[p]
 		if _, ok := f.files[p]; ok || f.dirs[p] || isLink {
-			return nil, fmt.Errorf("load %s: %q is listed as skipped and as something else", dir, p)
+			return fmt.Errorf("load %s: %q is listed as skipped and as something else", f.dir, p)
 		}
 	}
-	return f, nil
+	return nil
 }
 
 // depth is how many directories a path is under: a.yaml 0, a/b.yaml 1.
