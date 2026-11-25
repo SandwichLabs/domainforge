@@ -139,6 +139,8 @@ func cloneFlow(f *Flow) *Flow {
 	for i, s := range f.Steps {
 		ss := *s
 		ss.Instances = slices.Clone(s.Instances)
+		ss.Holds = slices.Clone(s.Holds)
+		ss.Releases = slices.Clone(s.Releases)
 		ss.Sources = cloneSources(s.Sources)
 		ss.Failures = make([]*Failure, len(s.Failures))
 		for j, fl := range s.Failures {

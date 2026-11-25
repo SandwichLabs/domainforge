@@ -1,0 +1,111 @@
+# Locks in several runs (docs/generation.md, Locks in several runs;
+# docs/project-format.md, Locks): scripts/tla-check.sh generates this at
+# runs 2 (and LocksThree, internal/gen/testdata/tla/locks3.yaml, at runs 3);
+# TestTLA_LocksFixture checks the same in Go.
+#   - Skip and SkipUnheld: the compensation skip decides. Take holds x
+#     (Idle to Busy), Finish needs it Busy, and the tab closing resets a
+#     Busy worker to Idle. With holds, the other run's interruption skips
+#     x while this run holds it: NeverStuck holds. Without (SkipUnheld),
+#     run 2's interruption resets run 1's worker and run 1 is stuck at
+#     Finish (depth 4).
+#   - ReleaseMid: Finish releases x mid-run (Busy back to Idle), so the
+#     other run can take it while this one goes on to Log.
+#   - TwoLocks: Gate holds a and just completes (no target: the lock is
+#     still tested and taken), Take holds b, UseA starts a, and Both
+#     finishes both with no failure path: under both locks it is never
+#     stuck.
+contexts:
+  - name: Lk
+    objects:
+      - name: Worker
+        kind: aggregate
+        fields:
+          - {name: id, type: uuid, identity: true}
+          - {name: status, type: string}
+        machines:
+          - name: lifecycle
+            field: status
+            states:
+              - {name: Idle, initial: true}
+              - {name: Busy}
+              - {name: Done, terminal: true}
+            transitions:
+              - {from: Idle, to: Busy, event: Start}
+              - {from: Busy, to: Done, event: Finish}
+              - {from: Busy, to: Idle, event: Reset}
+              - {from: Busy, to: Idle, event: Put}
+              - {from: Done, to: Done, event: Note}
+      - name: Journal
+        kind: aggregate
+        fields:
+          - {name: id, type: uuid, identity: true}
+          - {name: status, type: string}
+        machines:
+          - name: lifecycle
+            field: status
+            states:
+              - {name: Empty, initial: true}
+              - {name: Written, terminal: true}
+            transitions:
+              - {from: Empty, to: Written, event: Note}
+      - {name: Start, kind: event}
+      - {name: Finish, kind: event}
+      - {name: Reset, kind: event}
+      - {name: Put, kind: event}
+      - {name: Note, kind: event}
+      - {name: Refused, kind: event}
+    flows:
+      - name: Skip
+        instances:
+          - {name: x, aggregate: Worker, shared: true}
+        steps:
+          - command: Take
+            instance: x
+            holds: [x]
+            event: Start
+            failures: [{when: another run holds the worker or it is not idle, event: Refused}]
+          - {command: Finish, instance: x, event: Finish}
+        interruptions:
+          - {when: the tab closes, event: Reset}
+      - name: SkipUnheld
+        instances:
+          - {name: x, aggregate: Worker, shared: true}
+        steps:
+          - command: Take
+            instance: x
+            event: Start
+            failures: [{when: the worker is not idle, event: Refused}]
+          - {command: Finish, instance: x, event: Finish}
+        interruptions:
+          - {when: the tab closes, event: Reset}
+      - name: ReleaseMid
+        instances:
+          - {name: x, aggregate: Worker, shared: true}
+          - {name: j, aggregate: Journal}
+        steps:
+          - command: Take
+            instance: x
+            holds: [x]
+            event: Start
+            failures: [{when: another run holds the worker or it is not idle}]
+          - {command: Put, instance: x, releases: [x], event: Put}
+          - {command: Log, instance: j, event: Note}
+        interruptions:
+          - {when: the tab closes, event: Reset}
+      - name: TwoLocks
+        instances:
+          - {name: a, aggregate: Worker, shared: true}
+          - {name: b, aggregate: Worker, shared: true}
+        steps:
+          - command: Gate
+            holds: [a]
+            failures: [{when: another run holds a}]
+          - command: Take
+            instance: b
+            holds: [b]
+            event: Start
+            failures: [{when: another run holds b or it is not idle}]
+          - {command: UseA, instance: a, event: Start, failures: [{when: a is not idle}]}
+          - {command: Both, instances: [a, b], event: Finish}
+        interruptions:
+          - {when: the tab closes, event: Reset}

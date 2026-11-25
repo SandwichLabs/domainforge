@@ -925,6 +925,16 @@ func (d *docs) steps(pg *docsPage, c *model.Context, f *model.Flow, src *Source)
 		} else if s.Aggregate != "" {
 			by = d.objLink(name, g.r.FlowObject(f, s.Aggregate), mdText(s.Aggregate))
 		}
+		var locks []string
+		if len(s.Holds) > 0 {
+			locks = append(locks, "holds "+codes(s.Holds))
+		}
+		if len(s.Releases) > 0 {
+			locks = append(locks, "releases "+codes(s.Releases))
+		}
+		if len(locks) > 0 {
+			by = strings.TrimSpace(by + " (" + strings.Join(locks, "; ") + ")")
+		}
 		rows = append(rows, []string{mdCode(s.Command), mdText(s.Actor), by, d.objLink(name, g.r.FlowObject(f, s.Event), mdText(s.Event)), mdText(s.Policy)})
 		srcs = append(srcs, g.src.step(c, f, s))
 		names = append(names, mdCode(clip(s.Command)))

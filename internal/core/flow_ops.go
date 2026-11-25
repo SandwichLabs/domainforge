@@ -44,6 +44,8 @@ type StepView struct {
 	Aggregate string        `json:"aggregate" jsonschema:"the object that handles it"`
 	Instance  string        `json:"instance" jsonschema:"or the flow's instance that does"`
 	Instances []string      `json:"instances" jsonschema:"or the flow's instances that take its event together (instances:)"`
+	Holds     []string      `json:"holds" jsonschema:"the shared instances whose lock the step takes for its run (holds:)"`
+	Releases  []string      `json:"releases" jsonschema:"the instances whose lock the step lets go of (releases:)"`
 	Event     string        `json:"event" jsonschema:"the event that results"`
 	Policy    string        `json:"policy" jsonschema:"what happens next"`
 	Failures  []FailureView `json:"failures" jsonschema:"what can go wrong, and the compensation"`
@@ -183,7 +185,8 @@ func FlowShow() Op[FlowShowIn, FlowShowOut] {
 				out.Interruptions = append(out.Interruptions, InterruptionView{When: it.When, Event: it.Event, Instances: nonNilStrings(it.Targets()), Compensation: it.Compensation})
 			}
 			for _, s := range f.Steps {
-				sv := StepView{Command: s.Command, Actor: s.Actor, Aggregate: s.Aggregate, Instance: s.Instance, Instances: nonNilStrings(s.Instances), Event: s.Event, Policy: s.Policy,
+				sv := StepView{Command: s.Command, Actor: s.Actor, Aggregate: s.Aggregate, Instance: s.Instance, Instances: nonNilStrings(s.Instances),
+					Holds: nonNilStrings(s.Holds), Releases: nonNilStrings(s.Releases), Event: s.Event, Policy: s.Policy,
 					Failures: []FailureView{}, URI: model.StepURI(p, el.ctx, f, s)}
 				for _, fl := range s.Failures {
 					sv.Failures = append(sv.Failures, FailureView{When: fl.When, Event: fl.Event, Instances: nonNilStrings(fl.Targets()), Compensation: fl.Compensation})
@@ -205,6 +208,8 @@ type FlowStepAddIn struct {
 	Aggregate   string   `json:"aggregate,omitempty" flag:"aggregate" jsonschema:"the object that handles it: an aggregate of the flow's context, or Context.Name"`
 	Instance    string   `json:"instance,omitempty" flag:"instance" jsonschema:"or the flow's instance that handles it (flow instance add), instead of aggregate"`
 	Instances   []string `json:"instances,omitempty" flag:"instances" split:"," jsonschema:"or several of the flow's instances that take its one event together, comma-separated: payment,order"`
+	Holds       []string `json:"holds,omitempty" flag:"holds" split:"," jsonschema:"shared instances whose lock the step takes for its run when it succeeds, comma-separated: old"`
+	Releases    []string `json:"releases,omitempty" flag:"releases" split:"," jsonschema:"instances whose lock the step lets go of when it succeeds, comma-separated: old"`
 	Event       string   `json:"event,omitempty" flag:"event" jsonschema:"the event that results: an event object, or Context.Name"`
 	Policy      string   `json:"policy,omitempty" flag:"policy" jsonschema:"what happens next, as prose: when an order is placed, request payment"`
 	IfNotExists bool     `json:"if_not_exists,omitempty" flag:"if-not-exists" jsonschema:"succeed without changes when the flow already has a step with this command"`
@@ -224,6 +229,14 @@ func FlowStepAdd() Op[FlowStepAddIn, EditOut] {
 			if strings.TrimSpace(in.Aggregate) != "" && (one != "" || len(several) > 0) {
 				return Result[EditOut]{}, usage(model.CodeFlowBadStep, "a step names its aggregate or its instances, not both", "")
 			}
+			holds, err := lockArgs(in.Holds, "holds")
+			if err != nil {
+				return Result[EditOut]{}, err
+			}
+			releases, err := lockArgs(in.Releases, "releases")
+			if err != nil {
+				return Result[EditOut]{}, err
+			}
 			var el element
 			e, err := edit(ctx, d, editOpts{dryRun: in.DryRun}, func(p *model.Project) error {
 				var err error
@@ -242,7 +255,7 @@ func FlowStepAdd() Op[FlowStepAddIn, EditOut] {
 					return err
 				}
 				el.step = &model.Step{Command: cmd, Actor: strings.TrimSpace(in.Actor), Aggregate: strings.TrimSpace(in.Aggregate),
-					Instance: one, Instances: several, Event: ev, Policy: strings.TrimSpace(in.Policy)}
+					Instance: one, Instances: several, Holds: holds, Releases: releases, Event: ev, Policy: strings.TrimSpace(in.Policy)}
 				el.flow.Steps = append(el.flow.Steps, el.step)
 				return nil
 			})
@@ -318,6 +331,8 @@ type FlowStepEditIn struct {
 	Aggregate *string   `json:"aggregate,omitempty" flag:"aggregate" jsonschema:"the object that handles it (clears instance); empty clears"`
 	Instance  *string   `json:"instance,omitempty" flag:"instance" jsonschema:"the flow's instance that handles it (clears aggregate and instances); empty clears"`
 	Instances *[]string `json:"instances,omitempty" flag:"instances" split:"," jsonschema:"several of the flow's instances that take its event together, comma-separated (clears aggregate and instance); empty clears"`
+	Holds     *[]string `json:"holds,omitempty" flag:"holds" split:"," jsonschema:"shared instances whose lock the step takes for its run, comma-separated; empty clears"`
+	Releases  *[]string `json:"releases,omitempty" flag:"releases" split:"," jsonschema:"instances whose lock the step lets go of, comma-separated; empty clears"`
 	Event     *string   `json:"event,omitempty" flag:"event" jsonschema:"the event that results; empty clears"`
 	Policy    *string   `json:"policy,omitempty" flag:"policy" jsonschema:"what happens next; empty clears"`
 	DryRun    bool      `json:"dry_run,omitempty" flag:"dry-run" jsonschema:"show the changes without writing"`
@@ -328,8 +343,12 @@ func FlowStepEdit() Op[FlowStepEditIn, EditOut] {
 	return Op[FlowStepEditIn, EditOut]{
 		Meta: Meta{Name: "flow.step.edit", Path: []string{"flow", "step", "edit"}, Summary: "Change a flow step's actor, aggregate or instance, event or policy"},
 		Run: func(ctx context.Context, d Deps, in FlowStepEditIn) (Result[EditOut], error) {
-			if in.Actor == nil && in.Aggregate == nil && in.Instance == nil && in.Instances == nil && in.Event == nil && in.Policy == nil {
-				return Result[EditOut]{}, usage(CodeNothingToChange, "give at least one of actor, aggregate, instance, instances, event, policy", "")
+			if in.Actor == nil && in.Aggregate == nil && in.Instance == nil && in.Instances == nil && in.Holds == nil && in.Releases == nil && in.Event == nil && in.Policy == nil {
+				return Result[EditOut]{}, usage(CodeNothingToChange, "give at least one of actor, aggregate, instance, instances, holds, releases, event, policy", "")
+			}
+			locks, err := lockEdit(in.Holds, in.Releases)
+			if err != nil {
+				return Result[EditOut]{}, err
 			}
 			tg, err := targetEdit(in.Instance, in.Instances, model.CodeFlowBadStep)
 			if err != nil {
@@ -347,6 +366,7 @@ func FlowStepEdit() Op[FlowStepEditIn, EditOut] {
 				setPtr(&el.step.Actor, in.Actor)
 				setPtr(&el.step.Aggregate, in.Aggregate)
 				tg.apply(&el.step.Instance, &el.step.Instances)
+				locks.apply(el.step)
 				// Naming one clears the others, so no command writes two.
 				if in.Aggregate != nil && el.step.Aggregate != "" {
 					el.step.Instance, el.step.Instances = "", nil
@@ -388,7 +408,7 @@ func targetArgs(instance string, instances []string, code string) (string, []str
 	}
 	for i, n := range several {
 		if slices.Contains(several[:i], n) {
-			return "", nil, usage(code, "the instance "+n+" is named twice", "")
+			return "", nil, usage(code, "the instance "+clip(n)+" is named twice", "")
 		}
 	}
 	if len(several) > model.MaxTargets {
@@ -398,6 +418,62 @@ func targetArgs(instance string, instances []string, code string) (string, []str
 		return several[0], nil, nil
 	}
 	return one, several, nil
+}
+
+// lockArgs reads a step's holds or releases (list names which): names
+// trimmed, empty ones dropped, none twice (flow.bad_lock), at most
+// MaxTargets. Nil when none is left.
+func lockArgs(names []string, list string) ([]string, error) {
+	var out []string
+	for _, n := range names {
+		if n = strings.TrimSpace(n); n == "" {
+			continue
+		}
+		if slices.Contains(out, n) {
+			return nil, usage(model.CodeFlowBadLock, "the instance "+clip(n)+" is named twice in "+list, "")
+		}
+		out = append(out, n)
+	}
+	if len(out) > model.MaxTargets {
+		return nil, usage(model.CodeTooLarge, fmt.Sprintf("at most %d instances in %s", model.MaxTargets, list), "")
+	}
+	return out, nil
+}
+
+// lockChange is an edit of a step's holds and releases: each set only
+// when given.
+type lockChange struct {
+	holds, releases *[]string
+}
+
+// lockEdit reads the holds and releases an edit gives (lockArgs).
+func lockEdit(holds, releases *[]string) (lockChange, error) {
+	var out lockChange
+	for _, x := range []struct {
+		in   *[]string
+		out  **[]string
+		list string
+	}{{holds, &out.holds, "holds"}, {releases, &out.releases, "releases"}} {
+		if x.in == nil {
+			continue
+		}
+		names, err := lockArgs(*x.in, x.list)
+		if err != nil {
+			return out, err
+		}
+		*x.out = &names
+	}
+	return out, nil
+}
+
+// apply writes the edit to s.
+func (l lockChange) apply(s *model.Step) {
+	if l.holds != nil {
+		s.Holds = *l.holds
+	}
+	if l.releases != nil {
+		s.Releases = *l.releases
+	}
 }
 
 // targetChange is an edit of what a step, failure path or interruption

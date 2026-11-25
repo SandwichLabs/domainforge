@@ -1566,6 +1566,7 @@ func argsMachineSimulate(in core.MachineSimulateIn) []string {
 	if in.Expect != nil {
 		b.flag("expect", *in.Expect)
 	}
+	b.list("held", in.Held, false)
 	return b.done()
 }
 
@@ -1605,6 +1606,7 @@ func argsFlowSimulate(in core.FlowSimulateIn) []string {
 	b.str("interrupt", in.Interrupt)
 	b.str("interrupt-at", in.InterruptAt)
 	b.str("interrupt-payload", in.InterruptPayload)
+	b.list("held", in.Held, false)
 	if in.Expect != nil {
 		b.flag("expect", *in.Expect)
 	}
@@ -1620,6 +1622,8 @@ func argsFlowStepAdd(in core.FlowStepAddIn) []string {
 	b.str("aggregate", in.Aggregate)
 	b.str("instance", in.Instance)
 	b.list("instances", in.Instances, true)
+	b.list("holds", in.Holds, true)
+	b.list("releases", in.Releases, true)
 	b.str("event", in.Event)
 	b.str("policy", in.Policy)
 	b.boolean("if-not-exists", in.IfNotExists)
@@ -1642,6 +1646,12 @@ func argsFlowStepEdit(in core.FlowStepEditIn) []string {
 	}
 	if in.Instances != nil {
 		b.setList("instances", *in.Instances, true)
+	}
+	if in.Holds != nil {
+		b.setList("holds", *in.Holds, true)
+	}
+	if in.Releases != nil {
+		b.setList("releases", *in.Releases, true)
 	}
 	if in.Event != nil {
 		b.flag("event", *in.Event)

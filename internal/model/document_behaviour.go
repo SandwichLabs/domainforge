@@ -108,13 +108,16 @@ type DocStep struct {
 	Instance  *string `json:"instance,omitempty"`
 	// Instances is like Instance: nil (absent) keeps the step's, empty
 	// (null or []) clears them, a list replaces them.
-	Instances []string      `json:"instances,omitempty"`
-	Event     *string       `json:"event,omitempty"`
-	Policy    *string       `json:"policy,omitempty"`
-	Sources   []Source      `json:"sources,omitempty"`
-	Failures  []*DocFailure `json:"failures,omitempty"`
-	Meta      *DocMeta      `json:"meta,omitempty"`
-	line      int
+	Instances []string `json:"instances,omitempty"`
+	// Holds and Releases are like Instances.
+	Holds    []string      `json:"holds,omitempty"`
+	Releases []string      `json:"releases,omitempty"`
+	Event    *string       `json:"event,omitempty"`
+	Policy   *string       `json:"policy,omitempty"`
+	Sources  []Source      `json:"sources,omitempty"`
+	Failures []*DocFailure `json:"failures,omitempty"`
+	Meta     *DocMeta      `json:"meta,omitempty"`
+	line     int
 }
 
 // DocFailure is what can go wrong at a step.
@@ -169,7 +172,7 @@ func exportFlows(p *Project, c *Context) []*DocFlow {
 			df.Interruptions = append(df.Interruptions, &DocFailure{When: it.When, Event: it.Event, Instance: it.Instance, Instances: slices.Clone(it.Instances), Compensation: it.Compensation})
 		}
 		for _, s := range f.Steps {
-			ds := &DocStep{Command: s.Command, Actor: opt(s.Actor), Aggregate: opt(s.Aggregate), Instance: opt(s.Instance), Instances: optList(s.Instances), Event: opt(s.Event),
+			ds := &DocStep{Command: s.Command, Actor: opt(s.Actor), Aggregate: opt(s.Aggregate), Instance: opt(s.Instance), Instances: optList(s.Instances), Holds: optList(s.Holds), Releases: optList(s.Releases), Event: opt(s.Event),
 				Policy: opt(s.Policy), Sources: optSources(s.Sources), Meta: docMeta(s.ID, StepURI(p, c, f, s))}
 			for _, fl := range s.Failures {
 				ds.Failures = append(ds.Failures, &DocFailure{When: fl.When, Event: fl.Event, Instance: fl.Instance, Instances: slices.Clone(fl.Instances), Compensation: fl.Compensation})
@@ -300,6 +303,8 @@ func encodeDocFlows(m *yaml.Node, fs []*DocFlow) {
 				putOpt(sn, "aggregate", ds.Aggregate)
 				putOpt(sn, "instance", ds.Instance)
 				putList(sn, "instances", ds.Instances, true)
+				putList(sn, "holds", ds.Holds, true)
+				putList(sn, "releases", ds.Releases, true)
 				putOpt(sn, "event", ds.Event)
 				putOpt(sn, "policy", ds.Policy)
 				putDocSources(sn, ds.Sources)
@@ -426,10 +431,11 @@ func (d decoder) docFlows(n *yaml.Node) []*DocFlow {
 		if sn := v["steps"]; sn != nil {
 			df.Steps = []*DocStep{}
 			for _, s := range d.seq(sn, "steps") {
-				sv := d.docMapping(s, "a step", "command", "actor", "aggregate", "instance", "instances", "event", "policy", "sources", "failures", "meta")
+				sv := d.docMapping(s, "a step", "command", "actor", "aggregate", "instance", "instances", "holds", "releases", "event", "policy", "sources", "failures", "meta")
 				ds := &DocStep{Command: d.str(sv["command"], "command"), Actor: d.optStr(sv["actor"], "actor"), Sources: d.docSources(sv["sources"]),
 					Aggregate: d.optStr(sv["aggregate"], "aggregate"), Instance: d.optStr(sv["instance"], "instance"),
-					Instances: d.optStrs(sv["instances"], "instances"), Event: d.optStr(sv["event"], "event"),
+					Instances: d.optStrs(sv["instances"], "instances"), Holds: d.optStrs(sv["holds"], "holds"),
+					Releases: d.optStrs(sv["releases"], "releases"), Event: d.optStr(sv["event"], "event"),
 					Policy: d.optStr(sv["policy"], "policy"), Meta: d.docMeta(sv["meta"]), line: s.Line}
 				if fl := sv["failures"]; fl != nil {
 					ds.Failures = []*DocFailure{}
@@ -780,6 +786,8 @@ func (a *applier) steps(c *Context, f *Flow, df *DocFlow) {
 		setStr(&s.Actor, ds.Actor)
 		setStr(&s.Instance, ds.Instance)
 		setList(&s.Instances, ds.Instances)
+		setList(&s.Holds, ds.Holds)
+		setList(&s.Releases, ds.Releases)
 		setStr(&s.Policy, ds.Policy)
 		a.setSources(&s.Sources, ds.Sources, ds.line, f.Name+"/"+s.Command)
 		a.stepRefs(c, f, s, ds)

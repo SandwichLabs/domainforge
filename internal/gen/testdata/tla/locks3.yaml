@@ -1,0 +1,61 @@
+# Locks at runs 3 (docs/generation.md, Locks in several runs):
+# scripts/tla-check.sh generates this at runs 3; TestTLA_LocksFixture checks
+# it in Go. Three tabs on one worker: each takes it (Take holds x), puts it
+# back mid-run (Put releases x) and goes on to its own journal; the lock
+# passes from run to run, the interruption of a run without it skips x, and
+# no run is ever stuck.
+contexts:
+  - name: Lk3
+    objects:
+      - name: Worker
+        kind: aggregate
+        fields:
+          - {name: id, type: uuid, identity: true}
+          - {name: status, type: string}
+        machines:
+          - name: lifecycle
+            field: status
+            states:
+              - {name: Idle, initial: true}
+              - {name: Busy}
+              - {name: Done, terminal: true}
+            transitions:
+              - {from: Idle, to: Busy, event: Start}
+              - {from: Busy, to: Done, event: Finish}
+              - {from: Busy, to: Idle, event: Reset}
+              - {from: Busy, to: Idle, event: Put}
+              - {from: Done, to: Done, event: Note}
+      - name: Journal
+        kind: aggregate
+        fields:
+          - {name: id, type: uuid, identity: true}
+          - {name: status, type: string}
+        machines:
+          - name: lifecycle
+            field: status
+            states:
+              - {name: Empty, initial: true}
+              - {name: Written, terminal: true}
+            transitions:
+              - {from: Empty, to: Written, event: Note}
+      - {name: Start, kind: event}
+      - {name: Finish, kind: event}
+      - {name: Reset, kind: event}
+      - {name: Put, kind: event}
+      - {name: Note, kind: event}
+      - {name: Refused, kind: event}
+    flows:
+      - name: Three
+        instances:
+          - {name: x, aggregate: Worker, shared: true}
+          - {name: j, aggregate: Journal}
+        steps:
+          - command: Take
+            instance: x
+            holds: [x]
+            event: Start
+            failures: [{when: another run holds the worker or it is not idle}]
+          - {command: Put, instance: x, releases: [x], event: Put}
+          - {command: Log, instance: j, event: Note}
+        interruptions:
+          - {when: the tab closes, event: Reset}

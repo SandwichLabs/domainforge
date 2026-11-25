@@ -225,6 +225,20 @@ func TestParity_ProjectOperations(t *testing.T) {
 		}
 		return dir
 	}
+	// REQ-044: the order shared and held by PlaceOrder, the failure path
+	// cancelling it (a compensation the lock skips).
+	withLock := func(t *testing.T) string {
+		dir := copyExample(t)
+		p := newProject(t, dir)
+		for _, args := range [][]string{
+			{"flow", "instance", "edit", "Ordering.PlaceOrder", "order", "--shared"},
+			{"flow", "step", "edit", "Ordering.PlaceOrder/PlaceOrder", "--holds", "order"},
+			{"flow", "failure", "edit", "Ordering.PlaceOrder/PlaceOrder", "1", "--event", "OrderCancelled"},
+		} {
+			require.Equal(t, contract.ExitOK, p.run(args...).code, args)
+		}
+		return dir
+	}
 	cases := []struct {
 		name    string
 		dir     func(*testing.T) string
@@ -302,6 +316,10 @@ func TestParity_ProjectOperations(t *testing.T) {
 		{"simulate a flow run with a blank expect", copyExample, nil, []string{"machine", "simulate", "--flow", "PlaceOrder", "--expect", ""}, "",
 			"machine_simulate", map[string]any{"flow": "PlaceOrder", "expect": ""}},
 		{"simulate a flow run with no flow", copyExample, nil, []string{"machine", "simulate"}, "", "machine_simulate", map[string]any{}},
+		{"simulate a flow run another run holds a lock of", withLock, nil, []string{"machine", "simulate", "--flow", "PlaceOrder", "--held", "order", "--expect", "failed@PlaceOrder"}, "",
+			"machine_simulate", map[string]any{"flow": "PlaceOrder", "held": []any{"order"}, "expect": "failed@PlaceOrder"}},
+		{"simulate a flow run holding an instance with no lock", copyExample, nil, []string{"machine", "simulate", "--flow", "PlaceOrder", "--held", "order"}, "",
+			"machine_simulate", map[string]any{"flow": "PlaceOrder", "held": []any{"order"}}},
 		{"apply instances", copyExample, nil, []string{"apply", "-f", "-"}, instancesDoc, "model_apply", map[string]any{"document": instancesDoc}},
 		// Effects: simulate shows what they set and the rules that fail
 		// after; apply writes them; rm lists the transitions that set a field.

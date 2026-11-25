@@ -1319,6 +1319,23 @@ func stepTarget(s *model.DocStep) string {
 	return deref(s.Aggregate)
 }
 
+// lockText is what a step's locks say before its policy (read-only
+// here: flow step edit --holds and --releases change them): "holds old;
+// releases old  ", or "".
+func lockText(s *model.DocStep) string {
+	var parts []string
+	if len(s.Holds) > 0 {
+		parts = append(parts, "holds "+strings.Join(s.Holds, ", "))
+	}
+	if len(s.Releases) > 0 {
+		parts = append(parts, "releases "+strings.Join(s.Releases, ", "))
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return strings.Join(parts, "; ") + "  "
+}
+
 // lane draws the swimlane's rows.
 type lane struct {
 	m   *Model
@@ -1476,7 +1493,7 @@ func (ln lane) step(mk string, s *model.DocStep, cur bool) string {
 		evText = g.event + " " + ev
 	}
 	line := mk + lead + ln.runMark(ln.run, s, cur) + ln.cell(0, deref(s.Actor), st.text, "", cur) + ln.cell(1, s.Command, st.bold, "", cur) +
-		ln.cell(2, target, tSty, tSev, cur) + ln.cell(3, evText, st.warning, evSev, cur) + st.on(st.muted, cur).Render(oneLine(deref(s.Policy)))
+		ln.cell(2, target, tSty, tSev, cur) + ln.cell(3, evText, st.warning, evSev, cur) + st.on(st.muted, cur).Render(oneLine(lockText(s)+deref(s.Policy)))
 	return " " + m.row(line, "", ln.iw-2, cur)
 }
 

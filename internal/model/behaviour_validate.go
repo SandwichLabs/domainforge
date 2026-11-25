@@ -53,6 +53,10 @@ const (
 	CodeFlowBadTarget      = "flow.bad_target"
 	CodeFlowDupFailure     = "flow.duplicate_failure"
 	CodeFlowFailureUnreach = "flow.failure_unreachable"
+	CodeFlowBadLock        = "flow.bad_lock"
+	CodeFlowLockUnshared   = "flow.lock_unshared"
+	CodeFlowLockNotHeld    = "flow.lock_not_held"
+	CodeFlowLockRedundant  = "flow.lock_redundant"
 	CodeCaseNameSpace      = "rule.case_space"
 )
 
@@ -187,9 +191,11 @@ func (b *blocker) flows(c *Context) {
 				b.dup(sloc, "%s has two steps with the command %s; a step is named by its command", f.Name, s.Command)
 			}
 			cmds[s.Command] = true
-			vals := append([]string{s.Command, s.Actor, s.Aggregate, s.Instance, s.Event, s.Policy}, s.Instances...)
+			vals := append(append(append([]string{s.Command, s.Actor, s.Aggregate, s.Instance, s.Event, s.Policy}, s.Instances...), s.Holds...), s.Releases...)
 			refs := []string{s.Aggregate, s.Event}
 			b.instanceNames(sloc, "step "+Clip(s.Command), s.Instance, s.Instances)
+			b.instanceNames(sloc, "step "+Clip(s.Command)+"'s holds", "", s.Holds)
+			b.instanceNames(sloc, "step "+Clip(s.Command)+"'s releases", "", s.Releases)
 			for i, fl := range s.Failures {
 				vals = append(append(vals, fl.When, fl.Event, fl.Compensation, fl.Instance), fl.Instances...)
 				refs = append(refs, fl.Event)
@@ -898,6 +904,7 @@ func (v *validator) checkFlow(c *Context, f *Flow) {
 		v.checkStepTarget(c, f, s, sloc)
 	}
 	v.checkInstances(c, f)
+	v.checkLocks(c, f)
 	v.checkUnreachableFailures(c, f)
 }
 

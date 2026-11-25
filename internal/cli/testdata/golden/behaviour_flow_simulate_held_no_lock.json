@@ -1,0 +1,13 @@
+{
+  "ok": false,
+  "data": null,
+  "problems": [
+    {
+      "code": "model.bad_value",
+      "severity": "error",
+      "message": "the instance order has no lock: no step holds it, or it is not shared",
+      "hint": "domainforge flow show Ordering.PlaceOrder"
+    }
+  ],
+  "next": []
+}

@@ -83,7 +83,6 @@ machines:
         to: Removing
         event: RemovalStarted
         command: remove
-        guard: event.lockHeld
         effects:
           marked: "true"
       - from: Complete

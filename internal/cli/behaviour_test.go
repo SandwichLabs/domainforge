@@ -28,6 +28,10 @@ func TestBehaviour_Golden(t *testing.T) {
 	interruptOrder := with(
 		[]string{"flow", "instance", "add", "Ordering.PlaceOrder", "second", "--aggregate", "Order", "--start", "Placed"},
 		[]string{"flow", "interruption", "add", "Ordering.PlaceOrder", "--when", "The customer leaves", "--event", "OrderCancelled", "--instance", "order"})
+	withLock := with(
+		[]string{"flow", "instance", "edit", "Ordering.PlaceOrder", "order", "--shared"},
+		[]string{"flow", "step", "edit", "Ordering.PlaceOrder/PlaceOrder", "--holds", "order"},
+		[]string{"flow", "failure", "edit", "Ordering.PlaceOrder/PlaceOrder", "1", "--event", "OrderCancelled"})
 	failingCase := with([]string{"rule", "case", "add", "R-001", "--name", "wrong", "--expect", "fail",
 		"--payload", `{"total": {"amount": 10, "currency": "EUR"}, "lines": [{"quantity": 1, "price": {"amount": 10, "currency": "EUR"}}]}`})
 	const (
@@ -104,6 +108,15 @@ func TestBehaviour_Golden(t *testing.T) {
 		{"flow_interruption_edit.json", withSecond, []string{"flow", "interruption", "edit", "Ordering.PlaceOrder", "1", "--instances", "second,order", "--json"}, contract.ExitOK},
 		{"flow_instance_edit_shared.json", example, []string{"flow", "instance", "edit", "Ordering.PlaceOrder", "order", "--shared", "--json"}, contract.ExitOK},
 		{"flow_instance_rm_targeted.json", example, []string{"flow", "instance", "rm", "Ordering.PlaceOrder", "payment", "--yes", "--json"}, contract.ExitOK},
+		// REQ-044: locks.
+		{"flow_step_edit_holds.json", example, []string{"flow", "step", "edit", "Ordering.PlaceOrder/PlaceOrder", "--holds", "order", "--json"}, contract.ExitOK},
+		{"flow_step_edit_holds_repeated.json", example, []string{"flow", "step", "edit", "Ordering.PlaceOrder/PlaceOrder", "--holds", "order,order", "--json"}, contract.ExitUsage},
+		{"flow_step_add_holds.json", withLock, []string{"flow", "step", "add", "Ordering.PlaceOrder", "Release", "--releases", "order", "--dry-run", "--json"}, contract.ExitOK},
+		{"flow_show_holds.json", withLock, []string{"flow", "show", "PlaceOrder", "--json"}, contract.ExitOK},
+		{"flow_simulate_held.txt", withLock, []string{"flow", "simulate", "PlaceOrder", "--held", "order", "--expect", "failed@PlaceOrder"}, contract.ExitOK},
+		{"flow_simulate_holding.txt", withLock, append([]string{"flow", "simulate", "PlaceOrder"}, happyRun...), contract.ExitOK},
+		{"flow_simulate_held_no_lock.json", example, []string{"flow", "simulate", "PlaceOrder", "--held", "order", "--json"}, contract.ExitUsage},
+		{"flow_simulate_held_unknown.json", withLock, []string{"flow", "simulate", "PlaceOrder", "--held", "nobody", "--json"}, contract.ExitNotFound},
 		{"flow_step_add_both.json", example, []string{"flow", "step", "add", "Ordering.PlaceOrder", "Ship", "--aggregate", "Order", "--instance", "second", "--json"}, contract.ExitUsage},
 		{"flow_interruption_add.json", example, []string{"flow", "interruption", "add", "Ordering.PlaceOrder", "--when", "The customer leaves", "--event", "OrderCancelled",
 			"--compensation", "Cancel the order", "--json"}, contract.ExitOK},

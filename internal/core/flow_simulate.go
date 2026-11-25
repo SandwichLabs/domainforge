@@ -40,6 +40,7 @@ type FlowSimulateIn struct {
 	Interrupt        string   `json:"interrupt,omitempty" flag:"interrupt" jsonschema:"the flow's interruption that happens (its when text, or its number), in place of the step interrupt_at names: its event is delivered as compensation to every instance and the run ends interrupted"`
 	InterruptAt      string   `json:"interrupt_at,omitempty" flag:"interrupt-at" jsonschema:"the step the interruption takes the place of: its command or number (1: before the first step); needed with interrupt"`
 	InterruptPayload string   `json:"interrupt_payload,omitempty" flag:"interrupt-payload" jsonschema:"the payload of the interruption's event, as JSON or YAML"`
+	Held             []string `json:"held,omitempty" flag:"held" jsonschema:"a held instance (one a step holds: holds:) whose lock another run holds throughout (repeat the flag): a step that names it is blocked (refused), and a failure path's or interruption's event skips it"`
 	Expect           *string  `json:"expect,omitempty" flag:"expect" jsonschema:"make the run a check: the end it must have, done, failed, stuck or interrupted, optionally @STEP (failed@2, stuck@CapturePayment) for the step it ends at; another end fails (exit 1)"`
 }
 
@@ -75,7 +76,7 @@ func runFlow(ctx context.Context, d Deps, in FlowSimulateIn, report func(model.F
 	for _, c := range []struct {
 		what string
 		n    int
-	}{{"objects", len(in.Object)}, {"payloads", len(in.Payload)}, {"failure choices", len(in.Failure)}, {"failure payloads", len(in.FailurePayload)}} {
+	}{{"objects", len(in.Object)}, {"payloads", len(in.Payload)}, {"failure choices", len(in.Failure)}, {"failure payloads", len(in.FailurePayload)}, {"held locks", len(in.Held)}} {
 		if c.n > maxRunArgs {
 			return flowRunResult{}, usage(model.CodeTooLarge, fmt.Sprintf("a flow run takes at most %d %s; this one has %d", maxRunArgs, c.what, c.n), "")
 		}
@@ -168,9 +169,37 @@ func (a *runArgs) input(in FlowSimulateIn) (model.FlowRunInput, error) {
 			return run, err
 		}
 	}
+	for _, arg := range in.Held {
+		if err := a.held(&run, arg); err != nil {
+			return run, err
+		}
+	}
 	it, err := a.interrupt(in)
 	run.Interrupt = it
 	return run, err
+}
+
+// held reads a held instance another run holds: a declared instance
+// (else not found, listing them), with a lock (else a bad value: no step
+// holds it, or it is not shared), named once.
+func (a runArgs) held(run *model.FlowRunInput, arg string) error {
+	name := strings.TrimSpace(arg)
+	in := model.InstanceNamed(a.f, name)
+	if in == nil {
+		var names []string
+		for _, x := range a.f.Instances {
+			names = append(names, x.Name)
+		}
+		return notFound("the instance "+quote(clip(name))+" of "+a.fref+" (its instances: "+strings.Join(names, ", ")+")", a.show)
+	}
+	if !model.IsHeld(a.f, name) {
+		return usage(CodeBadValue, "the instance "+name+" has no lock: no step holds it, or it is not shared", a.show)
+	}
+	if slices.Contains(run.Held, name) {
+		return usage(CodeBadValue, "the instance "+name+" is held twice", "")
+	}
+	run.Held = append(run.Held, name)
+	return nil
 }
 
 // object reads INSTANCE=PAYLOAD.

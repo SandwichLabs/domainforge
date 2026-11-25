@@ -919,6 +919,105 @@ interruptions:
   an instance (`flow instance rm`) leaves every step, failure path and
   interruption that names it (`flow.unknown_instance`) and lists them.
 
+**Locks: `holds:` and `releases:` (REQ-044).** A step may take the lock
+of a `shared` instance for its run, as a tab takes a project's Web Lock:
+while one run holds it, no other run's step, failure path or interruption
+reaches that instance.
+
+```yaml
+# contexts/tooling/flows/rename-project.yaml
+steps:
+  - command: TakeLocks
+    instances: [rename, old]
+    holds: [old]                       # this run holds old's lock from here
+    event: LocksTaken
+    failures:
+      - when: Another tab holds the old lock, the name is taken or the project changed
+        event: RenameRefused
+        instance: rename
+  - command: RemoveOld
+    instances: [old, rename]
+    event: DirectoryRemoved
+    # releases: [old] would let it go here; left out, it goes when the run ends
+```
+
+- **`holds`** and **`releases`** (optional) are lists of declared
+  instances' names on a step, written only when present (`holds: [old]`,
+  never a single-name form), after `instances`. A held instance need not
+  be one of the step's targets: a step may take a lock and deliver
+  elsewhere, or drive nothing at all (no `flow.bad_step` warning for a
+  step that only names locks). They are values of the step, like
+  `instances`: in an apply document absent or null keeps them, `[]`
+  clears, a list replaces; at most 64 names, each at most as long as any
+  name (`model.invalid_name`, structural); renaming an instance rewrites
+  them (the step is listed as rewritten), and `flow instance rm` leaves
+  them (`flow.unknown_instance`, the step listed). The commands are `flow
+  step add|edit --holds old,new --releases old` (comma-separated; `''`
+  clears; a name twice is `flow.bad_lock`, exit 2), CLI only (agents use
+  `model_apply`). `flow show` lists them per step; the TUI's and the
+  playground's Flows show them read-only on the step's row and card.
+- **A held instance** is one some step of the flow `holds` and that is
+  `shared`. Only these have a lock; every other instance, and every flow
+  without `holds`, means exactly what it meant before.
+- **Who is refused.** A run's step that names a held instance (as a
+  target, in `holds` or in `releases`) while another run holds its lock
+  is **blocked**, whether or not the step itself says `holds`: it takes a
+  failure path (any) and ends `failed`, else the run is `stuck`. A step
+  that just completes (no event, no machine, no target) is no exception:
+  it still tests the lock, and takes what it holds. It never waits (a
+  lock asked for `ifAvailable`). The lock test and the machines' taking
+  of the event are one, all or none: a step that holds takes its locks
+  only when it succeeds, and a blocked one takes nothing. A lock that is
+  free or this run's own refuses nothing, so holding and releasing an
+  instance the step does not target says "this step needs it free".
+- **What reaches a held instance.** A failure path's or an interruption's
+  compensation (its named targets or its defaults) is delivered to a held
+  instance only when the lock is free or this run's: while another run
+  holds it, that target is skipped, as a machine that cannot take the
+  event stays where it is. A tab that closes without the lock leaves the
+  other tab's directory alone. **This is the one rule that removes
+  behaviour**: declaring `holds` asserts that every writer of that
+  instance respects the lock. It is an assumption the model makes (the
+  worker's OPFS writes all run under the lock), not a fact any check
+  proves, and the generated module's header says so.
+- **Release.** A step's `releases` lets go after the step succeeds.
+  Every lock a run holds goes when the run ends: `done`, `failed` (after
+  its compensation is delivered) and `interrupted` (after the
+  interruption's compensation is delivered, which reaches what the run
+  held). A `stuck` run keeps its locks: a hung tab keeps holding, and
+  what that blocks in another run is part of the finding. No run ever
+  releases another run's lock.
+- **No deadlock.** Two locks taken in opposite orders cannot deadlock:
+  nothing waits, so each run that finds a lock held fails (its failure
+  path) or is stuck, and either is what the check reports. A waiting hold
+  (a queued request, the worker's `wait()`) is not modelled (backlog).
+- **One run** (`flow simulate`, `machine simulate --flow`, validate,
+  `runs: 1`): a lock is never contended, so `holds` changes no outcome;
+  `flow simulate --held INSTANCE` ([below](#analysis-and-simulation))
+  stands in for the other run.
+
+spec/'s `RenameProject` and `DeleteProject` use them: `TakeLocks` says
+`holds: [old]` (`LocksTaken` lost `oldLockFree`; the rename's guard is
+`event.nameFree && event.sameIdent`), and `StartRemoval` says `holds:
+[dir]` (`RemovalStarted` lost `lockHeld`). While a tab holds `old`, only
+its own `MarkOld` moves it out of `Complete` (the other tab's steps on
+it are refused, its `TabClosed` skips it), so the holder's `MarkOld` and
+`RemoveOld` find it `Complete` and then `RenamedAway`, and a second tab
+is refused at `TakeLocks`, by the lock or, once the first has ended,
+because `old` is no longer `Complete`. This is the worker's rename
+(web/worker.js `rename`, docs/specs/OpfsProjects.tla `RenameStep`): the
+old lock is taken `ifAvailable` (`take`, `takeOld`) and refused without a
+write when another tab holds it, held to the `finally` (`adopt`), and a
+closing tab lets go of only its own locks (`Crash`). What the model
+leaves out: a tab that has the project open writable holds the lock
+before the rename starts (the model takes it at `TakeLocks`, a superset
+of the orders); the new name's lock (`claim`) stays in `nameFree`, since
+`new` is each run's own, so two tabs renaming to the same new name are
+out of scope; and the old marker's failed write (`MarkCanFail`, a
+warning in the worker, which leaves `old` `Complete` for a second tab)
+has no path, so "two tabs never both rename" is the model's, not the
+worker's.
+
 **What a flow means.** A flow is one run of a use case over its
 instances: each declared instance, and one implicit instance of each
 object its steps name as `aggregate` (every step that names `Order` names
@@ -1014,6 +1113,12 @@ validate checks nothing else of a flow against machines.
   Each run ends on its own (`done`, `failed`, `stuck`, `interrupted`);
   `stuck` in any run is the dead end the check looks for. Runs are copies
   of one another, so whatever one run can do another can.
+- **Locks** (`holds:`, [above](#flows)): each held
+  instance's lock is free or one run's. A run's step that names it while
+  another run holds it is blocked; a compensation skips it while another
+  run holds it; a step that holds takes it when it succeeds; a run's
+  `releases`, and its end (`done`, `failed`, `interrupted`, never
+  `stuck`), let go of the run's own locks only.
 
 **A failure path no guard can take** (`flow.failure_unreachable`,
 warning, at the step's URI). A step's failure paths are taken only when
@@ -1053,7 +1158,9 @@ blocked blocks the step); each instance's combinations follow every
 step that names it, alone or in a list. A name that is no instance of
 the flow, or a step that names two targets, settles nothing; nor does a
 step that names a `shared` instance (another run may move it between
-any two steps).
+any two steps), nor one that names a held instance in `holds` or
+`releases` (another run's lock may block it), even one that just
+completes.
 Interruptions, compensations and other instances' steps never change an
 instance's state before a step in one run (an interruption or a failure
 ends the flow), so they play no part; another run can change a shared
@@ -1296,6 +1403,20 @@ change). Read-only.
   machine stays). With several targets, the failure's `deliveries` list
   what it did to each (`delivery` is the first, as with one). A blocked step with no
   failure path ends the flow `stuck`.
+- **Locks.** With one run a lock is never contended: each step reports
+  the instances the run holds after it (`holding`, absent when none),
+  and the run's end lets go of them. `--held INSTANCE` (repeatable; over
+  MCP `held`) says another run holds that lock throughout: a step that
+  names it is `blocked` (`locked` names the instance, the note says the
+  lock is another run's) and takes a failure path as above, whose
+  compensation, like an interruption's, skips that instance (its
+  delivery says `skipped: locked`, with no machines; an interruption
+  lists it only when a machine of the instance has a transition on the
+  event, as it lists an unlocked delivery). A name that is no
+  declared instance is `model.not_found` (exit 3, listing them); a
+  declared one with no lock (no step holds it, or it is not shared) is
+  `model.bad_value` (exit 2). So the refusal a lock causes can be run and
+  `--expect`ed (`--held old --expect failed@TakeLocks`).
 - **An interruption** (`--interrupt WHEN`, matched as `machine simulate`
   matches it, with `--interrupt-at STEP`, the step whose place it takes:
   its command or number, 1 before the first step; and `--interrupt-payload`
@@ -2579,12 +2700,16 @@ fragment whatever its line is now. The checks:
 | `rule.unchecked` | warning | | expressions were not checked (no checker: library callers), or N rule cases were not run because the validation's 30-second budget ran out (or it was cancelled); reported once, and an edit reports the count only when the budget ran out after the change and not before |
 | `flow.unknown_object` | error | semantic | a step's or an instance's aggregate, a step's event, or a failure's or interruption's event, is not an object |
 | `flow.wrong_kind` | warning | | a step's or instance's aggregate is not an aggregate or entity, or an event not an `event` |
-| `flow.unknown_instance` | error | semantic | a step's, failure path's or interruption's `instance:` or `instances:` names no instance of its flow |
+| `flow.unknown_instance` | error | semantic | a step's, failure path's or interruption's `instance:` or `instances:` (or a step's `holds` or `releases`) names no instance of its flow |
 | `flow.unknown_state` | error | semantic | an instance's `start` is not a state of its aggregate's machine (or, with several machines, not `Machine/State`) |
 | `flow.bad_step` | error (warning when it names neither, or names by `aggregate:` an object the flow declares instances of) | semantic | a step names two of `aggregate`, `instance` and `instances`, or repeats a name in `instances` |
 | `flow.bad_target` | error | semantic | a failure path or interruption names both `instance` and `instances`, or repeats a name in `instances` |
 | `flow.duplicate_failure` | warning | | two failure paths of one step have one `when` (compared trimmed): `flow failure edit\|rm` refuse that text as ambiguous (exit 2, listing their numbers) and take the number; the TUI and the playground send the number then |
 | `flow.failure_unreachable` | warning | | a step has failure paths but its delivery can never be blocked ([the definition](#flows)) |
+| `flow.bad_lock` | error | semantic | a step repeats a name in `holds` or in `releases` |
+| `flow.lock_unshared` | warning | | a step `holds` an instance that is not `shared`: each run has its own, so no other run can contend and no lock is made |
+| `flow.lock_not_held` | warning | | a step `releases` an instance its run does not hold there (no earlier step holds it since the last release, in declared order): nothing is released |
+| `flow.lock_redundant` | warning | | a step `holds` an instance its run already holds there, or holds and releases one of its own targets (it keeps nothing, and naming it as a target already refuses another run's lock); holding and releasing an instance it does not target is how a step says it needs it free, and is not warned of |
 | `flow.with_unknown_field` | error | semantic | an instance's `with:` sets a field its aggregate does not have |
 | `flow.with_value` | error | semantic | an instance's `with:` value is not of the field's type, or breaks its `enum`, `min`/`max` or length constraints |
 | `flow.with_status` | error | semantic | an instance's `with:` sets the status field of one of its aggregate's machines |

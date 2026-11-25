@@ -1435,6 +1435,7 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 		cmd.Flags().StringArrayVar(&in.FailurePayload, "failure-payload", nil, "with flow and no machine: the payload of the event a step's failure path delivers (repeat the flag), STEP=PAYLOAD (default empty)")
 		cmd.Flags().StringVar(&in.InterruptAt, "interrupt-at", "", "with flow and no machine: the step the interruption takes the place of (its command or number, 1 before the first); needed with interrupt")
 		cmd.Flags().StringVar(&flagExpect, "expect", "", "with flow and no machine: make the run a check, the end it must have (done, failed, stuck or interrupted, optionally @STEP); another end fails (exit 1)")
+		cmd.Flags().StringArrayVar(&in.Held, "held", nil, "with flow and no machine: a held instance (one a step holds) whose lock another run holds throughout (repeat the flag): a step that names it is blocked, a compensation skips it")
 		group(root, "machine").AddCommand(cmd)
 	}
 	{ // flow.add
@@ -1506,6 +1507,7 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 		cmd.Flags().StringVar(&in.Interrupt, "interrupt", "", "the flow's interruption that happens (its when text, or its number), in place of the step interrupt_at names: its event is delivered as compensation to every instance and the run ends interrupted")
 		cmd.Flags().StringVar(&in.InterruptAt, "interrupt-at", "", "the step the interruption takes the place of: its command or number (1: before the first step); needed with interrupt")
 		cmd.Flags().StringVar(&in.InterruptPayload, "interrupt-payload", "", "the payload of the interruption's event, as JSON or YAML")
+		cmd.Flags().StringArrayVar(&in.Held, "held", nil, "a held instance (one a step holds: holds:) whose lock another run holds throughout (repeat the flag): a step that names it is blocked (refused), and a failure path's or interruption's event skips it")
 		cmd.Flags().StringVar(&flagExpect, "expect", "", "make the run a check: the end it must have, done, failed, stuck or interrupted, optionally @STEP (failed@2, stuck@CapturePayment) for the step it ends at; another end fails (exit 1)")
 		group(root, "flow").AddCommand(cmd)
 	}
@@ -1526,6 +1528,8 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 		cmd.Flags().StringVar(&in.Aggregate, "aggregate", "", "the object that handles it: an aggregate of the flow's context, or Context.Name")
 		cmd.Flags().StringVar(&in.Instance, "instance", "", "or the flow's instance that handles it (flow instance add), instead of aggregate")
 		cmd.Flags().StringSliceVar(&in.Instances, "instances", nil, "or several of the flow's instances that take its one event together, comma-separated: payment,order")
+		cmd.Flags().StringSliceVar(&in.Holds, "holds", nil, "shared instances whose lock the step takes for its run when it succeeds, comma-separated: old")
+		cmd.Flags().StringSliceVar(&in.Releases, "releases", nil, "instances whose lock the step lets go of when it succeeds, comma-separated: old")
 		cmd.Flags().StringVar(&in.Event, "event", "", "the event that results: an event object, or Context.Name")
 		cmd.Flags().StringVar(&in.Policy, "policy", "", "what happens next, as prose: when an order is placed, request payment")
 		cmd.Flags().BoolVar(&in.IfNotExists, "if-not-exists", false, "succeed without changes when the flow already has a step with this command")
@@ -1538,6 +1542,8 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 		var flagAggregate string
 		var flagInstance string
 		var flagInstances []string
+		var flagHolds []string
+		var flagReleases []string
 		var flagEvent string
 		var flagPolicy string
 		cmd := &cobra.Command{
@@ -1559,6 +1565,12 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 				if cmd.Flags().Changed("instances") {
 					in.Instances = &flagInstances
 				}
+				if cmd.Flags().Changed("holds") {
+					in.Holds = &flagHolds
+				}
+				if cmd.Flags().Changed("releases") {
+					in.Releases = &flagReleases
+				}
 				if cmd.Flags().Changed("event") {
 					in.Event = &flagEvent
 				}
@@ -1572,6 +1584,8 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 		cmd.Flags().StringVar(&flagAggregate, "aggregate", "", "the object that handles it (clears instance); empty clears")
 		cmd.Flags().StringVar(&flagInstance, "instance", "", "the flow's instance that handles it (clears aggregate and instances); empty clears")
 		cmd.Flags().StringSliceVar(&flagInstances, "instances", nil, "several of the flow's instances that take its event together, comma-separated (clears aggregate and instance); empty clears")
+		cmd.Flags().StringSliceVar(&flagHolds, "holds", nil, "shared instances whose lock the step takes for its run, comma-separated; empty clears")
+		cmd.Flags().StringSliceVar(&flagReleases, "releases", nil, "instances whose lock the step lets go of, comma-separated; empty clears")
 		cmd.Flags().StringVar(&flagEvent, "event", "", "the event that results; empty clears")
 		cmd.Flags().StringVar(&flagPolicy, "policy", "", "what happens next; empty clears")
 		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the changes without writing")

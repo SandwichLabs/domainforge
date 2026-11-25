@@ -1,0 +1,46 @@
+{
+  "ok": true,
+  "data": {
+    "dry_run": false,
+    "action": "updated",
+    "element": "step Ordering.PlaceOrder/PlaceOrder",
+    "uri": "df://com.example.checkout/ordering/flow:PlaceOrder/PlaceOrder#01M7NQ08W3S2SGX45WV7XPWYM9",
+    "element_ref": {
+      "kind": "step",
+      "label": "step Ordering.PlaceOrder/PlaceOrder",
+      "uri": "df://com.example.checkout/ordering/flow:PlaceOrder/PlaceOrder#01M7NQ08W3S2SGX45WV7XPWYM9",
+      "paths": [
+        "contexts/ordering/flows/place-order.yaml"
+      ]
+    },
+    "also": [],
+    "also_refs": [],
+    "files": [
+      {
+        "op": "update",
+        "path": "contexts/ordering/flows/place-order.yaml",
+        "added": 1,
+        "removed": 0
+      }
+    ],
+    "totals": {
+      "errors": 0,
+      "warnings": 2,
+      "info": 0
+    }
+  },
+  "problems": [
+    {
+      "code": "flow.lock_unshared",
+      "severity": "warning",
+      "message": "step PlaceOrder of PlaceOrder holds the instance order, which is not shared: each run has its own, so no other run can contend for it and it has no lock",
+      "location": "contexts/ordering/flows/place-order.yaml:10 (PlaceOrder/PlaceOrder)",
+      "hint": "domainforge flow instance edit Ordering.PlaceOrder order --shared",
+      "uri": "df://com.example.checkout/ordering/flow:PlaceOrder/PlaceOrder#01M7NQ08W3S2SGX45WV7XPWYM9",
+      "field": "holds/0"
+    }
+  ],
+  "next": [
+    "domainforge flow show Ordering.PlaceOrder"
+  ]
+}

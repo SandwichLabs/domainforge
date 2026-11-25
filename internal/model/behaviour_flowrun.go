@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -128,6 +129,10 @@ type FlowRunInput struct {
 	// Interrupt, when set, is the interruption that happens in place of
 	// a step.
 	Interrupt *FlowRunInterrupt
+	// Held are held instances (Held) whose lock another run holds
+	// throughout (docs/project-format.md, Locks): a step that names one is
+	// blocked, and a compensation skips it.
+	Held []string
 }
 
 // FlowRunInterrupt is an interruption of a flow run: the flow's
@@ -175,6 +180,7 @@ type FlowRunDelivery struct {
 	Changes  []SimChange      `json:"changes,omitempty" jsonschema:"the values the fired transitions' effects changed"`
 	Rules    []SimRuleResult  `json:"rules,omitempty" jsonschema:"the instance's rules whose result changed"`
 	Note     string           `json:"note,omitempty" jsonschema:"anything worth knowing: no machine takes it, its effects could not be applied"`
+	Skipped  string           `json:"skipped,omitempty" jsonschema:"locked: the event was not delivered, since another run holds the instance's lock (held)"`
 }
 
 // FlowRunFailure is the failure path a blocked step took.
@@ -199,6 +205,8 @@ type FlowRunStep struct {
 	Changes  []SimChange      `json:"changes,omitempty" jsonschema:"the values the fired transitions' effects changed, by path, before and after (a value over 256 bytes is cut and marked truncated)"`
 	Rules    []SimRuleResult  `json:"rules,omitempty" jsonschema:"the instance's rules whose result changed with the step: a report, not a stop"`
 	Note     string           `json:"note,omitempty" jsonschema:"why it was blocked or just completed, or anything worth knowing"`
+	Locked   string           `json:"locked,omitempty" jsonschema:"the held instance whose lock another run holds (held), which blocked the step"`
+	Holding  []string         `json:"holding,omitempty" jsonschema:"the instances whose lock the run holds after the step (holds:, releases:); absent when none"`
 	Failure  *FlowRunFailure  `json:"failure,omitempty" jsonschema:"the failure path the blocked step took; absent when it has none (the flow is stuck)"`
 	// Instances are what each instance did, for a step with several.
 	Instances []FlowRunStepInstance `json:"instances,omitempty" jsonschema:"for a step with several instances: what each did with its one event, in the step's order (the step's own instance, machines, changes and rules are the first's)"`
@@ -277,7 +285,10 @@ func runFlow(ctx context.Context, p *Project, sc *Scope, c *Context, f *Flow, in
 	}
 	ctx, cancel := context.WithTimeout(ctx, SimTimeout)
 	defer cancel()
-	run := flowRun{ctx: ctx, r: Resolve(p), f: f, budget: &simBudget{}, beforeCompensate: beforeCompensate}
+	run := flowRun{ctx: ctx, r: Resolve(p), f: f, budget: &simBudget{}, beforeCompensate: beforeCompensate, elsewhere: map[string]bool{}, held: HeldNames(f)}
+	for _, n := range in.Held {
+		run.elsewhere[n] = true
+	}
 	if out.Instances, err = run.start(ctx, sc, c, in.Objects); err != nil {
 		return out, err
 	}
@@ -300,6 +311,9 @@ func runFlow(ctx context.Context, p *Project, sc *Scope, c *Context, f *Flow, in
 		step, err := run.step(i, s, in.Payloads[i])
 		if err != nil {
 			return out, err
+		}
+		if step.Outcome != FlowStepBlocked {
+			run.lock(s, &step)
 		}
 		if ctx.Err() != nil {
 			return out, run.timeout(i)
@@ -464,6 +478,45 @@ type flowRun struct {
 	// beforeCompensate is the tests' seam: it runs as each compensation
 	// is delivered.
 	beforeCompensate func()
+	// elsewhere are the held instances another run holds (--held);
+	// holding those this run holds, in the order taken.
+	elsewhere map[string]bool
+	holding   []string
+	held      map[string]bool // the flow's held instances (HeldNames)
+}
+
+// lockedBy is the first instance step s names whose lock another run
+// holds, or "".
+func (fr *flowRun) lockedBy(s *Step) string {
+	for _, n := range s.Named() {
+		if fr.elsewhere[n] {
+			return n
+		}
+	}
+	return ""
+}
+
+// lock takes and lets go of the locks of succeeded step s (holds, then
+// releases), and reports what the run holds after it.
+func (fr *flowRun) lock(s *Step, step *FlowRunStep) {
+	for _, n := range s.Holds {
+		if fr.held[n] && !slices.Contains(fr.holding, n) {
+			fr.holding = append(fr.holding, n)
+		}
+	}
+	for _, n := range s.Releases {
+		fr.holding = slices.DeleteFunc(fr.holding, func(x string) bool { return x == n })
+	}
+	if len(fr.holding) > 0 {
+		step.Holding = slices.Clone(fr.holding)
+	}
+}
+
+// skipped is the delivery a compensation to inst does not make, since
+// another run holds its lock.
+func skipped(inst *runInstance, ev string) FlowRunDelivery {
+	return FlowRunDelivery{Instance: inst.Name, Event: ev, Machines: []FlowRunMachine{}, Skipped: "locked",
+		Note: "another run holds the lock of " + inst.Name + ": its event is not delivered there"}
 }
 
 // event is the event a flow names, spelt as inst's object reads it, or
@@ -497,6 +550,14 @@ func (fr *flowRun) step(i int, s *Step, payload map[string]any) (FlowRunStep, er
 		return step, &LimitError{err.Error()}
 	}
 	at := RunTargetsOf(fr.r, fr.f, runInstances(fr.insts), s)
+	if n := fr.lockedBy(s); n != "" {
+		if len(at) > 0 {
+			step.Instance = fr.insts[at[0]].Name
+		}
+		step.Outcome, step.Locked = FlowStepBlocked, n
+		step.Note = "another run holds the lock of " + n + " (held), so the step is refused"
+		return step, nil
+	}
 	if len(at) == 0 {
 		step.Note = "it drives no instance (no aggregate, or an instance the flow does not declare), so it just completes"
 		return step, nil
@@ -731,6 +792,10 @@ func (fr *flowRun) failure(s *Step, fi int, payload map[string]any) *FlowRunFail
 		if ev == "" || inst.sim == nil {
 			continue
 		}
+		if fr.elsewhere[inst.Name] && inst.Decl != nil {
+			out.Deliveries = append(out.Deliveries, skipped(inst, ev))
+			continue
+		}
 		out.Deliveries = append(out.Deliveries, fr.compensate(inst, ev, payload))
 	}
 	if len(out.Deliveries) > 0 {
@@ -768,6 +833,14 @@ func (fr *flowRun) interrupt(it *Interruption, index int, payload map[string]any
 		ev := fr.event(inst, it.Event)
 		if ev == "" {
 			break // the event does not resolve: it moves nothing anywhere
+		}
+		if fr.elsewhere[inst.Name] && inst.Decl != nil {
+			// Listed as an unlocked delivery would be: only when some
+			// machine of the instance has a transition on the event.
+			if t, _ := inst.sim.decide(SimEvent{Name: ev, Payload: payload}, inst.obj); len(t.all) > 0 {
+				out.Deliveries = append(out.Deliveries, skipped(inst, ev))
+			}
+			continue
 		}
 		if d := fr.compensate(inst, ev, payload); len(d.Machines) > 0 {
 			out.Deliveries = append(out.Deliveries, d)

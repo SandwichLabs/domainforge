@@ -596,13 +596,15 @@ func decodeFlow(d decoder, root *yaml.Node) *Flow {
 		})
 	}
 	for _, n := range d.seq(top["steps"], "steps") {
-		v := d.mapping(n, "a step", "command", "actor", "aggregate", "instance", "instances", "event", "policy", "sources", "failures")
+		v := d.mapping(n, "a step", "command", "actor", "aggregate", "instance", "instances", "holds", "releases", "event", "policy", "sources", "failures")
 		s := &Step{
 			Command:   d.str(v["command"], "command"),
 			Actor:     d.str(v["actor"], "actor"),
 			Aggregate: d.str(v["aggregate"], "aggregate"),
 			Instance:  d.str(v["instance"], "instance"),
 			Instances: d.strs(v["instances"], "instances"),
+			Holds:     d.strs(v["holds"], "holds"),
+			Releases:  d.strs(v["releases"], "releases"),
 			Event:     d.str(v["event"], "event"),
 			Policy:    d.str(v["policy"], "policy"),
 			Sources:   d.sources(v["sources"]),
