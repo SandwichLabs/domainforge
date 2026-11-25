@@ -11,7 +11,10 @@
 #   - web-smoke.sh's flake rule on a scratch package: a fail-then-pass is
 #     FLAKY and passes, a second flake of the same test within 20 runs
 #     fails, one outside them does not, a test that always fails fails after
-#     two reruns, and a build error fails with no rerun.
+#     two reruns, and a build error fails with no rerun;
+#   - gate.sh fresh, test-touched's filter: only the packages a passing
+#     check ran rather than took from the cache; nothing for a failed,
+#     missing or logless check.
 # Needs dist/domainforge (task build) for the tla part, jq and go.
 set -euo pipefail
 
@@ -203,6 +206,30 @@ expect_rc 1 "web-smoke: a build error fails" ws
 hasnt "web-smoke: with no rerun" 'rerun 1'
 has "web-smoke: and says so" 'no failing test named|did not build'
 rm "$m/broken.go"
+
+# --- gate.sh fresh: what test-touched may leave to check.
+g=$T/gates
+mkdir "$g"
+mod=$(cd "$ROOT" && go list -m)
+printf '%s\n' "ok  	$mod/internal/gen	59.968s" "ok  	$mod/internal/diff	(cached)" \
+	"ok  	$mod/internal/core	12.1s	coverage: 80.0% of statements" "ok  	$mod	1s" \
+	"FAIL	$mod/internal/tui	3.2s" "ok  	example.com/other	2.0s" "--- FAIL: TestX (0.00s)" >"$g/check.log"
+fresh() { "$ROOT/scripts/gate.sh" fresh "$g" >"$T/out" 2>&1; }
+printf 'check\tpass\t1\tlog\t\n' >"$g/check.result"
+fresh
+if [[ $(paste -sd' ' "$T/out") == ". ./internal/core ./internal/gen" ]]; then
+	ok "gate fresh: the packages a passing check ran, not cached, failed or foreign ones"
+else bad "gate fresh: got $(paste -sd' ' "$T/out")"; fi
+printf 'check\tfail\t1\tlog\t\n' >"$g/check.result"
+fresh
+if [[ ! -s $T/out ]]; then ok "gate fresh: nothing after a failed check"; else bad "gate fresh: a failed check left $(paste -sd' ' "$T/out")"; fi
+rm "$g/check.result"
+fresh
+if [[ ! -s $T/out ]]; then ok "gate fresh: nothing without a result"; else bad "gate fresh: no result left $(paste -sd' ' "$T/out")"; fi
+printf 'check\tpass\t1\tlog\t\n' >"$g/check.result"
+rm "$g/check.log"
+fresh
+if [[ ! -s $T/out ]]; then ok "gate fresh: nothing without a log"; else bad "gate fresh: no log left $(paste -sd' ' "$T/out")"; fi
 
 echo "scripts-test: $pass passed, $fail failed"
 [[ $fail == 0 ]]
