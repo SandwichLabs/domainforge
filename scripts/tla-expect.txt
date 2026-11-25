@@ -635,3 +635,18 @@ specs/PageSwitch.cfg holds TypeOK states=1845
 specs/PageSwitch.cfg violated Witness_Closed states=5 depth=2
 specs/PageSwitch.cfg violated Witness_Dropped states=145 depth=7
 specs/PageSwitch.before.cfg violated NoOtherProjectSnapshot states=145 depth=7  # fixed: a load's export reply after the status that closed its project set the snapshot
+# Disk projects (serve --project): the design, before its code (REQ-053, A0).
+specs/DiskProjects.cfg holds LoadSeesDisk states=287710
+specs/DiskProjects.cfg holds NoLostUpdate states=287710
+specs/DiskProjects.cfg holds NoTornRead states=287710
+specs/DiskProjects.cfg holds TypeOK states=287710
+specs/DiskProjects.cfg violated Witness_Busy states=86 depth=5
+specs/DiskProjects.cfg violated Witness_Conflict states=33 depth=4
+specs/DiskProjects.cfg violated Witness_Done states=46610 depth=15
+specs/DiskProjects.cfg violated Witness_Expired states=79 depth=5
+specs/DiskProjects.cfg violated Witness_MidConflict states=1082 depth=8
+specs/DiskProjects.cfg violated Witness_NotModified states=19 depth=4
+# ... and the designs Revision 1 replaced, or a rule it settled: found before any code.
+specs/DiskProjects.before.cfg violated NoLostUpdate states=174 depth=6  # rename checked its source only: an external write between Load and the rename was replaced
+specs/DiskProjects.before.cfg violated NoTornRead states=166 depth=6  # a mutex per call, no lease: another tab's Load took the tree between a command's two renames
+specs/DiskProjects.cachebefore.cfg violated LoadSeesDisk states=2308 depth=9  # the kept tree patched with its own writes under an old stamp: a 304 handed back a tree without an external write
