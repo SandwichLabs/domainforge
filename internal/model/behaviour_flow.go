@@ -699,17 +699,17 @@ func (v *validator) checkLocks(c *Context, f *Flow) {
 		}
 		sloc := stepLoc(c, f, s)
 		sref := shellQuote(c.Name + "." + f.Name + "/" + s.Command)
-		what := "step " + s.Command + " of " + f.Name
+		what := "step " + Clip(s.Command) + " of " + Clip(f.Name)
 		known := func(list, name string, j int) bool {
 			at := list + "/" + strconv.Itoa(j)
 			seen := slices.Index(fieldOf(s, list), name)
 			switch {
 			case seen < j:
 				v.add(CodeFlowBadLock, contract.SeverityError, sloc, "",
-					"%s names the instance %s twice in its %s", what, name, list)
+					"%s names the instance %s twice in its %s", what, Clip(name), list)
 			case InstanceNamed(f, name) == nil:
 				v.add(CodeFlowUnknownInst, contract.SeverityError, sloc, "domainforge flow instance add "+fref+" "+shellQuote(name)+" --aggregate <Object>",
-					"%s %s the instance %s, which the flow does not declare", what, list, name)
+					"%s %s the instance %s, which the flow does not declare", what, list, Clip(name))
 			default:
 				return true
 			}
@@ -725,16 +725,16 @@ func (v *validator) checkLocks(c *Context, f *Flow) {
 			if !known("releases", name, j) {
 				continue
 			}
-			if held[name] || slices.Contains(s.Holds, name) || !InstanceNamed(f, name).Shared {
+			if held[name] || slices.Contains(s.Holds, name) {
 				continue
 			}
 			v.add(CodeFlowLockNotHeld, contract.SeverityWarning, sloc, "domainforge flow step edit "+sref+" --releases ''",
-				"%s releases the instance %s, which its run does not hold there (no earlier step holds it since it was last released): nothing is released", what, name)
+				"%s releases the instance %s, which its run does not hold there (no earlier step holds it since it was last released): nothing is released", what, Clip(name))
 			v.probs[len(v.probs)-1].Field = "releases/" + strconv.Itoa(j)
 		}
 		for _, name := range s.Holds {
-			if in := InstanceNamed(f, name); in != nil && in.Shared {
-				held[name] = true
+			if InstanceNamed(f, name) != nil {
+				held[name] = true // an unshared one too: releasing it is no warning (its hold is, lock_unshared)
 			}
 		}
 		for _, name := range s.Releases {
@@ -751,13 +751,13 @@ func (v *validator) checkHold(f *Flow, s *Step, sloc, sref, fref, what, name str
 	switch {
 	case !in.Shared:
 		v.add(CodeFlowLockUnshared, contract.SeverityWarning, sloc, "domainforge flow instance edit "+fref+" "+shellQuote(name)+" --shared",
-			"%s holds the instance %s, which is not shared: each run has its own, so no other run can contend for it and it has no lock", what, name)
+			"%s holds the instance %s, which is not shared: each run has its own, so no other run can contend for it and it has no lock", what, Clip(name))
 	case held[name]:
 		v.add(CodeFlowLockRedundant, contract.SeverityWarning, sloc, "domainforge flow step edit "+sref+" --holds ''",
-			"%s holds the instance %s, which its run already holds there (an earlier step holds it): holding it again changes nothing", what, name)
+			"%s holds the instance %s, which its run already holds there (an earlier step holds it): holding it again changes nothing", what, Clip(name))
 	case slices.Contains(s.Releases, name) && slices.Contains(s.Targets(), name):
 		v.add(CodeFlowLockRedundant, contract.SeverityWarning, sloc, "domainforge flow step edit "+sref+" --holds '' --releases ''",
-			"%s holds and releases the instance %s, one of its own targets: it keeps nothing, and naming it as a target already refuses another run's lock", what, name)
+			"%s holds and releases the instance %s, one of its own targets: it keeps nothing, and naming it as a target already refuses another run's lock", what, Clip(name))
 	default:
 		return
 	}

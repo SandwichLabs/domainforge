@@ -412,4 +412,15 @@ func TestFlowLocks_Ops(t *testing.T) {
 		require.ErrorAs(t, err, &ce)
 		assert.Equal(t, bad.code, ce.Problems[0].Code)
 	}
+	// A long name named twice is clipped in the message.
+	long := strings.Repeat("n", 500)
+	for _, in := range []FlowStepEditIn{
+		{Step: "Ordering.PlaceOrder/PlaceOrder", Holds: list(long, long)},
+		{Step: "Ordering.PlaceOrder/PlaceOrder", Instances: list(long, long)},
+	} {
+		_, err := FlowStepEdit().Run(ctx, d, in)
+		var ce *contract.Error
+		require.ErrorAs(t, err, &ce)
+		assert.NotContains(t, ce.Problems[0].Message, long)
+	}
 }

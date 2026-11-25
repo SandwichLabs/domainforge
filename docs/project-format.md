@@ -1410,7 +1410,9 @@ change). Read-only.
   names it is `blocked` (`locked` names the instance, the note says the
   lock is another run's) and takes a failure path as above, whose
   compensation, like an interruption's, skips that instance (its
-  delivery says `skipped: locked`, with no machines). A name that is no
+  delivery says `skipped: locked`, with no machines; an interruption
+  lists it only when a machine of the instance has a transition on the
+  event, as it lists an unlocked delivery). A name that is no
   declared instance is `model.not_found` (exit 3, listing them); a
   declared one with no lock (no step holds it, or it is not shared) is
   `model.bad_value` (exit 2). So the refusal a lock causes can be run and

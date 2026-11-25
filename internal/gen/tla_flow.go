@@ -740,11 +740,11 @@ func (fg *flowGen) step(i int, s *model.Step) flowStep {
 	case len(s.Instances) > 0:
 		st.label += " (instances " + strings.Join(s.Instances, ", ") + ")"
 	}
-	if len(fg.locks) > 0 && len(s.Holds) > 0 {
-		st.label += " (holds " + strings.Join(s.Holds, ", ") + ")"
+	if held := fg.realLocks(s.Holds); len(held) > 0 {
+		st.label += " (holds " + strings.Join(held, ", ") + ")"
 	}
-	if len(fg.locks) > 0 && len(s.Releases) > 0 {
-		st.label += " (releases " + strings.Join(s.Releases, ", ") + ")"
+	if released := fg.realLocks(s.Releases); len(released) > 0 {
+		st.label += " (releases " + strings.Join(released, ", ") + ")"
 	}
 	if fg.run > 0 {
 		st.label += " (run " + strconv.Itoa(fg.run+1) + ")"
@@ -835,6 +835,18 @@ func (fg *flowGen) blockedLines(st *flowStep, ssrc *Source, isBlocked string, fa
 		}
 		st.lines = append(st.lines, func() tlaLine { return tlaLine{ssrc, "      " + fn() + sep} })
 	}
+}
+
+// realLocks are the names among names that have a lock (a shared held
+// instance), in order.
+func (fg *flowGen) realLocks(names []string) []string {
+	var out []string
+	for _, n := range names {
+		if fg.lockOf(n) != "" {
+			out = append(out, n)
+		}
+	}
+	return out
 }
 
 // lockVars are the lock variables.

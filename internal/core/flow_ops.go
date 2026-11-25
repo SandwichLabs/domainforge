@@ -408,7 +408,7 @@ func targetArgs(instance string, instances []string, code string) (string, []str
 	}
 	for i, n := range several {
 		if slices.Contains(several[:i], n) {
-			return "", nil, usage(code, "the instance "+n+" is named twice", "")
+			return "", nil, usage(code, "the instance "+clip(n)+" is named twice", "")
 		}
 	}
 	if len(several) > model.MaxTargets {
@@ -430,7 +430,7 @@ func lockArgs(names []string, list string) ([]string, error) {
 			continue
 		}
 		if slices.Contains(out, n) {
-			return nil, usage(model.CodeFlowBadLock, "the instance "+n+" is named twice in "+list, "")
+			return nil, usage(model.CodeFlowBadLock, "the instance "+clip(n)+" is named twice in "+list, "")
 		}
 		out = append(out, n)
 	}

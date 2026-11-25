@@ -835,7 +835,11 @@ func (fr *flowRun) interrupt(it *Interruption, index int, payload map[string]any
 			break // the event does not resolve: it moves nothing anywhere
 		}
 		if fr.elsewhere[inst.Name] && inst.Decl != nil {
-			out.Deliveries = append(out.Deliveries, skipped(inst, ev))
+			// Listed as an unlocked delivery would be: only when some
+			// machine of the instance has a transition on the event.
+			if t, _ := inst.sim.decide(SimEvent{Name: ev, Payload: payload}, inst.obj); len(t.all) > 0 {
+				out.Deliveries = append(out.Deliveries, skipped(inst, ev))
+			}
 			continue
 		}
 		if d := fr.compensate(inst, ev, payload); len(d.Machines) > 0 {

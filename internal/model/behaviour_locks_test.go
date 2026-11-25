@@ -133,6 +133,29 @@ func TestLocks_Validate(t *testing.T) {
 		}
 		assert.Contains(t, got, CodeFlowLockNotHeld+" releases/0")
 	})
+	t.Run("releases an unshared instance never held", func(t *testing.T) {
+		p, _ := g3Flow(t, func(s string) string {
+			return strings.Replace(s, "    instances: [payment, order]\n    event: PaymentReceived\n",
+				"    instances: [payment, order]\n    releases: [payment]\n    event: PaymentReceived\n", 1)
+		})
+		var got []string
+		for _, pr := range flowProblems(p) {
+			got = append(got, pr.Code+" "+pr.Field)
+		}
+		assert.Contains(t, got, CodeFlowLockNotHeld+" releases/0")
+	})
+	t.Run("a long name is clipped in the message", func(t *testing.T) {
+		long := strings.Repeat("n", MaxNameLen+50) // structural too, and still reported
+		p, f := lockFlow(t, nil)
+		f.Steps[0].Holds = []string{long, long}
+		for _, pr := range flowProblems(p) {
+			if pr.Code == CodeFlowBadLock {
+				assert.NotContains(t, pr.Message, long)
+				return
+			}
+		}
+		t.Fatal("no flow.bad_lock")
+	})
 	t.Run("hold and release of a non-target says needs it free", func(t *testing.T) {
 		p, _ := lockFlow(t, func(s string) string {
 			return strings.Replace(s, "    holds: [order]\n", "", 1) + ""
@@ -240,6 +263,14 @@ func TestLocks_RunFlow(t *testing.T) {
 	assert.Equal(t, FlowInterrupted, it.End)
 	require.Len(t, it.Interruption.Deliveries, 1)
 	assert.Equal(t, "locked", it.Interruption.Deliveries[0].Skipped)
+	// A held instance no machine of which listens to the interruption's
+	// event is not listed, locked or not (as an unlocked no-op is not).
+	f.Instances[1].Shared = true // payment: no machine takes OrderCancelled
+	f.Steps[1].Holds = []string{"order", "payment"}
+	quiet := run(FlowRunInput{Held: []string{"payment"}, Interrupt: &FlowRunInterrupt{Index: 0, At: 0}})
+	for _, d := range quiet.Interruption.Deliveries {
+		assert.NotEqual(t, "payment", d.Instance, "%+v", d)
+	}
 }
 
 // A flow with many shared instances and many steps that hold them all is

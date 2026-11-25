@@ -2,9 +2,11 @@ package gen
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -411,4 +413,83 @@ contexts:
 	files["Lk_Gate.tla"] = strings.Replace(mod, "\n====", "\nProbe == ~((pc_2 = \"failed\") /\\ (y_2_lifecycle = \"Written\"))\n====", 1)
 	assert.Equal(t, tlacheck.Violated, check(t, files, "Lk_Gate", "Lk_Gate.cfg", "Probe").Verdict, "run 2 refused by the lock writes its journal")
 	assert.Equal(t, tlacheck.Holds, check(t, files, "Lk_Gate", "Lk_Gate.cfg", "LockHeldByItsRun").Verdict)
+}
+
+// Every name the generator defines literally is reserved (tlaFixed): an
+// instance, an object or a field named after one, held by a step and
+// written by an effect, never defines it twice, at runs 1 and 2.
+func TestTLA_ReservedNamesAsModelNames(t *testing.T) {
+	var objs, flows strings.Builder
+	var names []string
+	// tlaFixed, and the literal names it once missed (listed here too, so
+	// dropping one from tlaFixed fails this test).
+	for _, w := range append(slices.Clone(tlaFixed), "LockHeldByItsRun", "InBounds", "Initial", "Max2", "Min2") {
+		if model.IsIdentifier(w) && !slices.Contains(names, w) {
+			names = append(names, w)
+		}
+	}
+	require.Greater(t, len(names), 40)
+	for k, w := range names {
+		fmt.Fprintf(&objs, `      - name: %s
+        kind: aggregate
+        fields: [{name: status, type: string}, {name: %s, type: integer, required: true, min: 0, max: 2}]
+        machines:
+          - name: lifecycle
+            field: status
+            states: [{name: A, initial: true}, {name: B}]
+            transitions: [{from: A, to: B, event: Go, guard: %s < 2, effects: {%s: %s + 1}}]
+`, w, w, w, w, w)
+		if k%8 != 0 {
+			continue
+		}
+		// A flow per eight names, so each module stays small at runs 2.
+		var insts, steps strings.Builder
+		for _, x := range names[k:min(k+8, len(names))] {
+			fmt.Fprintf(&insts, "          - {name: %s, aggregate: %s, shared: true}\n", x, x)
+			fmt.Fprintf(&steps, "          - {command: Use%s, instance: %s, holds: [%s], event: Go, failures: [{when: held}]}\n", x, x, x)
+			fmt.Fprintf(&steps, "          - {command: Own%s, aggregate: %s, event: Go}\n", x, x)
+		}
+		fmt.Fprintf(&flows, "      - name: F%d\n        instances:\n%s        steps:\n%s        interruptions: [{when: cut, event: Cut}]\n", k/8, insts.String(), steps.String())
+	}
+	src := "contexts:\n  - name: Rz\n    objects:\n" + objs.String() + "      - {name: Go, kind: event}\n      - {name: Cut, kind: event}\n" +
+		"    flows:\n" + flows.String()
+	p := projectFrom(t, src)
+	require.Empty(t, model.BlockingProblems(p))
+	nflows := (len(names) + 7) / 8
+	for _, runs := range []string{"1", "2"} {
+		files := tlaOf(t, p, map[string]string{"runs": runs})
+		n := 0
+		for name := range files {
+			if !strings.HasSuffix(name, ".tla") {
+				continue
+			}
+			n++
+			_, err := tlacheck.Load(strings.TrimSuffix(name, ".tla"), func(m string) ([]byte, error) {
+				if d, ok := files[m+".tla"]; ok {
+					return []byte(d), nil
+				}
+				return nil, os.ErrNotExist
+			}, tlacheck.Limits{})
+			assert.NoError(t, err, "runs %s: %s", runs, name)
+		}
+		assert.Equal(t, len(names)+nflows, n, "runs %s: a machine module per object and one per flow", runs)
+		if runs == "2" {
+			assert.Contains(t, files["Rz_F0.tla"], "LockHeldByItsRun ==", "the self-check, beside instances named after the fixed names")
+		}
+	}
+}
+
+// A step's trace comment names only its real locks: a hold of an
+// unshared instance (flow.lock_unshared) has none.
+func TestTLA_TraceLabelNamesRealLocks(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("testdata", "tla", "locks.yaml"))
+	require.NoError(t, err)
+	src := strings.Replace(string(data), "          - {command: Log, instance: j, event: Note}",
+		"          - {command: Log, instance: j, holds: [j], releases: [j], event: Note}", 1)
+	require.NotEqual(t, string(data), src)
+	files := tlaOf(t, projectFrom(t, src), map[string]string{"runs": "2"})
+	mod := files["Lk_ReleaseMid.tla"]
+	assert.Contains(t, mod, "\\* @df step Lk.ReleaseMid/Put (instance x) (releases x)\n")
+	assert.Contains(t, mod, "\\* @df step Lk.ReleaseMid/Log (instance j)\n", "j is not shared: no lock to name")
+	assert.NotContains(t, mod, "j_holder")
 }
