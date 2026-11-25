@@ -272,15 +272,8 @@ func runGen(ctx context.Context, d Deps, req genRequest) (Result[GenOut], error)
 		return Result[GenOut]{}, err
 	}
 	run, probs := req.selectTargets(p, cfgs)
-	var blocked *contract.Problem
-	byImport := false // blocked by an import that does not load or is not the pinned one
-	valid := genGate(validateProject(ctx, d, p))
-	if n, _, _ := countSeverities(valid); n > 0 {
-		first := valid[slices.IndexFunc(valid, func(p contract.Problem) bool { return p.Severity == contract.SeverityError })]
-		msg := fmt.Sprintf("the model has %d %s, so nothing was generated; the first: %s", n, plural(n, "error", "errors"), first.Message)
-		blocked = &contract.Problem{Code: CodeGenBlocked, Severity: contract.SeverityError, Message: msg,
-			Location: first.Location, URI: first.URI, Hint: "domainforge validate"}
-		byImport = strings.HasPrefix(first.Code, "import.")
+	blocked, byImport := genBlocked(genGate(validateProject(ctx, d, p)))
+	if blocked != nil {
 		if !req.dryRun {
 			return Result[GenOut]{}, contract.Problems(contract.ExitInvalid, []contract.Problem{*blocked})
 		}
@@ -703,4 +696,24 @@ func genGate(probs []contract.Problem) []contract.Problem {
 		}
 	}
 	return probs
+}
+
+// genBlocked is gen.blocked when the model has errors (nil otherwise),
+// naming its first error, and byImport when any of them is an import's (one
+// that does not load or is not its pin): the check then reports it alone,
+// since what a run here would write is not what the imports say.
+func genBlocked(valid []contract.Problem) (blocked *contract.Problem, byImport bool) {
+	n, _, _ := countSeverities(valid)
+	if n == 0 {
+		return nil, false
+	}
+	first := valid[slices.IndexFunc(valid, func(p contract.Problem) bool { return p.Severity == contract.SeverityError })]
+	if i := slices.IndexFunc(valid, func(p contract.Problem) bool {
+		return p.Severity == contract.SeverityError && strings.HasPrefix(p.Code, "import.")
+	}); i >= 0 {
+		first, byImport = valid[i], true
+	}
+	msg := fmt.Sprintf("the model has %d %s, so nothing was generated; the first: %s", n, plural(n, "error", "errors"), first.Message)
+	return &contract.Problem{Code: CodeGenBlocked, Severity: contract.SeverityError, Message: msg,
+		Location: first.Location, URI: first.URI, Hint: "domainforge validate"}, byImport
 }

@@ -25,13 +25,25 @@ type Imports struct {
 var _ core.ImportOpener = (*Imports)(nil)
 
 // NewImports is the opener allowing roots (absolute directories; one that
-// does not resolve allows nothing).
+// does not resolve allows nothing, nor one that resolves to a volume's root
+// or the home directory: config refuses those as written, and a link must
+// not get around it).
 func NewImports(roots []string) *Imports {
 	im := &Imports{}
+	home := ""
+	if h, err := os.UserHomeDir(); err == nil {
+		home = canonical(h)
+	}
 	for _, r := range roots {
-		if c, err := filepath.EvalSymlinks(r); err == nil && filepath.IsAbs(c) {
-			im.roots = append(im.roots, filepath.Clean(c))
+		c, err := filepath.EvalSymlinks(r)
+		if err != nil || !filepath.IsAbs(c) {
+			continue
 		}
+		c = filepath.Clean(c)
+		if c == filepath.VolumeName(c)+string(filepath.Separator) || (home != "" && c == home) {
+			continue
+		}
+		im.roots = append(im.roots, c)
 	}
 	return im
 }

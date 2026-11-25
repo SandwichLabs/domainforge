@@ -230,6 +230,7 @@ func openProblem(i *model.Import, err error) *contract.Problem {
 	if probs := contract.ProblemsOf(err); len(probs) > 0 {
 		pr := probs[0]
 		pr.Location = model.ImportLocation(i)
+		pr.Message = "import " + model.Clip(i.Name) + ": " + pr.Message
 		return &pr
 	}
 	return importProblem(i, model.CodeImportUnreadable, contract.SeverityError, "", "cannot open %s: %v", i.Path, err)
@@ -310,11 +311,17 @@ func writtenImportNames(d Deps, p *model.Project, files Files, before map[string
 // changeChecked runs an edit's change, then refuses the qualified names it
 // writes into an undeclared or unloaded import (writtenImportNames).
 func changeChecked(d Deps, p *model.Project, files Files, change func(p *model.Project) error) error {
-	before, misplaced := model.QualifiedNames(p), model.MisplacedImportNames(p)
+	before, misplaced, prefixed := model.QualifiedNames(p), model.MisplacedImportNames(p), termNames(p)
 	if err := change(p); err != nil {
 		return err
 	}
 	var probs []contract.Problem
+	for name := range model.ImportPrefixedTerms(p) {
+		if !prefixed[name] {
+			probs = append(probs, contract.Problem{Code: model.CodeReservedColon, Severity: contract.SeverityError,
+				Message: fmt.Sprintf("the term %q would read as a term of the import %s: a term's name may not start with an import's name and a colon; choose another name", name, strings.SplitN(name, ":", 2)[0])})
+		}
+	}
 	for name := range model.MisplacedImportNames(p) {
 		if !misplaced[name] {
 			probs = append(probs, contract.Problem{Code: model.CodeImportNotImportable, Severity: contract.SeverityError,
@@ -326,4 +333,14 @@ func changeChecked(d Deps, p *model.Project, files Files, change func(p *model.P
 		return contract.Problems(contract.ExitUsage, probs)
 	}
 	return writtenImportNames(d, p, files, before)
+}
+
+// termNames are p's term names: a term the change keeps its name in is not
+// one it creates or renames.
+func termNames(p *model.Project) map[string]bool {
+	out := map[string]bool{}
+	for _, t := range p.Glossary {
+		out[t.Name] = true
+	}
+	return out
 }

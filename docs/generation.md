@@ -2191,9 +2191,10 @@ target (the manifest included).
   or written. A real run, `gen diff --check` and `gen check` refuse while
   an import the model names does not load (`import.unavailable`
   included) or is not what its `pin` says (`import.changed`): `gen.blocked`
-  with that problem (`genGate` makes both errors for generation), and the
-  check reports `gen.blocked` alone, never `gen.out_of_date` for files a
-  machine without the import would write. A plain dry run generates, each
+  with that problem (`genGate` makes both errors for generation). When any
+  error blocking it is an `import.*` one, the check reports `gen.blocked`
+  alone, naming that problem (even beside a local error), never
+  `gen.out_of_date` for files a machine without the import would write. A plain dry run generates, each
   name into an unloaded import an unresolved type (`gen.unresolved_type`).
   A model with an error in what it inlines (`import.broken`,
   `import.transitive`) is blocked like any other, so no accept-anything
@@ -2246,6 +2247,13 @@ target (the manifest included).
   this project's.
 - **The manifest** lists each import the run read (`imports`: `name`,
   `namespace`, `fingerprint`); a manifest with more than 64 does not read.
+  Readers are strict (unknown keys make a manifest unreadable), so a
+  DomainForge from before imports would not read one with `imports`; it
+  never meets one it could use: the key is written only for a model that
+  names an import, and such a model has an error to that DomainForge (a
+  qualified type is `model.invalid_type`, which refuses every write; a
+  qualified requirement link is `req.unknown`, which blocks generation).
+  A manifest without imports is byte for byte what it was.
 - **Later**: an opt-in external `$ref` by the imported schema's `$id`,
   which would read and fingerprint the import's `jsonschema` `base_uri`,
   `decimal` and `ids` settings and refuse a mismatch with this project's,

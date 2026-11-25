@@ -151,13 +151,17 @@ func resolve(p *model.Project, ref, kind string) (element, error) {
 	if imp := declaredImport(p, ref); imp != nil {
 		// An imported element (or a name into an import): the read
 		// commands resolve it through resolveRead; every other command
-		// refuses it, loaded or not.
-		if local := byName(p, ref, kind); len(local) > 0 {
-			return element{}, usage(CodeAmbiguous, fmt.Sprintf("%q names an element of the import %s and the local %s", ref, imp.Name, local[0].label()),
-				"rename the local "+local[0].kind)
+		// refuses it, loaded or not. A local element of that name (a term
+		// written by hand, Lib:Foo) is the one meant unless the import
+		// really holds the name too.
+		local := byName(p, ref, kind)
+		switch held := importHolds(p, imp, ref, kind); {
+		case len(local) > 0 && held:
+			return element{}, ambiguousWithImport(ref, imp, local[0])
+		case len(local) == 0:
+			return element{}, usage(model.CodeImportReadOnly,
+				fmt.Sprintf("%s is an element of the import %s, which is read-only here: change it in its own project", ref, imp.Name), "")
 		}
-		return element{}, usage(model.CodeImportReadOnly,
-			fmt.Sprintf("%s is an element of the import %s, which is read-only here: change it in its own project", ref, imp.Name), "")
 	}
 	var found []element
 	switch {
@@ -619,13 +623,29 @@ func resolveRead(d Deps, p *model.Project, ref, kind string) (element, *model.Im
 		// The model may not name it yet (just added): load it now.
 		files, _ := needFiles(d)
 		loadImports(d, p, files, []*model.Import{imp})
-		if local := byName(p, ref, kind); len(local) > 0 {
-			return element{}, nil, usage(CodeAmbiguous, fmt.Sprintf("%q names an element of the import %s and the local %s", ref, imp.Name, local[0].label()),
-				"rename the local "+local[0].kind)
+		local := byName(p, ref, kind)
+		switch held := importHolds(p, imp, ref, kind); {
+		case len(local) > 0 && held:
+			return element{}, nil, ambiguousWithImport(ref, imp, local[0])
+		case len(local) == 0:
+			e, err := resolveImported(p, imp, ref, kind)
+			return e, imp, err
 		}
-		e, err := resolveImported(p, imp, ref, kind)
-		return e, imp, err
 	}
 	e, err := resolve(p, ref, kind)
 	return e, nil, err
+}
+
+// importHolds reports whether a loaded import really holds what ref names.
+func importHolds(p *model.Project, imp *model.Import, ref, kind string) bool {
+	if !imp.Loaded() {
+		return false
+	}
+	_, err := resolveImported(p, imp, ref, kind)
+	return err == nil
+}
+
+func ambiguousWithImport(ref string, imp *model.Import, local element) error {
+	return usage(CodeAmbiguous, fmt.Sprintf("%q names an element of the import %s and the local %s", ref, imp.Name, local.label()),
+		"rename the local "+local.kind)
 }

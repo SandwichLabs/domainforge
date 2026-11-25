@@ -1948,7 +1948,8 @@ neighbour, or in the user's list of projects.
   most 1024 bytes; a relative entry, the home directory and a volume's
   root (`/`, `C:\`) are refused (config error, exit 2: they would allow
   reading everything). Each is canonicalised once (links resolved); one
-  that does not resolve allows nothing. CI sets the variable.
+  that does not resolve, or that resolves to a volume's root or the home
+  directory (a link to `/`), allows nothing. CI sets the variable.
 - **The check**, in this order, before anything at the import's path is
   touched (`internal/store`'s `Imports.Open`):
   1. The entry's path must have its shape (above).
@@ -1974,7 +1975,9 @@ neighbour, or in the user's list of projects.
      model sections (`project:`, `meta:`, `layout:`, `sources:`; never
      its tool config, its `gen:` or its `imports:`), the glossary and
      requirements (file or shards) and `contexts/`. Each file is opened
-     only when neither it nor a directory along it is a link; a link, a
+     only when neither it nor a directory along it is a link, and only a
+     regular file or a directory (a FIFO or a device is refused, never
+     opened; the project's own files too); a link, a
      file that does not parse or an imported model with a structural
      problem is `import.unreadable` (error, semantic), naming the import,
      the file and the problem's code, never the file's contents beyond
@@ -2047,10 +2050,11 @@ anything: a field there that names one of the import's own imports is
 `import.transitive` (an error), and one whose type does not parse or
 resolve is `import.broken` (an error), both at the local field that embeds
 it. An import whose project declares imports of its own, none of them
-needed here, is one `import.transitive` warning. A source of an inlined
-element whose URL has a credential-like query parameter is
-`source.url_token` (warning) here too: this project's generated files
-carry it.
+needed here, is one `import.transitive` warning. A source whose URL has a
+credential-like query parameter is `source.url_token` (warning) here too
+when this project's generated files carry it: a source of an inlined
+element, or of an imported requirement an inlined object links or a local
+object links (`RLTO:REQ-012`).
 
 **Expressions** read an embedded imported value object's fields like a
 local one's: rules, guards and effects type-check against them (an
@@ -2072,9 +2076,13 @@ declared goes, as for any name that does not resolve.
 **Local terms holding a colon.** `term.reserved_colon` is an **error,
 semantic**, when the part before the term's first colon is an import's
 name, ignoring case (`RLTO:Tenant` in a project that imports `RLTO`), and
-a warning otherwise. Semantic, so it never blocks writes; on the command
-line such a name is ambiguous (exit 2) between the local and the imported
-term until one is renamed.
+a warning otherwise. Semantic, so it never blocks writes, but no command
+creates such a term or renames one to it (`term.reserved_colon`, exit 2;
+`apply` included). On the command line `RLTO:Tenant` names the local term
+when the import does not hold `Tenant` (so a hand-written one can be
+renamed away), the imported one when only it does, and is ambiguous
+(exit 2) when both do. A write command that has not loaded the import
+(nothing in the model names it) takes the local term.
 
 ### Read-only, always
 
@@ -2215,8 +2223,9 @@ TLA+ reads an embedded imported object's fields like a local one's
 Nothing of the imported project is regenerated. A real run, `gen diff
 --check` and `gen check` refuse with `gen.blocked` while an import named
 here does not load (`import.unavailable` included) or is not its pin
-(`import.changed`); the check then reports `gen.blocked` alone, never
-`gen.out_of_date` for output a machine without the import would give.
+(`import.changed`); when any error blocking it is an `import.*` one, the check reports
+`gen.blocked` alone (naming it), never `gen.out_of_date` for output a
+machine without the import would give.
 `gen/.manifest` records the fingerprint of each import the run read.
 
 **What is published.** Inlining copies the imported value objects'

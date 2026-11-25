@@ -1,6 +1,7 @@
 package model
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 
@@ -143,6 +144,7 @@ func (v *validator) checkImportClosure() {
 		}
 	}
 	needed := w.needed
+	v.importedLinkTokens()
 	for _, imp := range ImportsNamed(v.p) {
 		if !imp.Loaded() || needed[imp] || len(imp.Project.Imports) == 0 {
 			continue
@@ -215,12 +217,53 @@ func (v *validator) importedURLTokens(loc, via, qual string, o *Object) {
 			lists = append(lists, t.Sources)
 		}
 	}
+	for _, id := range publishedLinks(o) {
+		if q := v.r.RequirementOf(o, id); q != nil {
+			lists = append(lists, q.Sources)
+		}
+	}
 	for _, l := range lists {
-		for _, s := range l {
-			for _, is := range CheckSource(s) {
-				if is.Code == CodeSourceURLToken {
-					v.add(CodeSourceURLToken, contract.SeverityWarning, loc, "",
-						"%s embeds %s, whose sources this project's generated files carry: %s", via, qual, is.Message)
+		v.urlTokens(loc, fmt.Sprintf("%s embeds %s, whose sources this project's generated files carry", via, qual), l)
+	}
+}
+
+// publishedLinks are the requirement links generation writes for an
+// object (x-domainforge-requirements): its own, then its emitted rules'.
+func publishedLinks(o *Object) []string {
+	ids := slices.Clone(o.Requirements)
+	for _, r := range o.Rules {
+		if r.Expression != "" {
+			ids = append(ids, r.Requirements...)
+		}
+	}
+	return ids
+}
+
+// urlTokens warns of each credential-like URL among srcs.
+func (v *validator) urlTokens(loc, what string, srcs []Source) {
+	for _, s := range srcs {
+		for _, is := range CheckSource(s) {
+			if is.Code == CodeSourceURLToken {
+				v.add(CodeSourceURLToken, contract.SeverityWarning, loc, "", "%s: %s", what, is.Message)
+			}
+		}
+	}
+}
+
+// importedLinkTokens warns of a credential-like URL in the sources of an
+// imported requirement a local object links (generation publishes them in
+// its x-domainforge-requirements).
+func (v *validator) importedLinkTokens() {
+	for _, c := range v.p.Contexts {
+		for _, o := range c.Objects {
+			seen := map[string]bool{}
+			for _, id := range publishedLinks(o) {
+				if seen[id] || !IsQualifiedImport(id) {
+					continue
+				}
+				seen[id] = true
+				if q := v.r.Requirement(id); q != nil {
+					v.urlTokens(objLoc(c, o), fmt.Sprintf("%s links %s, whose sources this project's generated files carry", o.Name, id), q.Sources)
 				}
 			}
 		}
@@ -266,4 +309,17 @@ func (w *closureWalk) walk(loc, via string, imp *Import, o *Object) {
 			w.walk(loc, via, imp, target)
 		}
 	}
+}
+
+// ImportPrefixedTerms lists p's terms whose name, before its first colon,
+// is an import's name (ignoring case): Lib:Foo reads as the import's term,
+// so no command creates one or renames a term to one.
+func ImportPrefixedTerms(p *Project) map[string]bool {
+	out := map[string]bool{}
+	for _, t := range p.Glossary {
+		if colonTermIsImport(p, t.Name) {
+			out[t.Name] = true
+		}
+	}
+	return out
 }

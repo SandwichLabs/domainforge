@@ -5,6 +5,7 @@
 package store
 
 import (
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -32,11 +33,37 @@ func Open(dir string) (*OSFiles, error) {
 	return &OSFiles{root: r, fsys: r.FS()}, nil
 }
 
-// Open implements fs.FS.
-func (f *OSFiles) Open(name string) (fs.File, error) { return f.fsys.Open(name) }
+// Open implements fs.FS. Only a regular file or a directory opens: a FIFO
+// or a device (hand-made, or planted in a clone) would block the read or
+// never end.
+func (f *OSFiles) Open(name string) (fs.File, error) {
+	if err := f.special(name); err != nil {
+		return nil, err
+	}
+	return f.fsys.Open(name)
+}
 
 // ReadFile implements fs.ReadFileFS.
-func (f *OSFiles) ReadFile(name string) ([]byte, error) { return fs.ReadFile(f.fsys, name) }
+func (f *OSFiles) ReadFile(name string) ([]byte, error) {
+	if err := f.special(name); err != nil {
+		return nil, err
+	}
+	return fs.ReadFile(f.fsys, name)
+}
+
+// errSpecial is a name that is neither a regular file nor a directory.
+var errSpecial = errors.New("is not a regular file or a directory")
+
+// special refuses a name that is there and is neither a regular file nor
+// a directory (a link is followed, as Open does). A swap between the
+// check and the open is not guarded; os.Root keeps it inside the root.
+func (f *OSFiles) special(name string) error {
+	info, err := f.root.Stat(name)
+	if err != nil || info.Mode().IsRegular() || info.IsDir() {
+		return nil // a missing name is Open's to report
+	}
+	return &fs.PathError{Op: "open", Path: name, Err: errSpecial}
+}
 
 // WriteFile creates or truncates name, creating its parent directories.
 func (f *OSFiles) WriteFile(name string, data []byte) error {

@@ -423,3 +423,112 @@ func TestImports_SourcesTraceAndRuleTest(t *testing.T) {
 	bad := f.in(f.condo, "rule", "test", "R-001", "--payload", `{"rent": {"amount": 0, "currency": "EUR"}}`, "--expect", "pass")
 	assert.Equal(t, contract.ExitInvalid, bad.code)
 }
+
+// The reviewer's repro: an imported requirement's credential-like URL that
+// generation publishes (linked from an inlined object, or by a local
+// Import:REQ link) is warned of here.
+func TestImports_URLTokenInImportedRequirements(t *testing.T) {
+	f := newFed(t)
+	f.mustIn(f.rlto, "source", "add", "REQ-001", "--source", "{ref: MCC, url: 'https://example.org/mcc?access_token=s3cret'}")
+	f.mustIn(f.rlto, "req", "link", "REQ-001", "Leasing.Money")
+	f.mustIn(f.condo, "object", "field", "add", "Units.Unit", "rent", "RLTO:Leasing.Money")
+	r := f.in(f.condo, "validate", "--json")
+	_, codes, _ := fedEnvelope(t, r.stdout)
+	assert.Equal(t, 1, strings.Count(strings.Join(codes, " "), "source.url_token"), "via the inlined object: %s", r.stdout)
+	f.mustIn(f.condo, "req", "link", "RLTO:REQ-001", "Units.Unit")
+	r = f.in(f.condo, "validate", "--json")
+	_, codes, _ = fedEnvelope(t, r.stdout)
+	assert.Equal(t, 2, strings.Count(strings.Join(codes, " "), "source.url_token"), "and via the local link: %s", r.stdout)
+	f.mustIn(f.condo, "gen", "openapi")
+	oa, err := os.ReadFile(filepath.Join(f.condo, "gen", "openapi.yaml"))
+	require.NoError(t, err)
+	assert.Contains(t, string(oa), "access_token=s3cret", "what the warning is about is published")
+}
+
+// A stale pin and a local error together: gen diff --check reports
+// gen.blocked alone.
+func TestImports_CheckBlockedByAnyImportProblem(t *testing.T) {
+	f := newFed(t)
+	f.mustIn(f.condo, "object", "field", "add", "Units.Unit", "rent", "RLTO:Leasing.Money")
+	f.mustIn(f.condo, "import", "pin", "RLTO")
+	f.mustIn(f.condo, "gen", "all")
+	f.mustIn(f.condo, "object", "field", "add", "Units.Unit", "broken", "Nowhere") // a local error, reported first
+	f.mustIn(f.rlto, "object", "field", "add", "Leasing.Money", "note", "string")  // the pin goes stale
+	g := f.in(f.condo, "gen", "diff", "--check", "--json")
+	assert.Equal(t, contract.ExitInvalid, g.code)
+	_, codes, _ := fedEnvelope(t, g.stdout)
+	assert.Equal(t, []string{"gen.blocked"}, codes, g.stdout)
+	assert.Contains(t, g.stdout, "import.changed"[len("import."):], "the import's problem is named")
+}
+
+// No command creates a term named like an import's (Lib:Foo), nor renames
+// one to it; a hand-written one is still the local term when the import
+// does not hold the name, so it can be renamed away.
+func TestImports_TermsNamedLikeAnImport(t *testing.T) {
+	f := newFed(t)
+	for _, args := range [][]string{
+		{"term", "add", "RLTO:Landlord"},
+		{"term", "add", "rlto:Landlord"},
+		{"term", "rename", "Unit", "RLTO:Unit"},
+	} {
+		if args[1] == "rename" {
+			f.mustIn(f.condo, "term", "add", "Unit")
+		}
+		r := f.in(f.condo, append(args, "--json")...)
+		assert.Equal(t, contract.ExitUsage, r.code, "%v: %s", args, r.stdout)
+		assert.Contains(t, r.stdout, "term.reserved_colon", args)
+	}
+	f.mustIn(f.condo, "term", "add", "Other:Thing") // not an import's name: fine
+
+	g := filepath.Join(f.condo, "glossary.yaml")
+	data, err := os.ReadFile(g)
+	require.NoError(t, err)
+	hand := strings.Replace(string(data), "terms:\n", "terms:\n  - name: 'RLTO:Landlord'\n  - name: 'RLTO:Tenant'\n", 1)
+	require.NoError(t, os.WriteFile(g, []byte(hand), 0o644))
+	f.mustIn(f.condo, "object", "field", "add", "Units.Unit", "rent", "RLTO:Leasing.Money") // RLTO now loads with every command
+	r := f.in(f.condo, "rename", "RLTO:Landlord", "Landlord", "--json")
+	assert.Equal(t, contract.ExitOK, r.code, "the import holds no Landlord: the local term: %s", r.stdout)
+	r = f.in(f.condo, "rename", "RLTO:Tenant", "Renter", "--json")
+	assert.Equal(t, contract.ExitUsage, r.code, r.stdout)
+	assert.Contains(t, r.stdout, "model.ambiguous", "the import holds Tenant too")
+	r = f.in(f.condo, "term", "show", "RLTO:Tenant", "--json")
+	assert.Equal(t, contract.ExitUsage, r.code, r.stdout)
+}
+
+// The import commands and model_apply/model_get agree: the same entry,
+// the same pin, the same document.
+func TestImports_CommandsAndModelApplyAgree(t *testing.T) {
+	a, b := newFed(t), newFed(t)
+	a.mustIn(a.condo, "import", "pin", "RLTO")
+	pinned, err := os.ReadFile(filepath.Join(a.condo, "domainforge.yaml"))
+	require.NoError(t, err)
+	pin := pinned[strings.Index(string(pinned), "sha256:"):]
+	pin = pin[:strings.IndexByte(string(pin), '\n')]
+	doc := "imports:\n  - {name: RLTO, pin: '" + string(pin) + "'}\n"
+	res := callTool(t, core.Deps{Build: testBuild, Log: discard(), IDs: seededIDs(9), ProjectDir: b.condo,
+		Imports: store.NewImports(b.importRoot), Files: func() (core.Files, error) { return store.Open(b.condo) }},
+		"model_apply", map[string]any{"document": doc})
+	require.False(t, res.IsError)
+	got, err := os.ReadFile(filepath.Join(b.condo, "domainforge.yaml"))
+	require.NoError(t, err)
+	strip := func(b []byte) string { // the projects' own identities differ
+		return string(b[strings.Index(string(b), "imports:"):])
+	}
+	assert.Equal(t, strip(pinned), strip(got))
+
+	cli := a.mustIn(a.condo, "export", "--import", "RLTO", "--json").stdout
+	mres := callTool(t, core.Deps{Build: testBuild, Log: discard(), ProjectDir: a.condo,
+		Imports: store.NewImports(a.importRoot), Files: func() (core.Files, error) { return store.Open(a.condo) }},
+		"model_get", map[string]any{"import": "RLTO"})
+	m, err := json.Marshal(mres.StructuredContent)
+	require.NoError(t, err)
+	assert.JSONEq(t, cli, string(m))
+
+	a.mustIn(a.condo, "import", "rm", "RLTO")
+	mres = callTool(t, core.Deps{Build: testBuild, Log: discard(), ProjectDir: a.condo,
+		Imports: store.NewImports(a.importRoot), Files: func() (core.Files, error) { return store.Open(a.condo) }},
+		"model_get", map[string]any{})
+	m, err = json.Marshal(mres.StructuredContent)
+	require.NoError(t, err)
+	assert.NotContains(t, string(m), `"imports"`)
+}
