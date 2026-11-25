@@ -783,7 +783,7 @@ downloads a database, and nothing returns `embed.url` or a key.
 
 Being built (REQ-053; [playground.md, Disk projects](playground.md#disk-projects)
 holds the rules and says which slice lands what: A1 the reads and the
-conditional tree, A2 the writes and the lease). `domainforge serve
+conditional tree, A2 the writes and the lease, C a disk project's imports). `domainforge serve
 --project DIR` (repeatable) answers under `/api/files` for those
 directories only; without `--project` nothing is mounted there. Envelopes
 as the Schema API's, with the exit code in `X-Domainforge-Exit`; HTTP
@@ -813,6 +813,8 @@ directory's real path); no response names a server path.
 | `POST /{id}/rename` `{from, to, if_match, to_if_match \| to_if_absent, lease}` | `{path}`: `from` a temp file this lease wrote (in `to`'s directory), replacing `to`, whose mode it keeps; `path` is `to` as the disk spells it after the rename (a disk that folds case may leave another spelling) |
 | `POST /{id}/remove` `{path, if_match \| dir, lease}` | `{}`: a file holding `if_match`, or an empty directory |
 | `POST /{id}/end` `{lease}` | `{}`: lets the lease go, removing its temp files that still hold its bytes and the directories it made left empty (as expiry does); a lease already gone is no error |
+| `GET /{id}/import?path=P` | a `tree`'s data for the import whose path is `P`, which must equal, exactly as written, the path of an `imports:` entry of the served project's `domainforge.yaml` as it is on disk at the call; resolved by serve from the served directory with the native opener under the serving user's `import_roots`, and holding a regular `domainforge.yaml`: only what `model.Load` reads (`model.LoadReads`: `domainforge.yaml`, `glossary.yaml` or `glossary/<shard>.yaml`, the same for requirements, `contexts/*/context.yaml` and the `.yaml` files of `contexts/*/objects/` and `flows/`) is walked, under the tree's rules and caps; `name` is `P`; `stamp` is the import's metadata stamp (below). Never under or waiting for a lease, never conditional. Refusals: `import.not_allowed` (exit 2: a path no entry names, or one no entry could hold, neither echoed; outside `import_roots`; through a link), `import.not_found` (exit 3: not there, or no `domainforge.yaml` in it), `import.too_large` (exit 2: over the tree's caps), `import.unreadable` (exit 4: a file that does not read, or a `domainforge.yaml` that is not a regular file), `config.invalid` (exit 2: the served project's `domainforge.yaml` sets a user-only key, in any case, as `config.Load` checks it), `api.bad_request` (not exactly one `path`) |
+| `GET /{id}/import/stamp?path=P` | `{stamp}`: the same checks and walk, stamping each file by its metadata (size, modification and change time, inode; opened, never read), so no file's bytes are read or hashed (the page's change check) |
 
 `tree` and `stamp` wait while another command holds the project's lease
 (up to 10 s, then `files.busy`); one `tree` at a time is walked and
@@ -841,6 +843,7 @@ envelope a command prints:
 | `files.lease_lost` on a write | `model.conflict` (exit 5): this command's write lease expired before it finished (a pause over 30 s); what it already wrote stays; run it again |
 | `files.link`, `files.bad_path`, `files.too_large` on a write | `project.write_failed` (exit 4) with the wire's message |
 | no answer, not an envelope, a response over 96 MiB, an exit 70, a call past its deadline | `files.unavailable` (exit 4), never 70; the caller's own cancellation stays `run.cancelled` |
+| any failure of `import` (`store.HTTPImports`) | the import's problem (at its entry; never the command's failure): the wire's code, message and hint as they are (`files.not_found` included), a transport failure `files.unavailable`; an import tree the engine refuses (two spellings of one name) `import.unreadable` |
 
 A failure on the server that is not a call's own (a bug) is logged and
 answered `files.unavailable` with a generic message, never 70. A tab

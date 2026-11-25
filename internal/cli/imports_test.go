@@ -572,4 +572,10 @@ func TestImports_ListStatusAndUses(t *testing.T) {
 	assert.Empty(t, env.Data.Imports[1].Uses)
 	assert.NotNil(t, env.Data.Imports[1].Uses, "uses is [] when nothing names the import")
 	assert.NotContains(t, l.stdout, f.root, "no resolved path is shown, only the entry's")
+	// A loaded import's glossary, for the front ends' glossaries; none
+	// for one that does not load.
+	assert.Equal(t, []core.ImportTerm{{Name: "Tenant", Qualified: "RLTO:Tenant", Definition: "One who rents.", Synonyms: []string{}}}, rlto.Terms)
+	assert.Equal(t, 1, rlto.TermCount)
+	assert.NotNil(t, env.Data.Imports[1].Terms)
+	assert.Empty(t, env.Data.Imports[1].Terms)
 }

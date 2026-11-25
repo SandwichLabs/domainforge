@@ -47,6 +47,10 @@ type Project struct {
 	// afterLstat, when set (tests only, before serving), runs in each walk
 	// between an entry's Lstat and its open.
 	afterLstat func(rel string)
+	// imp is the last import call's reading of domainforge.yaml, reused
+	// while the file's metadata is unchanged (importConfig; under impMu).
+	impMu sync.Mutex
+	imp   *importConfig
 	// afterRename, when set (tests only, before serving), runs after each
 	// rename: a test's stand-in for a disk that leaves another spelling.
 	afterRename func(root *os.Root, to string)
@@ -85,6 +89,8 @@ func newHandler(projects []*Project, token string, log *slog.Logger) (*handler, 
 	mux.HandleFunc("POST "+PathRename, h.rename)
 	mux.HandleFunc("POST "+PathRemove, h.remove)
 	mux.HandleFunc("POST "+PathEnd, h.end)
+	mux.HandleFunc("GET "+PathImport, h.importTree)
+	mux.HandleFunc("GET "+PathImportStamp, h.importStamp)
 	// Everything else answers an envelope, never the mux's plain-text 404
 	// or 405.
 	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
@@ -109,6 +115,8 @@ type handler struct {
 	// deadline, then is api.busy.
 	encode  chan struct{}
 	waiting atomic.Int32 // trees waiting for encode (the tests' view)
+	// imports opens a served project's imports (nil: none allowed).
+	imports ImportOpener
 }
 
 // hostCheck refuses a Host that is not a loopback name: files are served

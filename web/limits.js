@@ -18,6 +18,7 @@ const DEFAULTS = /* limits */ {
   "sources": 64,
   "effects": 64,
   "suggestTargets": 200,
+  "imports": 64,
   "severities": ["error", "warning", "info"],
   "expectations": ["pass", "fail"]
 } /* end limits */;

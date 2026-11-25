@@ -341,8 +341,14 @@ func (b *Bridge) Run(req Request) (res Reply) {
 		res["stamp"] = st.stamp
 		// A disk project's: the files API's stamp of the tree the command
 		// read, which the page compares GET /{id}/stamp with.
+		// With the stamps of the imports it read (store.HTTPImports'
+		// Stamps), so an outside edit to an import reloads too.
 		if hb := st.disks[path.Clean(req.Project)]; hb != nil && store.IsDiskDir(req.Project) {
-			res["diskStamp"] = hb.LoadedStamp(req.Project)
+			ds := hb.LoadedStamp(req.Project)
+			if ds != "" && st.imports != nil {
+				ds += st.imports.Stamps()
+			}
+			res["diskStamp"] = ds
 		}
 	}
 	return res
@@ -358,6 +364,9 @@ type runState struct {
 	// disks are the command's disk backends, one per project, shared by
 	// every open of it: one lease, one Load's hashes.
 	disks map[string]*store.HTTPBackend
+	// imports is a disk project's import opener (nil for OPFS: every
+	// import import.unavailable).
+	imports *store.HTTPImports
 }
 
 // close ends the command's write leases.
@@ -489,6 +498,13 @@ func (b *Bridge) options(req Request, st *runState) cli.Options {
 		locked = store.Locked(path.Base(req.Project))
 	}
 	opts.OpenFiles = func(dir string) (core.Files, error) { return b.openFiles(req, st, locked, dir) }
+	if store.IsDiskDir(req.Project) && req.FilesAPI != "" {
+		// A disk project's imports, resolved by serve under its user's
+		// import_roots (docs/playground.md, Disk projects); an OPFS
+		// project has none (import.unavailable).
+		st.imports = &store.HTTPImports{Base: req.FilesAPI, Token: req.Token, HTTP: b.HTTP, Ctx: st.ctx}
+		opts.Imports = func([]string) core.ImportOpener { return st.imports }
+	}
 	disky := namesDisk(req)
 	if locked != nil || disky {
 		opts.Refuse = func(op string, readOnly bool) error {
@@ -753,8 +769,10 @@ func ExprLex(args []Value) (res Reply) {
 // attached file, archive for an import, expr for an expression, argBytes
 // for a run's arguments in all, payload for one payload, simEvents for a
 // simulation, sources for an element's sources, effects for a
-// transition's, suggestTargets for a batch suggest, and the rule
-// severities and test expectations a form offers.
+// transition's, suggestTargets for a batch suggest, imports for the
+// imports a disk project's stamp check asks for (store.HTTPImports'
+// Stamps lines; web/disk.js's MAX_IMPORTS), and the rule severities and
+// test expectations a form offers.
 func Limits() map[string]any {
 	return map[string]any{
 		"files":          MaxFiles,
@@ -767,6 +785,7 @@ func Limits() map[string]any {
 		"sources":        model.MaxSources,
 		"effects":        model.MaxEffects,
 		"suggestTargets": core.MaxSuggestTargets,
+		"imports":        model.MaxImports,
 		"severities":     model.RuleSeverities(),
 		"expectations":   model.RuleExpectations(),
 	}

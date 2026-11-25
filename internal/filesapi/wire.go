@@ -28,7 +28,16 @@ const (
 	PathRename = "/{id}/rename"
 	PathRemove = "/{id}/remove"
 	PathEnd    = "/{id}/end"
+	// PathImport and PathImportStamp read an import of a served project,
+	// named by its entry's path (?path=, as domainforge.yaml writes it):
+	// its model files' tree and its stamp (slice C; read-only, never
+	// under a lease).
+	PathImport      = "/{id}/import"
+	PathImportStamp = "/{id}/import/stamp"
 )
+
+// ImportQuery is the query parameter naming an import's path.
+const ImportQuery = "path"
 
 // Headers.
 const (

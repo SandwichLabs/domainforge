@@ -16,6 +16,7 @@
 package config
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -259,17 +260,41 @@ func mergeProjectFile(v *viper.Viper, path string) error {
 	if err := probe.ReadInConfig(); err != nil {
 		return invalid(fmt.Sprintf("read project file %s: %v", path, err))
 	}
-	for _, k := range UserOnlyKeys {
-		if probe.IsSet(k) {
-			return invalid(fmt.Sprintf("%s cannot be set in a project file (%s); set it in your user config or as %s",
-				k, path, EnvVar(k)))
-		}
+	if k := userOnlyKeyOf(probe); k != "" {
+		return invalid(fmt.Sprintf("%s cannot be set in a project file (%s); set it in your user config or as %s",
+			k, path, EnvVar(k)))
 	}
 	v.SetConfigFile(path)
 	if err := v.MergeInConfig(); err != nil {
 		return invalid(fmt.Sprintf("read project file %s: %v", path, err))
 	}
 	return nil
+}
+
+// userOnlyKeyOf is the first of UserOnlyKeys a project file read into
+// probe sets ("" none), by viper's own lookup: keys match ignoring case.
+func userOnlyKeyOf(probe *viper.Viper) string {
+	for _, k := range UserOnlyKeys {
+		if probe.IsSet(k) {
+			return k
+		}
+	}
+	return ""
+}
+
+// UserOnlyKeyIn is the first of UserOnlyKeys a project file's bytes (its
+// domainforge.yaml, YAML) set, by the check Load makes of the project
+// file: serve's files API refuses a served project's imports with it
+// (docs/playground.md, Disk projects), so the wire and native agree on
+// every spelling. err when the bytes do not read as YAML config (Load's
+// config.invalid).
+func UserOnlyKeyIn(data []byte) (string, error) {
+	probe := viper.New()
+	probe.SetConfigType("yaml")
+	if err := probe.ReadConfig(bytes.NewReader(data)); err != nil {
+		return "", err
+	}
+	return userOnlyKeyOf(probe), nil
 }
 
 // UserOnlyKeys may come from flags, the environment or the user config,

@@ -1058,7 +1058,7 @@ self.onmessage = (e) => {
       postMessage({ id: msg.id, ok: false, stale: true, project: key });
       return;
     }
-    self.dfDisk.stamp(key).then(
+    self.dfDisk.stamp(key, msg.imports).then(
       async (stamp) => {
         await testPause("stamp.reply");
         postMessage({ id: msg.id, ok: true, project: key, stamp });

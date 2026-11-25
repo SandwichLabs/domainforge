@@ -715,7 +715,7 @@ func (m *Model) wants() tea.Cmd {
 	case wsDomain:
 		// A jump (trace, Lint, the palette) selects without loading the
 		// detail; detailCmd is a no-op when it is loaded or on its way.
-		return tea.Batch(m.detailCmd(m.selKey()), m.traceWants())
+		return tea.Batch(m.detailCmd(m.selKey()), m.traceWants(), m.domImpWants())
 	}
 	return nil
 }

@@ -49,8 +49,44 @@ type walker struct {
 	// afterLstat, when set (tests only), runs between an entry's Lstat and
 	// its open, so a test can swap the entry there.
 	afterLstat func(rel string)
-	out        TreeOut
-	stamp      []stampEntry
+	// imp, when set, makes this an import's walk (importWalk).
+	imp   *importWalk
+	out   TreeOut
+	stamp []stampEntry
+}
+
+// importWalk is how an import's walk differs from a project tree's: only
+// the entries model.Load looks at are walked (model.LoadReads; every
+// other entry is left out entirely: not listed, not read, not in the
+// stamp), and the stamp counts a file by its metadata (size, times,
+// inode), never its bytes, so a stamp check reads none
+// (docs/playground.md, Imports (C)).
+type importWalk struct {
+	fold bool // the import's disk folds case
+}
+
+// keeps reports whether an import's walk lists the entry at p, described
+// by info: what Load would look at, a link or an irregular entry where
+// Load would look at either.
+func (iw *importWalk) keeps(p string, info fs.FileInfo) bool {
+	m := info.Mode()
+	switch {
+	case m.IsDir():
+		return model.LoadReads(p, true, iw.fold)
+	case m.IsRegular():
+		return model.LoadReads(p, false, iw.fold)
+	}
+	return model.LoadReads(p, true, iw.fold) || model.LoadReads(p, false, iw.fold)
+}
+
+// statStamp is a file's metadata as an import's stamp counts it: its
+// size, modification time, inode and change time (where the platform has
+// them), so any write (which moves the change time) changes it.
+func statStamp(info fs.FileInfo) string {
+	ino, _ := inode(info)
+	ct, _ := ctime(info)
+	return "stat\x00" + strconv.FormatInt(info.Size(), 10) + "\x00" + strconv.FormatInt(info.ModTime().UnixNano(), 10) +
+		"\x00" + strconv.FormatUint(ino, 10) + "\x00" + strconv.FormatInt(ct, 10)
 }
 
 // walkMode is what a walk does with a regular file.
@@ -60,6 +96,7 @@ const (
 	walkCount walkMode = iota // count what a tree would read, read nothing (the list)
 	walkHash                  // read and hash each file, keep no bytes (the stamp)
 	walkRead                  // read, hash and keep each file's bytes (the tree)
+	walkStat                  // stamp each file by its metadata, read nothing (an import's stamp)
 )
 
 // stampEntry is one listed entry as the stamp counts it.
@@ -69,8 +106,13 @@ type stampEntry struct{ path, kind, extra string }
 // cap is project.too_large; an entry that changes under the walk starts it
 // again, at most walkAttempts times.
 func walk(ctx context.Context, root *os.Root, name string, mode walkMode, afterLstat func(string)) (TreeOut, error) {
+	return walkWith(ctx, root, name, mode, afterLstat, nil)
+}
+
+// walkWith is walk, an import's when imp is set.
+func walkWith(ctx context.Context, root *os.Root, name string, mode walkMode, afterLstat func(string), imp *importWalk) (TreeOut, error) {
 	for range walkAttempts {
-		w := &walker{ctx: ctx, name: name, mode: mode, afterLstat: afterLstat}
+		w := &walker{ctx: ctx, name: name, mode: mode, afterLstat: afterLstat, imp: imp}
 		err := w.dir(root, ".", 0)
 		if errors.Is(err, errChanged) {
 			continue
@@ -233,6 +275,9 @@ func (w *walker) entry(d *os.Root, n, p string, depth int, bad bool) error {
 	if w.afterLstat != nil {
 		w.afterLstat(p)
 	}
+	if w.imp != nil && !w.imp.keeps(p, info) {
+		return nil // not what Load reads: left out entirely
+	}
 	if err := w.count(); err != nil {
 		return err
 	}
@@ -346,6 +391,13 @@ func (w *walker) file(d *os.Root, n, p string, info fs.FileInfo) error {
 	if err != nil || !sameStat(info, st) || !st.Mode().IsRegular() {
 		return errChanged
 	}
+	if w.mode == walkStat {
+		// Opened, so a file the tree cannot read (permission) fails the
+		// stamp as it fails the tree, and never read.
+		w.out.Files = append(w.out.Files, FileWire{Path: p, Size: size})
+		w.stamp = append(w.stamp, stampEntry{p, "file", statStamp(info)})
+		return nil
+	}
 	data, err := io.ReadAll(io.LimitReader(f, size+1))
 	if err != nil {
 		return w.unreadable(p, err)
@@ -359,7 +411,13 @@ func (w *walker) file(d *os.Root, n, p string, info fs.FileInfo) error {
 		data = nil // the stamp keeps the hash, not the bytes
 	}
 	w.out.Files = append(w.out.Files, FileWire{Path: p, Size: size, SHA256: h, Data: data, MTime: st.ModTime().UnixNano()})
-	w.stamp = append(w.stamp, stampEntry{p, "file", h})
+	if w.imp != nil {
+		// An import's stamp is its metadata's, as its stamp check counts
+		// it (the Lstat's, which the open file matched: sameStat).
+		w.stamp = append(w.stamp, stampEntry{p, "file", statStamp(info)})
+	} else {
+		w.stamp = append(w.stamp, stampEntry{p, "file", h})
+	}
 	return nil
 }
 

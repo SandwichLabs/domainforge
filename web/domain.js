@@ -38,7 +38,7 @@ import { problemsOf } from "./problems.js";
 import { simpleOf } from "./domain-simple.js";
 import { simple } from "./layout.js";
 import { sourcesEditor, sourcesBlock, carriesSources } from "./sources.js";
-import { importOf } from "./imports.js";
+import { importOf, importedTerms } from "./imports.js";
 
 const LISTS = ["contexts", "objects", "terms", "reqs"];
 const KIND_OF = { contexts: "context", objects: "object", terms: "term", reqs: "req" };
@@ -423,10 +423,22 @@ export function createDomain(ctx, P) {
     return F.toast(text);
   }
 
+  // The imported terms of a disk project's imports (imports.js): read
+  // once per snapshot while Domain renders, shown below the local terms,
+  // read-only (no row, no verb).
+  const IT = importedTerms(bridge, page, () => P.S);
+
   function render() {
     if (!$("ws-domain")) return;
     SM.sync();
     for (const p of LISTS) renderList(p);
+    IT.want(() => render());
+    const xt = $("x-terms");
+    if (xt) {
+      const rows = IT.body(P.S.gen, S.filter.terms, matches);
+      fill(xt, ...rows);
+      xt.hidden = !rows.length;
+    }
     renderMain();
     chrome();
   }
@@ -1065,6 +1077,7 @@ export function createDomain(ctx, P) {
   // reset forgets the workspace's state of the project: another one
   // opened, or none (the session clears the snapshot and the undo stack).
   function reset() {
+    IT.reset();
     S.details.clear();
     S.toast = "";
     for (const p of LISTS) {
@@ -1098,7 +1111,7 @@ export function createDomain(ctx, P) {
     // A write or reload is about to queue: the live checks in flight are
     // cancelled (it never waits behind one; a cancelled check shows
     // nothing).
-    writing() { cancelChecks(); },
+    writing() { cancelChecks(); IT.cancel(); },
   });
 
   // This file's functions for the modules (D, above).
@@ -1175,6 +1188,10 @@ export function createDomain(ctx, P) {
         filter: { ...S.filter },
         lc: S.lcSel, lcRow: S.lcRow, lcRows: (() => { const so = selObject(); return so ? lcRows(so.o).map((r) => r.key) : []; })(),
         recent: [...S.recent],
+        // The Language panel's imported terms (imports.js): the reads
+        // asked, the one in flight, and what is installed for which
+        // snapshot (the tests' view).
+        imported: { reads: IT.state.reads, reading: !!IT.state.read, gen: IT.state.have ? IT.state.have.gen : -1, error: IT.state.have ? IT.state.have.error : "" },
       };
     },
     // The open forms' expression fields (expr.js): settled when each shows

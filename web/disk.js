@@ -32,8 +32,25 @@
   // project.too_large, never read on into memory.
   const MAX_RESPONSE = 96 * 1024 * 1024;
   const MAX_ENTRIES = 10000;
+  // MAX_IMPORTS is how many imports a stamp check asks for (Go's
+  // model.MaxImports, which store.HTTPImports.Stamps caps its lines at;
+  // pinned by web/limits_test.go): a project with more never reloads on
+  // a focus for the lines one side would leave out.
+  const MAX_IMPORTS = 64;
   const TIMEOUT_MS = 35000; // filesapi's 30 s walk deadline plus 5 s
   let timeoutMs = TIMEOUT_MS; // the browser tests shorten it (testDiskTimeout)
+
+  // byCodePoint orders strings by code point, as Go's string order does
+  // (store.HTTPImports.Stamps sorts its paths so): JavaScript's < compares
+  // UTF-16 code units, which puts an astral character (a surrogate pair,
+  // D800–DFFF) before U+E000–U+FFFF.
+  function byCodePoint(a, b) {
+    const n = Math.min(a.length, b.length);
+    for (let i = 0; i < n; i++) {
+      if (a.charCodeAt(i) !== b.charCodeAt(i)) return a.codePointAt(i) < b.codePointAt(i) ? -1 : 1;
+    }
+    return a.length - b.length;
+  }
 
   // body reads resp's body through a stream, at most cap bytes.
   async function body(resp, cap) {
@@ -198,11 +215,29 @@
       return out;
     },
     // stamp is GET /{id}/stamp: the fingerprint of the files on disk now.
-    async stamp(key) {
+    // With imports (the paths the snapshot's run read, from its
+    // diskStamp), each import's stamp is added as the bridge adds it
+    // (store.HTTPImports.Stamps): "\n" path "\t" stamp, in path order, a
+    // refused one "!" and its code; so an outside edit to an import
+    // differs too (docs/playground.md, Changes on disk).
+    async stamp(key, imports) {
       const id = self.dfDisk.idOf(key);
       if (!id) throw new DiskError("files.not_found", "not a disk project");
       const d = await call("/" + id + "/stamp");
-      return String((d && d.stamp) || "");
+      let out = String((d && d.stamp) || "");
+      const paths = [...new Set(Array.isArray(imports) ? imports.map(String) : [])].sort(byCodePoint).slice(0, MAX_IMPORTS);
+      for (const p of paths) {
+        let s;
+        try {
+          const r = await call("/" + id + "/import/stamp?path=" + encodeURIComponent(p));
+          s = String((r && r.stamp) || "");
+        } catch (e) {
+          if (!(e instanceof DiskError) || e.code === "files.unavailable" || e.code === "files.unauthorized") throw e;
+          s = "!" + e.code;
+        }
+        out += "\n" + p + "\t" + s;
+      }
+      return out;
     },
   };
 })();

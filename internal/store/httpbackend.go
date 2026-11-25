@@ -590,6 +590,12 @@ func diskNotFound() error {
 // *contract.Error it was, as the contract's table maps it (contract.md,
 // Files API).
 func decode(resp *http.Response, raw []byte, out any) error {
+	return decodeAs(resp, raw, out, true)
+}
+
+// decodeAs is decode; with project false a files.not_found stays itself
+// (an import's call: the import is not the project the command opened).
+func decodeAs(resp *http.Response, raw []byte, out any, project bool) error {
 	var env struct {
 		OK       *bool              `json:"ok"`
 		Data     json.RawMessage    `json:"data"`
@@ -606,7 +612,7 @@ func decode(resp *http.Response, raw []byte, out any) error {
 		if exit == contract.ExitInternal {
 			return unavailable("the server failed (HTTP " + strconv.Itoa(resp.StatusCode) + ")")
 		}
-		if env.Problems[0].Code == filesapi.CodeNotFound {
+		if project && env.Problems[0].Code == filesapi.CodeNotFound {
 			// A Load's unknown id is the project not being there.
 			p := env.Problems[0]
 			return contract.Fail(contract.ExitNotFound, model.CodeProjectNotFound, p.Message, p.Hint)

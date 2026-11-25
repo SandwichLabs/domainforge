@@ -6,9 +6,11 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -41,6 +43,7 @@ func importsHarness(t *testing.T, w, hh int, opts ...opt) *harness {
 		"contexts/leasing/objects/money.yaml":     "name: Money\nkind: value_object\nfields:\n  - name: amount\n    type: integer\n",
 		"contexts/leasing/objects/agreement.yaml": "name: Agreement\nkind: aggregate\nfields:\n  - name: id\n    type: uuid\n    identity: true\n",
 		"requirements.yaml":                       "requirements:\n  - id: REQ-001\n    title: Rent is paid\n    status: accepted\n",
+		"glossary.yaml":                           "terms:\n  - name: Tenant\n    definition: One who rents.\n  - name: Landlord\n    definition: \"One who lets.\\u001b[31m\"\n",
 	} {
 		require.NoError(t, os.WriteFile(filepath.Join(rlto, filepath.FromSlash(name)), []byte(data), 0o644))
 	}
@@ -79,7 +82,7 @@ func toImports(h *harness) {
 // names the project writes; nothing in it writes, and it says the import
 // commands are the CLI's.
 func TestImports_TabListsStatusAndUses(t *testing.T) {
-	h := importsHarness(t, 120, 36, withImportRoot)
+	h := importsHarness(t, 120, 44, withImportRoot)
 	toImports(h)
 	require.NotNil(t, h.m.imp.out, "%v", h.m.imp.err)
 	f := h.frame()
@@ -119,6 +122,7 @@ func TestImports_UnloadedWithoutTheSeam(t *testing.T) {
 func TestImports_AWriteCancelsTheReadAndItReadsAgain(t *testing.T) {
 	h := importsHarness(t, 120, 36, withImportRoot)
 	h.press("g", "p")
+	h.m.imp.snap = -1 // Domain's Language panel read it at start: as if not yet
 	h.hold()
 	for h.m.pj.tab != pjImports {
 		h.press("]")
@@ -131,7 +135,11 @@ func TestImports_AWriteCancelsTheReadAndItReadsAgain(t *testing.T) {
 	assert.False(t, h.m.imp.busy)
 	assert.Greater(t, h.m.imp.seq, seq)
 	h.release()
-	assert.Nil(t, h.m.imp.out, "the cancelled read never installs")
+	// Domain's Language panel reads it again for its imported terms; the
+	// cancelled read never installs, so what is there is this snapshot's.
+	if h.m.imp.out != nil {
+		assert.Equal(t, h.m.snap.gen, h.m.imp.snap)
+	}
 	h.press("g", "p")
 	require.NotNil(t, h.m.imp.out, "shown again, it reads again")
 	assert.Len(t, h.m.imp.out, 3)
@@ -179,4 +187,94 @@ func TestImports_SmallTerminals(t *testing.T) {
 		}
 		_ = h.frame() // exactly w×h, checked by frame
 	}
+}
+
+// Domain's Language panel lists a loaded import's terms under the local
+// ones, marked and read-only: no row (the cursor and clicks stop at the
+// local terms), the definition through oneLine (an escape never reaches
+// the terminal), filtered as the list is; a read held across a reload
+// shows nothing of the older snapshot.
+func TestImports_TermsInTheLanguagePanel(t *testing.T) {
+	h := importsHarness(t, 120, 36, withImportRoot)
+	h.press("g", "d")
+	h.run(h.m.wants())
+	f := h.frame()
+	assert.Contains(t, f, "⇲RLTO imported, read-only (2)")
+	assert.Contains(t, f, "⇲RLTO Tenant — One who rents.")
+	assert.Contains(t, f, "⇲RLTO Landlord")
+	assert.NotContains(t, f, "\x1b[31m")
+	n := len(h.m.names(pTerms))
+	h.m.focus = pTerms
+	for range n + 3 {
+		h.press("j")
+	}
+	assert.Less(t, h.m.lists[pTerms].cursor, n, "imported terms are not rows")
+
+	// A click on an imported line, or a wheel over one, never selects it:
+	// the cursor stays on a local term.
+	h.m.lists[pTerms].cursor = 0
+	sel := h.m.selKey()
+	for _, line := range []string{"⇲RLTO Tenant", "⇲RLTO Landlord", "⇲RLTO imported, read-only"} {
+		h.click(line, 0)
+		assert.Equal(t, 0, h.m.lists[pTerms].cursor, "a click on %q", line)
+		assert.Equal(t, sel, h.m.selKey(), "a click on %q selects nothing", line)
+	}
+	for range n + 3 {
+		h.wheel("⇲RLTO Tenant", 0, true)
+	}
+	assert.Equal(t, n-1, h.m.lists[pTerms].cursor, "the wheel stops at the last local term")
+
+	// Held: a reload lands before the read's result; the older result
+	// never shows, and the newer snapshot's read replaces it.
+	h.m.imp.snap = -1 // as if this snapshot's read had not run: it is held
+	h.hold()
+	h.run(h.m.wants())
+	require.True(t, h.m.imp.busy)
+	h.holding = false
+	h.run(h.m.loadCmd()) // another snapshot lands before the read's result
+	h.holding = true
+	assert.NotContains(t, h.frame(), "⇲RLTO Tenant", "no snapshot's terms but the current one's")
+	h.release()
+	assert.Equal(t, h.m.snap.gen, h.m.imp.snap, "what the panel shows after the release is the current snapshot's read")
+	h.run(h.m.wants())
+	assert.Contains(t, h.frame(), "⇲RLTO Tenant", "the current snapshot's read replaces it")
+}
+
+// Without Deps.Imports no read runs for the panel, and it shows none.
+func TestImports_NoTermsWithoutTheSeam(t *testing.T) {
+	h := importsHarness(t, 120, 36)
+	h.press("g", "d")
+	h.run(h.m.wants())
+	assert.False(t, h.m.imp.busy)
+	assert.NotContains(t, h.frame(), "imported, read-only")
+}
+
+// In a Language panel too short for the local and imported lines, the
+// imported ones overflow below: the cursor, moved to the last local term
+// by key or wheel, stays drawn, its counter says n/n, and a click on the
+// panel's last drawn line selects only a local term.
+func TestImports_TermsOverflowTheLanguagePanel(t *testing.T) {
+	h := importsHarness(t, 80, 10, withImportRoot)
+	h.press("g", "d")
+	h.run(h.m.wants())
+	require.NotEmpty(t, h.m.importedTerms(78, ""), "this snapshot's terms were read")
+	h.m.focus = pTerms
+	names := h.m.names(pTerms)
+	n := len(names)
+	for range n + 5 {
+		h.press("j")
+	}
+	require.Equal(t, n-1, h.m.lists[pTerms].cursor)
+	f := h.frame()
+	assert.Contains(t, f, names[n-1], "the cursor's row is drawn:\n%s", f)
+	assert.Contains(t, f, strconv.Itoa(n)+"/"+strconv.Itoa(n))
+	r := h.m.rects[pTerms]
+	require.Greater(t, r.h, 2)
+	assert.Less(t, r.h-2, n+len(h.m.importedTerms(r.w-2, "")), "the panel is too short for every line: it overflows")
+	h.send(tea.MouseClickMsg{X: r.x + 2, Y: r.y + r.h - 2, Button: tea.MouseLeft})
+	assert.Less(t, h.m.lists[pTerms].cursor, n)
+	assert.Equal(t, "term", h.m.selKind())
+	h.press("k")
+	assert.Contains(t, h.frame(), names[n-2])
+	_ = h.frame() // exactly w×h, checked by frame
 }
