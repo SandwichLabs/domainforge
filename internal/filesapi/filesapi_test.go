@@ -466,15 +466,30 @@ func TestGuards_TokenBeforeSlot(t *testing.T) {
 	release := filesapi.HoldProject(s.projects[0])
 	var once sync.Once
 	var wg sync.WaitGroup
-	defer func() { once.Do(release); wg.Wait() }()
+	done := make(chan struct{})
+	defer func() { close(done); once.Do(release); wg.Wait() }()
 	for range filesapi.MaxConcurrent {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			req, _ := http.NewRequest(http.MethodGet, s.srv.URL+"/api/files/"+s.projects[0].ID+"/stamp", nil)
-			req.Header.Set(filesapi.TokenHeader, s.token)
-			if resp, err := http.DefaultClient.Do(req); err == nil {
+			// A held call bounced while the poller below had a slot of its
+			// own tries again, so every slot ends up held.
+			for {
+				req, _ := http.NewRequest(http.MethodGet, s.srv.URL+"/api/files/"+s.projects[0].ID+"/stamp", nil)
+				req.Header.Set(filesapi.TokenHeader, s.token)
+				resp, err := http.DefaultClient.Do(req)
+				if err != nil {
+					return
+				}
 				_ = resp.Body.Close()
+				if resp.StatusCode != http.StatusServiceUnavailable {
+					return
+				}
+				select {
+				case <-done:
+					return
+				default:
+				}
 			}
 		}()
 	}
