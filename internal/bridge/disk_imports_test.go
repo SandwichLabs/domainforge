@@ -443,7 +443,8 @@ func (f *fedDisk) importStatus(t *testing.T, b *Bridge, name string) string {
 	var env struct {
 		Data core.ImportListOut
 	}
-	require.NoError(t, json.Unmarshal([]byte(res["stdout"].(string)), &env), res["stdout"])
+	out, _ := res["stdout"].(string)
+	require.NoError(t, json.Unmarshal([]byte(out), &env), out)
 	for _, v := range env.Data.Imports {
 		if v.Name == name {
 			return v.Status + " " + v.State
@@ -505,7 +506,9 @@ func TestDiskImports_CapsAndBombs(t *testing.T) {
 			assert.Equal(t, c.want, f.importStatus(t, b, "RLTO"))
 			res := b.Run(f.req("export", "--json"))
 			assert.Equal(t, 0, res["exit"], "the project still loads: %s", res["stdout"])
-			assert.NotContains(t, res["stdout"].(string)+res["stderr"].(string), secret)
+			out, _ := res["stdout"].(string)
+			errs, _ := res["stderr"].(string)
+			assert.NotContains(t, out+errs, secret)
 			_, env := f.importGet(t, f.id, "/import", "../rlto")
 			if env.Data != nil {
 				assert.NotContains(t, string(*env.Data), base64.StdEncoding.EncodeToString([]byte(secret)), "never read")
