@@ -56,7 +56,7 @@ check a project; TLC still works on the same files (*Running TLC*).
   is `tla.unchecked` naming it and why, `--module` naming it included: all
   errors, since a gate never passes on what it did not check. A canceled
   command is `run.cancelled` (exit 4), as any other: no result for what it
-  did not finish (`tla.canceled` is the checker's own code, seen from
+  did not finish (`tla.cancelled` is the checker's own code, seen from
   `tools/tlacheck`). A model with no machine, flow or
   rule checks nothing (`tla.nothing`, info) and passes.
 - **Gate or report.** It is a gate (docs/contract.md, Checks): exit 1 and
@@ -96,7 +96,7 @@ check a project; TLC still works on the same files (*Running TLC*).
   (the effects leave the bounds), and makes the module's other results
   optimistic.
 - **Options and caps.** `--module NAME` (repeatable or comma-separated;
-  an unknown one is `tla.no_module`, exit 3, listing them), `--max-states`
+  an unknown one is `tla.unknown_module`, exit 3, listing them), `--max-states`
   (per check, default 5,000,000), `--max-memory-mb` (per check, the stored
   states as counted, default 2048), `--timeout` (the whole run, seconds,
   default 300) and `--workers` (default every CPU; results do not depend on
@@ -104,7 +104,7 @@ check a project; TLC still works on the same files (*Running TLC*).
   50M states, 8 GiB, an hour; in the playground one worker, 128 MiB, a
   million states, a minute, and also a million elements in one set or
   function and evaluation nested 20,000 deep, which are the platform's only); a value given over a cap is clamped, with a
-  `tla.clamped` info. A canceled command stops the checker (`tla.canceled`).
+  `tla.clamped` info. A canceled command stops the checker (`tla.cancelled`).
 
 ## Running TLC
 
@@ -430,11 +430,11 @@ action's definition.
   (10M elements, computed before it is built), nested operator calls
   (5000), nested evaluation of any kind (100,000: the stack's bound, calls
   times nesting), and the run's time (`tla.timeout`; `-timeout`). A run
-  stops on its `Options.Context` (`tla.canceled`), and `Options.Yield`, when
+  stops on its `Options.Context` (`tla.cancelled`), and `Options.Yield`, when
   set, is called about every 50 ms of a run (the playground's sleeps a
   millisecond, so the worker's event loop runs: a cancel, a lock callback
   or a broadcast is handled during a long check). Other codes:
-  `tla.parse`, `tla.config`, `tla.module_not_found`, `tla.assume_false`,
+  `tla.parse`, `tla.config`, `tla.extends_not_found`, `tla.assume_false`,
   `tla.eval` (an error TLC would stop on), `tla.deadlock`,
   `tla.no_initial_state` (a check would hold vacuously).
 

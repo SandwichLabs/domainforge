@@ -18,7 +18,7 @@ const (
 	// leaves a constant without a value.
 	CodeConfig = "tla.config"
 	// CodeModuleNotFound: an EXTENDS of a module the resolver does not have.
-	CodeModuleNotFound = "tla.module_not_found"
+	CodeModuleNotFound = "tla.extends_not_found"
 	// CodeAssume: an ASSUME that is false (or not a boolean).
 	CodeAssume = "tla.assume_false"
 	// CodeEval: an evaluation error TLC would stop on: values of different
@@ -34,7 +34,7 @@ const (
 	// CodeTimeout: the run's time cap was reached.
 	CodeTimeout = "tla.timeout"
 	// CodeCanceled: the run's context was canceled (Options.Context).
-	CodeCanceled = "tla.canceled"
+	CodeCanceled = "tla.cancelled"
 	// CodeDeadlock: a reachable state with no successor while the .cfg
 	// checks deadlock (TLC's default; CHECK_DEADLOCK FALSE turns it off).
 	CodeDeadlock = "tla.deadlock"

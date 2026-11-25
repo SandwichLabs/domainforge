@@ -56,6 +56,14 @@ func TestComplete(t *testing.T) {
 	assert.Contains(t, got, "--json")
 	assert.NotContains(t, got, "--kind", "given already")
 	assert.Equal(t, []string{"--description"}, texts(c("object add Shop.Invoice --desc")))
+	// An old name kept as an alias is not offered (hidden, as in help),
+	// but still read as a flag: its value is not a positional.
+	assert.Equal(t, []string{"--check"}, texts(c("validate --ch")))
+	assert.Equal(t, []string{"--check"}, texts(c("apply -f m.yaml --check")))
+	assert.NotContains(t, texts(c("validate --")), "--strict")
+	assert.NotContains(t, texts(c("rule check --object Ordering.Order --ex")), "--expr")
+	assert.Contains(t, texts(c("rule check --object Ordering.Order --ex")), "--expression")
+	assert.Empty(t, texts(c("rule check --expr ")), "--expr waits for its value")
 	// A flag waiting for its value gets nothing.
 	assert.Empty(t, texts(c("object add Shop.Invoice --kind ")))
 	// A word with a quote, or inside an open quote: nothing.

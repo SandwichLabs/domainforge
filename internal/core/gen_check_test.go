@@ -434,7 +434,7 @@ func TestGenCheck_RefusedModuleIsUnchecked(t *testing.T) {
 	assert.Contains(t, ps[0].Message, "the module Shop_Cart_lifecycle is not checked: ")
 	assert.Contains(t, ps[0].Message, "gen.tla_state_collision")
 	assert.NotEmpty(t, ps[0].URI)
-	// Named with --module: the same, never tla.no_module.
+	// Named with --module: the same, never tla.unknown_module.
 	_, err = GenCheck().Run(ctx, d, GenCheckIn{Modules: []string{"Shop_Cart_lifecycle"}})
 	require.Error(t, err)
 	assert.Equal(t, contract.ExitInvalid, contract.ExitCode(err))

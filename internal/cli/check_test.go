@@ -20,7 +20,16 @@ import (
 )
 
 // The CI checks (docs/contract.md, Checks; REQ-041, issue #47): gen diff
-// --check, apply --check-unchanged and rule test with no rule.
+// --check, apply --check (--check-unchanged, its old name), rule test with
+// no rule, rule report --check, validate --check (--strict) and flow
+// simulate --check.
+
+// happyFlow is the inputs of a PlaceOrder run that ends done.
+var happyFlow = []string{"--object", `order={"lines": [{"quantity": 1, "price": {"amount": 10, "currency": "EUR"}}], "total": {"amount": 10, "currency": "EUR"}}`,
+	"--object", `payment={"amount": {"amount": 10, "currency": "EUR"}}`, "--payload", `CapturePayment={"amount": {"amount": 10, "currency": "EUR"}}`}
+
+// badRef is the example with a field whose type names nothing (an error).
+var badRef = with([]string{"object", "field", "add", "Ordering.Order", "coupon", "ref Coupon"})
 
 const refundYAML = "contexts:\n  - name: Payments\n    objects:\n      - {name: Refund, kind: value_object}\n"
 
@@ -97,6 +106,12 @@ func TestCheck_Golden(t *testing.T) {
 		{"gen_check_violated.json", deadEnd, []string{"gen", "check", "--module", "Payments_Payment_lifecycle", "--json"}, contract.ExitInvalid},
 		{"gen_check_violated.txt", deadEnd, []string{"gen", "check", "--module", "Payments_Payment_lifecycle"}, contract.ExitInvalid},
 		{"gen_check_unknown_module.json", tlaOn, []string{"gen", "check", "--module", "Nope", "--json"}, contract.ExitNotFound},
+		// One gate idiom: --check, its report printed in text mode.
+		{"validate_check_errors.txt", badRef, []string{"validate", "--check"}, contract.ExitInvalid},
+		{"apply_check_changes.txt", withStdin(example, refundYAML), []string{"apply", "-f", "-", "--check"}, contract.ExitInvalid},
+		{"rule_report_check_failing.txt", failingRule, []string{"rule", "report", "--check"}, contract.ExitInvalid},
+		{"rule_report_check_failing.json", failingRule, []string{"rule", "report", "--check", "--json"}, contract.ExitInvalid},
+		{"flow_simulate_check.txt", example, []string{"flow", "simulate", "PlaceOrder", "--check"}, contract.ExitInvalid},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -171,6 +186,25 @@ func TestCheck_ExitCodes(t *testing.T) {
 		{"rule test with an expression and no rule", example, []string{"rule", "test", "--expression", "true"}, contract.ExitUsage, core.CodeBadValue},
 		{"validate", example, []string{"validate"}, contract.ExitOK, ""},
 		{"validate errors", with([]string{"object", "field", "add", "Ordering.Order", "coupon", "ref Coupon"}), []string{"validate"}, contract.ExitInvalid, "model.unknown_type"},
+		{"validate check", example, []string{"validate", "--check"}, contract.ExitOK, ""},
+		{"validate check errors", badRef, []string{"validate", "--check"}, contract.ExitInvalid, "model.unknown_type"},
+		{"validate strict, the old name", badRef, []string{"validate", "--strict"}, contract.ExitInvalid, "model.unknown_type"},
+		{"apply check export", exported, []string{"apply", "-f", "-", "--check"}, contract.ExitOK, ""},
+		{"apply check new element", withStdin(example, refundYAML), []string{"apply", "-f", "-", "--check"}, contract.ExitInvalid, core.CodeApplyWouldChange},
+		{"apply check with dry run off", withStdin(example, refundYAML), []string{"apply", "-f", "-", "--check", "--dry-run=false"}, contract.ExitInvalid, core.CodeApplyWouldChange},
+		{"rule report reports", failingRule, []string{"rule", "report"}, contract.ExitOK, ""},
+		{"rule report check", example, []string{"rule", "report", "--check"}, contract.ExitOK, ""},
+		{"rule report check a failing case", failingRule, []string{"rule", "report", "--check"}, contract.ExitInvalid, "rule.test_failed"},
+		{"rule report check one passing rule", failingRule, []string{"rule", "report", "--check", "--rule", "R-002"}, contract.ExitOK, ""},
+		{"rule report check a rule that does not type-check", with([]string{"rule", "add", "Ordering.Money", "--expression", "amount >= 'zero'"},
+			[]string{"rule", "case", "add", "R-003", "--expect", "pass", "--payload", `{"amount": 1}`}),
+			[]string{"rule", "report", "--check"}, contract.ExitInvalid, "rule.type_error"},
+		{"flow simulate check, run ends done", example, append([]string{"flow", "simulate", "PlaceOrder", "--check"}, happyFlow...), contract.ExitOK, ""},
+		{"flow simulate check, run does not end done", example, []string{"flow", "simulate", "PlaceOrder", "--check"}, contract.ExitInvalid, core.CodeFlowUnexpectedEnd},
+		{"flow simulate check with expect", example, append([]string{"flow", "simulate", "PlaceOrder", "--check", "--expect", "done"}, happyFlow...), contract.ExitOK, ""},
+		{"flow simulate expect alone is the gate", example, []string{"flow", "simulate", "PlaceOrder", "--expect", "done"}, contract.ExitInvalid, core.CodeFlowUnexpectedEnd},
+		{"flow simulate without check", example, []string{"flow", "simulate", "PlaceOrder"}, contract.ExitOK, ""},
+		{"machine simulate check is a flow run's", example, []string{"machine", "simulate", "Ordering.Order", "--check"}, contract.ExitUsage, core.CodeBadValue},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -280,6 +314,15 @@ func TestParity_Checks(t *testing.T) {
 			"model_apply", map[string]any{"document": "contexts:\n  - name: Payments\n", "check_unchanged": true}},
 		{"apply check fails", example, []string{"apply", "-f", "-", "--check-unchanged"}, refundYAML,
 			"model_apply", map[string]any{"document": refundYAML, "check_unchanged": true}},
+		{"apply check (new name) passes", example, []string{"apply", "-f", "-", "--check"}, "contexts:\n  - name: Payments\n",
+			"model_apply", map[string]any{"document": "contexts:\n  - name: Payments\n", "check": true}},
+		{"apply check (new name) fails", example, []string{"apply", "-f", "-", "--check"}, refundYAML,
+			"model_apply", map[string]any{"document": refundYAML, "check": true}},
+		{"validate check passes", example, []string{"validate", "--check"}, "", "validate", map[string]any{"check": true}},
+		{"validate check fails", badRef, []string{"validate", "--check"}, "", "validate", map[string]any{"check": true}},
+		{"validate strict, the old name", badRef, []string{"validate", "--strict"}, "", "validate", map[string]any{"strict": true}},
+		{"flow simulate check fails", example, []string{"flow", "simulate", "Ordering.PlaceOrder", "--check"}, "",
+			"machine_simulate", map[string]any{"flow": "Ordering.PlaceOrder", "check": true}},
 		{"rule test every rule", example, []string{"rule", "test"}, "", "rule_test", map[string]any{}},
 		{"rule test every rule fails", failingRule, []string{"rule", "test"}, "", "rule_test", map[string]any{}},
 		{"rule test payload without a rule", example, []string{"rule", "test", "--payload", "{}"}, "", "rule_test", map[string]any{"payload": "{}"}},

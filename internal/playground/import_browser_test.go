@@ -91,7 +91,7 @@ func TestBrowser_ImportRefusals(t *testing.T) {
 		data       []byte
 		want       string
 	}{
-		{"traversal", "evil.zip", checkoutZip(t, map[string]string{"contexts/../../x.yaml": "x"}), "import.bad_name"},
+		{"traversal", "evil.zip", checkoutZip(t, map[string]string{"contexts/../../x.yaml": "x"}), "bundle.bad_name"},
 		{"symlink", "link.zip", checkoutZip(t, nil, link), "symbolic link"},
 		{"no project", "specs.zip", func() []byte {
 			var buf bytes.Buffer
@@ -100,8 +100,8 @@ func TestBrowser_ImportRefusals(t *testing.T) {
 			_, _ = w.Write([]byte("openapi: 3.1.0\n"))
 			require.NoError(t, zw.Close())
 			return buf.Bytes()
-		}(), "import.not_project"},
-		{"many entries", "many.zip", many(), "import.too_large"},
+		}(), "bundle.not_project"},
+		{"many entries", "many.zip", many(), "bundle.too_large"},
 		{"not a document", "notes.yaml", []byte("objects: [1, 2\n"), "Nothing was imported"},
 		{"oversized entry", "big.zip", func() []byte {
 			var buf bytes.Buffer
@@ -113,7 +113,7 @@ func TestBrowser_ImportRefusals(t *testing.T) {
 			_, _ = w.Write([]byte("x"))
 			require.NoError(t, zw.Close())
 			return buf.Bytes()
-		}(), "import.too_large"},
+		}(), "bundle.too_large"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

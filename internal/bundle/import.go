@@ -525,7 +525,7 @@ func findEnd(b []byte) int64 {
 // Write writes the archive's files into dst, each created exclusively
 // (WriteNew: nothing there is ever replaced), in path order. It is all or
 // nothing: on any failure it removes every file it created and the
-// directories it made, and returns import.write_failed (exit 4).
+// directories it made, and returns bundle.write_failed (exit 4).
 func Write(dst core.Files, a *Archive) error {
 	var made []string
 	// domainforge.yaml last: a project directory without it is not a

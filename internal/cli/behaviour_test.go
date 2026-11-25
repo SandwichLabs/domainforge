@@ -164,6 +164,9 @@ func TestBehaviour_Golden(t *testing.T) {
 		{"rule_check_too_large.json", example, []string{"rule", "check", "--object", "Ordering.Order", "--expr", strings.Repeat("x", core.MaxCheckExpr+1), "--json"}, contract.ExitUsage},
 		{"rule_check_new_event.json", example, []string{"rule", "check", "--object", "Ordering.Order", "--event", "OrderHeld", "--new-event", "--expr", "event.amount > 0", "--json"}, contract.ExitOK},
 		{"rule_check_no_object.json", example, []string{"rule", "check", "--object", "Ordering.Nope", "--expr", "true", "--json"}, contract.ExitNotFound},
+		// --expression is the name; --expr, the old one, is kept.
+		{"rule_check_expression.json", example, []string{"rule", "check", "--object", "Ordering.Order", "--expression", "size(lines) > 0 && total.amount > 0.0", "--json"}, contract.ExitOK},
+		{"rule_check_both_names.json", example, []string{"rule", "check", "--object", "Ordering.Order", "--expression", "true", "--expr", "false", "--json"}, contract.ExitUsage},
 		{"rule_test_not_a_rule.json", example, []string{"rule", "test", "Ordering.Customer", "--json"}, contract.ExitUsage},
 		{"rule_report.txt", example, []string{"rule", "report"}, contract.ExitOK},
 		{"rule_report_failing.json", failingCase, []string{"rule", "report", "--rule", "R-001", "--json"}, contract.ExitOK},

@@ -12,7 +12,7 @@ const (
 	CodeStaleName   = "meta.stale_name"
 	CodeDangling    = "meta.dangling"
 	CodeDuplicateID = "meta.duplicate_id"
-	CodeInvalidID   = "meta.invalid_id"
+	CodeInvalidID   = "meta.bad_id"
 )
 
 const fmtHint = "domainforge fmt"

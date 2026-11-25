@@ -164,13 +164,18 @@ func TestImports_EndToEnd(t *testing.T) {
 	check := f.in(f.condo, "gen", "diff", "--check")
 	assert.Equal(t, contract.ExitOK, check.code, "a second run changes nothing: %s", check.stderr)
 
-	// A change upstream: validate warns, --strict and gen refuse.
+	// A change upstream: validate warns, --check (--strict, its old name)
+	// and gen refuse.
 	f.mustIn(f.rlto, "object", "field", "add", "Leasing.Money", "note", "string")
 	r = f.in(f.condo, "validate", "--json")
 	_, codes, _ = fedEnvelope(t, r.stdout)
 	assert.Contains(t, codes, "import.changed")
 	assert.Equal(t, contract.ExitOK, r.code)
 	assert.Equal(t, contract.ExitInvalid, f.in(f.condo, "validate", "--strict").code)
+	v := f.in(f.condo, "validate", "--check", "--json")
+	assert.Equal(t, contract.ExitInvalid, v.code)
+	_, codes, _ = fedEnvelope(t, v.stdout)
+	assert.Contains(t, codes, "import.changed", "the gate makes a stale pin an error")
 	g := f.in(f.condo, "gen", "diff", "--check", "--json")
 	assert.Equal(t, contract.ExitInvalid, g.code)
 	_, codes, _ = fedEnvelope(t, g.stdout)

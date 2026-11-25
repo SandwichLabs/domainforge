@@ -47,9 +47,9 @@ const (
 	CodeAgentBadMarkers       = "agent.bad_markers"         // agent init over a file whose markers do not pair (exit 5)
 )
 
-// CheckFailure is a check that did not pass (gen diff with check, apply
-// with check_unchanged, rule test of every rule; docs/contract.md,
-// Checks): Err is what the envelope reports (exit 1, data null), and
+// CheckFailure is a check that did not pass (a command's check: gen diff,
+// apply, validate, rule report, flow simulate; rule test of every rule;
+// docs/contract.md, Checks): Err is what the envelope reports (exit 1, data null), and
 // Report the result the check made, for a front end in process to show
 // (the CLI's text output prints it). Report is never part of the envelope.
 type CheckFailure struct {

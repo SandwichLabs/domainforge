@@ -151,7 +151,7 @@ func TestValidate_SchemaMappings(t *testing.T) {
 }
 
 // Every name, ID and part of a name reference is capped at MaxNameLen
-// (model.invalid_name, structural), a pattern at MaxPatternLen and a
+// (model.bad_name, structural), a pattern at MaxPatternLen and a
 // pattern or format must be UTF-8 (model.invalid): such values once reached
 // the YAML encoder (exit 70) or allocated hundreds of MiB. Oversized finds
 // each long one cheaply, and the message does not repeat the whole name.

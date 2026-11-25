@@ -156,7 +156,9 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 				return runOp(cmd, a, core.Validate(), in)
 			},
 		}
-		cmd.Flags().BoolVar(&in.Strict, "strict", false, "also fail on stale import pins (import.changed is an error)")
+		cmd.Flags().BoolVar(&in.Check, "check", false, "the gate (docs/contract.md, Checks): also fail on stale import pins (import.changed is an error); without it validate fails on errors alone")
+		cmd.Flags().BoolVar(&in.Strict, "strict", false, "the old name of check (deprecated)")
+		_ = cmd.Flags().MarkHidden("strict") // the old name of --check
 		group(root).AddCommand(cmd)
 	}
 	{ // export
@@ -190,7 +192,9 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 		}
 		cmd.Flags().StringVarP(&pathDocument, "file", "f", "", "read the YAML or JSON document to apply from this file (- for stdin)")
 		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "report the changes and problems without writing")
-		cmd.Flags().BoolVar(&in.CheckUnchanged, "check-unchanged", false, "a gate: fail (exit 1, apply.would_change per element and file) if applying the document would change anything; always a dry run")
+		cmd.Flags().BoolVar(&in.Check, "check", false, "a gate: fail (exit 1, apply.would_change per element and file) if applying the document would change anything; always a dry run")
+		cmd.Flags().BoolVar(&in.CheckUnchanged, "check-unchanged", false, "the old name of check (deprecated)")
+		_ = cmd.Flags().MarkHidden("check-unchanged") // the old name of --check
 		group(root).AddCommand(cmd)
 	}
 	{ // fmt
@@ -1504,6 +1508,7 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 		cmd.Flags().StringVar(&in.InterruptAt, "interrupt-at", "", "with flow and no machine: the step the interruption takes the place of (its command or number, 1 before the first); needed with interrupt")
 		cmd.Flags().StringVar(&flagExpect, "expect", "", "with flow and no machine: make the run a check, the end it must have (done, failed, stuck or interrupted, optionally @STEP); another end fails (exit 1)")
 		cmd.Flags().StringArrayVar(&in.Held, "held", nil, "with flow and no machine: a held instance (one a step holds) whose lock another run holds throughout (repeat the flag): a step that names it is blocked, a compensation skips it")
+		cmd.Flags().BoolVar(&in.Check, "check", false, "with flow and no machine: make the run a check; with expect the same, without it the run must end done")
 		group(root, "machine").AddCommand(cmd)
 	}
 	{ // flow.add
@@ -1576,7 +1581,8 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 		cmd.Flags().StringVar(&in.InterruptAt, "interrupt-at", "", "the step the interruption takes the place of: its command or number (1: before the first step); needed with interrupt")
 		cmd.Flags().StringVar(&in.InterruptPayload, "interrupt-payload", "", "the payload of the interruption's event, as JSON or YAML")
 		cmd.Flags().StringArrayVar(&in.Held, "held", nil, "a held instance (one a step holds: holds:) whose lock another run holds throughout (repeat the flag): a step that names it is blocked (refused), and a failure path's or interruption's event skips it")
-		cmd.Flags().StringVar(&flagExpect, "expect", "", "make the run a check: the end it must have, done, failed, stuck or interrupted, optionally @STEP (failed@2, stuck@CapturePayment) for the step it ends at; another end fails (exit 1)")
+		cmd.Flags().StringVar(&flagExpect, "expect", "", "make the run a check: the end it must have, done, failed, stuck or interrupted, optionally @STEP (failed@2, stuck@CapturePayment) for the step it ends at; another end fails (exit 1); expect alone is the gate")
+		cmd.Flags().BoolVar(&in.Check, "check", false, "make the run a check (docs/contract.md, Checks): with expect, the same; without it, the run must end done")
 		group(root, "flow").AddCommand(cmd)
 	}
 	{ // flow.step.add
@@ -2079,7 +2085,9 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 			},
 		}
 		cmd.Flags().StringVar(&in.Object, "object", "", "the object whose fields the expression reads (and self): Context.Object")
-		cmd.Flags().StringVar(&in.Expr, "expr", "", "the CEL expression to type-check as a condition: total.amount > 0")
+		cmd.Flags().StringVar(&in.Expression, "expression", "", "the CEL expression to type-check as a condition: total.amount > 0 (needed)")
+		cmd.Flags().StringVar(&in.Expr, "expr", "", "the old name of expression (deprecated)")
+		_ = cmd.Flags().MarkHidden("expr") // the old name of --expression
 		cmd.Flags().StringVar(&in.Event, "event", "", "for a guard: the event whose payload it reads as event, an event object of the object's context or Context.Event (an unknown one reads as dyn, as validate has it)")
 		cmd.Flags().StringVar(&in.Field, "field", "", "for an effect: the field of the object it sets; the expression is checked as a value that field can take (with event, as the transition's effect)")
 		cmd.Flags().BoolVar(&in.NewEvent, "new-event", false, "for a guard of a transition not added yet: an event that names nothing is read as the event object machine transition add would create, with no fields (so its fields do not type-check, as validate will say after the add)")
@@ -2089,7 +2097,7 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 		var in core.RuleReportIn
 		cmd := &cobra.Command{
 			Use:         "report",
-			Short:       "Run the test cases of one rule or every rule and report each result as data (exit 0; rule test fails instead)",
+			Short:       "Run the test cases of one rule or every rule and report each result as data (exit 0; with --check a gate that fails, as rule test does)",
 			Args:        usageArgs(cobra.ExactArgs(0)),
 			Annotations: map[string]string{"operation": "rule.report", "read_only": "true"},
 			RunE: func(cmd *cobra.Command, args []string) error {
@@ -2099,6 +2107,7 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 		cmd.Flags().StringVar(&in.Rule, "rule", "", "only this rule: R-001 (also when it has no cases); not with object or context")
 		cmd.Flags().StringVar(&in.Object, "object", "", "only this object's rules: Context.Object; not with rule or context")
 		cmd.Flags().StringVar(&in.Context, "context", "", "only this context's rules; not with rule or object")
+		cmd.Flags().BoolVar(&in.Check, "check", false, "a gate (docs/contract.md, Checks): fail (exit 1) if a case fails or errs, a rule does not type-check or the budget left cases unrun, as rule test does; the report is printed in text mode")
 		group(root, "rule").AddCommand(cmd)
 	}
 	{ // rule.scaffold

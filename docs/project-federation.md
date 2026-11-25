@@ -49,7 +49,7 @@ imports:
   `apply` write it (right after `meta:` when it is new; removed when the
   last import goes); every other write keeps it as it is.
 - **`name`**: an identifier (an ASCII letter, then letters, digits,
-  underscores; at most 128 bytes; else `model.invalid_name`), unique among
+  underscores; at most 128 bytes; else `model.bad_name`), unique among
   the imports ignoring case (`model.duplicate_name`). These are reserved
   in any case (`model.reserved_name`): `df`, `rule`, `flow`, `machine`
   (prefixes of references on the command line), `schema` (a mapping's
@@ -341,7 +341,7 @@ renamed away), the imported one when only it does, and is ambiguous
 - **Stale pins.** When `pin` is given and the fingerprint differs,
   `validate` and the edits warn `import.changed` with both fingerprints
   (hint `domainforge import pin NAME`) and go on with the files as they
-  are; `validate --strict` makes it an error (exit 1), and a real `gen`
+  are; `validate --check` (`--strict`, its old name) makes it an error (exit 1), and a real `gen`
   run, `gen diff --check` and `gen check` refuse with `gen.blocked`
   (below). Without `pin` the import follows its files.
 
@@ -363,7 +363,7 @@ The codes; a load problem is at the import's entry in `domainforge.yaml`
 | `import.not_importable` | error | semantic | a qualified name where it may not stand, or an embedded imported object that is not a value object |
 | `import.broken` | error | semantic | an imported object this project inlines has a field whose type does not parse or resolve in its project |
 | `import.transitive` | error / warning | semantic | an object this project inlines names one of its project's own imports (error); an import whose project has imports of its own, none needed here (warning) |
-| `import.changed` | warning | | the import's fingerprint is not its `pin` (an error under `validate --strict`) |
+| `import.changed` | warning | | the import's fingerprint is not its `pin` (an error under `validate --check`) |
 | `import.unavailable` | warning | | imports cannot be read here (no `Deps.Imports`: the browser) |
 | `import.read_only` | (command) | | exit 2: a command would change an imported element |
 

@@ -420,7 +420,7 @@ func TestBrowser_Journey(t *testing.T) {
 	assert.Contains(t, refused.Stderr, "open in another tab")
 	dry := two.run("object edit Ordering.Order --description x --dry-run --json")
 	assert.Equal(t, 5, dry.Exit)
-	assert.Contains(t, dry.Stdout, `"project.locked"`)
+	assert.Contains(t, dry.Stdout, `"project.read_only"`)
 	rm := eval[string](two, `dfPage.send("remove", {project: "checkout"}).then(r => r.error || "removed")`)
 	assert.Contains(t, rm, "another tab", "remove needs the lock too")
 	assert.Equal(t, before, eval[string](two, `dfPage.send("files").then(r => JSON.stringify(r.files))`))

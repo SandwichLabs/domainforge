@@ -194,7 +194,7 @@ func decodeGen(d decoder, n *yaml.Node) []*GenTarget {
 }
 
 // idOf is a URI's fragment when it is a ULID. Any other fragment counts as
-// no identity (Resolve warns meta.invalid_id), so the next write mints one.
+// no identity (Resolve warns meta.bad_id), so the next write mints one.
 func idOf(uri string) string {
 	if f := Fragment(uri); IsULID(f) {
 		return f

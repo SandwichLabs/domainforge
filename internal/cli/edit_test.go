@@ -410,7 +410,7 @@ func TestEdit_RepairsStructuralProblems(t *testing.T) {
 			require.Equal(t, contract.ExitOK, r.code, r.stdout)
 			r = p.run("validate", "--json")
 			for _, code := range contract.CodesOf(envelope(t, r).Problems) {
-				assert.NotContains(t, []string{"model.reserved_name", "model.invalid_name", "model.duplicate_name", "meta.duplicate_id"}, code)
+				assert.NotContains(t, []string{"model.reserved_name", "model.bad_name", "model.duplicate_name", "meta.duplicate_id"}, code)
 			}
 		})
 	}

@@ -113,7 +113,7 @@ func TestNames_SameAcceptedSetAsBefore(t *testing.T) {
 
 // A file whose name the import refuses fails the export instead (every
 // export imports). Before, a backslash in a name exported, and the
-// import of that zip was import.bad_name.
+// import of that zip was bundle.bad_name.
 func TestExport_RefusesWhatImportRefuses(t *testing.T) {
 	fsys := fstest.MapFS{
 		"domainforge.yaml":               {Data: []byte("project: {name: x}\n")},

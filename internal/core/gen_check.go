@@ -25,15 +25,15 @@ import (
 
 // Problem codes of gen check.
 const (
-	CodeTLAViolated  = "tla.violated"   // a check that should hold is violated (exit 1)
-	CodeTLAUnreached = "tla.unreached"  // warning: a witness holds: its state (step, end, rule) is never reached within the bounds
-	CodeTLAUnchecked = "tla.unchecked"  // a module or check that was not checked: the generator refused it, or the time budget ran out (exit 1)
-	CodeTLAStale     = "tla.stale"      // warning: gen/tla on disk is not what the model generates now; what it generates was checked
-	CodeTLANothing   = "tla.nothing"    // info: the model has no machine, flow or rule to check
-	CodeTLADisabled  = "tla.disabled"   // the tla target is not enabled (exit 2; hint gen enable tla)
-	CodeTLAClamped   = "tla.clamped"    // info: an option was over the platform's cap, so the cap was used
-	CodeTLANoModule  = "tla.no_module"  // --module names no module the target generates (exit 3)
-	CodeTLACheckFail = "tla.check_fail" // a check that could not be completed: the checker's own code is in the message (exit 1)
+	CodeTLAViolated  = "tla.violated"       // a check that should hold is violated (exit 1)
+	CodeTLAUnreached = "tla.unreached"      // warning: a witness holds: its state (step, end, rule) is never reached within the bounds
+	CodeTLAUnchecked = "tla.unchecked"      // a module or check that was not checked: the generator refused it, or the time budget ran out (exit 1)
+	CodeTLAStale     = "tla.stale"          // warning: gen/tla on disk is not what the model generates now; what it generates was checked
+	CodeTLANothing   = "tla.nothing"        // info: the model has no machine, flow or rule to check
+	CodeTLADisabled  = "tla.disabled"       // the tla target is not enabled (exit 2; hint gen enable tla)
+	CodeTLAClamped   = "tla.clamped"        // info: an option was over the platform's cap, so the cap was used
+	CodeTLANoModule  = "tla.unknown_module" // --module names no module the target generates (exit 3)
+	CodeTLACheckFail = "tla.check_fail"     // a check that could not be completed: the checker's own code is in the message (exit 1)
 	// CodeTLAGroupUnchecked is a warning: a group of rules past the record
 	// cap was checked rule by rule, so its verdict (and every rule at
 	// once's) is unchecked, never a silent pass.
@@ -379,7 +379,7 @@ func checkedModules(out *gen.Output) []checkedModule {
 }
 
 // selectModules keeps the modules named (all when none is), and the
-// refused ones named: a name that is neither is tla.no_module.
+// refused ones named: a name that is neither is tla.unknown_module.
 func selectModules(mods *[]checkedModule, refused *[]gen.TLARefusal, names []string) error {
 	var want []string
 	for _, n := range names {

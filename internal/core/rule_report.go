@@ -20,6 +20,7 @@ type RuleReportIn struct {
 	Rule    string `json:"rule,omitempty" flag:"rule" jsonschema:"only this rule: R-001 (also when it has no cases); not with object or context"`
 	Object  string `json:"object,omitempty" flag:"object" jsonschema:"only this object's rules: Context.Object; not with rule or context"`
 	Context string `json:"context,omitempty" flag:"context" jsonschema:"only this context's rules; not with rule or object"`
+	Check   bool   `json:"check,omitempty" flag:"check" jsonschema:"a gate (docs/contract.md, Checks): fail (exit 1) if a case fails or errs, a rule does not type-check or the budget left cases unrun, as rule test does; the report is printed in text mode"`
 }
 
 // RuleRun is one rule's run.
@@ -48,7 +49,7 @@ type RuleReportOut struct {
 func RuleReport() Op[RuleReportIn, RuleReportOut] {
 	return Op[RuleReportIn, RuleReportOut]{
 		Meta: Meta{Name: "rule.report", Path: []string{"rule", "report"}, ReadOnly: true,
-			Summary: "Run the test cases of one rule or every rule and report each result as data (exit 0; rule test fails instead)"},
+			Summary: "Run the test cases of one rule or every rule and report each result as data (exit 0; with --check a gate that fails, as rule test does)"},
 		Run: runRuleReport,
 	}
 }
@@ -65,6 +66,11 @@ func runRuleReport(ctx context.Context, d Deps, in RuleReportIn) (Result[RuleRep
 	out, probs, err := runRules(ctx, d, p, only, keep)
 	if err != nil {
 		return Result[RuleReportOut]{}, err
+	}
+	if in.Check {
+		if err := rulesGate(out, out, probs); err != nil {
+			return Result[RuleReportOut]{}, err
+		}
 	}
 	next := []string{}
 	if out.Failed > 0 || out.Broken > 0 {

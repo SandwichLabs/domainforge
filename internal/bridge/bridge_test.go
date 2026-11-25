@@ -287,7 +287,7 @@ func TestRun_Project(t *testing.T) {
 }
 
 // A tab without the project's lock reads, and every write (dry runs
-// included) is project.locked.
+// included) is project.read_only.
 func TestRun_ReadOnlyTab(t *testing.T) {
 	b, _ := project(t)
 	ro := Request{Project: "/projects/x"}

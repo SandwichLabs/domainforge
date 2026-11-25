@@ -61,6 +61,7 @@ type CatalogFlag struct {
 	Repeatable bool   `json:"repeatable,omitempty" jsonschema:"strings: give the flag once per value"`
 	Comma      bool   `json:"comma_separated,omitempty" jsonschema:"strings: values may also be comma-separated"`
 	File       bool   `json:"file,omitempty" jsonschema:"takes a path, or - for stdin; over MCP the property holds the content itself"`
+	Deprecated string `json:"deprecated,omitempty" jsonschema:"an old name kept as an alias: the flag to use instead (hidden from help)"`
 }
 
 // ExitCode is one process exit code.
@@ -73,7 +74,7 @@ type ExitCode struct {
 func ExitCodes() []ExitCode {
 	return []ExitCode{
 		{contract.ExitOK, "success"},
-		{contract.ExitInvalid, "the model has validation errors, or a check did not pass: a rule case, gen diff --check, apply --check-unchanged"},
+		{contract.ExitInvalid, "the model has validation errors, or a check did not pass (--check): a rule case, gen diff --check, apply --check, validate --check, flow simulate --check"},
 		{contract.ExitUsage, "usage error: unknown command, bad flag or argument, invalid config value, removal without --yes"},
 		{contract.ExitNotFound, "not found: project, element or schema term"},
 		{contract.ExitUnavailable, "unavailable: the schema database, the embedding server, or storage"},

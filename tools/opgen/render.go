@@ -144,6 +144,9 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 		}
 {{- range .Flags}}
 		cmd.Flags().{{flagFn .}}({{if .File}}&{{fileVar .}}{{else if .Ptr}}&{{ptrVar .}}{{else}}&in.{{.GoName}}{{end}}, {{q .Name}},{{if .Short}} {{q .Short}},{{end}} {{zero .}}, {{q .Usage}})
+{{- if .Deprecated}}
+		_ = cmd.Flags().MarkHidden({{q .Name}}) // the old name of --{{.Deprecated}}
+{{- end}}
 {{- end}}
 		group(root{{with parents .}}, {{.}}{{end}}).AddCommand(cmd)
 	}

@@ -42,14 +42,14 @@ const (
 
 // Problem codes (docs/contract.md, Browser playground).
 const (
-	CodeNotZip      = "import.not_zip"      // not a zip archive, or one this reader refuses (exit 2)
-	CodeTooLarge    = "import.too_large"    // over a cap (exit 2)
-	CodeBadName     = "import.bad_name"     // an entry's name is unsafe, or not one a project file can have on every disk (exit 2)
-	CodeBadEntry    = "import.bad_entry"    // a link, a device, an encrypted entry or an unknown compression (exit 2)
-	CodeDuplicate   = "import.duplicate"    // two entries name one path, ignoring case, or a file is also a directory (exit 2)
-	CodeNotProject  = "import.not_project"  // no domainforge.yaml at the top, or in one folder at the top (exit 2)
-	CodeWriteFailed = "import.write_failed" // a file could not be written; what was written is removed (exit 4)
-	CodeExportName  = "export.bad_name"     // a project file an import would refuse, so it is not exported (exit 2)
+	CodeNotZip      = "bundle.not_zip"      // not a zip archive, or one this reader refuses (exit 2)
+	CodeTooLarge    = "bundle.too_large"    // over a cap (exit 2)
+	CodeBadName     = "bundle.bad_name"     // an entry's name is unsafe, or not one a project file can have on every disk (exit 2)
+	CodeBadEntry    = "bundle.bad_entry"    // a link, a device, an encrypted entry or an unknown compression (exit 2)
+	CodeDuplicate   = "bundle.duplicate"    // two entries name one path, ignoring case, or a file is also a directory (exit 2)
+	CodeNotProject  = "bundle.not_project"  // no domainforge.yaml at the top, or in one folder at the top (exit 2)
+	CodeWriteFailed = "bundle.write_failed" // a file could not be written; what was written is removed (exit 4)
+	CodeExportName  = "bundle.unexportable" // a project file an import would refuse, so it is not exported (exit 2)
 )
 
 // temp matches model.WriteTemp's names: .<base>.<16 hex>.tmp.

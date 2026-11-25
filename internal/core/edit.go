@@ -396,7 +396,7 @@ func sameModel(a, b *model.Project) bool {
 // rename or move, the renamed element's problems match by code and
 // identity with its old and new names blanked out of the message, so a
 // problem that only changes its wording is not new; problems about its
-// name itself (glossary.*, model.invalid_name) are always reported.
+// name itself (glossary.*, model.bad_name) are always reported.
 func newProblems(before, after []contract.Problem, r *renaming) []contract.Problem {
 	key := func(p contract.Problem) string {
 		if r != nil {

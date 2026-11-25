@@ -145,21 +145,32 @@ func runEveryRuleTest(ctx context.Context, d Deps, in RuleTestIn) (Result[RuleTe
 		return Result[RuleTestOut]{}, err
 	}
 	out := RuleTestOut{Results: []model.TestResult{}, Rules: rep.Rules, Passed: rep.Passed, Failed: rep.Failed}
-	if rep.Failed > 0 || rep.Broken > 0 || rep.Unchecked > 0 {
-		var findings, others []contract.Problem
-		for _, pr := range probs {
-			if pr.Code == model.CodeRuleUnchecked {
-				pr.Severity = contract.SeverityError
-			}
-			if pr.Severity == contract.SeverityError {
-				findings = append(findings, pr)
-			} else {
-				others = append(others, pr)
-			}
-		}
-		return Result[RuleTestOut]{}, checkFailed(out, findings, others)
+	if err := rulesGate(out, rep, probs); err != nil {
+		return Result[RuleTestOut]{}, err
 	}
 	return Result[RuleTestOut]{Data: out, Problems: probs, Next: []string{"domainforge rule report"}}, nil
+}
+
+// rulesGate is the rules' gate (rule test with no rule, rule report with
+// check): nil when every case ran and passed and every rule type-checks,
+// else the failed check with report, its errors first (cases the budget
+// left unrun become errors: a gate never passes on them).
+func rulesGate(report any, rep RuleReportOut, probs []contract.Problem) error {
+	if rep.Failed == 0 && rep.Broken == 0 && rep.Unchecked == 0 {
+		return nil
+	}
+	var findings, others []contract.Problem
+	for _, pr := range probs {
+		if pr.Code == model.CodeRuleUnchecked {
+			pr.Severity = contract.SeverityError
+		}
+		if pr.Severity == contract.SeverityError {
+			findings = append(findings, pr)
+		} else {
+			others = append(others, pr)
+		}
+	}
+	return checkFailed(report, findings, others)
 }
 
 // sameJSONValue compares two payloads as JSON.

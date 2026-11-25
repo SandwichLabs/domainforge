@@ -90,6 +90,17 @@ func TestCodes_Documented(t *testing.T) {
 	}
 }
 
+// Codes follow contract.md's conventions (Problems): bad_ for a malformed
+// value, never invalid_; cancel spelled cancelled; the playground's zip
+// export is bundle.*, as its import is.
+func TestCodes_Conventions(t *testing.T) {
+	for _, c := range contract.Codes {
+		assert.NotContains(t, c.Code, "invalid_", "%s: a malformed value is bad_<what>", c.Code)
+		assert.NotContains(t, c.Code, "canceled", "%s: cancel is spelled cancelled", c.Code)
+		assert.False(t, strings.HasPrefix(c.Code, "export."), "%s: the zip export's codes are bundle.* (no other export code exists)", c.Code)
+	}
+}
+
 func TestCodesOf(t *testing.T) {
 	assert.Equal(t, []string{}, contract.CodesOf(nil))
 	assert.Equal(t, []string{"a.b", "usage"}, contract.CodesOf([]contract.Problem{{Code: "a.b"}, {Code: "usage"}}))
