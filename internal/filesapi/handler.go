@@ -150,8 +150,8 @@ func (h *handler) list(w http.ResponseWriter, r *http.Request) {
 			case !p.hasProjectFile():
 				pw.Status = StatusIncomplete
 			}
-			// The counts a tree would read; over a cap they are what was
-			// counted up to it (opening it is project.too_large).
+			// The counts a tree would read; over a cap (or unreadable)
+			// they are 0, and opening it says why.
 			t, err := walk(r.Context(), p.root, name, false)
 			if err == nil {
 				pw.Files = len(t.Files)

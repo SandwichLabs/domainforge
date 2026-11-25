@@ -106,29 +106,39 @@ func diskBridge() *Bridge {
 	return &Bridge{Backend: func() store.Backend { return store.NewMemBackend() }}
 }
 
-// readScript is the read operations the parity test runs: their output
-// must be byte-equal over OSFiles and over HTTPBackend.
-var readScript = [][]string{
-	{"validate", "--json"}, {"validate"}, {"export", "--json"}, {"export"},
-	{"project", "show", "--json"}, {"context", "list", "--json"}, {"context", "show", "Ordering", "--json"},
-	{"object", "list", "--json"}, {"term", "list", "--json"}, {"req", "list", "--json"},
-	{"rule", "list", "--json"}, {"rule", "report", "--json"}, {"flow", "list", "--json"}, {"machine", "list", "--json"},
-	{"source", "list", "--json"}, {"import", "list", "--json"},
-	{"gen", "targets", "--json"}, {"gen", "settings", "--json"}, {"gen", "diff", "--json"}, {"gen", "diff"}, {"gen", "all", "--dry-run", "--json"}, {"gen", "openapi", "--dry-run"},
-	{"gen", "check", "--json"},
+// readScript is the read operations the parity test runs, each with the
+// exit it has on the checkout example: their output must be byte-equal
+// over OSFiles and over HTTPBackend.
+var readScript = []struct {
+	words []string
+	exit  int
+}{
+	{[]string{"validate", "--json"}, 0}, {[]string{"validate"}, 0}, {[]string{"export", "--json"}, 0}, {[]string{"export"}, 0},
+	{[]string{"project", "show", "--json"}, 0}, {[]string{"context", "list", "--json"}, 0},
+	{[]string{"context", "show", "Ordering", "--json"}, 0}, {[]string{"object", "list", "--json"}, 0},
+	{[]string{"object", "show", "Ordering.Order", "--json"}, 0}, {[]string{"machine", "list", "--json"}, 0},
+	{[]string{"machine", "show", "Ordering.Order#lifecycle", "--json"}, 0}, {[]string{"flow", "list", "--json"}, 0},
+	{[]string{"flow", "show", "Ordering.PlaceOrder", "--json"}, 0}, {[]string{"term", "list", "--json"}, 0},
+	{[]string{"req", "list", "--json"}, 0}, {[]string{"rule", "list", "--json"}, 0}, {[]string{"rule", "report", "--json"}, 0},
+	{[]string{"source", "list", "--json"}, 0}, {[]string{"import", "list", "--json"}, 0},
+	{[]string{"gen", "targets", "--json"}, 0}, {[]string{"gen", "settings", "--json"}, 0},
+	{[]string{"gen", "diff", "--json"}, 0}, {[]string{"gen", "diff"}, 0}, {[]string{"gen", "all", "--dry-run", "--json"}, 0},
+	{[]string{"gen", "openapi", "--dry-run"}, 0},
+	{[]string{"gen", "check", "--json"}, 2}, // tla.disabled: the example leaves tla off
 }
 
 // The same commands, with the same options but the files, read the same
 // project from disk natively (OSFiles) and through the files API
-// (HTTPBackend): byte-equal output. Refuse is cleared on both sides, so
-// the dry runs A1 refuses are compared too.
+// (HTTPBackend): byte-equal output, the exit each is known to have, and
+// a tree call made for each. Refuse is cleared on both sides, so the dry
+// runs A1 refuses are compared too.
 func TestDisk_ReadParity(t *testing.T) {
 	d := newDisk(t)
 	d.plant(t)
 	b := diskBridge()
-	for _, words := range readScript {
-		t.Run(strings.Join(words, " "), func(t *testing.T) {
-			req := d.req(words...)
+	for _, step := range readScript {
+		t.Run(strings.Join(step.words, " "), func(t *testing.T) {
+			req := d.req(step.words...)
 			run := func(native bool) (int, string, string) {
 				st := &runState{ctx: context.Background()}
 				opts := b.options(req, st)
@@ -144,10 +154,13 @@ func TestDisk_ReadParity(t *testing.T) {
 				return code, out.String(), errb.String()
 			}
 			nc, nout, nerr := run(true)
+			calls := len(d.statuses())
 			hc, hout, herr := run(false)
+			assert.Equal(t, step.exit, nc, "native exit: %s%s", nout, nerr)
 			assert.Equal(t, nc, hc, "exit")
 			assert.Equal(t, nout, hout, "stdout")
 			assert.Equal(t, nerr, herr, "stderr")
+			assert.Greater(t, len(d.statuses()), calls, "the run read the tree through the files API")
 			assert.NotContains(t, hout+herr, d.dir, "no server path")
 			assert.NotContains(t, hout+herr, secret)
 		})

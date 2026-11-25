@@ -35,7 +35,7 @@ func newServeCmd(a *app) *cobra.Command {
 			}
 			if len(projects) > 0 {
 				home, _ := os.UserHomeDir()
-				ps, err := filesapi.OpenProjects(projects, filesapi.Roots{Home: home, Probe: a.opts.ProbeFold})
+				ps, err := filesapi.OpenProjects(projects, filesapi.Roots{Home: home})
 				if err != nil {
 					return err
 				}

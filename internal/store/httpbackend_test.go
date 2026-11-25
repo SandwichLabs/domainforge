@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -26,6 +27,7 @@ type diskServer struct {
 	srv    *httptest.Server
 	token  string
 	ids    []string
+	mu     sync.Mutex
 	status []int // every tree reply's status, in order
 }
 
@@ -45,7 +47,9 @@ func serveDisk(t *testing.T, dirs ...string) *diskServer {
 	d.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		rec := &statusRec{ResponseWriter: w}
 		h.ServeHTTP(rec, r)
+		d.mu.Lock()
 		d.status = append(d.status, rec.code)
+		d.mu.Unlock()
 	}))
 	t.Cleanup(func() {
 		d.srv.Close()
@@ -62,6 +66,12 @@ type statusRec struct {
 }
 
 func (s *statusRec) WriteHeader(c int) { s.code = c; s.ResponseWriter.WriteHeader(c) }
+
+func (d *diskServer) statuses() []int {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return append([]int(nil), d.status...)
+}
 
 func (d *diskServer) backend(s *store.DiskSession) *store.HTTPBackend {
 	return &store.HTTPBackend{Base: d.srv.URL + "/api/files", Token: d.token, Session: s}
@@ -112,7 +122,7 @@ func TestHTTPBackend_ConditionalTree(t *testing.T) {
 	data, err = f.ReadFile("contexts/ordering/context.yaml")
 	require.NoError(t, err)
 	assert.Equal(t, "name: Ordering\ndescription: edited\n", string(data), "never a stale kept tree")
-	assert.Equal(t, []int{200, 304, 200}, d.status)
+	assert.Equal(t, []int{200, 304, 200}, d.statuses())
 	assert.Equal(t, "Shop", d.backend(sess).ProjectName(at))
 }
 
@@ -132,7 +142,7 @@ func TestHTTPBackend_TwoProjects(t *testing.T) {
 		_, err = fb.ReadFile("glossary.yaml")
 		assert.NoError(t, err)
 	}
-	assert.Equal(t, []int{200, 200, 304, 304}, d.status)
+	assert.Equal(t, []int{200, 200, 304, 304}, d.statuses())
 }
 
 func TestHTTPBackend_Failures(t *testing.T) {
