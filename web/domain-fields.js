@@ -8,6 +8,7 @@ import { problemText } from "./forms.js";
 import { WIN, frag, cmd, pick, windowStart, done } from "./session.js";
 import { PRIMITIVES } from "./expr.js";
 import { via, gated, refused } from "./workspace.js";
+import { importOf, importMark } from "./imports.js";
 
 export function cardOf(f) {
   const list = (f.type || "").startsWith("list ");
@@ -59,6 +60,13 @@ export function fieldsOf(D) {
     S.field = f ? { id: frag(f.meta), name: f.name, shared: shared(frag(f.meta)) } : { id: "", name: "" };
   }
 
+  // typeMark marks a type into an import: the field is this project's,
+  // what it names is the import's, read-only here.
+  function typeMark(f) {
+    const imp = importOf(doc(), f.type);
+    return imp ? [" ", importMark(imp)] : [];
+  }
+
   // fieldsTable is the Fields grid: focusable, with the row under the
   // cursor as its aria-activedescendant (so j/k are announced), and a
   // window of WIN rows that follows the cursor, like the lists.
@@ -77,7 +85,7 @@ export function fieldsOf(D) {
       const sev = worst([frag(f.meta)]);
       const tr = h("tr", { id: "fr-" + i, "aria-rowindex": String(i + 2), class: (sel ? "sel" : "") + (on ? " on" : ""), "aria-selected": sel ? "true" : "false", "data-field": f.name },
         h("td", {}, cell(f.name, "strong"), f.identity ? h("span", { class: "dim", title: "identity" }, " ◈") : null, sev ? h("span", { class: sev === "error" ? "err-t" : "warn-t" }, sev === "error" ? " ✖" : " ⚠") : null),
-        h("td", {}, cell(shownType(f.type))),
+        h("td", {}, cell(shownType(f.type)), ...typeMark(f)),
         h("td", { class: "good" }, f.required || f.identity ? "✓" : ""),
         h("td", { class: "dim" }, cardOf(f)),
         h("td", {}, f.custom ? h("span", { class: "strong" }, "custom") : f.schema ? cell(f.schema, "good") : h("span", { class: "dim" }, "—")),

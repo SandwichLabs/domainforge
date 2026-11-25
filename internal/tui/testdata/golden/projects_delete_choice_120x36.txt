@@ -3,7 +3,7 @@
 ╭─ [1] Recent projects ───────────── 2/3 ╮╭────────────────────────────────────────────────────────────────────────────╮
 │  Checkout · ~/shop             ✓ 2d ago││ Rooms  ~/rooms                                                             │
 │▸ Rooms ~/rooms                 ✓ 2d ago││ o opens it                                                                 │
-│  Old ~/old                     archived││  Overview   Activity   Settings                                            │
+│  Old ~/old                     archived││  Overview   Activity   Settings   Imports                                  │
 │                                        ││────────────────────────────────────────────────────────────────────────────│
 │                                        ││ Last opened  2d ago                                                        │
 │                                        ││ Model        1 context · 5 objects · 0 flows · 1 rule                      │

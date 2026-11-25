@@ -119,6 +119,9 @@ type goldenCase struct {
 func goldenCases() []goldenCase {
 	return []goldenCase{
 		{"empty_project_120x36", "", 120, 36, []opt{withShownDir("/work/new")}, func(*harness) {}},
+		{"generate_check_120x36", "checkout", 120, 36, nil, func(h *harness) { enableTLA(h); h.press("g", "o", "C", "j", "j", "j", "j", "j") }},
+		{"generate_check_80x24", "checkout", 80, 24, nil, func(h *harness) { enableTLA(h); h.press("g", "o", "C", "j", "j", "j", "j", "j") }},
+		{"generate_check_70x20", "checkout", 70, 20, nil, func(h *harness) { enableTLA(h); h.press("g", "o", "C", "j", "j", "j", "j", "j") }},
 		{"empty_project_80x24", "", 80, 24, []opt{withShownDir("/work/new")}, func(*harness) {}},
 		{"init_form_80x24", "", 80, 24, []opt{withShownDir("/work/new")}, func(h *harness) { h.press("n"); h.typ("Shop") }},
 		{"checkout_contexts_120x36", "checkout", 120, 36, nil, func(*harness) {}},
@@ -312,7 +315,7 @@ func goldenCases() []goldenCase {
 		{"generate_preview_120x36", "checkout", 120, 36, nil, func(h *harness) { genDiff(h); h.press("enter", "j", "j", "]") }},
 		{"generate_trace_120x36", "checkout", 120, 36, nil, func(h *harness) { genDiff(h); h.press("enter", "j", "j", "j", "t") }},
 		{"generate_lint_120x36", "checkout", 120, 36, nil, func(h *harness) { genDiff(h); h.press("enter", "]", "]", "]") }},
-		{"generate_settings_80x24", "checkout", 80, 24, nil, func(h *harness) { genDiff(h); h.press("enter", "[") }},
+		{"generate_settings_80x24", "checkout", 80, 24, nil, func(h *harness) { genDiff(h); h.press("enter", "[", "[") }},
 		{"generate_settings_120x36", "checkout", 120, 36, nil, func(h *harness) {
 			toSettings(h, "path_style")
 			h.press("e", "down", "enter", "j", "j")

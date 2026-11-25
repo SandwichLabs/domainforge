@@ -1,0 +1,182 @@
+//go:build !js
+
+package tui
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/SandwichLabs/domainforge/internal/core"
+	"github.com/SandwichLabs/domainforge/internal/store"
+)
+
+// withImportRoot allows imports beside the project (the test's own temp
+// tree, where the tests put the imported project, ../rlto), as
+// import_roots would.
+func withImportRoot(o *Options) {
+	root, err := filepath.EvalSymlinks(filepath.Dir(o.Dir))
+	dir, err2 := filepath.EvalSymlinks(o.Dir)
+	if err == nil && err2 == nil {
+		o.Deps.Imports, o.Deps.ProjectDir = store.NewImports([]string{root}), dir
+	}
+}
+
+// importsHarness is checkout importing ../rlto (loads), ../../far
+// (outside import_roots) and ../gone (missing); Units of checkout
+// embed RLTO's Money and link its REQ-001.
+func importsHarness(t *testing.T, w, hh int, opts ...opt) *harness {
+	t.Helper()
+	h := newHarness(t, "checkout", w, hh, opts...)
+	rlto := filepath.Join(filepath.Dir(h.dir), "rlto")
+	require.NoError(t, os.MkdirAll(filepath.Join(rlto, "contexts", "leasing", "objects"), 0o755))
+	for name, data := range map[string]string{
+		"domainforge.yaml":                        "project: {name: RLTO, namespace: gov.rlto}\n",
+		"contexts/leasing/context.yaml":           "name: Leasing\n",
+		"contexts/leasing/objects/money.yaml":     "name: Money\nkind: value_object\nfields:\n  - name: amount\n    type: integer\n",
+		"contexts/leasing/objects/agreement.yaml": "name: Agreement\nkind: aggregate\nfields:\n  - name: id\n    type: uuid\n    identity: true\n",
+		"requirements.yaml":                       "requirements:\n  - id: REQ-001\n    title: Rent is paid\n    status: accepted\n",
+	} {
+		require.NoError(t, os.WriteFile(filepath.Join(rlto, filepath.FromSlash(name)), []byte(data), 0o644))
+	}
+	ctx, d := context.Background(), h.m.o.Deps
+	for _, in := range []core.ImportAddIn{
+		{Name: "RLTO", Path: "../rlto", Namespace: "gov.rlto"},
+		{Name: "Far", Path: "../../far", Namespace: "gov.far"},
+		{Name: "Gone", Path: "../gone", Namespace: "gov.gone"},
+	} {
+		_, err := core.ImportAdd().Run(ctx, d, in)
+		require.NoError(t, err, in.Name)
+	}
+	if d.Imports != nil {
+		_, err := core.ObjectFieldAdd().Run(ctx, d, core.FieldAddIn{Object: "Ordering.Order", Name: "rent", Type: "RLTO:Leasing.Money"})
+		require.NoError(t, err)
+		_, err = core.ObjectFieldAdd().Run(ctx, d, core.FieldAddIn{Object: "Ordering.Order", Name: "lease", Type: "ref RLTO:Leasing.Agreement"})
+		require.NoError(t, err)
+		_, err = core.ReqLink().Run(ctx, d, core.ReqLinkIn{ID: "RLTO:REQ-001", Object: "Ordering.Order"})
+		require.NoError(t, err)
+	}
+	h.run(h.m.loadCmd())
+	return h
+}
+
+// toImports shows Projects' Imports tab for the open project.
+func toImports(h *harness) {
+	h.t.Helper()
+	h.press("g", "p")
+	for h.m.pj.tab != pjImports {
+		h.press("]")
+	}
+}
+
+// The Imports tab lists each import's path as written, namespace, pin,
+// fingerprint and status (ok, not allowed, missing), and the imported
+// names the project writes; nothing in it writes, and it says the import
+// commands are the CLI's.
+func TestImports_TabListsStatusAndUses(t *testing.T) {
+	h := importsHarness(t, 120, 36, withImportRoot)
+	toImports(h)
+	require.NotNil(t, h.m.imp.out, "%v", h.m.imp.err)
+	f := h.frame()
+	for _, want := range []string{"RLTO", "✓ ok", "../rlto", "gov.rlto", "not pinned", "sha256:",
+		"Far", "✖ not allowed", "../../far", "Gone", "✖ missing",
+		"⇲ RLTO:Leasing.Money embedded · field Ordering.Order.rent", "⇲ RLTO:REQ-001 requirement",
+		"domainforge import add|rm|pin"} {
+		assert.Contains(t, f, want)
+	}
+	parent := filepath.Dir(h.dir)
+	for _, p := range []string{"rlto", "far", "gone"} {
+		assert.NotContains(t, f, filepath.Join(parent, p), "only the entry's path, never the resolved one")
+	}
+	assert.NotContains(t, f, filepath.Dir(parent)+"/far")
+	assert.Equal(t, 0, h.m.busy, "import list is a read")
+	// No key on the tab starts an operation (its verbs are Projects',
+	// on the row, through their dialogs: none is the tab's).
+	logs := len(h.m.log)
+	h.press("l", "j", "k", "e", "space", "enter")
+	assert.Equal(t, logs, len(h.m.log), "no operation ran")
+	assert.Equal(t, 0, h.m.busy)
+	assert.Nil(t, h.m.confirm)
+}
+
+// Without Deps.Imports (no import_roots read here) every import is
+// unloaded; its entry is shown as written.
+func TestImports_UnloadedWithoutTheSeam(t *testing.T) {
+	h := importsHarness(t, 120, 36)
+	toImports(h)
+	f := h.frame()
+	assert.Contains(t, f, "⚠ unloaded")
+	assert.Equal(t, 3, strings.Count(f, "unloaded"))
+}
+
+// A write cancels the import list in flight; its result is dropped and
+// the tab reads again after the write's reload.
+func TestImports_AWriteCancelsTheReadAndItReadsAgain(t *testing.T) {
+	h := importsHarness(t, 120, 36, withImportRoot)
+	h.press("g", "p")
+	h.hold()
+	for h.m.pj.tab != pjImports {
+		h.press("]")
+	}
+	require.True(t, h.m.imp.busy)
+	seq := h.m.imp.seq
+	// A write elsewhere while the read waits: the term form from Domain.
+	h.press("g", "d")
+	h.m.cancelProjectReads()
+	assert.False(t, h.m.imp.busy)
+	assert.Greater(t, h.m.imp.seq, seq)
+	h.release()
+	assert.Nil(t, h.m.imp.out, "the cancelled read never installs")
+	h.press("g", "p")
+	require.NotNil(t, h.m.imp.out, "shown again, it reads again")
+	assert.Len(t, h.m.imp.out, 3)
+}
+
+// The list is the session's: after a model change it is read again, and
+// a result from an older snapshot never stays.
+func TestImports_ReadsAgainAfterAChange(t *testing.T) {
+	h := importsHarness(t, 120, 36, withImportRoot)
+	toImports(h)
+	require.Len(t, h.m.imp.out[0].Uses, 3)
+	_, err := core.ReqUnlink().Run(context.Background(), h.m.o.Deps, core.ReqLinkIn{ID: "RLTO:REQ-001", Object: "Ordering.Order"})
+	require.NoError(t, err)
+	h.run(h.m.loadCmd())
+	h.press("j") // any message: wants runs
+	assert.Equal(t, h.m.snap.gen, h.m.imp.snap)
+	assert.Len(t, h.m.imp.out[0].Uses, 2)
+}
+
+// Imported names are marked where they are drawn: the field's type in
+// Fields, the object's requirement links.
+func TestImports_MarkedInDomain(t *testing.T) {
+	h := importsHarness(t, 120, 36, withImportRoot)
+	h.selectObject("Ordering", "Order")
+	h.m.tabs[kindObject] = 0
+	require.Equal(t, "Overview", h.m.curTabName())
+	assert.Contains(t, h.frame(), "RLTO:REQ-001 ⇲RLTO")
+	h.m.tabs[kindObject] = 1
+	require.Equal(t, "Fields", h.m.curTabName())
+	assert.Contains(t, h.frame(), "⇲ RLTO:Leasing")
+	h.m.tabs[kindObject] = 2
+	require.Equal(t, "Relations", h.m.curTabName())
+	h.run(h.m.wants())
+	assert.Contains(t, h.frame(), "RLTO:Leasing.Agreement ⇲RLTO")
+}
+
+// The tab fits small terminals.
+func TestImports_SmallTerminals(t *testing.T) {
+	for _, sz := range [][2]int{{80, 24}, {70, 20}} {
+		h := importsHarness(t, sz[0], sz[1], withImportRoot)
+		toImports(h)
+		h.press("l")
+		for range 6 {
+			h.press("j")
+		}
+		_ = h.frame() // exactly w×h, checked by frame
+	}
+}

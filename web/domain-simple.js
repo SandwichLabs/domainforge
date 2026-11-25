@@ -22,6 +22,7 @@ import { openForm } from "./forms.js";
 import { via, gated } from "./workspace.js";
 import { cardOf } from "./domain-fields.js";
 import { simple, drill, needs } from "./layout.js";
+import { importOf, importMark } from "./imports.js";
 
 // The object's views in Simplified, in the boards' order.
 const SIMPLE_OBJECT_TABS = ["Fields", "Lifecycle", "Rules", "Sources", "Overview", "Relations", "Trace", "Source"];
@@ -194,6 +195,7 @@ export function simpleOf(D) {
       const flags = [req ? "REQ" : "", cardOf(f), machines.some((m) => m.field === f.name) ? "lifecycle" : ""].filter(Boolean).join(" · ");
       const b = h("button", { type: "button", class: "btn plain card fcard" + (i === S.fieldRow ? " sel" : ""), id: "fc-" + i, "data-field": f.name },
         h("span", { class: "card-name mono" }, cell(f.name, "strong", 80), " ", h("span", { class: "muted" }, oneLine(shownType(f.type), 60)),
+          importOf(doc(), f.type) ? [" ", importMark(importOf(doc(), f.type))] : null,
           f.identity ? h("span", { class: "dim", title: "identity" }, " ◈") : null),
         h("span", { class: "card-sub mono " + (f.schema ? "good" : "muted") }, f.custom ? "custom" : f.schema ? "⇄ " + oneLine(f.schema, 60) : "not mapped"),
         h("span", { class: "card-meta mono" }, flags, sev ? h("span", { class: "badge " + sev }, sev === "error" ? "✖" : "⚠") : null));

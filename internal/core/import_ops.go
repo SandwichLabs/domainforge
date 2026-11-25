@@ -17,13 +17,50 @@ const KindImport = "import"
 
 // ImportView is one import and whether it loads here.
 type ImportView struct {
-	Name        string `json:"name" jsonschema:"the qualifier"`
-	Path        string `json:"path" jsonschema:"the imported project's directory, relative to this one"`
-	Namespace   string `json:"namespace" jsonschema:"the imported project's namespace"`
-	Pin         string `json:"pin" jsonschema:"the pinned fingerprint; empty when not pinned"`
-	Fingerprint string `json:"fingerprint" jsonschema:"the imported model's fingerprint now; empty when it does not load"`
-	State       string `json:"state" jsonschema:"loaded, changed (loaded, but not what the pin says), or the problem code that keeps it from loading"`
-	Message     string `json:"message" jsonschema:"why it does not load; empty when it does"`
+	Name        string      `json:"name" jsonschema:"the qualifier"`
+	Path        string      `json:"path" jsonschema:"the imported project's directory, relative to this one"`
+	Namespace   string      `json:"namespace" jsonschema:"the imported project's namespace"`
+	Pin         string      `json:"pin" jsonschema:"the pinned fingerprint; empty when not pinned"`
+	Fingerprint string      `json:"fingerprint" jsonschema:"the imported model's fingerprint now; empty when it does not load"`
+	State       string      `json:"state" jsonschema:"loaded, changed (loaded, but not what the pin says), or the problem code that keeps it from loading"`
+	Message     string      `json:"message" jsonschema:"why it does not load; empty when it does"`
+	Status      string      `json:"status" jsonschema:"what a front end shows: ok (loaded), changed (loaded, not its pin), not_allowed (outside import_roots), missing (import.not_found), unloaded (imports cannot be read here: import.unavailable) or error (any other problem: state names it)"`
+	Uses        []ImportUse `json:"uses" jsonschema:"the imported names this project writes, by the local element that writes each: read-only here"`
+}
+
+// ImportUse is one imported name a local element writes: a field's type
+// (embedded or by ref) or a requirement link.
+type ImportUse struct {
+	Name string     `json:"name" jsonschema:"the qualified name as written: RLTO:Leasing.Money, RLTO:REQ-012"`
+	As   string     `json:"as" jsonschema:"embedded (a field's type), ref (a field's ref) or requirement (a link)"`
+	By   ElementRef `json:"by" jsonschema:"the local element that writes it"`
+}
+
+// Import statuses (ImportView.Status).
+const (
+	ImportOK         = "ok"
+	ImportChanged    = "changed"
+	ImportNotAllowed = "not_allowed"
+	ImportMissing    = "missing"
+	ImportUnloaded   = "unloaded"
+	ImportError      = "error"
+)
+
+// importStatus is a state's status.
+func importStatus(state string) string {
+	switch state {
+	case "loaded":
+		return ImportOK
+	case "changed":
+		return ImportChanged
+	case model.CodeImportNotAllowed:
+		return ImportNotAllowed
+	case model.CodeImportNotFound:
+		return ImportMissing
+	case model.CodeImportUnavailable:
+		return ImportUnloaded
+	}
+	return ImportError
 }
 
 // ImportListOut lists the imports.
@@ -42,6 +79,7 @@ func importView(i *model.Import) ImportView {
 	case i.Changed():
 		v.State = "changed"
 	}
+	v.Status = importStatus(v.State)
 	return v
 }
 
@@ -57,7 +95,9 @@ func ImportList() Op[EmptyIn, ImportListOut] {
 			loadImports(d, p, files, p.Imports)
 			out := ImportListOut{Imports: []ImportView{}}
 			for _, i := range p.Imports {
-				out.Imports = append(out.Imports, importView(i))
+				v := importView(i)
+				v.Uses = importUses(p, i.Name)
+				out.Imports = append(out.Imports, v)
 			}
 			next := []string{"domainforge import add <name> --path <dir> --namespace <ns>"}
 			if len(p.Imports) > 0 {
@@ -139,24 +179,38 @@ type ImportRmIn struct {
 }
 
 // importUsers lists the elements that name the import: fields whose type
-// does, and links to its requirements.
+// does, and links to its requirements (each once, as broken: import rm's
+// also_refs).
 func importUsers(p *model.Project, name string) []ElementRef {
 	var out []ElementRef
+	for _, u := range importUses(p, name) {
+		r := u.By
+		r.Relation = "broken"
+		out = append(out, r)
+	}
+	return out
+}
+
+// importUses lists the imported names the project writes into the
+// import, in file order: each field whose type names it, and each link to
+// one of its requirements (an object's, a rule's, a flow's).
+func importUses(p *model.Project, name string) []ImportUse {
+	out := []ImportUse{}
 	names := func(id string) bool {
 		imp, _, ok := model.SplitImport(id)
 		return ok && imp == name
 	}
-	link := func(kind, label, uri, file string) ElementRef {
-		return ElementRef{Kind: kind, Label: label, URI: uri, Paths: []string{file}, Relation: "broken"}
+	link := func(kind, label, uri, file, id string) ImportUse {
+		return ImportUse{Name: id, As: "requirement", By: ElementRef{Kind: kind, Label: label + " -> " + id, URI: uri, Paths: []string{file}}}
 	}
 	for _, c := range p.Contexts {
 		for _, o := range c.Objects {
-			out = append(out, objectImportUsers(p, c, o, name, names, link)...)
+			out = append(out, objectImportUses(p, c, o, name, names, link)...)
 		}
 		for _, f := range c.Flows {
 			for _, id := range f.Requirements {
 				if names(id) {
-					out = append(out, link(KindFlow, "flow "+flowRef(c, f)+" -> "+id, model.FlowURI(p, c, f), model.FlowFile(c, f)))
+					out = append(out, link(KindFlow, "flow "+flowRef(c, f), model.FlowURI(p, c, f), model.FlowFile(c, f), id))
 				}
 			}
 		}
@@ -164,28 +218,30 @@ func importUsers(p *model.Project, name string) []ElementRef {
 	return out
 }
 
-// objectImportUsers is importUsers for one object: its fields, its links
+// objectImportUses is importUses for one object: its fields, its links
 // and its rules' links.
-func objectImportUsers(p *model.Project, c *model.Context, o *model.Object, name string, names func(string) bool,
-	link func(kind, label, uri, file string) ElementRef) []ElementRef {
-	var out []ElementRef
+func objectImportUses(p *model.Project, c *model.Context, o *model.Object, name string, names func(string) bool,
+	link func(kind, label, uri, file, id string) ImportUse) []ImportUse {
+	var out []ImportUse
 	for _, f := range o.Fields {
 		if t, err := model.ParseType(f.Type); err == nil && t.Import == name {
-			r := fieldEl(c, o, f).ref(p)
-			r.Relation = "broken"
-			out = append(out, r)
+			as := "embedded"
+			if t.Ref {
+				as = "ref"
+			}
+			out = append(out, ImportUse{Name: t.Target(), As: as, By: fieldEl(c, o, f).ref(p)})
 		}
 	}
 	uri, file := model.ObjectURI(p, c, o), model.ObjectFile(c, o)
 	for _, id := range o.Requirements {
 		if names(id) {
-			out = append(out, link(KindObject, "object "+objRef(c, o)+" -> "+id, uri, file))
+			out = append(out, link(KindObject, "object "+objRef(c, o), uri, file, id))
 		}
 	}
 	for _, ru := range o.Rules {
 		for _, id := range ru.Requirements {
 			if names(id) {
-				out = append(out, link(KindRule, "rule "+ru.ID+" -> "+id, uri, file))
+				out = append(out, link(KindRule, "rule "+ru.ID, uri, file, id))
 			}
 		}
 	}

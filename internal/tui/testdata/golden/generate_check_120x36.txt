@@ -1,0 +1,36 @@
+ DomainForge · Checkout · main ●                                                                               ⚠ 0  ✖ 0 
+   Projects   Domain   Schema   Flows   Rules   Generate                                                                
+╭─ [1] Targets ─────────────── 3 of 4 on ╮╭────────────────────────────────────────────────────────────────────────────╮
+│ [x] OpenAPI 3.1 · gen/open… up to date ││ TLA+ check  the tla target's modules, as the model generates them          │
+│ [x] JSON Schema 2020-12 · … up to date ││  Diff   Preview   Trace   Lint   Settings   Check                          │
+│ [x] TLA+ · gen/tla               never ││────────────────────────────────────────────────────────────────────────────│
+│ [ ] Markdown docs · gen/docs     never ││ ✓ passed  22 checks · 9 hold · 0 violated · 13 reached · 0 unreached · 0 … │
+╰────────────────────────────────────────╯│ caps per check: 5,000,000 states · 2048 MiB · 300 s for the run            │
+╭─ [2] Outputs · dry run ───────── 14/23 ╮│ ⚠ gen/tla is not what the model generates now: what it generates was chec… │
+│ = gen/openapi.yaml                     ││ ✓ TypeOK  Ordering_Order_lifecycle                holds · trusted · 864 st │
+│ = gen/schemas/Customer.json            ││ ✓ NoDeadEnd  Ordering_Order_lifecycle             holds · trusted · 864 st │
+│ = gen/schemas/Money.json               ││ ✓ NoTrap  Ordering_Order_lifecycle                holds · trusted · 864 st │
+│ = gen/schemas/Order.json               ││ ✓ AlwaysTerminates  Ordering_Order_lifecycle      holds · trusted · 864 st │
+│ = gen/schemas/OrderCancelled.json      ││ ✓ Reachable_Draft  Ordering_Order_lifecycle  reached · trusted · 1 st · d1 │
+│ = gen/schemas/OrderDelivered.json      ││ ✓ Reachable_Placed  Ordering_Order_lifecy… reached · trusted · 217 st · d2 │
+│ = gen/schemas/OrderLine.json           ││ ✓ Reachable_Paid  Ordering_Order_lifecycle reached · trusted · 433 st · d3 │
+│ = gen/schemas/OrderPlaced.json         ││ ✓ Reachable_Shipped  Ordering_Order_lifec… reached · trusted · 541 st · d4 │
+│ = gen/schemas/OrderRefunded.json       ││ ✓ Reachable_Delivered  Ordering_Order_lif… reached · trusted · 757 st · d5 │
+│ = gen/schemas/OrderShipped.json        ││ ✓ Reachable_Cancelled  Ordering_Order_lif… reached · trusted · 163 st · d2 │
+│ = gen/schemas/Payment.json             ││────────────────────────────────────────────────────────────────────────────│
+│ = gen/schemas/PaymentDeclined.json     ││ Ordering_Order_lifecycle · Reachable_Placed  invariant, expect violated    │
+│ = gen/schemas/PaymentReceived.json     ││ 1. initial state                                                           │
+│▸+ gen/tla/Ordering_Order_lifecycl… +18 ││    status = "draft"                                                        │
+│ + gen/tla/Ordering_Order_lifecyc… +134 ││    self = [lines |-> <<"?">>, total |-> [amount |-> -2, currency |-> "can… │
+│ + gen/tla/Ordering_Order_lifecycl… +21 ││ 2. Draft_OrderPlaced_Placed (line 61)                                      │
+│ + gen/tla/Ordering_Order_rules.cfg +15 ││    status = "placed"                                                       │
+│ ~ changed + new = unchanged − removed  ││                                                                            │
+╰────────────────────────────────────────╯│                                                                            │
+╭─ [3] History ──────────────────────────╮│                                                                            │
+│ git is not available here              ││                                                                            │
+╰────────────────────────────────────────╯╰────────────────────────────────────────────────────────────────────────────╯
+╭─ Command log ────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ $ domainforge gen all --dry-run                                                                                      │
+│ $ domainforge gen check --report                                                                                     │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+  NORMAL   x dry run  w write files  c off: git is not available here  t trace  C check TLA+  j/k select         ? help 

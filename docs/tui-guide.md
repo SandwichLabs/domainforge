@@ -37,9 +37,14 @@ project it opens on Projects, where `n` creates one.
 The Projects workspace (`g p`) lists `[1]` Recent projects (name, path,
 when last opened and a problem badge; archived ones dimmed) and `[2]`
 Templates. A project's tabs are Overview (counts, problems, last
-generation, git state), Activity (its git log) and Settings (name,
+generation, git state), Activity (its git log), Settings (name,
 namespace and schema.org release, `e` edits them; the generators are
-switched in Generate). `n` creates a project (name, directory, template,
+switched in Generate) and Imports (the open project's imports, read-only:
+each one's path, namespace, pin, fingerprint and status, ok, changed,
+not allowed, missing or unloaded, and the imported names the project
+uses; `domainforge import add|rm|pin` change them, in a terminal).
+Imported names are marked `⇲` with their import wherever they show
+(a field's type, requirement links): read-only here. `n` creates a project (name, directory, template,
 schema.org release; `enter` on the last field creates and opens it), `o`
 or `enter` opens one (the whole session switches to it, with a fresh undo
 history), `D` duplicates, `r` renames, `a` archives (reversible; an
@@ -223,7 +228,9 @@ changed, `=` unchanged, `−` removed, with line counts) and `[3]` History
 (`git log` of the generated files). The main pane shows the focused
 output's Diff (unified; side by side from 140 columns), Preview (the whole
 file, numbered and highlighted), Trace (the model elements the line under
-the cursor comes from), Lint (the generators' findings) and Settings (the
+the cursor comes from), Lint (the generators' findings), Check (`C`: the
+TLA+ model-checked, every check with its verdict, trust, states and depth
+and the trace of the one under the cursor) and Settings (the
 target's enabled, output and settings with where each comes from, edited
 in place: `enter` or `e` edits one, a picker for a choice; `space` flips a
 yes/no or enabled; `x` unsets, back to the default; each is `gen
@@ -238,9 +245,7 @@ the source of the line under the cursor.
 | `space` | enable or disable the target under the cursor (`gen enable`, `gen disable`) |
 | `t`, `enter` | trace the line under the cursor; in Trace, go to its source in Domain (`esc` comes back) |
 | `J`/`K`, `s` | next or previous hunk; side by side (140+ columns) |
-
-`H` (the brief's post-generate hook) is not configurable yet: `gen:` has
-no hook key.
+| `C` | model-check the TLA+ (`gen check --report`) on the Check tab; never on its own; `C` again restarts it, `esc` there cancels it, a write cancels it and says so; a result from before a model change says so |
 
 ## Layout and themes
 

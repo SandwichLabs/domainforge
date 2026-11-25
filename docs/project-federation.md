@@ -5,8 +5,8 @@ another) is many projects, each reviewable on its own, that share terms,
 types and requirements. A project **imports** another, read-only: it can
 name the other's terms, value objects, objects held by `ref` and
 requirements, qualified by the import's name, and nothing else. Natively
-only; the playground and the TUI's display of imported elements come
-later (below).
+only; the TUI and the playground show imports and the imported names a
+project uses read-only (below), and the playground reads none.
 
 Part of the [project format](project-format.md); what the generators do
 with imported names is in [generation.md](generation.md#imports).
@@ -275,7 +275,9 @@ renamed away), the imported one when only it does, and is ambiguous
   import's project):
   - `import list` (read-only): each import with its path, namespace, pin,
     current fingerprint and state (`loaded`, `changed`, or the code of
-    the problem that keeps it from loading); it loads every import.
+    the problem that keeps it from loading), its `status` for the front
+    ends and its `uses` (*The TUI and the playground*, below); it loads
+    every import.
   - `import add NAME --path P --namespace N [--pin] [--if-not-exists]`
     adds one (a load problem comes back as a problem; the entry is
     written); `--pin` needs it to load.
@@ -419,7 +421,20 @@ the same caps; any other path is `import.not_allowed`.
 
 ### The TUI and the playground
 
-The TUI and the playground (part B, later) will show imported elements
-read-only and marked with their import; until then they show qualified
-names as the text they are.
+Both front ends show imports read-only, from `import list`, whose
+result carries for each import a `status` for them (`ok`, `changed`: not
+its pin, `not_allowed`, `missing`: `import.not_found`, `unloaded`:
+`import.unavailable`, or `error` for any other problem, `state` naming
+its code) and its `uses`: the imported names this project writes (a
+field's type, embedded or by `ref`, and requirement links), each with the
+local element that writes it. The TUI's is Projects' Imports tab for the
+open project ([tui.md](tui.md#projects)); the playground's is Projects'
+Imports tab and the Simplified More sheet ([playground.md](playground.md#imports)),
+where every import is unloaded. Each shows the entry's path as written,
+never a resolved one. Both mark imported names (`⇲` and the import) where
+they draw them (field types, requirement links), syntactically from the
+snapshot, and no verb acts on an imported element; `import add|rm|pin`
+stay on the command line. Imported terms are not shown: a local glossary
+holds none, and no read lists the imported terms that satisfy
+`glossary.missing_term`.
 

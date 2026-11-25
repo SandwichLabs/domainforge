@@ -25,7 +25,7 @@ func (m *Model) objectOverview(iw int) []string {
 	}
 	lines = append(lines, m.kv("schema.org", schema))
 	if len(o.Requirements) > 0 {
-		lines = append(lines, m.kv("Requirements", st.text.Render(oneLine(strings.Join(o.Requirements, ", ")))))
+		lines = append(lines, m.kv("Requirements", st.text.Render(m.markImported(o.Requirements))))
 	}
 	lines = append(lines, m.kv("Fields", st.text.Render(strconv.Itoa(len(o.Fields)))))
 	if len(o.Machines) > 0 {
@@ -68,7 +68,11 @@ func (m *Model) objectRelations() []string {
 		lines = append(lines, "   "+st.muted.Render("nothing"))
 	}
 	for _, r := range d.object.References {
-		lines = append(lines, "   "+st.accent.Render(g.arrow)+" "+st.link.Render(oneLine(strings.TrimPrefix(r.To, "object ")))+
+		to := strings.TrimPrefix(r.To, "object ")
+		if imp, ok := m.importedName(r.Text); ok && !strings.Contains(to, ":") {
+			to = imp + ":" + to // an imported object, named as this project writes it
+		}
+		lines = append(lines, "   "+st.accent.Render(g.arrow)+" "+st.link.Render(m.markImported([]string{to}))+
 			st.muted.Render("  "+r.From+" "+g.dot+" "+r.Text))
 	}
 	lines = append(lines, "", " "+st.bold.Render("Referred to by"))
@@ -448,6 +452,11 @@ func (m *Model) fieldCells(f *model.DocField, fsm, cur bool) [numCols]string {
 	}
 	if list && !strings.HasPrefix(inner, "ref ") {
 		typ = st.on(st.text, cur).Render(inner)
+	}
+	if _, ok := m.importedName(t); ok {
+		// An imported type, marked first so a cut cell keeps the mark:
+		// read-only here, edited in its own project.
+		typ = st.on(st.muted, cur).Render(g.imported+" ") + typ
 	}
 	req := deref(f.Required)
 	reqCell := ""

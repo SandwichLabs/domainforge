@@ -89,7 +89,7 @@ func (b tab) pick(name string) {
 // pTab shows a main-pane tab by its label.
 func (b tab) pTab(label string) {
 	b.t.Helper()
-	b.click(fmt.Sprintf(`#p-tabs [role=tab]:nth-child(%d)`, map[string]int{"Overview": 1, "Settings": 2, "Files": 3}[label]))
+	b.click(fmt.Sprintf(`#p-tabs [role=tab]:nth-child(%d)`, map[string]int{"Overview": 1, "Settings": 2, "Files": 3, "Imports": 4}[label]))
 	b.pjSettled()
 	require.Equal(b.t, label, b.pj().Tab)
 }

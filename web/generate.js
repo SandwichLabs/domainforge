@@ -847,7 +847,6 @@ export function createGenerate(ctx, P) {
       case "K": return { run: () => nextHunk(false) };
       case "s": return { run: toggleSide };
       case "c": return { run: () => toast("Commit is off: " + NO_GIT) };
-      case "H": return { run: () => toast("No post-generate hook: domainforge.yaml's gen: has no hook setting yet") };
       case "!": return { run: () => ctx.openProblems() };
       case ":": return { run: openPalette };
       case "?": return { run: openHelp };

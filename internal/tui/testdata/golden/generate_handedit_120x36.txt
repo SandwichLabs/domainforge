@@ -2,7 +2,7 @@
    Projects   Domain   Schema   Flows   Rules   Generate                                                                
 ╭─ [1] Targets ─────────────── 2 of 4 on ╮╭────────────────────────────────────────────────────────────────────────────╮
 │ [x] OpenAPI 3.1 · gen/openap… ⚠ edited ││ ~ gen/openapi.yaml  openapi  +0 −1  ⚠ edited by hand                       │
-│ [x] JSON Schema 2020-12 · … up to date ││  Diff   Preview   Trace   Lint   Settings                                  │
+│ [x] JSON Schema 2020-12 · … up to date ││  Diff   Preview   Trace   Lint   Settings   Check                          │
 │ [ ] TLA+ · gen/tla               never ││────────────────────────────────────────────────────────────────────────────│
 │ [ ] Markdown docs · gen/docs     never ││ @@ -1335,4 +1335,3 @@  project Checkout                                    │
 ╰────────────────────────────────────────╯│  1335           application/problem+json:                                  │

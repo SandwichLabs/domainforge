@@ -1,0 +1,20 @@
+ DomainForge · Checkout · main ●                             ⚠ 0  ✖ 0 
+   Projects   Domain   Schema   Flows   Rules   Generate              
+╭────────────────────────────────────────────────────────────────────╮
+│ TLA+ check  the tla target's modules, as the model generates them  │
+│  Diff   Preview   Trace   Lint   Settings   Check                  │
+│────────────────────────────────────────────────────────────────────│
+│ ✓ passed  22 checks · 9 hold · 0 violated · 13 reached · 0 unreac… │
+│ caps per check: 5,000,000 states · 2048 MiB · 300 s for the run    │
+│ ⚠ gen/tla is not what the model generates now: what it generates … │
+│ ✓ NoTrap  Ordering_Order_lifecycle        holds · trusted · 864 st │
+│ ✓ AlwaysTerminates  Ordering_Order_lifec… holds · trusted · 864 st │
+│ ✓ Reachable_Draft  Ordering_Order_l… reached · trusted · 1 st · d1 │
+│ ✓ Reachable_Placed  Ordering_Orde… reached · trusted · 217 st · d2 │
+│────────────────────────────────────────────────────────────────────│
+│ Ordering_Order_lifecycle · Reachable_Placed  invariant, expect vi… │
+│ 1. initial state                                                   │
+│    status = "draft"                                                │
+│ … 3 more lines · J/K scroll the trace                              │
+╰────────────────────────────────────────────────────────────────────╯
+  NORMAL   x dry run  w write files                            ? help 

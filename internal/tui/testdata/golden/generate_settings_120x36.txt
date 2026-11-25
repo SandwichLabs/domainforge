@@ -2,7 +2,7 @@
    Projects   Domain   Schema   Flows   Rules   Generate                                                                
 ╭─ [1] Targets ─────────────── 2 of 4 on ╮╭────────────────────────────────────────────────────────────────────────────╮
 │ [x] OpenAPI 3.1 · gen/openapi.y… stale ││ Settings of openapi                                                        │
-│ [x] JSON Schema 2020-12 · … up to date ││  Diff   Preview   Trace   Lint   Settings                                  │
+│ [x] JSON Schema 2020-12 · … up to date ││  Diff   Preview   Trace   Lint   Settings   Check                          │
 │ [ ] TLA+ · gen/tla               never ││────────────────────────────────────────────────────────────────────────────│
 │ [ ] Markdown docs · gen/docs     never ││ openapi  OpenAPI 3.1: schemas, and paths for every aggregate root          │
 ╰────────────────────────────────────────╯│                                                                            │

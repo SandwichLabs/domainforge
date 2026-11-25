@@ -3,7 +3,7 @@
 ╭─ [1] Recent projects ───────────── 1/1 ╮╭────────────────────────────────────────────────────────────────────────────╮
 │▸ Checkout · /work/checkout            ✓││ Checkout  /work/checkout                                                   │
 │                                        ││ open now · g d goes to Domain                                              │
-│                                        ││  Overview   Activity   Settings                                            │
+│                                        ││  Overview   Activity   Settings   Imports                                  │
 │                                        ││────────────────────────────────────────────────────────────────────────────│
 │                                        ││ Model        2 contexts · 12 objects · 1 flow · 2 rules                    │
 │                                        ││              2 lifecycles · 3 terms · 2 requirements                       │

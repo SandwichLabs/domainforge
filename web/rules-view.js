@@ -9,6 +9,7 @@ import { h, put, oneLine, clean, cell, windowed } from "./dom.js";
 import { plural } from "./session.js";
 import { payloadText, offer } from "./rules-edit.js";
 import { sourcesBlock } from "./sources.js";
+import { importOf, importMark } from "./imports.js";
 export { offer };
 
 // ENF is each enforcement's glyph and sentence (the TUI's glyphs:
@@ -209,7 +210,7 @@ export function viewsOf(host) {
         const q = byId.get(id);
         const sel = i === W.linkCur;
         const li = h("li", { role: "option", id: "rl-" + i, "data-index": i, "data-req": id, "aria-selected": sel ? "true" : "false", class: "row" + (sel ? (on ? " on" : " sel") : "") },
-          cell(id, "strong", 40), q ? cell(q.title || "", "grow", 200) : h("span", { class: "err-t grow" }, "✖ no such requirement"), h("span", { class: "dim" }, q ? oneLine(q.status || "", 20) : ""));
+          cell(id, "strong", 40), q ? cell(q.title || "", "grow", 200) : importOf(host.doc(), id) ? h("span", { class: "grow" }, importMark(importOf(host.doc(), id))) : h("span", { class: "err-t grow" }, "✖ no such requirement"), h("span", { class: "dim" }, q ? oneLine(q.status || "", 20) : ""));
         li.onclick = () => host.clickLink(i);
         return li;
       },

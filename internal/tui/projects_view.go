@@ -215,6 +215,8 @@ func (m *Model) pjMain(w, h int) []string {
 		body = m.pjActivity(*e, iw)
 	case pjSettings:
 		body = m.pjSettings(*e, iw)
+	case pjImports:
+		body = m.pjImports(*e, iw, max(h-2-len(lines), 1))
 	}
 	lines = append(lines, body...)
 	return panel{lines: lines, focused: focused}.render(st, g, w, h)
@@ -449,5 +451,5 @@ func (m *Model) projectsHelp() []string {
 		row("a", "archive or unarchive: an archived project stays listed, dimmed, and opens read-only"),
 		row("d", "delete: remove from the list, or delete the files (their count, then the name typed)"),
 		row("x", "remove from the list; the files stay"),
-		row("[ ]", "Overview, Activity (git log), Settings"), ""}
+		row("[ ]", "Overview, Activity (git log), Settings, Imports (the open project's, read-only)"), ""}
 }

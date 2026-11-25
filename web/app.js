@@ -910,7 +910,7 @@ const layoutChanged = () => {
   logCards.render();
   if (a && a !== document.body && !a.isConnected && page.workspace === "domain") domain.focusSelection();
 };
-shell = createShell({ store, page, history: () => history, countsClick, cancelRun, opened: () => assist.opened(), lineSet: () => assist.changed(), changed: layoutChanged });
+shell = createShell({ store, page, history: () => history, countsClick, cancelRun, opened: () => assist.opened(), lineSet: () => assist.changed(), changed: layoutChanged, imports: () => projectsWS.showImports() });
 page.shell = shell;
 
 // Start-up: the workspace last shown, the project last open, and the

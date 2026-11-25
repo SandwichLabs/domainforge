@@ -19,8 +19,8 @@ DomainForge's own protocols are in [specs/README.md](specs/README.md).
 
 ## Checking the TLA+: `gen check`
 
-`domainforge gen check` (CLI only,
-below) runs the built-in checker (`internal/tlacheck`) on every check of
+`domainforge gen check` (no MCP tool; the TUI's and the playground's
+Generate Check tab run `gen check --report`, below) runs the built-in checker (`internal/tlacheck`) on every check of
 every module the tla target generates, with no Java, and is the way to
 check a project; TLC still works on the same files (*Running TLC*).
 

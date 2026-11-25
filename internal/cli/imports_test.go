@@ -537,3 +537,39 @@ func TestImports_CommandsAndModelApplyAgree(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotContains(t, string(m), `"imports"`)
 }
+
+// import list says each import's status for the front ends, and the
+// imported names the project writes, by the local element that writes
+// each (the TUI's and the playground's imports view).
+func TestImports_ListStatusAndUses(t *testing.T) {
+	f := newFed(t)
+	f.mustIn(f.condo, "object", "field", "add", "Units.Unit", "rent", "RLTO:Leasing.Money")
+	f.mustIn(f.condo, "object", "field", "add", "Units.Unit", "lease", "ref RLTO:Leasing.RentalAgreement")
+	f.mustIn(f.condo, "req", "link", "RLTO:REQ-001", "Units.Unit")
+	f.mustIn(f.condo, "import", "add", "Far", "--path", "../../far", "--namespace", "gov.far")
+	f.mustIn(f.condo, "import", "add", "Gone", "--path", "../gone", "--namespace", "gov.gone")
+	l := f.in(f.condo, "import", "list", "--json")
+	require.Equal(t, contract.ExitOK, l.code, l.stderr)
+	var env struct {
+		Data core.ImportListOut `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(l.stdout), &env))
+	status := map[string]string{}
+	for _, v := range env.Data.Imports {
+		status[v.Name] = v.Status
+	}
+	assert.Equal(t, map[string]string{"RLTO": core.ImportOK, "Far": core.ImportNotAllowed, "Gone": core.ImportMissing}, status)
+	rlto := env.Data.Imports[0]
+	var uses []string
+	for _, u := range rlto.Uses {
+		uses = append(uses, u.As+" "+u.Name+" by "+u.By.Label)
+	}
+	assert.Equal(t, []string{
+		"embedded RLTO:Leasing.Money by field Units.Unit.rent",
+		"ref RLTO:Leasing.RentalAgreement by field Units.Unit.lease",
+		"requirement RLTO:REQ-001 by object Units.Unit -> RLTO:REQ-001",
+	}, uses)
+	assert.Empty(t, env.Data.Imports[1].Uses)
+	assert.NotNil(t, env.Data.Imports[1].Uses, "uses is [] when nothing names the import")
+	assert.NotContains(t, l.stdout, f.root, "no resolved path is shown, only the entry's")
+}

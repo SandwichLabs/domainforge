@@ -322,7 +322,7 @@ func (m *Model) fwMain(w, h int) []string {
 		}
 		head := st.bold.Render(oneLine(f.f.Name)) + "  " + st.muted.Render("flow of "+oneLine(f.c.Name)+" "+g.dot+" "+plainCount(len(f.f.Steps), "step"))
 		if len(f.f.Requirements) > 0 {
-			head += st.muted.Render(" " + g.dot + " " + oneLine(strings.Join(f.f.Requirements, " ")))
+			head += st.muted.Render(" " + g.dot + " " + m.markImported(f.f.Requirements))
 		}
 		desc := st.muted.Render(oneLine(deref(f.f.Description)))
 		lines = []string{" " + fitStyled(head, iw-1, g.ellipsis), " " + fitStyled(desc, iw-1, g.ellipsis), st.border.Render(strings.Repeat(g.h, iw))}

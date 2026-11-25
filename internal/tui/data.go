@@ -295,10 +295,10 @@ func runOp[In, Out any](m *Model, op core.Op[In, Out], in In, spec opSpec[Out]) 
 			}}}
 		}
 	}
-	m.cancelProjectReads() // a write never waits behind a suggestion
+	said := m.cancelProjectReads() // a write never waits behind a suggestion or a check
 	ctx, ex := m.ctx, m.exec
 	m.busy++
-	return func() tea.Msg {
+	run := func() tea.Msg {
 		var res core.Result[Out]
 		var err error
 		var stamp string
@@ -330,6 +330,10 @@ func runOp[In, Out any](m *Model, op core.Op[In, Out], in In, spec opSpec[Out]) 
 		}
 		return msg
 	}
+	if said != nil {
+		return tea.Batch(said, run)
+	}
+	return run
 }
 
 // readMsg is the outcome of a read: apply runs on the Update loop and

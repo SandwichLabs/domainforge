@@ -1,7 +1,7 @@
  DomainForge · Checkout · main ●                                                                               ⚠ 0  ✖ 0 
    Projects   Domain   Schema   Flows   Rules   Generate                                                                
 ╭─ [1] Machines ──────────────────── 1/2 ╮╭────────────────────────────────────────────────────────────────────────────╮
-│▸ ◆ Ordering.Order           status · 7 ││ PlaceOrder  flow of Ordering · 2 steps · REQ-001 REQ-002                   │
+│▸ ◆ Ordering.Order           status · 7 ││ PlaceOrder  flow of Ordering · 2 steps · REQ-001, REQ-002                  │
 │  ◆ Payments.Payment         status · 3 ││ A customer checks out and pays for the order.                              │
 ╰────────────────────────────────────────╯│────────────────────────────────────────────────────────────────────────────│
 ╭─ [2] States · Order ────────────── 1/7 ╮│ Instances                                                                  │
