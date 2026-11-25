@@ -381,7 +381,7 @@ Model text only through `textContent` (`h()` refuses inline handlers; every chil
 
 ## Schema
 
-Schema workspace (`web/schema.js`, on the session and the frame): the TUI's Schema workspace in HTML, after the WebSchema board: panel 1 Search (the query, the Hybrid/Keyword/Semantic toggle with `aria-pressed`, results with name, parent, a score bar and %, K/S markers, and the "Why X matched" line) and the type's main pane (`schema:Type`, the breadcrumb from `schema tree`, tabs Definition, Properties, Examples, Used by; Definition and Domain/Range for a property). The header shows `schema.org <version> · search runs on the playground server` from `db status`.
+Schema workspace (`web/schema.js`, its writes in `web/schema-map.js`, on the session and the frame): the TUI's Schema workspace in HTML, after the WebSchema board: panel 1 Search (the query, the Hybrid/Keyword/Semantic toggle with `aria-pressed`, results with name, parent, a score bar and %, K/S markers, and the "Why X matched" line) and the type's main pane (`schema:Type`, the breadcrumb from `schema tree`, tabs Definition, Properties, Examples, Used by; Definition and Domain/Range for a property). The header shows `schema.org <version> · search runs on the playground server` from `db status`.
 
 ### Database first
 
@@ -423,7 +423,7 @@ Outside inputs and dialogs: `/` the query (enter or esc back to the results), `1
 
 ## Generate
 
-Generate workspace (`web/generate.js`, on the session and the frame): the TUI's Generate workspace in HTML. There is no web Generate board: it is the WebDomain board's frame and look with the TUI Generate board's structure (panels 1 Targets, 2 Outputs · dry run, 3 History; main pane with the file's path, chips, toolbar, tabs Preview, Diff, Trace, Lint, Settings) and the brief's journey.
+Generate workspace (`web/generate.js`, its lists and main pane drawn by `web/generate-view.js`, on the session and the frame): the TUI's Generate workspace in HTML. There is no web Generate board: it is the WebDomain board's frame and look with the TUI Generate board's structure (panels 1 Targets, 2 Outputs · dry run, 3 History; main pane with the file's path, chips, toolbar, tabs Preview, Diff, Trace, Lint, Settings) and the brief's journey.
 
 ### The dry run
 
@@ -480,7 +480,7 @@ The TUI's `sideRows`: `s` or the Diff tab's toggle (`aria-pressed`) draws the di
 
 ## Flows
 
-Flows workspace (`web/flows.js` the workspace, `web/flows-view.js` its main pane, `web/flows-sim.js` the simulator, `web/flows-run.js` the run of a whole flow, on the session and the frame; `g f`): the TUI's Flows workspace (`internal/tui/flows*.go`) in HTML. There is no web Flows board: it is the WebDomain board's frame and look with the TUI's structure, its four panels folded into three.
+Flows workspace (`web/flows.js` the workspace, `web/flows-edit.js` its verbs, `web/flows-view.js` its main pane, `web/flows-sim.js` the simulator, `web/flows-run.js` the run of a whole flow, on the session and the frame; `g f`): the TUI's Flows workspace (`internal/tui/flows*.go`) in HTML. There is no web Flows board: it is the WebDomain board's frame and look with the TUI's structure, its four panels folded into three.
 
 ### Flows panels
 

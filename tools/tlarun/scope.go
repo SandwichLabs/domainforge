@@ -23,7 +23,7 @@ var scopeProjects = map[string][]string{
 var hPaths = []string{
 	"docs/specs/", "internal/tlacheck/", "tools/tlacheck/", "tools/tlarun/",
 	"web/worker.js", "web/opfs.js", "web/session.js", "web/app.js", "web/projects.js",
-	"internal/tui/model.go", "internal/tui/data.go", "internal/tui/input.go", "internal/tui/projects.go",
+	"internal/tui/model.go", "internal/tui/data.go", "internal/tui/input.go", "internal/tui/projects.go", "internal/tui/session.go",
 	"scripts/tla-check.sh", "scripts/tla-expect.txt", "scripts/testdata/tla/",
 }
 

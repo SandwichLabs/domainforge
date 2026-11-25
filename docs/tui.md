@@ -135,7 +135,7 @@ The switch (epochs, `stale`, held input, reads cancelled, the old files closed) 
 
 ### Projects
 
-- Projects (`projects.go`, `projects_view.go`): its state is `Model.pj`, which survives a session switch.
+- Projects (`projects.go`, `projects_view.go`; the session switch, `switchTo`, in `session.go`): its state is `Model.pj`, which survives a session switch.
   - `[1]` is `project list` (plus the session's project when the list lacks it, `pjList`), `[2]` `core.ProjectTemplates()`. Reads only, through `pjWants` from `wants()` (Projects runs it with or without a project): the list, then one `project show DIR` at a time for a row without a badge (the session's project through its own files, again after each snapshot), the selected project's git state and, on Activity, its log through the `GitIn` seam (never `GitRun`, which is the session's). Keys and clicks wait while the list loads (`pjWaits`), so a verb never lands on the rows before the list arrives; the selection is anchored by path.
   - Every directory typed here resolves one way (`absDir`: `~` expanded, relative against `Options.Cwd`, where DomainForge started, then `Deps.RealPath`); it is shown absolute (`~` for home) and the form's `note` shows what a relative one resolves to.
   - Verbs:
@@ -193,7 +193,7 @@ The switch (epochs, `stale`, held input, reads cancelled, the old files closed) 
 
 ### Flows
 
-- Flows (`flows.go`, `flows_view.go`, `flows_steps.go`, `flows_sim.go`, `flows_diagram.go`): its state is `Model.fw`.
+- Flows (`flows.go`, `flows_view.go`, `flows_steps.go`, `flows_sim.go`, `flows_sim_view.go`, `flows_swimlane.go`, `flows_diagram.go`): its state is `Model.fw`.
   - Everything comes from the snapshot (export has every machine, state, transition, flow, step and failure; ⚠/✖ are validate's problems by URI, else by the location's element); only the Analysis tab (`machine analyze`, once per machine and snapshot), the Source tab (`object show --source`, the shared `details`) and the simulator read, through `fwWants` from `wants()`. Cursors are `selection`s per panel, restored by identity in `restoreFlows` (machines first; the others are the machine's); the swimlane's cursor is a row key (`s:Command`, `f:Command\x00when`: a failure has no ID, so `flow failure rm` gets its when text, never an index).
   - `enter`/`l` always drill into the main pane (on a flow, the swimlane); `o` opens the machine, state or transition in Domain's Lifecycle tab on that row (`selectTarget`, `backWS`). Domain's `f` opens the object's machine in Flows (the Lifecycle row's state or transition when the tab is focused) with `backWS`; an object without a machine opens its Lifecycle tab instead, where `n` adds one. Only `esc` in a Flows panel goes back (when `backWS` is set); `h`/`left` never leave Flows.
   - **What a verb acts on is `fwList()`**, one resolver for the verbs, `fwRef`, the strip, the highlight, the palette and `o`: the focused panel; in the main pane's Diagram and Table the state under its cursor (`j`/`k` move it, `[3]` follows), or `[3]`'s transition while `fw.onTr` (focused from `[3]`, until `j`/`k`); `c` needs a highlighted transition. Delete dialogs count what goes with the element from `rm`'s `also_refs` whose `relation` is `removed`, by kind (a step's failure paths, which have no element, from the snapshot); the rest (`broken`) are listed.

@@ -224,7 +224,7 @@ working tree, untracked files included) touches a file H depends on: the
 specs (`docs/specs/`), the files they model (`web/worker.js`,
 `web/opfs.js`, `web/session.js`, `web/app.js`, `web/projects.js`, and the
 TUI's session switch: `internal/tui/model.go`, `data.go`, `input.go`,
-`projects.go`), the Go checker (`internal/tlacheck/`, `tools/tlacheck/`)
+`projects.go`, `session.go`), the Go checker (`internal/tlacheck/`, `tools/tlacheck/`)
 and the script with its expect file and self-test. A base it cannot read
 means all. `scripts/tla-check.sh --resolve-scope` prints what auto resolves
 to; `scripts/gate.sh full` runs H (gate `tla-h`) only then. The list is

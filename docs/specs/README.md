@@ -28,7 +28,7 @@ TLA_SCOPE=auto task tla:check     # these only when the change touches them or w
 ```
 
 `TLA_SCOPE=auto` (and `scripts/gate.sh full`'s `tla-h`) decides by the
-files in `H_PATHS` in `scripts/tla-check.sh`: these specs, the files they
+files in `hPaths` in `tools/tlarun/scope.go`: these specs, the files they
 cite, the Go checker and the script. A spec that starts modelling another
 file adds it there (tla-checking.md, *Jobs and scopes*).
 
