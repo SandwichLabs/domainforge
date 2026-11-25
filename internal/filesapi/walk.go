@@ -1,0 +1,272 @@
+//go:build !js
+
+package filesapi
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/SandwichLabs/domainforge/internal/contract"
+	"github.com/SandwichLabs/domainforge/internal/model"
+)
+
+// walkAttempts is how often a walk starts again when an entry changed
+// between its Lstat and its open (docs/playground.md, The tree).
+const walkAttempts = 3
+
+// errChanged is an entry that is not what its Lstat described when it is
+// opened: the walk starts again.
+var errChanged = errors.New("an entry changed while it was read")
+
+// dirBatch is how many names a directory read takes at once, so a
+// directory of a million names fails at the entry cap without listing
+// them all.
+const dirBatch = 256
+
+// walker is one walk of a project's tree. Every entry is Lstat'ed through
+// its own directory's os.Root (one name, never a path through a link),
+// and a directory or a file is opened only after that and checked to be
+// the one the Lstat described, so nothing is ever followed.
+type walker struct {
+	ctx   context.Context
+	name  string // the project's name, for messages
+	read  bool   // false: count what a tree would read, read nothing (the list)
+	n     int    // entries seen (files, directories, links, skipped)
+	raw   int    // names seen, left-out ones too
+	bytes int64  // bytes of the files read (or that would be)
+	out   TreeOut
+	stamp []stampEntry
+}
+
+// stampEntry is one listed entry as the stamp counts it.
+type stampEntry struct{ path, kind, extra string }
+
+// walk walks root (the project's directory) and returns its tree. Over a
+// cap is project.too_large; an entry that changes under the walk starts it
+// again, at most walkAttempts times.
+func walk(ctx context.Context, root *os.Root, name string, read bool) (TreeOut, error) {
+	for range walkAttempts {
+		w := &walker{ctx: ctx, name: name, read: read}
+		err := w.dir(root, ".", 0)
+		if errors.Is(err, errChanged) {
+			continue
+		}
+		if err != nil {
+			return TreeOut{}, err
+		}
+		w.out.Name = name
+		w.out.Stamp = w.sum()
+		return w.out, nil
+	}
+	return TreeOut{}, contract.Fail(contract.ExitUnavailable, model.CodeUnreadable,
+		"project "+name+" kept changing while it was read", "run the command again")
+}
+
+func (w *walker) tooLarge(why string) error {
+	return contract.Fail(contract.ExitUsage, "project.too_large", "project "+w.name+" is too large: "+why,
+		"the playground loads at most "+strconv.Itoa(MaxEntries)+" files and directories, "+
+			strconv.Itoa(MaxDepth)+" deep, "+strconv.Itoa(MaxTree>>20)+" MiB")
+}
+
+// unreadable words an OS failure with the project's name and the entry's
+// relative path only: an os error's text carries the server's path.
+func (w *walker) unreadable(rel string, err error) error {
+	why := "it cannot be read"
+	if errors.Is(err, fs.ErrPermission) {
+		why = "permission denied"
+	}
+	return contract.Fail(contract.ExitUnavailable, model.CodeUnreadable,
+		"cannot read "+rel+" in project "+w.name+": "+why, "fix it on disk, then run the command again")
+}
+
+// count adds one listed entry, refusing the one over the cap.
+func (w *walker) count() error {
+	if w.n++; w.n > MaxEntries {
+		return w.tooLarge("over " + strconv.Itoa(MaxEntries) + " files and directories")
+	}
+	return nil
+}
+
+// dir walks the directory open as d, whose path is rel and which is
+// depth directories deep (the root 0).
+func (w *walker) dir(d *os.Root, rel string, depth int) error {
+	if err := w.ctx.Err(); err != nil {
+		return err
+	}
+	names, err := w.names(d, rel)
+	if err != nil {
+		return err
+	}
+	for _, n := range names {
+		p := n
+		if rel != "." {
+			p = rel + "/" + n
+		}
+		if n == gitName || IsTemp(n) {
+			continue // left out entirely: not listed, not read, not in the stamp
+		}
+		if err := w.entry(d, n, p, depth); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// names lists a directory in batches, refusing one over the caps before
+// it is listed whole; sorted.
+func (w *walker) names(d *os.Root, rel string) ([]string, error) {
+	f, err := d.Open(".")
+	if err != nil {
+		return nil, w.unreadable(rel, err)
+	}
+	defer func() { _ = f.Close() }()
+	var out []string
+	for {
+		batch, err := f.ReadDir(dirBatch)
+		for _, e := range batch {
+			if w.raw++; w.raw > 2*MaxEntries {
+				return nil, w.tooLarge("over " + strconv.Itoa(MaxEntries) + " files and directories")
+			}
+			out = append(out, e.Name())
+		}
+		if errors.Is(err, io.EOF) || (err == nil && len(batch) == 0) {
+			break
+		}
+		if err != nil {
+			return nil, w.unreadable(rel, err)
+		}
+	}
+	slices.Sort(out)
+	return out, nil
+}
+
+// entry lists one name of d (n, at path p).
+func (w *walker) entry(d *os.Root, n, p string, depth int) error {
+	info, err := d.Lstat(n)
+	if errors.Is(err, fs.ErrNotExist) {
+		return errChanged // removed since it was listed
+	}
+	if err != nil {
+		return w.unreadable(p, err)
+	}
+	if err := w.count(); err != nil {
+		return err
+	}
+	mode := info.Mode()
+	switch {
+	case mode&fs.ModeSymlink != 0:
+		target, err := d.Readlink(n)
+		if err != nil {
+			return w.unreadable(p, err)
+		}
+		w.out.Links = append(w.out.Links, LinkWire{Path: p, Target: target})
+		w.stamp = append(w.stamp, stampEntry{p, "link", target})
+	case strings.HasPrefix(n, ".") && p != ManifestPath:
+		w.dot(p, info)
+	case mode.IsDir() && n == modulesName:
+		w.skip(p, KindDir, 0, WhyModules)
+	case mode.IsDir():
+		if depth+1 > MaxDepth {
+			return w.tooLarge("nested over " + strconv.Itoa(MaxDepth) + " directories deep")
+		}
+		w.out.Dirs = append(w.out.Dirs, p)
+		w.stamp = append(w.stamp, stampEntry{p, "dir", ""})
+		sub, err := d.OpenRoot(n)
+		if err != nil {
+			return w.unreadable(p, err)
+		}
+		defer func() { _ = sub.Close() }()
+		if st, err := sub.Stat("."); err != nil || !os.SameFile(info, st) {
+			return errChanged // replaced (by a link, or another directory) since its Lstat
+		}
+		return w.dir(sub, p, depth+1)
+	case !mode.IsRegular():
+		w.skip(p, KindOther, 0, WhyIrregular) // a FIFO, a device, a socket: never opened
+	case info.Size() > MaxFile:
+		w.skip(p, KindFile, info.Size(), WhyOversized)
+	default:
+		return w.file(d, n, p, info)
+	}
+	return nil
+}
+
+// dot lists a dot entry by name (a file with its size): never read.
+func (w *walker) dot(p string, info fs.FileInfo) {
+	switch {
+	case info.IsDir():
+		w.out.Skipped = append(w.out.Skipped, SkippedWire{Path: p, Kind: KindDir, Why: WhyDotDir})
+		w.stamp = append(w.stamp, stampEntry{p, "skipped", WhyDotDir})
+	case info.Mode().IsRegular():
+		w.out.Skipped = append(w.out.Skipped, SkippedWire{Path: p, Kind: KindFile, Size: info.Size(), Why: WhyDotFile})
+		w.stamp = append(w.stamp, stampEntry{p, "skipped", WhyDotFile + "\x00" + strconv.FormatInt(info.Size(), 10) +
+			"\x00" + strconv.FormatInt(info.ModTime().UnixNano(), 10)})
+	default:
+		w.skip(p, KindOther, 0, WhyIrregular)
+	}
+}
+
+func (w *walker) skip(p, kind string, size int64, why string) {
+	w.out.Skipped = append(w.out.Skipped, SkippedWire{Path: p, Kind: kind, Size: size, Why: why})
+	w.stamp = append(w.stamp, stampEntry{p, "skipped", why + "\x00" + strconv.FormatInt(size, 10)})
+}
+
+// file reads a regular file of at most MaxFile bytes whole: its size is
+// counted against the tree's cap before it is opened, the open file must
+// be the one the Lstat described, and it is read through a LimitReader,
+// so a file that grows is never read past what was counted.
+func (w *walker) file(d *os.Root, n, p string, info fs.FileInfo) error {
+	size := info.Size()
+	if w.bytes+size > MaxTree {
+		return w.tooLarge("over " + strconv.Itoa(MaxTree>>20) + " MiB")
+	}
+	w.bytes += size
+	if !w.read {
+		w.out.Files = append(w.out.Files, FileWire{Path: p, Size: size})
+		return nil
+	}
+	f, err := d.OpenFile(n, os.O_RDONLY|syscallNonblock, 0)
+	if errors.Is(err, fs.ErrNotExist) {
+		return errChanged
+	}
+	if err != nil {
+		return w.unreadable(p, err)
+	}
+	defer func() { _ = f.Close() }()
+	st, err := f.Stat()
+	if err != nil || !os.SameFile(info, st) || !st.Mode().IsRegular() || st.Size() != size {
+		return errChanged
+	}
+	data, err := io.ReadAll(io.LimitReader(f, size+1))
+	if err != nil {
+		return w.unreadable(p, err)
+	}
+	if int64(len(data)) != size {
+		return errChanged // it grew or shrank while it was read
+	}
+	sum := sha256.Sum256(data)
+	h := hex.EncodeToString(sum[:])
+	w.out.Files = append(w.out.Files, FileWire{Path: p, Size: size, SHA256: h, Data: data, MTime: st.ModTime().UnixNano()})
+	w.stamp = append(w.stamp, stampEntry{p, "file", h})
+	return nil
+}
+
+// sum is the stamp: a SHA-256 over every listed entry in path order (its
+// path, kind and what counts for it), so a write back of the same bytes
+// is no change.
+func (w *walker) sum() string {
+	slices.SortFunc(w.stamp, func(a, b stampEntry) int { return strings.Compare(a.path, b.path) })
+	h := sha256.New()
+	for _, e := range w.stamp {
+		_, _ = fmt.Fprintf(h, "%s\x00%s\x00%s\x00", e.path, e.kind, e.extra)
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}

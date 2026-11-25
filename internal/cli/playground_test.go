@@ -299,3 +299,19 @@ func TestPlayground_CancelledRunIsNotABug(t *testing.T) {
 	assert.NotContains(t, r.stderr, "operation failed")
 	assert.NotContains(t, r.stdout, `"internal"`)
 }
+
+func TestServe_ProjectRefusals(t *testing.T) {
+	a, b := t.TempDir(), t.TempDir()
+	r := run(t, knownTerms{}, "serve", "--project", a, "--allow-remote", "--addr", "0.0.0.0:0", "--json")
+	assert.Equal(t, contract.ExitUsage, r.code, r.stdout)
+	assert.Equal(t, []string{"serve.remote_files"}, contract.CodesOf(envelope(t, r).Problems))
+	for _, dirs := range [][]string{{a, a}, {a, filepath.Join(a)}, {"/"}, {filepath.Join(b, "missing")}} {
+		args := []string{"serve", "--addr", "127.0.0.1:0", "--json"}
+		for _, d := range dirs {
+			args = append(args, "--project", d)
+		}
+		r := run(t, knownTerms{}, args...)
+		assert.Equal(t, contract.ExitUsage, r.code, r.stdout)
+		assert.Equal(t, []string{"serve.bad_project"}, contract.CodesOf(envelope(t, r).Problems), dirs)
+	}
+}

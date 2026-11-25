@@ -4,9 +4,11 @@ package cli
 
 import (
 	"fmt"
+	"os"
 
 	"github.com/spf13/cobra"
 
+	"github.com/SandwichLabs/domainforge/internal/filesapi"
 	"github.com/SandwichLabs/domainforge/internal/playground"
 	"github.com/SandwichLabs/domainforge/internal/schemaapi"
 )
@@ -15,16 +17,38 @@ import (
 // is a front end, like tui and mcp, not an operation.
 func newServeCmd(a *app) *cobra.Command {
 	o := playground.Options{Addr: playground.DefaultAddr, Assets: "dist/web"}
+	var projects []string
 	cmd := &cobra.Command{
 		Use:   "serve",
 		Short: "Serve the browser playground and its schema API on loopback",
 		Long: "Serve the browser playground: the page, the wasm bundle (task web:build puts it in dist/web) " +
 			"and a read-only schema.org API backed by the local database, on 127.0.0.1. Projects live in the " +
-			"browser's own storage. Stop it with ctrl+c.",
+			"browser's own storage; --project DIR (repeatable) also serves that directory to the page, read-only in " +
+			"this build, through a token printed in the URL. Stop it with ctrl+c.",
 		Args: usageArgs(cobra.NoArgs),
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if len(projects) > 0 && o.AllowRemote {
+				return filesapi.RemoteFiles()
+			}
 			if err := playground.CheckAddr(o.Addr, o.AllowRemote); err != nil {
 				return err
+			}
+			if len(projects) > 0 {
+				home, _ := os.UserHomeDir()
+				ps, err := filesapi.OpenProjects(projects, filesapi.Roots{Home: home, Probe: a.opts.ProbeFold})
+				if err != nil {
+					return err
+				}
+				defer func() {
+					for _, p := range ps {
+						_ = p.Close()
+					}
+				}()
+				token, err := filesapi.NewToken()
+				if err != nil {
+					return fmt.Errorf("mint the files token: %w", err)
+				}
+				o.Files, o.Token = filesapi.Handler(ps, token, a.deps.Log), token
 			}
 			a.rendered = true
 			deps := a.deps
@@ -47,6 +71,9 @@ func newServeCmd(a *app) *cobra.Command {
 	}
 	cmd.Flags().StringVar(&o.Addr, "addr", o.Addr, "address to listen on, host:port; port 0 picks a free one")
 	cmd.Flags().BoolVar(&o.AllowRemote, "allow-remote", false, "listen on a non-loopback address (over plain http the page has no browser storage)")
+	// --project here is serve's own (repeatable), shadowing the global one:
+	// it names directories to serve, not the project to run in.
+	cmd.Flags().StringArrayVar(&projects, "project", nil, "serve this project directory on disk to the page (repeatable; loopback only, never with --allow-remote)")
 	cmd.Flags().StringVar(&o.Assets, "assets", o.Assets, "directory with domainforge.wasm and wasm_exec.js (task web:build)")
 	return cmd
 }

@@ -181,3 +181,25 @@ func TestServe_AllowRemote(t *testing.T) {
 	assert.Contains(t, all.String(), "all interfaces")
 	assert.Equal(t, http.StatusOK, status(t, u, "192.168.1.2:8765"))
 }
+
+// With --project, the URL carries the launch's token in its fragment and
+// /api/files/ is mounted; without, neither.
+func TestServe_FilesAndToken(t *testing.T) {
+	files := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = io.WriteString(w, "files:"+r.URL.Path) })
+	u := serveUntil(t, Options{Addr: "127.0.0.1:0", Assets: t.TempDir(), Files: files, Token: "tok_EN"})
+	base, frag, ok := strings.Cut(u, "#")
+	require.True(t, ok, u)
+	assert.Equal(t, "t=tok_EN", frag)
+	resp, err := http.Get(base + "api/files/abc/tree")
+	require.NoError(t, err)
+	body, _ := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	assert.Equal(t, "files:/abc/tree", string(body))
+
+	plain := serveUntil(t, Options{Addr: "127.0.0.1:0", Assets: t.TempDir()})
+	assert.NotContains(t, plain, "#")
+	resp, err = http.Get(plain + "api/files/")
+	require.NoError(t, err)
+	_ = resp.Body.Close()
+	assert.Equal(t, http.StatusNotFound, resp.StatusCode)
+}

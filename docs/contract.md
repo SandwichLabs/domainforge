@@ -644,7 +644,7 @@ projects now).
 
 Under the worker, the wasm build's `domainforge` object (`internal/bridge`)
 answers one reply shape, which the worker maps onto the rows above:
-`run(argv, opts)` (`opts.others`: at most two `/projects/<name>` directories, each `true` writable or `false` read-only, that the command may open besides the open project; anything else refuses the request) resolves `{exit, stdout, stderr, wrote, inproc?, stamp?}`
+`run(argv, opts)` (`opts.others`: at most two `/projects/<name>` directories, each `true` writable or `false` read-only, that the command may open besides the open project; anything else refuses the request; `opts.filesApi` and `opts.token`: the files API's base and the launch's token, for a `/disk/<id>` project, which is read-only in A1 and on which `init`, `project delete` and `project duplicate` are `project.unavailable`) resolves `{exit, stdout, stderr, wrote, inproc?, stamp?}`
 always, a request it refuses included (exit 2, `stderr` `error: …`,
 `wrote: false`); `exportZip`, `checkZip` and `importZip` resolve `{ok:
 true, ...}` or `{ok: false, code, error}`, where `code` is the first
@@ -779,8 +779,8 @@ downloads a database, and nothing returns `embed.url` or a key.
 ### Files API
 
 Being built (REQ-053; [playground.md, Disk projects](playground.md#disk-projects)
-holds the rules and says which slice lands what: A1 the reads, A2 the
-writes, the lease and the conditional tree). `domainforge serve
+holds the rules and says which slice lands what: A1 the reads and the
+conditional tree, A2 the writes and the lease). `domainforge serve
 --project DIR` (repeatable) answers under `/api/files` for those
 directories only; without `--project` nothing is mounted there. Envelopes
 as the Schema API's, with the exit code in `X-Domainforge-Exit`; HTTP
@@ -800,7 +800,7 @@ directory's real path); no response names a server path.
 | request | data |
 |---|---|
 | `GET /` | `{projects: [{id, name, status, files, bytes}]}`: `status` `ok`, `incomplete` (no `domainforge.yaml`: it does not open) or `missing` (the directory no longer opens); `name` the project's, else the directory's base name |
-| `GET /{id}/tree` | `{files: [{path, size, sha256, data}], dirs: [path], links: [{path, target}], skipped: [{path, kind, size, why}], case_insensitive, stamp}`: one walk that follows no link, `.git` and temp files left out entirely, dot entries and `node_modules` listed in `skipped` and never read (but `gen/.manifest`); `If-None-Match: "<stamp>"` answers 304 when the stamp is unchanged (A2) |
+| `GET /{id}/tree` | `{name, files: [{path, size, sha256, data, mtime_ns}], dirs: [path], links: [{path, target}], skipped: [{path, kind, size, why}], case_insensitive, stamp}`: one walk that follows no link, `.git` and temp files left out entirely, dot entries and `node_modules` listed in `skipped` and never read (but `gen/.manifest`); `kind` is `file`, `dir` or `other`; `ETag: "<stamp>"`, and `If-None-Match: "<stamp>"` answers 304 when the stamp is unchanged |
 | `GET /{id}/stamp` | `{stamp}` (B's change notice) |
 | `POST /{id}/begin` `{stamp}` | `{lease, ttl_ms}` (A2): `files.changed` when the tree's stamp is not `stamp`, `files.busy` while another lease is live |
 | `POST /{id}/write` `{path, data, lease}` | `{sha256}`: an exclusive create, parents made |

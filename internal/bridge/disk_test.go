@@ -1,0 +1,303 @@
+//go:build !js
+
+package bridge
+
+import (
+	"archive/zip"
+	"bytes"
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/SandwichLabs/domainforge/internal/cli"
+	"github.com/SandwichLabs/domainforge/internal/core"
+	"github.com/SandwichLabs/domainforge/internal/filesapi"
+	"github.com/SandwichLabs/domainforge/internal/store"
+)
+
+const secret = "SECRET-env-never-read-91c2"
+
+// disk is a copy of the checkout example served by a real files API, with
+// a .env, a dot directory and node_modules planted (never read), and the
+// tree replies' statuses recorded.
+type diskFixture struct {
+	dir    string
+	id     string
+	api    string
+	token  string
+	mu     sync.Mutex
+	status []int
+	hold   chan chan struct{} // when set, each tree call waits on a channel sent here
+}
+
+func newDisk(t *testing.T) *diskFixture {
+	t.Helper()
+	dir := filepath.Join(t.TempDir(), "checkout")
+	require.NoError(t, os.CopyFS(dir, os.DirFS("../../examples/checkout")))
+	return serveDiskDir(t, dir)
+}
+
+func serveDiskDir(t *testing.T, dir string) *diskFixture {
+	t.Helper()
+	ps, err := filesapi.OpenProjects([]string{dir}, filesapi.Roots{})
+	require.NoError(t, err)
+	token, err := filesapi.NewToken()
+	require.NoError(t, err)
+	d := &diskFixture{dir: dir, id: ps[0].ID, token: token}
+	h := http.StripPrefix("/api/files", filesapi.Handler(ps, token, nil))
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if d.hold != nil {
+			release := make(chan struct{})
+			d.hold <- release
+			<-release
+		}
+		rec := &recorder{ResponseWriter: w}
+		h.ServeHTTP(rec, r)
+		d.mu.Lock()
+		d.status = append(d.status, rec.code)
+		d.mu.Unlock()
+	}))
+	t.Cleanup(func() {
+		srv.Close()
+		_ = ps[0].Close()
+	})
+	d.api = srv.URL + "/api/files"
+	return d
+}
+
+type recorder struct {
+	http.ResponseWriter
+	code int
+}
+
+func (r *recorder) WriteHeader(c int) { r.code = c; r.ResponseWriter.WriteHeader(c) }
+
+func (d *diskFixture) statuses() []int {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return append([]int(nil), d.status...)
+}
+
+func (d *diskFixture) plant(t *testing.T) {
+	t.Helper()
+	for rel, data := range map[string]string{
+		".env": "TOKEN=" + secret, ".github/workflows/ci.yml": secret, "node_modules/x/index.js": secret,
+		"contexts/.secret.yaml": secret,
+	} {
+		p := filepath.Join(d.dir, filepath.FromSlash(rel))
+		require.NoError(t, os.MkdirAll(filepath.Dir(p), 0o755))
+		require.NoError(t, os.WriteFile(p, []byte(data), 0o644))
+	}
+}
+
+func (d *diskFixture) req(words ...string) Request {
+	return Request{Args: words, Project: store.DiskPrefix + d.id, FilesAPI: d.api, Token: d.token}
+}
+
+func diskBridge() *Bridge {
+	return &Bridge{Backend: func() store.Backend { return store.NewMemBackend() }}
+}
+
+// readScript is the read operations the parity test runs: their output
+// must be byte-equal over OSFiles and over HTTPBackend.
+var readScript = [][]string{
+	{"validate", "--json"}, {"validate"}, {"export", "--json"}, {"export"},
+	{"project", "show", "--json"}, {"context", "list", "--json"}, {"context", "show", "Ordering", "--json"},
+	{"object", "list", "--json"}, {"term", "list", "--json"}, {"req", "list", "--json"},
+	{"rule", "list", "--json"}, {"rule", "report", "--json"}, {"flow", "list", "--json"}, {"machine", "list", "--json"},
+	{"source", "list", "--json"}, {"import", "list", "--json"},
+	{"gen", "targets", "--json"}, {"gen", "settings", "--json"}, {"gen", "diff", "--json"}, {"gen", "diff"}, {"gen", "all", "--dry-run", "--json"}, {"gen", "openapi", "--dry-run"},
+	{"gen", "check", "--json"},
+}
+
+// The same commands, with the same options but the files, read the same
+// project from disk natively (OSFiles) and through the files API
+// (HTTPBackend): byte-equal output. Refuse is cleared on both sides, so
+// the dry runs A1 refuses are compared too.
+func TestDisk_ReadParity(t *testing.T) {
+	d := newDisk(t)
+	d.plant(t)
+	b := diskBridge()
+	for _, words := range readScript {
+		t.Run(strings.Join(words, " "), func(t *testing.T) {
+			req := d.req(words...)
+			run := func(native bool) (int, string, string) {
+				st := &runState{ctx: context.Background()}
+				opts := b.options(req, st)
+				opts.Refuse = nil
+				if native {
+					opts.OpenFiles = func(dir string) (core.Files, error) {
+						require.Equal(t, req.Project, dir)
+						return store.Open(d.dir)
+					}
+				}
+				var out, errb bytes.Buffer
+				code := cli.Run(context.Background(), req.Args, &out, &errb, opts)
+				return code, out.String(), errb.String()
+			}
+			nc, nout, nerr := run(true)
+			hc, hout, herr := run(false)
+			assert.Equal(t, nc, hc, "exit")
+			assert.Equal(t, nout, hout, "stdout")
+			assert.Equal(t, nerr, herr, "stderr")
+			assert.NotContains(t, hout+herr, d.dir, "no server path")
+			assert.NotContains(t, hout+herr, secret)
+		})
+	}
+}
+
+// Every op the bridge runs on a disk project: reads run, writes (dry runs
+// included) are project.read_only, and the commands that make, copy or
+// remove a project directory on /disk/ are project.unavailable.
+func TestDisk_Refusals(t *testing.T) {
+	d := newDisk(t)
+	b := diskBridge()
+	disk := store.DiskPrefix + d.id
+	cases := []struct {
+		name  string
+		req   Request
+		exit  int
+		code  string
+		wrote bool
+	}{
+		{"validate", d.req("validate", "--json"), 0, "", false},
+		{"apply --dry-run", d.req("apply", "-f", "-", "--dry-run", "--json"), 5, "project.read_only", false},
+		{"gen diff (a dry run: refused up front in A1)", d.req("gen", "diff", "--json"), 5, "project.read_only", false},
+		{"gen all --dry-run", d.req("gen", "all", "--dry-run", "--json"), 5, "project.read_only", false},
+		{"fmt", d.req("fmt", "--json"), 5, "project.read_only", false},
+		{"context add", d.req("context", "add", "Billing", "--json"), 5, "project.read_only", false},
+		{"init on a disk project", d.req("init", "X", "--json"), 4, "project.unavailable", false},
+		{"init --dry-run on a disk project", d.req("init", "X", "--dry-run", "--json"), 4, "project.unavailable", false},
+		{"delete the disk project", d.req("project", "delete", ".", "--yes", "--json"), 4, "project.unavailable", false},
+		{"delete by absolute path", Request{Args: []string{"project", "delete", disk, "--yes", "--json"}, Project: "/projects/x", Writable: true}, 4, "project.unavailable", false},
+		{"duplicate the disk project", d.req("project", "duplicate", ".", "/projects/y", "--json"), 4, "project.unavailable", false},
+		{"duplicate into /disk/", Request{Args: []string{"project", "duplicate", ".", disk, "--json"}, Project: "/projects/x", Writable: true}, 4, "project.unavailable", false},
+		{"init with --project on /disk/", Request{Args: []string{"init", "X", "--project", disk, "--json"}, Project: "/projects/x", Writable: true}, 4, "project.unavailable", false},
+		{"init with --project= on /disk/", Request{Args: []string{"init", "X", "--project=" + disk, "--json"}, Project: "/projects/x", Writable: true}, 4, "project.unavailable", false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			c.req.Stdin = "contexts:\n  - name: Billing\n"
+			res := b.Run(c.req)
+			assert.Equal(t, c.exit, res["exit"], res["stdout"], res["stderr"])
+			if c.code != "" {
+				assert.Equal(t, c.code, envelope(t, res).Problems[0].Code)
+			}
+			assert.Equal(t, c.wrote, res["wrote"])
+			assert.NotContains(t, res["stdout"], "/disk/", "messages name the project, not its engine directory")
+		})
+	}
+}
+
+// export.zip of a disk project: never a skipped entry, never its bytes.
+func TestDisk_ExportZipLeavesSkippedOut(t *testing.T) {
+	d := newDisk(t)
+	d.plant(t)
+	b := diskBridge()
+	res := b.ExportZip([]Value{val(map[string]any{"project": store.DiskPrefix + d.id, "filesApi": d.api, "token": d.token})})
+	require.Equal(t, true, res["ok"], res)
+	data, ok := res["data"].([]byte)
+	require.True(t, ok)
+	assert.False(t, bytes.Contains(data, []byte(secret)), "no skipped bytes in the zip")
+	zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+	require.NoError(t, err)
+	for _, f := range zr.File {
+		assert.False(t, strings.Contains(f.Name, ".env") || strings.Contains(f.Name, ".github") ||
+			strings.Contains(f.Name, "node_modules") || strings.Contains(f.Name, ".secret"), f.Name)
+	}
+	assert.NotEmpty(t, zr.File)
+
+	imp := b.ImportZip([]Value{val(data), val(map[string]any{"project": store.DiskPrefix + d.id})}, true)
+	assert.Equal(t, false, imp["ok"])
+	assert.Equal(t, "project.unavailable", imp["code"], "an import never writes a disk project")
+}
+
+// Hold the tree reply, cancel the command, then release: run.cancelled,
+// never a hang or exit 70; the next command runs.
+func TestDisk_CancelWhileTreeHeld(t *testing.T) {
+	d := newDisk(t)
+	d.hold = make(chan chan struct{})
+	b := diskBridge()
+	req := d.req("validate", "--json")
+	req.ID = 7
+	done := make(chan Reply, 1)
+	go func() { done <- b.Run(req) }()
+	release := <-d.hold // the tree call is in the server
+	assert.True(t, b.Cancel(7))
+	res := <-done
+	close(release)
+	assert.Equal(t, 4, res["exit"])
+	assert.Equal(t, "run.cancelled", envelope(t, res).Problems[0].Code)
+
+	go func() {
+		for r := range d.hold {
+			close(r)
+		}
+	}()
+	t.Cleanup(func() { close(d.hold) })
+	assert.Equal(t, 0, b.Run(d.req("validate", "--json"))["exit"])
+}
+
+// An external writer (the CLI, an editor) between two commands: the first
+// reload is a 304 reusing the kept tree, the one after the write a 200
+// that sees it.
+func TestDisk_ExternalWriterBetweenLoads(t *testing.T) {
+	d := newDisk(t)
+	b := diskBridge()
+	show := func() string {
+		res := b.Run(d.req("context", "show", "Ordering", "--json"))
+		require.Equal(t, 0, res["exit"], res["stdout"])
+		out, _ := res["stdout"].(string)
+		return out
+	}
+	first := show()
+	assert.Equal(t, first, show())
+	p := filepath.Join(d.dir, "contexts/ordering/context.yaml")
+	data, err := os.ReadFile(p)
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(p, []byte(strings.Replace(string(data), "Taking and tracking customer orders.", "Edited outside", 1)), 0o644))
+	after := show()
+	assert.Contains(t, after, "Edited outside")
+	assert.Equal(t, []int{200, 304, 200}, d.statuses())
+}
+
+// Messages about a disk project name it, never /disk/<id> or a path.
+func TestDisk_MessagesNameTheProject(t *testing.T) {
+	d := newDisk(t)
+	b := diskBridge()
+	r := d.req("validate", "--json")
+	r.Token = "stale"
+	res := b.Run(r)
+	assert.Equal(t, 2, res["exit"])
+	assert.Equal(t, filesapi.CodeUnauthorized, envelope(t, res).Problems[0].Code)
+
+	r = d.req("validate", "--json")
+	r.Project = store.DiskPrefix + "0123456789abcdef"
+	res = b.Run(r)
+	assert.Equal(t, 3, res["exit"])
+	assert.Equal(t, "project.not_found", envelope(t, res).Problems[0].Code)
+
+	r = d.req("validate", "--json")
+	r.FilesAPI = ""
+	res = b.Run(r)
+	assert.Equal(t, 4, res["exit"])
+	assert.Equal(t, filesapi.CodeUnavailable, envelope(t, res).Problems[0].Code)
+
+	require.NoError(t, os.Remove(filepath.Join(d.dir, "domainforge.yaml")))
+	res = b.Run(d.req("validate", "--json"))
+	assert.NotEqual(t, 0, res["exit"])
+	stdout, _ := res["stdout"].(string)
+	stderr, _ := res["stderr"].(string)
+	for _, out := range []string{stdout, stderr} {
+		assert.NotContains(t, out, "/disk/")
+		assert.NotContains(t, out, d.dir)
+	}
+}

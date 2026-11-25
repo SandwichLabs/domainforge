@@ -95,6 +95,9 @@ type Options struct {
 	// (exit 70, the envelope with --json) instead of crashing: the
 	// playground's long-lived wasm instance must outlive one bad command.
 	Recover bool
+	// ProbeFold, when set, stands in for serve --project's case probe
+	// (filesapi.ProbeFold): tests fake a case-insensitive disk with it.
+	ProbeFold func(root *os.Root) bool
 
 	// capture, set by tests, receives each operation's parsed input instead
 	// of running it (the cliform round trip).
