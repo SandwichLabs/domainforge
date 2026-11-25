@@ -22,6 +22,7 @@
 //     (its own element), never as the form's error.
 import { h, fill, oneLine, clean } from "./dom.js";
 import { cmd, envOf, cancelled } from "./session.js";
+import { limits } from "./limits.js";
 
 const DEBOUNCE = 150; // ms, the TUI's
 const MAX_COMPLETIONS = 12;
@@ -163,7 +164,7 @@ let seq = 0;
 // the completion scope now. value is the initial text; checkNow runs the
 // check at once (the guard editor shows the current guard's problem).
 export function exprField({ bridge, page, value = "", scope, check, checkNow = false }) {
-  const max = (page.limits && page.limits.expr) || 4096; // core.MaxCheckExpr (bytes)
+  const max = limits.expr; // core.MaxCheckExpr (bytes), Go's (limits.js)
   const id = "ex-" + ++seq;
   const input = h("input", { type: "text", id, class: "expr-input", role: "combobox", "aria-autocomplete": "list", "aria-expanded": "false", "aria-controls": id + "-c", spellcheck: "false", autocomplete: "off" });
   input.value = value;

@@ -6,15 +6,15 @@
 // (via); ctx is Domain's ctx from app.js (switchTo, genFindings, openLint,
 // rulesProblem, flowsProblem, swallow, runLine, notice).
 import { h, put, fill, oneLine, cell, $ } from "./dom.js";
-import { simple } from "./domain-simple.js";
+import { simple } from "./layout.js";
 import { panel, problemText } from "./forms.js";
 import { IGNORED, frag, uriFrag, cmd, cliOf, done } from "./session.js";
 import { trKey } from "./lifecycle.js";
-import { via } from "./workspace.js";
+import { via, refused } from "./workspace.js";
 
 export function problemsOf(D) {
   const { S, P, ctx, page, fieldBy, TABS, KIND_OF } = D;
-  const { doc, shared, resolve, gone, toast, render, restore, focusMain, quietFocus, editItem, renameItem, newTerm, lcSelect, lcGuard, lcEffects, write, blocked } = via(D, ["doc", "shared", "resolve", "gone", "toast", "render", "restore", "focusMain", "quietFocus", "editItem", "renameItem", "newTerm", "lcSelect", "lcGuard", "lcEffects", "write", "blocked"]);
+  const { doc, shared, resolve, gone, toast, render, restore, focusMain, quietFocus, editItem, renameItem, newTerm, lcSelect, lcGuard, lcEffects, write } = via(D, ["doc", "shared", "resolve", "gone", "toast", "render", "restore", "focusMain", "quietFocus", "editItem", "renameItem", "newTerm", "lcSelect", "lcGuard", "lcEffects", "write"]);
 
   // problemList draws problems as rows (the main pane's too); with jump,
   // each row is a button that goes to the element, shows its quick fix
@@ -450,18 +450,14 @@ export function problemsOf(D) {
     // read-only too); its editor writes, so it is refused up front like
     // the keys that open it.
     if (fx.kind === "rules") {
-      if (fx.mode === "edit") {
-        const why = blocked();
-        if (why) return say(why);
-      }
+      if (fx.mode === "edit" && refused(D, say)) return null;
       close();
       if (!ctx.rulesProblem(p, fx.mode, fx.rule)) return say("The rule of this problem is gone, or a copy shares its identity (meta.duplicate_id): nothing was changed");
       return null;
     }
     // The rest write, or open what writes: refused up front while read-only
     // or busy, as the keys that open them are.
-    const why = blocked();
-    if (why) return say(why);
+    if (refused(D, say)) return null;
     close();
     toDomain();
     if (fx.kind === "write") {

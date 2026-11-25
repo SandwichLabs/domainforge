@@ -47,17 +47,15 @@ function append(el, children) {
 // show as \n, tabs as a space, other control characters (C0, DEL, C1) are
 // dropped, and every format character (Unicode Cf, as Go's unicode.Cf:
 // bidi controls, zero-width characters, the soft hyphen, a byte order
-// mark) and the line and paragraph separators are shown escaped as the CLI
-// and the TUI show them (\u200b; \U000e0001 past the BMP), so two names
-// that differ only by one are told apart. Long text is cut (the full text
-// goes in the title).
+// mark) and the line and paragraph separators are shown escaped as the TUI
+// and the diagram show them (internal/textsafe: \u200b, and \ue0001 past
+// the BMP, \u and at least four hex digits), so two names that differ only
+// by one are told apart; internal/textsafe/testdata/vectors.json pins the
+// two together. Long text is cut (the full text goes in the title).
 const CONTROL = /[\u0000-\u0008\u000B-\u001F\u007F-\u009F]/g;
 const FORMAT = /[\u2028\u2029\p{Cf}]/gu;
 function escapeFormat(s) {
-  return s.replace(FORMAT, (c) => {
-    const cp = c.codePointAt(0);
-    return cp > 0xffff ? "\\U" + cp.toString(16).padStart(8, "0") : "\\u" + cp.toString(16).padStart(4, "0");
-  });
+  return s.replace(FORMAT, (c) => "\\u" + c.codePointAt(0).toString(16).padStart(4, "0"));
 }
 export function oneLine(s, max = 300) {
   s = escapeFormat(String(s ?? "").replace(/\r\n|\r|\n/g, "\\n").replace(/\t/g, " ").replace(CONTROL, ""));

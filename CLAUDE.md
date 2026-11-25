@@ -55,7 +55,8 @@ task hooks        # use .githooks (pre-commit runs the blob check)
 ```
 cmd/domainforge/      main.go (native, !js) and main_js.go (browser: exposes internal/bridge to the worker): wiring only
 web/                  the playground page (package web embeds it): app.js (shell, registry, keys, bar), projects.js, transfer.js,
-                      bridge.js, worker.js, opfs.js, session.js (shared state), workspace.js (shared frame), shell.js (the
+                      bridge.js, worker.js, opfs.js, session.js (shared state, lazyRead), workspace.js (shared frame, write
+                      gate), layout.js (simple/drill, the Simplified views' host contract), limits.js (Go's caps), shell.js (the
                       Simplified layout: breakpoints, toggle, bottom bar/rail, command sheet), boot.js (layout and theme before first paint),
                       cmdassist.js (the command sheet's completion and dry-run preview); domain.js with domain-fields.js,
                       domain-lifecycle.js, domain-forms.js, domain-simple.js (Simplified Domain), problems.js (!, every workspace);

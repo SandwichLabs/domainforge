@@ -17,24 +17,25 @@
 //   changed since the sheet opened (another tab, the command bar) and
 //   guarded by the snapshot's stamp as shown (page.changed_since_shown).
 import { h, $, fill, oneLine, cell } from "./dom.js";
-import { frag, cmd, cliOf, WIN, windowStart, plural } from "./session.js";
+import { frag, cmd, cliOf, WIN, windowStart, plural, changedSinceShown } from "./session.js";
 import { openForm } from "./forms.js";
-import { via } from "./workspace.js";
+import { via, gated } from "./workspace.js";
 import { cardOf } from "./domain-fields.js";
+import { simple, drill, needs } from "./layout.js";
 
 // The object's views in Simplified, in the boards' order.
-export const SIMPLE_OBJECT_TABS = ["Fields", "Lifecycle", "Rules", "Sources", "Overview", "Relations", "Trace", "Source"];
+const SIMPLE_OBJECT_TABS = ["Fields", "Lifecycle", "Rules", "Sources", "Overview", "Relations", "Trace", "Source"];
 const OWN = new Set(["Rules", "Sources"]); // not Advanced's TABS.object
 const NEW_LABEL = new Map([["contexts", "+ New context"], ["objects", "+ New object"], ["terms", "+ New term"], ["reqs", "+ New requirement"]]);
 const CARDS = [["1", "1"], ["0..1", "0..1"], ["1..*", "1..*"], ["0..*", "0..*"]];
 
-export const simple = () => document.documentElement.dataset.layout === "simple";
-export const drill = () => simple() && document.documentElement.dataset.pane !== "split";
 
 export function simpleOf(D) {
+  // D's values; its functions are assigned later and bound through via.
+  needs("domain-simple", D, ["S", "TABS", "P", "page", "ctx"]);
   const { S, TABS } = D;
-  const { selected, selKind, focusPanel, toast, render, blocked, target, resolve, gone, edit, nothing, doc, worst, clickField, findSchema, newItem, editField, renameItem, typeSuggestions, sourcesBlock, editSources } =
-    via(D, ["selected", "selKind", "focusPanel", "toast", "render", "blocked", "target", "resolve", "gone", "edit", "nothing", "doc", "worst", "clickField", "findSchema", "newItem", "editField", "renameItem", "typeSuggestions", "sourcesBlock", "editSources"]);
+  const { selected, selKind, focusPanel, toast, render, target, resolve, gone, edit, nothing, doc, worst, clickField, findSchema, newItem, editField, renameItem, typeSuggestions, sourcesBlock, editSources } =
+    via(D, ["selected", "selKind", "focusPanel", "toast", "render", "target", "resolve", "gone", "edit", "nothing", "doc", "worst", "clickField", "findSchema", "newItem", "editField", "renameItem", "typeSuggestions", "sourcesBlock", "editSources"]);
   const wsEl = $("ws-domain");
   S.stab = ""; // Simplified's own object view (Rules, Sources), or none
   // Any choice of an Advanced view for the object (a jump to Lifecycle
@@ -53,11 +54,7 @@ export function simpleOf(D) {
   }
 
   // gate runs a write's opener only when the session would take a write.
-  const gate = (fn) => () => {
-    const why = blocked();
-    if (why) return toast(why);
-    return fn();
-  };
+  const gate = (fn) => gated(D, toast, fn);
 
   // level is the list on screen (and whether the detail is).
   const level = () => (S.focus === "main" ? S.last : S.focus);
@@ -319,7 +316,7 @@ export function simpleOf(D) {
         if (!flags.length) return nothing();
         cap.stamp = (D.P.S.snap && D.P.S.snap.stamp) || cap.stamp;
         return edit(cmd(["object", "field", "edit"], [n.ref], flags), null, cap.stamp ? { guard: cap.stamp, guardShown: true } : {}).then((res) => {
-          if (res && res.problems && res.problems.some((p) => p.code === "page.changed_since_shown")) D.P.reload("foreign");
+          if (changedSinceShown(res)) D.P.reload("foreign");
           return res;
         });
       },

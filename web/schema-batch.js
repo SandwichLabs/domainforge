@@ -20,9 +20,10 @@
 import { h, put, fill, oneLine, cell } from "./dom.js";
 import { problemText } from "./forms.js";
 import { frag, cmd, cliOf, plural, pick, done, summary, envOf, cancelled, IGNORED } from "./session.js";
+import { limits } from "./limits.js";
 
 const SHOW = 3; // candidates shown per row
-const MAX_ROWS = 200; // core's cap (schema.suggest.too_large)
+// limits.suggestTargets is core's cap (schema.suggest.too_large).
 
 export function batchOf(host) {
   const { bridge, page, P } = host;
@@ -102,7 +103,7 @@ export function batchOf(host) {
       B.read = null;
       const e = envOf(res);
       if (cancelled(e)) return;
-      const rows = e && e.ok && e.data && Array.isArray(e.data.targets) ? e.data.targets.slice(0, MAX_ROWS) : [];
+      const rows = e && e.ok && e.data && Array.isArray(e.data.targets) ? e.data.targets.slice(0, limits.suggestTargets) : [];
       for (const r of rows) r.cap = capture(r);
       B.res = { key, rows, mode: (e && e.data && e.data.mode) || "", problems: (e && e.problems) || [], error: e && e.ok ? "" : e ? problemText(e.problems) : res.error || (res.stderr || "").trim() || "schema suggest failed" };
       B.installs.push(key);

@@ -386,8 +386,13 @@ func TestSplitLineExprLex(t *testing.T) {
 
 func TestConstants(t *testing.T) {
 	c := Constants()
-	assert.Equal(t, MaxFiles, c["maxFiles"])
-	assert.Equal(t, bundle.MaxArchive, c["maxArchive"])
+	raw, ok := c["limits"].(string)
+	require.True(t, ok, "limits is JSON text")
+	var l map[string]any
+	require.NoError(t, json.Unmarshal([]byte(raw), &l))
+	assert.EqualValues(t, MaxFiles, l["files"])
+	assert.EqualValues(t, bundle.MaxArchive, l["archive"])
+	assert.Len(t, l, len(Limits()))
 	assert.Contains(t, c["templates"], "commerce")
 }
 

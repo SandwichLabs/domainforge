@@ -8,14 +8,15 @@
 // its gate, whatever tab or panel has the focus. Nothing here runs in Advanced.
 import { h, $, oneLine } from "./dom.js";
 import { cmd, cliOf } from "./session.js";
+import { simple, needs } from "./layout.js";
 
-export const simple = () => document.documentElement.dataset.layout === "simple";
 
 // rulesSimpleOf: host is Rules' (rules.js): W, entry(), entries(),
 // verb(name): the verb's own function under its gate (never the key map,
 // whose meaning depends on the tab and the focus), pickRule(i), worst(e),
 // shows(), tabs, V (views).
 export function rulesSimpleOf(host) {
+  needs("rules-simple", host, ["W", "entry", "entries", "verb", "pickRule", "worst", "shows", "tabs", "V", "focusPanel"]);
   const { W } = host;
   const wsEl = $("ws-rules");
 

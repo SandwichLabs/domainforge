@@ -16,6 +16,7 @@ import { cmd, done, frag, pick, plural, AMBIG } from "./session.js";
 import { problemText } from "./forms.js";
 import { picker } from "./picker.js";
 import { exprField, guardScope, docObject } from "./expr.js";
+import { limits } from "./limits.js";
 
 // trKey is a transition's name, From:Event:To, as references take it.
 export const trKey = (t) => t.from + ":" + (t.event || "") + ":" + t.to;
@@ -52,8 +53,8 @@ export function resolveMachine(P, t) {
   return { r: tr ? { ...base, tr, ref: mref + "/" + trKey(tr) } : null, missed };
 }
 
-// MAX_EFFECTS is model.MaxEffects: the most effects a transition has.
-export const MAX_EFFECTS = 64;
+// limits.effects (limits.js) is model.MaxEffects: the most effects a
+// transition has.
 
 // effectsOf is a transition's effects (the export's effects: {field:
 // expression}) as [field, expression] pairs by field, as core writes them.
@@ -65,21 +66,21 @@ export function effectsOf(t) {
 
 // isFieldName is model.IsIdentifier: what can name a field, so an effect's
 // key (an ASCII letter, then ASCII letters, digits or underscores).
-export const isFieldName = (s) => /^[A-Za-z][A-Za-z0-9_]*$/.test(String(s));
+const isFieldName = (s) => /^[A-Za-z][A-Za-z0-9_]*$/.test(String(s));
 
 // effectsLine is a transition's effects as one line: f = expr; g = expr.
 export const effectsLine = (pairs) => pairs.map(([f, x]) => f + " = " + x).join("; ");
 
 // writableFields are the fields of o an effect may set: its top-level
 // fields but a machine's status field and an identity (model.EffectTarget).
-export function writableFields(o) {
+function writableFields(o) {
   const status = new Set((o.machines || []).map((m) => m.field).filter(Boolean));
   return (o.fields || []).filter((f) => !f.identity && !status.has(f.name));
 }
 
 // effectProblems are the problems (of the transition, by fragment) about
 // one of its effects, by the field they name ("effects/<field>").
-export function effectProblems(ps) {
+function effectProblems(ps) {
   const out = new Map();
   for (const p of ps || []) {
     const f = String(p.field || "");
@@ -364,7 +365,7 @@ export function lifecycleEditor(host) {
   // rows in view (one check per row scrolled to, never one per row at
   // once). Saving sends one write that replaces them all: machine
   // transition edit --effects-clear --effect F=EXPR…; no rows clears them.
-  // Bounded on open: at most MAX_EFFECTS rows are drawn; a hand-written
+  // Bounded on open: at most limits.effects rows are drawn; a hand-written
   // transition with more shows the first ones and a note, and Save is
   // refused until "drop the rest" or "remove all" says what goes. An
   // effect keyed by what is no field name (model.IsIdentifier: "=",
@@ -378,7 +379,7 @@ export function lifecycleEditor(host) {
     if (was.some(([f, x]) => isFieldName(f) && /[\r\n]/.test(x.replace(/[\r\n]+$/, "")))) {
       return host.toast("An effect of " + oneLine(r.ref) + " spans several lines: the one-line editor would join them; edit it in the command bar (;)");
     }
-    const shown = was.slice(0, MAX_EFFECTS);
+    const shown = was.slice(0, limits.effects);
     const hidden = was.length - shown.length; // not drawn: kept unless dropped
     let dropped = false; // the user dropped the hidden ones, or removed all
     const choices = writableFields(r.o).map((f) => f.name);
@@ -456,7 +457,7 @@ export function lifecycleEditor(host) {
     const drawMore = () => {
       drop.textContent = "Drop the " + plural(hidden, "effect") + " not shown";
       more.replaceChildren(...(hidden > 0 && !dropped ? [
-        h("div", { class: "warn-t small", role: "note" }, "This transition has " + was.length + " effects; a transition has at most " + MAX_EFFECTS + " and the editor shows the first " + MAX_EFFECTS + ". To save, drop the " + plural(hidden, "effect") + " not shown or remove all (one write: --effects-clear and the rows kept)."),
+        h("div", { class: "warn-t small", role: "note" }, "This transition has " + was.length + " effects; a transition has at most " + limits.effects + " and the editor shows the first " + limits.effects + ". To save, drop the " + plural(hidden, "effect") + " not shown or remove all (one write: --effects-clear and the rows kept)."),
         h("div", { class: "row-btns" }, drop, clear)] : dropped && hidden > 0 ? [h("div", { class: "muted small", role: "note" }, "Saving drops the " + plural(hidden, "effect") + " not shown.")] : []));
     };
     drop.onclick = () => { dropped = true; drawMore(); add.focus(); };
@@ -468,7 +469,7 @@ export function lifecycleEditor(host) {
     };
     drawMore();
     add.onclick = () => {
-      if (rows.length >= MAX_EFFECTS) return host.toast("A transition has at most " + MAX_EFFECTS + " effects");
+      if (rows.length >= limits.effects) return host.toast("A transition has at most " + limits.effects + " effects");
       addRow("", "").input.focus();
       return null;
     };
@@ -494,7 +495,7 @@ export function lifecycleEditor(host) {
         // them now, rather than written over unseen.
         const now = effectsOf(nt.tr);
         if (JSON.stringify(now) !== wasKey) return { error: "The effects changed since the form opened; they are now: " + (now.length ? oneLine(effectsLine(now), 300) : "(none)") + ". Cancel and edit them again." };
-        if (hidden > 0 && !dropped) return { error: "This transition has " + was.length + " effects and the editor shows " + MAX_EFFECTS + ": drop the " + plural(hidden, "effect") + " not shown, or remove all, to save" };
+        if (hidden > 0 && !dropped) return { error: "This transition has " + was.length + " effects and the editor shows " + limits.effects + ": drop the " + plural(hidden, "effect") + " not shown, or remove all, to save" };
         const bad = v.effects.find((e) => e.bad);
         if (bad) return { error: "the effect keyed " + oneLine(JSON.stringify(bad.field), 80) + " names no field: remove it (✕) to save" };
         const want = [];
@@ -515,7 +516,7 @@ export function lifecycleEditor(host) {
           names.add(name);
           want.push([name, e.expr]);
         }
-        if (want.length > MAX_EFFECTS) return { error: "a transition has at most " + MAX_EFFECTS + " effects; this has " + want.length };
+        if (want.length > limits.effects) return { error: "a transition has at most " + limits.effects + " effects; this has " + want.length };
         if (!dropped && canon(v.effects) === canon(initial.effects)) {
           host.toast("The effects are unchanged");
           return true;

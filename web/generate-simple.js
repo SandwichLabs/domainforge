@@ -8,13 +8,15 @@
 // Advanced.
 import { h, $, fill, oneLine } from "./dom.js";
 import { plural } from "./session.js";
+import { simple, needs } from "./layout.js";
+import { gated, refused } from "./workspace.js";
 
-export const simple = () => document.documentElement.dataset.layout === "simple";
 
 // genSimpleOf: host gives the workspace's state and verbs: G, P, page,
 // files(), current(), errors(), writes(f), targetRows(), infoFresh(),
 // toggleTarget(name, on), write(), toast(text).
 export function genSimpleOf(host) {
+  needs("generate-simple", host, ["G", "P", "page", "files", "current", "errors", "writes", "targetRows", "toggleTarget", "write", "toast"]);
   const { G, P, page } = host;
 
   // toWrite is what Write writes: the files that change (+ ~ −), the
@@ -51,8 +53,7 @@ export function genSimpleOf(host) {
         h("span", { class: "tgt-box", "aria-hidden": "true" }, x.enabled ? "☑" : "☐"), oneLine(x.name, 40));
       b.setAttribute("aria-label", oneLine(x.name, 60) + (x.enabled ? ", on: tap to disable (gen disable)" : ", off: tap to enable (gen enable)"));
       b.onclick = () => {
-        const why = P.blocked();
-        if (why) return host.toast(why);
+        if (refused(P, host.toast)) return null;
         // By name, as shown: the toggle sends what its state says now.
         const now = host.targetRows().find((y) => y.name === x.name);
         if (!now) return host.toast(oneLine(x.name) + " is no longer a target");
@@ -73,9 +74,7 @@ export function genSimpleOf(host) {
   $("g-write").addEventListener("click", () => {
     const ws = writeState();
     if (ws.off) return host.toast(ws.off);
-    const why = P.blocked();
-    if (why) return host.toast(why);
-    return host.write();
+    return gated(P, host.toast, host.write)();
   });
   $("g-export").addEventListener("click", () => $("export-button").click());
 

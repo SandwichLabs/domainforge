@@ -10,10 +10,11 @@
 // (the Properties tab) and Batch suggest are the main pane, behind ‹ Back.
 // Nothing here runs in Advanced.
 import { h, $, fill, oneLine, cell } from "./dom.js";
-import { cmd, cliOf, done, plural } from "./session.js";
+import { cmd, cliOf, done, plural, changedSinceShown } from "./session.js";
 import { confirm, problemText } from "./forms.js";
+import { simple, needs } from "./layout.js";
+import { refused } from "./workspace.js";
 
-export const simple = () => document.documentElement.dataset.layout === "simple";
 const FLOOR = 0.6; // suggest's own floor: a candidate this good starts checked
 const short = (id) => String(id ?? "").replace(/^schema:/, "");
 
@@ -21,6 +22,7 @@ const short = (id) => String(id ?? "").replace(/^schema:/, "");
 // forObj, suggestions, term, propRows, isTypeKind, toast, render,
 // focusPanel, goneFor, tabs (TYPE_TABS).
 export function schemaSimpleOf(host) {
+  needs("schema-simple", host, ["SC", "P", "page", "BA", "forObj", "suggestions", "term", "propRows", "isTypeKind", "toast", "render", "focusPanel", "goneFor", "tabs"]);
   const { SC, P, page, BA } = host;
   const wsEl = $("ws-schema");
   const sheet = $("sc-sheet");
@@ -72,8 +74,7 @@ export function schemaSimpleOf(host) {
   async function map() {
     const x = SS.open;
     if (!x) return null;
-    const why = P.blocked();
-    if (why) return host.toast(why);
+    if (refused(P, host.toast)) return null;
     const shown = SS.shown;
     const p = plan();
     if (p.why === "gone") return host.goneFor();
@@ -96,7 +97,7 @@ export function schemaSimpleOf(host) {
     SS.maps++;
     const res = await P.write(p.argv, { guard: shown.stamp, guardShown: true });
     if (res.refused) return null;
-    if (res.problems && res.problems.some((q) => q.code === "page.changed_since_shown")) {
+    if (changedSinceShown(res)) {
       P.reload("foreign");
       return host.toast("The project changed since the sheet showed this (another tab, the command bar): nothing was changed; look again");
     }

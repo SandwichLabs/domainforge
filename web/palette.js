@@ -11,7 +11,7 @@ export const BAR_KEY = ";";
 
 // score ranks a palette entry for a query: an exact name, then a prefix,
 // then a substring, then the letters in order (fuzzy); -1 is no match.
-export function score(q, text, extra) {
+function score(q, text, extra) {
   q = q.toLowerCase();
   const s = text.toLowerCase();
   if (!q) return 0;

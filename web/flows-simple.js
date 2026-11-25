@@ -9,13 +9,14 @@
 // their reads are Flows' own. Nothing here runs in Advanced.
 import { h, oneLine, cell, clean } from "./dom.js";
 import { plural, frag } from "./session.js";
+import { simple, needs } from "./layout.js";
 
-export const simple = () => document.documentElement.dataset.layout === "simple";
 const MAX_LANES = 4; // lanes drawn side by side; more is one column
 
 // flowsSimpleOf: host is Flows' (flows.js): W, P, flow(), stepRows(),
 // run (flows-run.js), problemsOf, selectStep(i), verb(name), toast.
 export function flowsSimpleOf(host) {
+  needs("flows-simple", host, ["W", "flow", "stepRows", "run", "problemsOf", "selectStep", "verb", "toast"]);
   const { W } = host;
 
   function finals(fe) {

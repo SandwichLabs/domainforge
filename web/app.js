@@ -22,6 +22,7 @@ import { h, $ } from "./dom.js";
 import { createShell } from "./shell.js";
 import { createCmdAssist } from "./cmdassist.js";
 import { createLogCards } from "./log-simple.js";
+import { limits, setLimits } from "./limits.js";
 
 // ?dftest (the browser tests) turns on the worker's test pauses (worker.js).
 const bridge = new Bridge("worker.js" + (new URLSearchParams(location.search).has("dftest") ? "?dftest" : ""));
@@ -41,11 +42,12 @@ const page = {
   running: 0, // the id of the command in flight (Cancel)
   counts: 0, // snapshot loads (each runs validate for the counts; the exit test checks when)
   workspace: "command",
-  limits: { files: 16, bytes: 16 << 20, archive: 272 << 20, expr: 4096 }, // the bridge's, from the engine
+  limits, // limits.js: Go's, from the engine once it is ready
   switching: 0, // a project verb (open, create, example, import, duplicate, rename, remove) is in flight
   templates: [], // init --template's, from the engine
   lastExport: null, // {name, files, size, url}: the last zip handed to the browser (the exit test)
   lastImport: null, // the last import's reply
+  engineLimits: null, // the limits the engine's ready status carried (the exit test: Go's, every key)
 };
 // send is the worker protocol itself, for the exit test and the console.
 page.send = (type, payload) => bridge.send(type, payload);
@@ -120,7 +122,8 @@ function showStatus(s) {
   }
   if (s.engine === "ready") {
     page.ready = true;
-    if (s.limits) page.limits = s.limits;
+    page.engineLimits = s.limits || null;
+    setLimits(s.limits);
     if (Array.isArray(s.templates)) {
       page.templates = s.templates.filter((t) => t && t.name !== "blank");
       projects.renderExamples();

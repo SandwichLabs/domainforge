@@ -1,0 +1,104 @@
+//go:build browser
+
+package playground
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"regexp"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// dom.js's oneLine and clean escape as internal/textsafe does: the same
+// vectors (internal/textsafe/testdata/vectors.json, which textsafe's
+// TestVectors runs natively) run in the page, past-the-BMP format
+// characters included (1, as textsafe prints them).
+func TestBrowser_EscapeVectors(t *testing.T) {
+	t.Parallel()
+	raw, err := os.ReadFile(filepath.Join(repoRoot(), "internal", "textsafe", "testdata", "vectors.json"))
+	require.NoError(t, err)
+	require.True(t, json.Valid(raw))
+	s := newSession(t)
+	one := s.tab(t, nil)
+	bad := eval[string](one, `(async () => {
+		const v = `+string(raw)+`;
+		const d = await import(new URL("dom.js", location.href).href);
+		const bad = [];
+		for (const c of v.cases) {
+			const o = d.oneLine(c.in);
+			if (o !== c.oneLine) bad.push(c.name + ": oneLine " + JSON.stringify(o) + ", want " + JSON.stringify(c.oneLine));
+			if ("clean" in c && d.clean(c.in) !== c.clean) bad.push(c.name + ": clean " + JSON.stringify(d.clean(c.in)) + ", want " + JSON.stringify(c.clean));
+		}
+		return bad.length + " of " + v.cases.length + (bad.length ? ": " + bad.join("; ") : "");
+	})()`)
+	assert.Regexp(t, `^0 of [1-9]`, bad)
+
+	// The limits the engine's ready status carried are Go's, every key and
+	// no other: limits.js's defaults, which web's TestLimits_DefaultsAreGos
+	// pins to bridge.Limits (the worker reads them off the domainforge
+	// object). The page's limits are then those.
+	src, err := os.ReadFile(filepath.Join(repoRoot(), "web", "limits.js"))
+	require.NoError(t, err)
+	m := regexp.MustCompile(`(?s)/\* limits \*/(.*?)/\* end limits \*/`).FindSubmatch(src)
+	require.NotNil(t, m)
+	var want, sent, got map[string]any
+	require.NoError(t, json.Unmarshal(m[1], &want))
+	require.NoError(t, json.Unmarshal([]byte(eval[string](one, `JSON.stringify(dfPage.engineLimits)`)), &sent))
+	assert.Equal(t, want, sent, "the engine sent Go's limits")
+	require.NoError(t, json.Unmarshal([]byte(eval[string](one, `JSON.stringify(dfPage.limits)`)), &got))
+	assert.Equal(t, want, got)
+
+	// A status's limits reach every module through the one object (read at
+	// use time): a key it sends replaces the value, one it leaves out stays.
+	assert.Equal(t, "7 3 16", eval[string](one, `(async () => {
+		dfPage.bridge.worker.onmessage({data: {type: "status", engine: "ready", load_ms: 0, limits: {payload: 7, sources: 3}}});
+		const l = (await import(new URL("limits.js", location.href).href)).limits;
+		return l === dfPage.limits ? l.payload + " " + l.sources + " " + l.files : "two objects";
+	})()`))
+}
+
+// The session's lazyRead under hold and release, through both its callers:
+// Domain's Trace and Source (one slot: the second read replaces the first)
+// and Flows' Analysis and Source (a slot each). Replies held while the
+// tabs change land on what is shown, page.busy counts them off, and a
+// read installed for this snapshot is not asked again.
+func TestBrowser_LazyReadsHeld(t *testing.T) {
+	t.Parallel()
+	s := newSession(t)
+	one := s.tab(t, nil)
+	one.checkout("lazy")
+	one.click(`#l-objects [data-name="Order"]`)
+	one.hold()
+	one.rawClick(`#t-4`)
+	poll[bool](one, `dfPage.domain.state.tab === "Trace" && dfPage.busy > 0`, wait)
+	one.rawClick(`#t-5`)
+	poll[bool](one, `dfPage.domain.state.tab === "Source"`, wait)
+	assert.NotContains(t, eval[string](one, `document.getElementById("d-body").textContent`), "name: Order", "the read is held")
+	one.release()
+	one.idle()
+	poll[bool](one, `dfPage.busy === 0 && document.getElementById("d-body").textContent.includes("name: Order")`, wait)
+	one.click(`#t-4`)
+	poll[bool](one, `document.getElementById("d-body").textContent.includes("gen/openapi.yaml")`, wait)
+	assert.Equal(t, 0, eval[int](one, `dfPage.busy`))
+
+	one.flows()
+	one.fkeys("]", "]", "]")
+	require.Equal(t, "Simulate", one.fw().Tab)
+	reads := one.fw().Reads
+	one.hold()
+	one.press("]")
+	poll[bool](one, `dfPage.flows.state.tab === "Analysis" && dfPage.busy > 0`, wait)
+	one.press("]")
+	poll[bool](one, `dfPage.flows.state.tab === "Source"`, wait)
+	one.release()
+	one.fsettled()
+	assert.Equal(t, reads+2, one.fw().Reads, "one read per slot")
+	assert.Contains(t, eval[string](one, `document.getElementById("f-body").textContent`), "machines:")
+	one.fkeys("[")
+	assert.Contains(t, eval[string](one, `document.getElementById("f-body").textContent`), "unreachable")
+	assert.Equal(t, reads+2, one.fw().Reads, "the held Analysis read installed: not asked again")
+}

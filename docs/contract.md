@@ -559,7 +559,8 @@ order) with exit 4 and `run.cancelled` and never runs, and any other target
 is a no-op (`cancelled: false`). A run cancelled while it ran ends
 `run.cancelled` (exit 4, message `cancelled`), never 70.
 Messages without an `id` are status pushes `{type: "status", project,
-writable, engine?, load_ms?, limits?: {files, bytes, archive, expr}, templates?: [{name,
+writable, engine?, load_ms?, limits?: {files, bytes, archive, expr, argBytes, payload,
+simEvents, sources, effects, suggestTargets, severities, expectations} (`bridge.Limits`), templates?: [{name,
 title, summary, contains}], error?, fatal?,
 changed?, files?: "changed", projects?: "changed", removed?, notice?}`: `changed` when the lock
 came to this tab, `files: "changed"` when the tab holding the project's

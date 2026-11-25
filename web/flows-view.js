@@ -18,7 +18,7 @@ const ROLE_CLASS = ["", "d-box", "d-name", "d-edge", "d-label", "d-guard", "d-fo
 // machineSection is the part of an object file that holds the machine
 // named name (the TUI's machineSection): the list item under machines:,
 // the whole file when it is not found.
-export function machineSection(src, name) {
+function machineSection(src, name) {
   const lines = src.split("\n");
   let inM = false;
   let start = -1;
@@ -46,7 +46,7 @@ export function machineSection(src, name) {
 // transition's cells (their heavy runes) written over it.
 // internal/diagram's test checks this is the TUI's focused layout. Only
 // the rows in the window are built.
-export function drawCells(L, focusState, focusTr, y0 = 0, y1 = L.rows.length) {
+function drawCells(L, focusState, focusTr, y0 = 0, y1 = L.rows.length) {
   const rows = [];
   for (let y = y0; y < y1; y++) {
     const cs = Array.from(L.rows[y] || "");

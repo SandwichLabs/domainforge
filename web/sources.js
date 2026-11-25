@@ -20,22 +20,24 @@
 //     (`source clear` when none is left), clear `source clear`.
 import { h, put, oneLine, clean, cell } from "./dom.js";
 import { confirm, panel, problemText } from "./forms.js";
-import { cmd, cliOf, plural, done, summary } from "./session.js";
+import { cmd, cliOf, plural, done, summary, changedSinceShown } from "./session.js";
+import { limits } from "./limits.js";
+import { refused } from "./workspace.js";
 
-export const MAX_SOURCES = 64; // per element (model.MaxSources)
-// The bridge's cap on a run's arguments in all (bridge.MaxArgBytes, which
-// is cliform.MaxLine), in UTF-16 units as it counts them: a list of
-// sources the page would send past it is refused before sending.
-export const MAX_ARG_BYTES = 64 << 10;
+// limits.sources is an element's most sources (model.MaxSources);
+// limits.argBytes the bridge's cap on a run's arguments in all
+// (bridge.MaxArgBytes, which is cliform.MaxLine), in UTF-16 units as it
+// counts them: a list of sources the page would send past it is refused
+// before sending. Both are Go's (limits.js).
 const KEYS = ["ref", "path", "line", "symbol", "url", "note"];
 // The CLI's --kind words for a target's kind (req is the page's name).
 const KIND_WORD = new Map([["context", "context"], ["object", "object"], ["field", "field"], ["term", "term"], ["req", "requirement"],
   ["machine", "machine"], ["transition", "transition"], ["rule", "rule"], ["flow", "flow"], ["step", "step"]]);
 export const carriesSources = (kind) => KIND_WORD.has(kind);
-export const sourceKind = (kind) => KIND_WORD.get(kind) || "";
+const sourceKind = (kind) => KIND_WORD.get(kind) || "";
 
 // linkOf is the href a source's url may be shown with, or "" (text).
-export function linkOf(url) {
+function linkOf(url) {
   if (typeof url !== "string" || !url || url.length > 2048) return "";
   let u;
   try {
@@ -48,7 +50,7 @@ export function linkOf(url) {
 }
 
 // sourceLine is a source as one line of text (the palette, a confirm).
-export function sourceLine(s) {
+function sourceLine(s) {
   if (!s || typeof s !== "object") return "";
   const parts = [];
   if (s.ref) parts.push(s.ref);
@@ -174,14 +176,14 @@ export function sourcesEditor(host) {
   // send is one write; a positional one is guarded by the stamp shown.
   async function send(c, argv, guarded) {
     const size = ["--json", ...argv].reduce((n, x) => n + x.length, 0);
-    if (size > MAX_ARG_BYTES) {
-      return { error: "These sources are over the page's " + (MAX_ARG_BYTES >> 10) + " KiB command (a source set sends the whole list): nothing was changed; Clear all (one source clear) still works, or edit them with the CLI, or with the command bar's apply -f - and a document" };
+    if (size > limits.argBytes) {
+      return { error: "These sources are over the page's " + (limits.argBytes >> 10) + " KiB command (a source set sends the whole list): nothing was changed; Clear all (one source clear) still works, or edit them with the CLI, or with the command bar's apply -f - and a document" };
     }
     const opts = guarded && c.stamp ? { guard: c.stamp, guardShown: true } : {};
     const r = await P.write(argv, opts);
     if (r.refused) return { error: r.refused };
     if (!r.ok) {
-      if ((r.problems || []).some((p) => p.code === "page.changed_since_shown")) P.reload("foreign");
+      if (changedSinceShown(r)) P.reload("foreign");
       return { problems: r.problems };
     }
     host.toast(done(oneLine(summary(r.data)), r.problems));
@@ -213,7 +215,7 @@ export function sourcesEditor(host) {
         const f = fresh(c);
         if (f.error) return f;
         if (i < 0) {
-          if (c.list.length >= MAX_SOURCES) return { error: "An element has at most " + MAX_SOURCES + " sources" };
+          if (c.list.length >= limits.sources) return { error: "An element has at most " + limits.sources + " sources" };
           return send(c, argvAdd(f.ref, c.t, got.s), false);
         }
         const next = c.list.slice();
@@ -249,8 +251,7 @@ export function sourcesEditor(host) {
   function open(t) {
     if (!t) return host.toast("Select something that carries sources");
     if (!carriesSources(t.kind)) return host.toast(t.kind === "state" ? "A state carries no sources: cite its machine or the transitions into it" : "This carries no sources");
-    const why = P.blocked();
-    if (why) return host.toast(why);
+    if (refused(P, host.toast)) return null;
     const c = capture(t);
     if (!c) return host.gone(t);
     return panel("Sources of " + oneLine(host.label(t)), (dlg, close) => {
@@ -272,7 +273,7 @@ export function sourcesEditor(host) {
         })));
       }
       const add = btn("Add a source", "add-source", () => sourceForm(c, -1), { title: cliOf(cmd(["source", "add"], [c.ref], [...kindFlag(t), ["--source", "SOURCE"]]), "SOURCE") });
-      if (c.list.length >= MAX_SOURCES) add.disabled = true;
+      if (c.list.length >= limits.sources) add.disabled = true;
       const acts = [add];
       if (c.list.length) acts.push(btn("Clear all", "clear-sources", () => clearAll(c), { class: "btn small danger", title: cliOf(cmd(["source", "clear"], [c.ref], kindFlag(t))) }));
       body.append(h("div", { class: "actions" }, acts), h("p", { class: "muted small" }, cliOf(cmd(["source", "list"], [], [["--within", c.ref]]))));

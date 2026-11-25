@@ -17,8 +17,9 @@
 import { h, fill, oneLine, cell, $, windowed, pageFrom } from "./dom.js";
 import { openForm, problemText } from "./forms.js";
 import { cmd, cliOf, plural, done as doneText, envOf, cancelled } from "./session.js";
-import { createFrame, act, undoActions, navActions } from "./workspace.js";
+import { createFrame, act, undoActions, navActions, refused } from "./workspace.js";
 import { projectsSimple } from "./projects-simple.js";
+import { simple } from "./layout.js";
 
 const TABS = ["Overview", "Settings", "Files"];
 const SETTINGS = [
@@ -198,7 +199,7 @@ export function createProjectsWS(ctx, P, flows) {
     anchor();
     wants();
     if (!visible()) return;
-    if (document.documentElement.dataset.layout === "simple") PS.draw();
+    if (simple()) PS.draw();
     renderProjects();
     renderExamples();
     renderMain();
@@ -449,8 +450,7 @@ export function createProjectsWS(ctx, P, flows) {
   function editSettings() {
     const name = selected();
     if (!isOpen(name)) return toast("Open " + (name || "a project") + " first (o): Settings change the open project");
-    const why = P.blocked();
-    if (why) return toast(why);
+    if (refused(P, toast)) return null;
     const was = { ...settings() };
     const project = page.project;
     openForm({

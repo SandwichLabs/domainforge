@@ -31,7 +31,8 @@ import { b64bytes } from "./undo.js";
 import { cmd, cliOf, plural, done as doneText, envOf, cancelled } from "./session.js";
 import { createFrame, act, undoActions, navActions } from "./workspace.js";
 import { genViewOf } from "./generate-view.js";
-import { genSimpleOf, simple } from "./generate-simple.js";
+import { genSimpleOf } from "./generate-simple.js";
+import { simple } from "./layout.js";
 
 const TABS = ["Preview", "Diff", "Trace", "Lint", "Settings", "Check"];
 // SIDE_MIN is the workspace width side by side needs (the TUI's 140

@@ -20,18 +20,19 @@ import { frag, uriFrag, cmd, cliOf, plural, summary, pick, AMBIG, done, envOf, c
 import { lifecycleEditor, resolveMachine, machineLabel, removalLines, trKey } from "./lifecycle.js";
 import { ruleEditor, ruleCap, caseRef } from "./rules-edit.js";
 import { cancelChecks } from "./expr.js";
-import { createFrame, act, undoActions, navActions } from "./workspace.js";
+import { createFrame, act, undoActions, navActions, refused } from "./workspace.js";
 import { viewsOf, enfGlyph, ENF } from "./rules-view.js";
 import { sourcesEditor } from "./sources.js";
-import { rulesSimpleOf, simple } from "./rules-simple.js";
+import { rulesSimpleOf } from "./rules-simple.js";
+import { simple } from "./layout.js";
 
-export const TABS = ["Expression", "Tests", "Output", "Links"];
+const TABS = ["Expression", "Tests", "Output", "Links"];
 const PANELS = ["sets", "rules", "probs"];
 const LIST = { sets: "l-rsets", rules: "l-rrules", probs: "l-rprobs" };
 const FILTER = { sets: "f-rsets", rules: "f-rrules" };
 
 // isRuleProblem: a problem [3] lists (the TUI's isRuleProblem).
-export const isRuleProblem = (p) => String(p.code || "").startsWith("rule.") || p.code === "model.unknown_payload_key";
+const isRuleProblem = (p) => String(p.code || "").startsWith("rule.") || p.code === "model.unknown_payload_key";
 const probKey = (p) => [p.code, p.uri || "", p.message].join("\u0000");
 // locElement is the element a problem's location names in parentheses.
 const locElement = (loc) => {
@@ -725,10 +726,7 @@ export function createRules(ctx, P) {
   const VERBS = new Map([["newCase", [newCase, true]], ["editEntry", [editEntry, true]], ["newRule", [newRule, true]], ["scaffold", [scaffold, false]], ["test", [test, false]]]);
   const verb = (name) => {
     const [fn, writes] = VERBS.get(name);
-    if (writes) {
-      const why = P.blocked();
-      if (why) return toast(why);
-    }
+    if (writes && refused(P, toast)) return null;
     return fn();
   };
   const RS = rulesSimpleOf({

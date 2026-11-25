@@ -11,8 +11,10 @@
 import { h, $, fill, oneLine } from "./dom.js";
 import { panel } from "./forms.js";
 import { plural } from "./session.js";
+import { needs } from "./layout.js";
 
 export function projectsSimple(o) {
+  needs("projects-simple", o, ["W", "P", "page", "flows", "ctx", "render", "verb", "focusPanel", "names", "isOpen", "isIncomplete"]);
   const { W, P, page, flows, ctx, render, verb, focusPanel, names, isOpen, isIncomplete } = o;
 
   // chipOf is a card's state.
