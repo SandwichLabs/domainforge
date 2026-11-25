@@ -14,7 +14,7 @@ Read the area's doc before changing it: it holds the rules that area's reviews k
 | `web/`, `internal/playground`, `internal/bridge`, `cmd/domainforge/main_js.go`, `internal/store/browser.go`, `internal/schemaapi`, `internal/bundle`, `internal/exprlex`, `internal/cliform` | [docs/playground.md](docs/playground.md), [docs/playground-guide.md](docs/playground-guide.md) |
 | `internal/model`, `internal/expr`, `internal/decimal`, `internal/core/edit.go`, `load.go`, `internal/core/templates`, `examples/checkout`, `internal/projects`, any op that writes | [docs/model-internals.md](docs/model-internals.md), [docs/project-format.md](docs/project-format.md) (the spec), with [docs/project-behaviour.md](docs/project-behaviour.md) (machines, rules, decimals, flows) and [docs/project-federation.md](docs/project-federation.md) (imports) |
 | `internal/gen`, `internal/core/gen_*.go` | [docs/generation.md](docs/generation.md); the `tla` target (`internal/gen/tla*.go`): [docs/tla.md](docs/tla.md) |
-| `internal/tlacheck`, `tools/tlacheck`, `internal/core/gen_check.go`, `scripts/tla-check.sh`, `scripts/tla-expect.txt` | [docs/tla-checking.md](docs/tla-checking.md), and [docs/tla.md](docs/tla.md#rules-for-changing-the-target) |
+| `internal/tlacheck`, `tools/tlacheck`, `tools/tlarun`, `internal/core/gen_check.go`, `scripts/tla-check.sh`, `scripts/tla-expect.txt` | [docs/tla-checking.md](docs/tla-checking.md), and [docs/tla.md](docs/tla.md#rules-for-changing-the-target) |
 | `scripts/` (the gates, smoke runs, the checkout build) | `scripts/gate.sh`'s header, and [Working in this repo](#working-in-this-repo-agents) below |
 | `internal/contract`, problem codes, MCP, config, the worker protocol, the schema API | [docs/contract.md](docs/contract.md) |
 | `docs/specs/` (TLA+), and any change to the OPFS project protocol (`web/worker.js`, `web/opfs.js`, `web/session.js`'s load) or the TUI's session switch (`switchTo`, epochs, held input, the executor) | [docs/specs/README.md](docs/specs/README.md): change the protocol's spec with it |
@@ -108,12 +108,14 @@ internal/
                       the playground's core.Files over a Backend (OPFS in opfs_js.go, MemBackend in tests); plain Go
   projects/           native core.Projects: the list of projects, projects.json in the data directory (!js)
 tools/opgen/          generator: core.Operations to Cobra commands, MCP tools, the agent describe catalog and cliform
-tools/tlacheck/       internal/tlacheck as a command (tla-check.sh's TLA_CHECKER=go|both): one line of JSON per run
+tools/tlacheck/       internal/tlacheck as a command (tla:check's TLA_CHECKER=go|both): one line of JSON per run
+tools/tlarun/         task tla:check's runner (scripts/tla-check.sh builds and execs it): generation, the pool, TLC and the
+                      Go checker as execs with an argv, the expect-file comparison; its env (TLA_*) is the interface
 tools/dbbuild/        builds dist/db/v1/{schemaorg-<v>-<sha12>.db.zst, manifest.json}
 deploy/data/          Worker serving the R2 bucket at domainforge.sandwichlabs.dev/data/
 spec/                 DomainForge modelled as a DomainForge project (dogfood); must stay valid; its TLA+ (tla off, as in the example) is generated and checked from a copy by tla:check
 docs/specs/           hand-written TLA+ of DomainForge's own protocols (OPFS projects, the TUI's and the page's session switch)
-scripts/              gate.sh (the gates, fast and full), tla-check.sh with tla-expect.txt (task tla:check), web-smoke.sh (web
+scripts/              gate.sh (the gates, fast and full), tla-check.sh (execs tools/tlarun) with tla-expect.txt (task tla:check), web-smoke.sh (web
                       smoke with the flake rule), wasm-smoke.mjs, checkout.sh (the checkout example built from the edit
                       commands), pele-check.mjs (task docs:diagrams), check-blobs.sh, lint-openapi.sh with redocly.yaml,
                       scripts-test.sh (task scripts:test), testdata/

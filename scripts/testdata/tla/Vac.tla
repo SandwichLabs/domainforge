@@ -1,5 +1,5 @@
 ------------------------------- MODULE Vac -------------------------------
-(* scripts/tla-check.sh's self-test: x never changes, so Holds holds and   *)
+(* tools/tlarun's self-test: x never changes, so Holds holds and          *)
 (* Breaks is violated by the initial state. A one-check run of Holds that *)
 (* also checks Breaks stops on Breaks, and must not read as "holds".       *)
 EXTENDS Naturals
