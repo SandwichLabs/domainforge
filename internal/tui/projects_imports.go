@@ -78,6 +78,59 @@ func (m *Model) loadImports() tea.Cmd {
 	})
 }
 
+// domImpWants reads import list for Domain's Language panel, which
+// lists the loaded imports' terms under the local ones (read-only): once
+// per snapshot, only while the snapshot declares imports and Deps can
+// read them, the same read (Model.imp) the Imports tab shows.
+func (m *Model) domImpWants() tea.Cmd {
+	im := &m.imp
+	if m.o.Deps.Imports == nil || len(m.snap.doc.Imports) == 0 || m.snap.state != stateReady {
+		return nil
+	}
+	if im.busy || im.snap == m.snap.gen || m.busy > 0 || m.reloadW {
+		return nil
+	}
+	return m.loadImports()
+}
+
+// importedTerms are the Language panel's lines for the loaded imports'
+// terms ("" filter: all), under a heading; none until import list has
+// read this snapshot. No line is a row: no cursor, no verb.
+func (m *Model) importedTerms(w int, filter string) []string {
+	st, g := m.st, m.g
+	im := &m.imp
+	if im.snap != m.snap.gen || len(m.snap.doc.Imports) == 0 {
+		return nil
+	}
+	var out []string
+	for _, v := range im.out {
+		var ts []core.ImportTerm
+		for _, t := range v.Terms {
+			if matches(t.Name, filter) {
+				ts = append(ts, t)
+			}
+		}
+		if len(ts) == 0 {
+			continue
+		}
+		out = append(out, " "+fitStyled(st.muted.Render(g.text(g.imported+oneLine(v.Name)+" imported, read-only ("+strconv.Itoa(v.TermCount)+")")), w-1, g.ellipsis))
+		for _, t := range ts[:min(len(ts), maxUsesShown)] {
+			out = append(out, "  "+fitStyled(m.importedTermLine(v.Name, t), w-2, g.ellipsis))
+		}
+	}
+	return out
+}
+
+// importedTermLine is one imported term: its mark, name and definition.
+func (m *Model) importedTermLine(imp string, t core.ImportTerm) string {
+	st, g := m.st, m.g
+	line := st.accent.Render(g.imported+oneLine(imp)+" ") + st.text.Render(oneLine(t.Name))
+	if d := oneLine(t.Definition); d != "" {
+		line += st.muted.Render(" " + g.dash + " " + d)
+	}
+	return line
+}
+
 // cancelImports cancels the import list in flight (a write).
 func (m *Model) cancelImports() {
 	im := &m.imp
@@ -164,6 +217,12 @@ func (m *Model) pjImports(e core.ProjectInfo, iw, h int) []string {
 			}
 			left := st.accent.Render(g.imported+" ") + st.text.Render(oneLine(u.Name)) + st.muted.Render(" "+oneLine(u.As)+" "+g.dot+" "+oneLine(u.By.Label))
 			lines = append(lines, "     "+fitStyled(left, iw-6, g.ellipsis))
+		}
+		if len(v.Terms) > 0 {
+			lines = append(lines, "   "+st.muted.Render(g.text("its terms ("+strconv.Itoa(v.TermCount)+", read-only; they count for this glossary):")))
+			for _, t := range v.Terms[:min(len(v.Terms), maxUsesShown)] {
+				lines = append(lines, "     "+fitStyled(m.importedTermLine(v.Name, t), iw-6, g.ellipsis))
+			}
 		}
 		lines = append(lines, "")
 	}

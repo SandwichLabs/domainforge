@@ -198,11 +198,29 @@
       return out;
     },
     // stamp is GET /{id}/stamp: the fingerprint of the files on disk now.
-    async stamp(key) {
+    // With imports (the paths the snapshot's run read, from its
+    // diskStamp), each import's stamp is added as the bridge adds it
+    // (store.HTTPImports.Stamps): "\n" path "\t" stamp, in path order, a
+    // refused one "!" and its code; so an outside edit to an import
+    // differs too (docs/playground.md, Changes on disk).
+    async stamp(key, imports) {
       const id = self.dfDisk.idOf(key);
       if (!id) throw new DiskError("files.not_found", "not a disk project");
       const d = await call("/" + id + "/stamp");
-      return String((d && d.stamp) || "");
+      let out = String((d && d.stamp) || "");
+      const paths = [...new Set(Array.isArray(imports) ? imports.map(String) : [])].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)).slice(0, 64);
+      for (const p of paths) {
+        let s;
+        try {
+          const r = await call("/" + id + "/import/stamp?path=" + encodeURIComponent(p));
+          s = String((r && r.stamp) || "");
+        } catch (e) {
+          if (!(e instanceof DiskError) || e.code === "files.unavailable" || e.code === "files.unauthorized") throw e;
+          s = "!" + e.code;
+        }
+        out += "\n" + p + "\t" + s;
+      }
+      return out;
     },
   };
 })();

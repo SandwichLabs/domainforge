@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"slices"
 	"strings"
 
 	"github.com/SandwichLabs/domainforge/internal/contract"
@@ -17,16 +18,30 @@ const KindImport = "import"
 
 // ImportView is one import and whether it loads here.
 type ImportView struct {
-	Name        string      `json:"name" jsonschema:"the qualifier"`
-	Path        string      `json:"path" jsonschema:"the imported project's directory, relative to this one"`
-	Namespace   string      `json:"namespace" jsonschema:"the imported project's namespace"`
-	Pin         string      `json:"pin" jsonschema:"the pinned fingerprint; empty when not pinned"`
-	Fingerprint string      `json:"fingerprint" jsonschema:"the imported model's fingerprint now; empty when it does not load"`
-	State       string      `json:"state" jsonschema:"loaded, changed (loaded, but not what the pin says), or the problem code that keeps it from loading"`
-	Message     string      `json:"message" jsonschema:"why it does not load; empty when it does"`
-	Status      string      `json:"status" jsonschema:"what a front end shows: ok (loaded), changed (loaded, not its pin), not_allowed (import.not_allowed: outside import_roots, through a symbolic link, or a path that cannot be checked or is not a relative path), missing (import.not_found), unloaded (imports cannot be read here: import.unavailable) or error (any other problem: state names it)"`
-	Uses        []ImportUse `json:"uses" jsonschema:"the imported names this project writes, by the local element that writes each: read-only here"`
+	Name        string       `json:"name" jsonschema:"the qualifier"`
+	Path        string       `json:"path" jsonschema:"the imported project's directory, relative to this one"`
+	Namespace   string       `json:"namespace" jsonschema:"the imported project's namespace"`
+	Pin         string       `json:"pin" jsonschema:"the pinned fingerprint; empty when not pinned"`
+	Fingerprint string       `json:"fingerprint" jsonschema:"the imported model's fingerprint now; empty when it does not load"`
+	State       string       `json:"state" jsonschema:"loaded, changed (loaded, but not what the pin says), or the problem code that keeps it from loading"`
+	Message     string       `json:"message" jsonschema:"why it does not load; empty when it does"`
+	Status      string       `json:"status" jsonschema:"what a front end shows: ok (loaded), changed (loaded, not its pin), not_allowed (import.not_allowed: outside import_roots, through a symbolic link, or a path that cannot be checked or is not a relative path), missing (import.not_found), unloaded (imports cannot be read here: import.unavailable) or error (any other problem: state names it)"`
+	Uses        []ImportUse  `json:"uses" jsonschema:"the imported names this project writes, by the local element that writes each: read-only here"`
+	Terms       []ImportTerm `json:"terms" jsonschema:"a loaded import's glossary terms, by name (the first MaxImportTermsShown), read-only: they satisfy glossary.missing_term here; empty when it does not load"`
+	TermCount   int          `json:"term_count" jsonschema:"how many terms the loaded import's glossary holds (terms may list fewer)"`
 }
+
+// ImportTerm is one term of a loaded import's glossary, as a front end
+// shows it: its name qualified by the import's, and its definition.
+type ImportTerm struct {
+	Name       string   `json:"name" jsonschema:"the term's name in its project"`
+	Qualified  string   `json:"qualified" jsonschema:"the name qualified by the import: RLTO:Tenant"`
+	Definition string   `json:"definition" jsonschema:"its definition, as its project writes it"`
+	Synonyms   []string `json:"synonyms" jsonschema:"its synonyms"`
+}
+
+// MaxImportTermsShown caps the terms import list carries per import.
+const MaxImportTermsShown = 500
 
 // ImportUse is one imported name a local element writes: a field's type
 // (embedded or by ref) or a requirement link.
@@ -80,6 +95,19 @@ func importView(i *model.Import) ImportView {
 		v.State = "changed"
 	}
 	v.Status = importStatus(v.State)
+	v.Terms = []ImportTerm{}
+	if i.Loaded() && i.Problem == nil {
+		terms := slices.Clone(i.Project.Glossary)
+		slices.SortStableFunc(terms, func(a, b *model.Term) int { return strings.Compare(a.Name, b.Name) })
+		v.TermCount = len(terms)
+		for _, t := range terms[:min(len(terms), MaxImportTermsShown)] {
+			syn := slices.Clone(t.Synonyms)
+			if syn == nil {
+				syn = []string{}
+			}
+			v.Terms = append(v.Terms, ImportTerm{Name: t.Name, Qualified: i.Name + ":" + t.Name, Definition: t.Definition, Synonyms: syn})
+		}
+	}
 	return v
 }
 

@@ -389,6 +389,9 @@ func (m *Model) rows(p, w int) []string {
 		for _, l := range wrap(msg, w-2) {
 			out = append(out, " "+st.muted.Render(l))
 		}
+		if p == pTerms {
+			out = append(out, m.importedTerms(w, ls.filter)...)
+		}
 		return out
 	}
 	rc := rowCtx{m: m, cursor: ls.cursor, focused: focused}
@@ -398,7 +401,9 @@ func (m *Model) rows(p, w int) []string {
 	case pObjects:
 		return rc.objects(w)
 	case pTerms:
-		return rc.terms(w)
+		// The loaded imports' terms follow the local rows, never rows
+		// themselves (clicks and the cursor stop at the local ones).
+		return append(rc.terms(w), m.importedTerms(w, ls.filter)...)
 	}
 	return rc.reqs(w)
 }

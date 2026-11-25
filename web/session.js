@@ -301,7 +301,10 @@ export function createSession(ctx) {
     const want = S.snap.diskStamp || "";
     page.stamps.asked++;
     page.busy++;
-    bridge.send("stamp", { project }).then((r) => {
+    // The imports its run read follow the project's stamp, one line each
+    // ("\n" path "\t" stamp): asked again with it.
+    const imports = want.split("\n").slice(1).map((l) => l.split("\t")[0]);
+    bridge.send("stamp", { project, imports }).then((r) => {
       if (ask !== stampAsk) return; // a newer ask replaced it
       if (page.project !== project || S.gen !== gen || r.stale) {
         page.stamps.dropped++; // another project, or another snapshot, since
