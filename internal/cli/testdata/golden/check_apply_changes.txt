@@ -5,7 +5,7 @@ Would write 1 file:
 
 --- /dev/null
 +++ b/contexts/payments/objects/refund.yaml
-@@ -0,0 +1,4 @@
+@@ -<n>,0 +<n>,4 @@
 +name: Refund
 +kind: value_object
 +meta: # written by DomainForge; do not edit
@@ -15,10 +15,10 @@ error: the document would create object Payments.Refund
 error: contexts/payments/objects/refund.yaml would be created (+4 -0)
   at:  contexts/payments/objects/refund.yaml
 warning: object Payments.PaymentDeclined (df://com.example.checkout/payments/PaymentDeclined#01M823KSEH3ZZ2A544F4P11TG5) is not in the document; apply keeps it
-  at:  contexts/payments/objects/payment-declined.yaml:1 (PaymentDeclined)
+  at:  contexts/payments/objects/payment-declined.yaml:<n> (PaymentDeclined)
   fix: domainforge object rm Payments.PaymentDeclined
 warning: object Payments.Payment (df://com.example.checkout/payments/Payment#01M7N59SS6VSJ5YJARWGS5BSAM) is not in the document; apply keeps it
-  at:  contexts/payments/objects/payment.yaml:1 (Payment)
+  at:  contexts/payments/objects/payment.yaml:<n> (Payment)
   fix: domainforge object rm Payments.Payment
 warning: schema.org mappings were not checked: no schema database is installed
   fix: domainforge db pull

@@ -6,7 +6,7 @@ Would write 3 files:
 
 --- /dev/null
 +++ b/domainforge.yaml
-@@ -0,0 +1,6 @@
+@@ -<n>,0 +<n>,6 @@
 +project:
 +  name: Checkout
 +  namespace: com.example.shop
@@ -16,10 +16,10 @@ Would write 3 files:
 
 --- /dev/null
 +++ b/glossary.yaml
-@@ -0,0 +1 @@
+@@ -<n>,0 +<n> @@
 +terms: []
 
 --- /dev/null
 +++ b/requirements.yaml
-@@ -0,0 +1 @@
+@@ -<n>,0 +<n> @@
 +requirements: []

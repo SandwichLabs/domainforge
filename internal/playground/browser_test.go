@@ -379,7 +379,10 @@ func TestBrowser_Journey(t *testing.T) {
 	var ids [][2]any
 	require.NoError(t, json.Unmarshal([]byte(order), &ids))
 	require.Len(t, ids, 3)
-	assert.Less(t, ids[0][0].(float64), ids[1][0].(float64))
+	first, ok1 := ids[0][0].(float64)
+	second, ok2 := ids[1][0].(float64)
+	require.True(t, ok1 && ok2, "ids are numbers: %v", ids)
+	assert.Less(t, first, second)
 	assert.Equal(t, []any{float64(0), float64(2), true}, []any{ids[0][1], ids[1][1], ids[2][1]})
 
 	// The in-process fields ride beside stdout when asked for.

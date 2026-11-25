@@ -1,0 +1,21 @@
+{
+  "_doc": "Project directory names (OPFS projects/<name>/), with Go's answer: the bridge's otherDir (a request opening /projects/<name>), which web/opfs.js NAME and web/projects.js NAME must match. TestProjectDirVectors here and TestJSNameRules in web read this file.",
+  "projectDir": [
+    {"in": "checkout", "ok": true},
+    {"in": "a.b_c-d", "ok": true},
+    {"in": "0", "ok": true},
+    {"in": "con", "ok": true},
+    {"in": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "ok": true},
+    {"in": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "ok": false},
+    {"in": "", "ok": false},
+    {"in": ".hidden", "ok": false},
+    {"in": "_a", "ok": false},
+    {"in": "-a", "ok": false},
+    {"in": "..", "ok": false},
+    {"in": "Checkout", "ok": false},
+    {"in": "a/b", "ok": false},
+    {"in": "a b", "ok": false},
+    {"in": "a\n", "ok": false},
+    {"in": "caf\u00e9", "ok": false}
+  ]
+}

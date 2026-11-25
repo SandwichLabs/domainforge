@@ -9,7 +9,7 @@
     "issues": [
       {
         "message": "undefined field 'amont'",
-        "line": 1,
+        "line": <n>,
         "column": 13
       }
     ],

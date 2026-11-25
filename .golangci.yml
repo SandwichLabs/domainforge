@@ -1,6 +1,11 @@
 # golangci-lint v2. Base set matches Slaw (vibe/.golangci.yml) minus its
 # waivers, as deli does, so the codebases lint alike. CI pins v2.14.0.
 version: "2"
+run:
+  # The tagged test files (the playground's browser tests, the TUI's smoke
+  # test, the docs target's Pele test) lint with the rest; no file is
+  # excluded by these tags, so this is a superset of the untagged run.
+  build-tags: [browser, smoke, pele]
 linters:
   enable:
     - misspell

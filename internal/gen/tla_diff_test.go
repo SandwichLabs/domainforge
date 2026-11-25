@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"math/rand/v2"
-	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -15,6 +14,7 @@ import (
 
 	"github.com/SandwichLabs/domainforge/internal/decimal"
 	"github.com/SandwichLabs/domainforge/internal/expr"
+	"github.com/SandwichLabs/domainforge/internal/goldentest"
 	"github.com/SandwichLabs/domainforge/internal/model"
 )
 
@@ -497,14 +497,7 @@ func TestTLA_DifferentialGolden(t *testing.T) {
 	dir := filepath.Join("testdata", "tla", "differential")
 	files := map[string][]byte{"Differential.tla": mod.data, "Differential.cfg": cfg.data}
 	for name, data := range files {
-		path := filepath.Join(dir, name)
-		if *update {
-			require.NoError(t, os.MkdirAll(dir, 0o755))
-			require.NoError(t, os.WriteFile(path, data, 0o644))
-		}
-		want, err := os.ReadFile(path)
-		require.NoError(t, err, "run go test ./internal/gen -update")
-		assert.Equal(t, string(want), string(data), "%s: run go test ./internal/gen -update (task tla:check runs it)", name)
+		goldentest.File(t, filepath.Join(dir, name), string(data), "go test ./internal/gen -update (task tla:check runs it)")
 	}
 	assert.Less(t, len(mod.data), 480<<10, "the golden stays under the repository's blob limit")
 }

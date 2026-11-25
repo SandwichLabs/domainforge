@@ -159,7 +159,7 @@ func TestSchemaMap_ChecksKinds(t *testing.T) {
 		r := p.run(append(tc.args, "--json")...)
 		assert.Equal(t, tc.want, r.code, "%v: %s", tc.args, r.stdout)
 		if tc.code != "" {
-			assert.Equal(t, []string{tc.code}, problemCodes(envelope(t, r).Problems))
+			assert.Equal(t, []string{tc.code}, contract.CodesOf(envelope(t, r).Problems))
 		}
 	}
 }
@@ -292,9 +292,9 @@ func TestSchema_OutOfDomain(t *testing.T) {
 
 	r = p.run("schema", "map", "Ordering.Order.total", "schema:totalPaymentDue", "--json")
 	require.Equal(t, contract.ExitOK, r.code, r.stdout)
-	assert.Equal(t, []string{"schema.out_of_domain"}, problemCodes(envelope(t, r).Problems))
+	assert.Equal(t, []string{"schema.out_of_domain"}, contract.CodesOf(envelope(t, r).Problems))
 	r = p.run("validate", "--json")
-	assert.Equal(t, []string{"schema.out_of_domain"}, problemCodes(envelope(t, r).Problems))
+	assert.Equal(t, []string{"schema.out_of_domain"}, contract.CodesOf(envelope(t, r).Problems))
 
 	// Mapping the object to a type that has the property clears it (and
 	// warns about the fields Invoice does not have).
@@ -304,7 +304,7 @@ func TestSchema_OutOfDomain(t *testing.T) {
 	for _, pr := range envelope(t, r).Problems {
 		assert.NotContains(t, pr.Location, "(Order.total)")
 	}
-	assert.Contains(t, problemCodes(envelope(t, r).Problems), "schema.out_of_domain")
+	assert.Contains(t, contract.CodesOf(envelope(t, r).Problems), "schema.out_of_domain")
 }
 
 // The reviewer's repro: no database installed, auto_pull on and a db.url
@@ -331,5 +331,5 @@ func TestSchemaSuggest_BatchFailedPullFailsLikeSingle(t *testing.T) {
 	require.NotEqual(t, contract.ExitOK, single.code, single.stdout)
 	batch := runWith(t, opts(), "schema", "suggest", "--context", "Payments", "--project", dir, "--config", cfg, "--json")
 	assert.Equal(t, single.code, batch.code, "batch: %s\nsingle: %s", batch.stdout, single.stdout)
-	assert.Equal(t, problemCodes(envelope(t, single).Problems), problemCodes(envelope(t, batch).Problems))
+	assert.Equal(t, contract.CodesOf(envelope(t, single).Problems), contract.CodesOf(envelope(t, batch).Problems))
 }

@@ -346,3 +346,27 @@ func TestPrintable_EscapesFormatCharacters(t *testing.T) {
 	assert.Equal(t, `a\u202eb\u200bc`, printable("a\u202eb\u200bc"))
 	assert.Equal(t, "ünïcode", printable("ünïcode"))
 }
+
+// printable writes a format character as textsafe and the playground's
+// dom.js do, past the BMP too (\ue0001, never \U000e0001): the shared
+// vectors' printable cases.
+func TestPrintable_Vectors(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "textsafe", "testdata", "vectors.json"))
+	require.NoError(t, err)
+	var v struct {
+		Cases []struct {
+			Name      string  `json:"name"`
+			In        string  `json:"in"`
+			Printable *string `json:"printable"`
+		} `json:"cases"`
+	}
+	require.NoError(t, json.Unmarshal(raw, &v))
+	n := 0
+	for _, c := range v.Cases {
+		if c.Printable != nil {
+			n++
+			assert.Equal(t, *c.Printable, printable(c.In), c.Name)
+		}
+	}
+	assert.Positive(t, n, "the vectors give printable cases")
+}

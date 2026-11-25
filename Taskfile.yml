@@ -198,9 +198,9 @@ tasks:
       - scripts/checkout.sh dist/domainforge
 
   test:update:
-    desc: Rewrite CLI golden files
+    desc: Rewrite the golden files (CLI, TUI and the generators' through internal/goldentest's -update)
     cmds:
-      - go test ./internal/cli -update
+      - go test ./internal/cli ./internal/tui ./internal/gen -update
 
   fmt:
     desc: Fail if any file needs gofmt
@@ -208,11 +208,9 @@ tasks:
       - test -z "$(git ls-files -z '*.go' | xargs -0 gofmt -l)" || (git ls-files -z '*.go' | xargs -0 gofmt -l && exit 1)
 
   vet:
-    desc: go vet, natively (also with the smoke and browser tags) and for js/wasm
+    desc: go vet, natively (with the browser, smoke and pele tags, so the tagged tests compile even when they do not run) and for js/wasm
     cmds:
-      - go vet ./...
-      - go vet -tags smoke ./internal/tui/ # the TUI smoke test compiles even when it does not run
-      - go vet -tags browser ./internal/playground/ # so does the playground's browser test
+      - go vet -tags browser,smoke,pele ./... # no file is built only without these tags: a superset of the untagged vet
       - GOOS=js GOARCH=wasm go vet ./...
 
   lint:
@@ -229,6 +227,14 @@ tasks:
   tla:check:
     desc: "Run TLC on the tla target's output for the checkout example, a hostile fixture and spec/, and on docs/specs/*.tla, against scripts/tla-expect.txt, verdicts and distinct-state counts (TLA_CHECKER=tlc|go|both, TLA_SCOPE=all|G|H|auto, TLA_JOBS, TLA_XMX; needs java; downloads the pinned tla2tools.jar once; not in check)"
     deps: [build]
+    cmds:
+      - scripts/tla-check.sh dist/domainforge
+
+  tla:update:
+    desc: "tla:check, then rewrite scripts/tla-expect.txt in place to what the runs found, comments kept: a moved count is rewritten where it stands, a new, gone or flipped check needs its reason in TLA_REASONS=FILE (\"CFG NAME  # why\"); nothing is written when a run failed or a reason is missing (TLA_CHECKER, TLA_SCOPE as tla:check; docs/tla-checking.md, Updating the expect file)"
+    deps: [build]
+    env:
+      TLA_UPDATE: "1"
     cmds:
       - scripts/tla-check.sh dist/domainforge
 

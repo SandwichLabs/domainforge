@@ -377,7 +377,7 @@ func TestLoad_NotesIgnoredFilesAndInvalidIDs(t *testing.T) {
 	p, err := Load(modeltest.NewMemFS(tree))
 	require.NoError(t, err)
 	probs := Validate(t.Context(), p, Options{})
-	got := codes(probs)
+	got := contract.CodesOf(probs)
 	assert.Contains(t, got, CodeIgnoredFile)
 	assert.Contains(t, got, CodeInvalidID)
 	for _, pr := range probs {
@@ -398,11 +398,11 @@ func TestValidate_ReservedAndCrossContextRules(t *testing.T) {
 	p, _ = loadExample(t)
 	p.Contexts[1].Objects = append(p.Contexts[1].Objects, &Object{Name: "Refund", Kind: KindEntity, Aggregate: "Ordering.Order"})
 	probs := Validate(t.Context(), p, Options{})
-	assert.Contains(t, codes(probs), CodeEntityWithoutAggregate)
+	assert.Contains(t, contract.CodesOf(probs), CodeEntityWithoutAggregate)
 
 	p, _ = loadExample(t)
 	findObject(p, "Ordering", "OrderPlaced").Fields[0].Type = "Order" // an event embedding an aggregate
-	assert.NotContains(t, codes(Validate(t.Context(), p, Options{})), CodeAggregateByValue)
+	assert.NotContains(t, contract.CodesOf(Validate(t.Context(), p, Options{})), CodeAggregateByValue)
 
 	for ns, ok := range map[string]bool{"com.example.checkout": true, "a.b": true, "checkout": false, "com/example": false, "com..x": false, "-a.b": false, "a.b c": false} {
 		assert.Equal(t, ok, IsNamespace(ns), ns)

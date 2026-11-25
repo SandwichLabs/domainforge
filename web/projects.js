@@ -15,7 +15,10 @@ import { quote, cliOf, cmd } from "./session.js";
 import { $, h, oneLine } from "./dom.js";
 import { openForm } from "./forms.js";
 
+// A project directory's name, as opfs.js's NAME and the bridge's otherDir
+// (internal/bridge/testdata/project-dirs.json pins the three together).
 const NAME = /^[a-z0-9][a-z0-9._-]{0,63}$/;
+export const isProjectName = (name) => NAME.test(String(name));
 // INCOMPLETE: the worker's words for a name an incomplete directory holds.
 const INCOMPLETE = (name) => name + " is an incomplete project directory (no domainforge.yaml, or an import, duplicate or rename that did not finish): delete it in Projects (d) first, or choose another name";
 const NAME_RULE = "A project name is lower case letters, digits and . _ -, up to 64 characters.";

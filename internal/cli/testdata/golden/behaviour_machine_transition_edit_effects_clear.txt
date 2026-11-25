@@ -4,7 +4,7 @@ Would write 1 file:
 
 --- a/contexts/ordering/objects/order.yaml
 +++ b/contexts/ordering/objects/order.yaml
-@@ -56,8 +56,6 @@
+@@ -<n>,8 +<n>,6 @@
          event: PaymentReceived
          command: pay
          guard: event.amount == total

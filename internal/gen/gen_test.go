@@ -2,7 +2,6 @@ package gen
 
 import (
 	"encoding/json"
-	"flag"
 	"os"
 	"path/filepath"
 	"testing"
@@ -10,11 +9,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/SandwichLabs/domainforge/internal/goldentest"
 	"github.com/SandwichLabs/domainforge/internal/model"
 	"github.com/SandwichLabs/domainforge/internal/model/modeltest"
 )
-
-var update = flag.Bool("update", false, "rewrite examples/checkout/gen")
 
 const exampleDir = "../../examples/checkout"
 
@@ -52,7 +50,7 @@ func TestExample_GeneratedFilesAreCurrent(t *testing.T) {
 	require.Equal(t, []string{TargetOpenAPI, TargetJSONSchema}, ran)
 	pl, err := PlanRun(fsys, p, out, ran)
 	require.NoError(t, err)
-	if *update {
+	if goldentest.Update() {
 		require.NoError(t, Apply(fsys, pl))
 		pl, err = PlanRun(fsys, p, out, ran)
 		require.NoError(t, err)

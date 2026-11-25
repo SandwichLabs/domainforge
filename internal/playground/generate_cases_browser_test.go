@@ -451,7 +451,6 @@ func TestBrowser_GenerateHostileText(t *testing.T) {
 		assert.Equal(t, 0, eval[int](one, `document.querySelectorAll("#ws-generate img, #ws-generate b, dialog img, dialog b").length`), where)
 	}
 	noMarkup("preview")
-	body := eval[string](one, `document.getElementById("g-body").textContent`)
 	i := strings.Index(one.gen().Preview, "<img")
 	require.GreaterOrEqual(t, i, 0)
 	line := strings.Count(one.gen().Preview[:i], "\n")
@@ -459,7 +458,7 @@ func TestBrowser_GenerateHostileText(t *testing.T) {
 		one.do(chromedp.KeyEvent("j"))
 	}
 	one.genSettled()
-	body = eval[string](one, `document.getElementById("g-body").textContent`)
+	body := eval[string](one, `document.getElementById("g-body").textContent`)
 	assert.Contains(t, body, `Evil\u202e <img`, "the generator escapes it; the page shows that text")
 	assert.NotContains(t, body, "\u202e", "never the raw control")
 	one.gkeys("t")

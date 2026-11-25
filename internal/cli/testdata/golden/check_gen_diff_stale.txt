@@ -16,7 +16,7 @@ Would generate: 0 new, 3 changed, 11 unchanged, 0 removed.
 
 --- a/gen/openapi.yaml
 +++ b/gen/openapi.yaml
-@@ -936,6 +936,8 @@
+@@ -<n>,6 +<n>,8 @@
            type: string
            format: date-time
            x-schema-org: "https://schema.org/orderDate"
@@ -25,7 +25,7 @@ Would generate: 0 new, 3 changed, 11 unchanged, 0 removed.
        required:
          - id
          - customer
-@@ -1152,6 +1154,8 @@
+@@ -<n>,6 +<n>,8 @@
            type: string
            format: date-time
            x-schema-org: "https://schema.org/orderDate"
@@ -34,7 +34,7 @@ Would generate: 0 new, 3 changed, 11 unchanged, 0 removed.
        required:
          - customer
          - lines
-@@ -1180,6 +1184,10 @@
+@@ -<n>,6 +<n>,10 @@
              - "null"
            format: date-time
            x-schema-org: "https://schema.org/orderDate"
@@ -48,7 +48,7 @@ Would generate: 0 new, 3 changed, 11 unchanged, 0 removed.
 
 --- a/gen/schemas/Order.json
 +++ b/gen/schemas/Order.json
-@@ -44,6 +44,9 @@
+@@ -<n>,6 +<n>,9 @@
        "type": "string",
        "format": "date-time",
        "x-schema-org": "https://schema.org/orderDate"
@@ -61,7 +61,7 @@ Would generate: 0 new, 3 changed, 11 unchanged, 0 removed.
 
 --- a/gen/.manifest
 +++ b/gen/.manifest
-@@ -5,7 +5,7 @@
+@@ -<n>,7 +<n>,7 @@
      {
        "path": "gen/openapi.yaml",
        "target": "openapi",
@@ -70,7 +70,7 @@ Would generate: 0 new, 3 changed, 11 unchanged, 0 removed.
      },
      {
        "path": "gen/schemas/Customer.json",
-@@ -20,7 +20,7 @@
+@@ -<n>,7 +<n>,7 @@
      {
        "path": "gen/schemas/Order.json",
        "target": "jsonschema",
@@ -90,12 +90,12 @@ error: gen/.manifest is out of date: generating would replace it (+2 -2)
   at:  gen/.manifest
   fix: domainforge gen all
 info: rule R-001 is a CEL expression: the schemas carry it as x-domainforge-rules, which JSON Schema validators ignore; only aware tools enforce it
-  at:  contexts/ordering/objects/order.yaml:88 (R-001)
+  at:  contexts/ordering/objects/order.yaml:<n> (R-001)
 info: rule R-002 is a CEL expression: the schemas carry it as x-domainforge-rules, which JSON Schema validators ignore; only aware tools enforce it
-  at:  contexts/ordering/objects/order.yaml:109 (R-002)
+  at:  contexts/ordering/objects/order.yaml:<n> (R-002)
 info: the guard of Draft:OrderPlaced:Placed is a CEL expression: it is carried in x-domainforge-lifecycle, which only aware tools enforce
-  at:  contexts/ordering/objects/order.yaml:49 (Ordering.Order#lifecycle/Draft:OrderPlaced:Placed)
+  at:  contexts/ordering/objects/order.yaml:<n> (Ordering.Order#lifecycle/Draft:OrderPlaced:Placed)
 info: the guard of Placed:PaymentReceived:Paid is a CEL expression: it is carried in x-domainforge-lifecycle, which only aware tools enforce
-  at:  contexts/ordering/objects/order.yaml:56 (Ordering.Order#lifecycle/Placed:PaymentReceived:Paid)
+  at:  contexts/ordering/objects/order.yaml:<n> (Ordering.Order#lifecycle/Placed:PaymentReceived:Paid)
 info: the guard of Pending:Ordering.PaymentReceived:Captured is a CEL expression: it is carried in x-domainforge-lifecycle, which only aware tools enforce
-  at:  contexts/payments/objects/payment.yaml:37 (Payments.Payment#lifecycle/Pending:Ordering.PaymentReceived:Captured)
+  at:  contexts/payments/objects/payment.yaml:<n> (Payments.Payment#lifecycle/Pending:Ordering.PaymentReceived:Captured)

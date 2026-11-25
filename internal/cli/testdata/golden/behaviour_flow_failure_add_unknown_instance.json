@@ -34,7 +34,7 @@
       "code": "flow.unknown_instance",
       "severity": "error",
       "message": "step PlaceOrder of PlaceOrder: failure 2 names the instance nobody, which the flow does not declare",
-      "location": "contexts/ordering/flows/place-order.yaml:10 (PlaceOrder/PlaceOrder)",
+      "location": "contexts/ordering/flows/place-order.yaml:<n> (PlaceOrder/PlaceOrder)",
       "hint": "domainforge flow instance add Ordering.PlaceOrder nobody --aggregate <Object>",
       "uri": "df://com.example.checkout/ordering/flow:PlaceOrder/PlaceOrder#01M7NQ08W3S2SGX45WV7XPWYM9",
       "field": "failures/1/instances/1"

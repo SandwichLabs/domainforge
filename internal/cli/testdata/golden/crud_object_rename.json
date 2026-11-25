@@ -53,7 +53,7 @@
       "code": "glossary.missing_term",
       "severity": "info",
       "message": "the aggregate Client is not in the glossary",
-      "location": "contexts/ordering/objects/customer.yaml:1 (Client)",
+      "location": "contexts/ordering/objects/customer.yaml:<n> (Client)",
       "uri": "df://com.example.checkout/ordering/Client#01M7N59SS61J86K35R45YFVYD2"
     }
   ],

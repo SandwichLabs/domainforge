@@ -28,6 +28,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/SandwichLabs/domainforge/internal/embed"
+	"github.com/SandwichLabs/domainforge/internal/goldentest"
 	"github.com/SandwichLabs/domainforge/internal/schemadb/schemadbtest"
 )
 
@@ -349,7 +350,7 @@ func checkJourneyModel(t *testing.T, e *smokeEnv, dir string) {
 	require.NoError(t, enc.Encode(dropMeta(env.Data)))
 	got := buf.Bytes()
 	require.NotContains(t, string(got), "df://", "every URI is stripped")
-	if *update && !journeyWritten {
+	if goldentest.Update() && !journeyWritten {
 		require.NoError(t, os.MkdirAll(filepath.Dir(journeyGolden), 0o755))
 		require.NoError(t, os.WriteFile(journeyGolden, got, 0o644)) //nolint:gosec // a golden file
 		journeyWritten = true

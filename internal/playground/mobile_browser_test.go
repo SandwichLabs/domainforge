@@ -485,7 +485,7 @@ func TestBrowser_SimplifiedFocusFlip(t *testing.T) {
 	one.typed("obj")
 	one.size(390, 844, "simple")
 	one.focusIs("cmd", "obj", "held: the sheet opens around the bar")
-	one.typed("ect")
+	one.typed("ect") //nolint:misspell // the rest of "object", typed while held
 	one.release()
 	poll[bool](one, fmt.Sprintf(`dfPage.entries.length > %d && dfPage.busy === 0`, n), wait)
 	assert.Equal(t, 0, eval[int](one, fmt.Sprintf(`dfPage.entries[%d].exit`, n)))

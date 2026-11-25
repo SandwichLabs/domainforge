@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"text/tabwriter"
+	"unicode"
 
 	"go.yaml.in/yaml/v3"
 
@@ -251,19 +252,27 @@ func renderText(w io.Writer, data any) error {
 }
 
 // printable escapes control characters (an ANSI escape in a name, a
-// carriage return) in user text before it reaches a terminal.
+// carriage return) in user text before it reaches a terminal, as Go
+// quotes them (\x1b, \r), and format characters as textsafe does.
 func printable(s string) string {
 	if strings.IndexFunc(s, isControl) < 0 {
 		return s
 	}
 	var b strings.Builder
 	for _, r := range s {
-		if isControl(r) {
+		switch {
+		case unicode.IsControl(r):
 			q := strconv.QuoteRune(r)
 			b.WriteString(q[1 : len(q)-1])
-			continue
+		case isControl(r):
+			// A format character or a line or paragraph separator: \u and at
+			// least four hex digits, past the BMP too (\ue0001), the one
+			// escape internal/textsafe and the playground's dom.js write
+			// (internal/textsafe/testdata/vectors.json pins all three).
+			fmt.Fprintf(&b, `\u%04x`, r)
+		default:
+			b.WriteRune(r)
 		}
-		b.WriteRune(r)
 	}
 	return b.String()
 }

@@ -6,7 +6,7 @@
       "code": "gen.blocked",
       "severity": "error",
       "message": "the model has 1 error, so nothing was generated; the first: Order.coupon: type ref Coupon is neither a primitive nor an object in Ordering",
-      "location": "contexts/ordering/objects/order.yaml:29 (Order.coupon)",
+      "location": "contexts/ordering/objects/order.yaml:<n> (Order.coupon)",
       "hint": "domainforge validate",
       "uri": "df://com.example.checkout/ordering/Order/coupon#01M3250V001S1D9JQ8GS4GHR5R"
     }

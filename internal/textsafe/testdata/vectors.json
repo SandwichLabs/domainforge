@@ -1,5 +1,5 @@
 {
-  "_doc": "Escape vectors shared by internal/textsafe (OneLine, Clean) and web/dom.js (oneLine, clean): TestVectors here and TestBrowser_EscapeVectors in internal/playground read this file. ASCII only; every input is short (dom.js cuts oneLine at 300) and has no tab or lone carriage return, where the two differ by design (Clean's tab is four spaces, clean's two; a lone CR is dropped in Go and a line break in the page). A case without clean is checked on oneLine only.",
+  "_doc": "Escape vectors shared by internal/textsafe (OneLine, Clean), web/dom.js (oneLine, clean) and the CLI's printable (internal/cli): TestVectors here, TestBrowser_EscapeVectors in internal/playground and TestPrintable_Vectors in internal/cli read this file. ASCII only; every input is short (dom.js cuts oneLine at 300). A format character is \\u and at least four lower-case hex digits everywhere, past the BMP too (\\ue0001). A case without clean is checked on oneLine only; printable, which escapes control characters where the others drop them, is checked only where a case gives it.",
   "cases": [
     {"name": "plain", "in": "Order", "oneLine": "Order", "clean": "Order"},
     {"name": "newline", "in": "a\nb", "oneLine": "a\\nb", "clean": "a\nb"},
@@ -15,6 +15,13 @@
     {"name": "tag letters and cancel tag", "in": "\udb40\udc41\udb40\udc7f", "oneLine": "\\ue0041\\ue007f", "clean": "\\ue0041\\ue007f"},
     {"name": "musical format character", "in": "beam\ud834\udd73", "oneLine": "beam\\u1d173", "clean": "beam\\u1d173"},
     {"name": "emoji is no format character", "in": "ok\ud83d\ude00", "oneLine": "ok\ud83d\ude00", "clean": "ok\ud83d\ude00"},
-    {"name": "lines kept by clean", "in": "one\ntwo\u200b", "oneLine": "one\\ntwo\\u200b", "clean": "one\ntwo\\u200b"}
+    {"name": "lines kept by clean", "in": "one\ntwo\u200b", "oneLine": "one\\ntwo\\u200b", "clean": "one\ntwo\\u200b"},
+    {"name": "tab in a paragraph", "in": "a\tb", "oneLine": "a b", "clean": "a    b"},
+    {"name": "lone carriage return", "in": "a\rb", "oneLine": "ab", "clean": "ab"},
+    {"name": "carriage returns before a newline", "in": "a\r\r\nb\r", "oneLine": "a\\nb", "clean": "a\nb"},
+    {"name": "format characters for printable", "in": "x\u202ey\u200bz\u2028w", "oneLine": "x\\u202ey\\u200bz\\u2028w", "clean": "x\\u202ey\\u200bz\\u2028w", "printable": "x\\u202ey\\u200bz\\u2028w"},
+    {"name": "past the BMP for printable", "in": "tag\udb40\udc01\ud834\udd73\udb40\udc7f", "oneLine": "tag\\ue0001\\u1d173\\ue007f", "clean": "tag\\ue0001\\u1d173\\ue007f", "printable": "tag\\ue0001\\u1d173\\ue007f"},
+    {"name": "printable escapes control characters", "in": "a\tb\nc\u001bd\u0085e", "oneLine": "a b\\ncde", "printable": "a\\tb\\nc\\x1bd\\u0085e"},
+    {"name": "printable leaves the rest", "in": "\u00fcn\u00efcode \ud83d\ude00", "oneLine": "\u00fcn\u00efcode \ud83d\ude00", "clean": "\u00fcn\u00efcode \ud83d\ude00", "printable": "\u00fcn\u00efcode \ud83d\ude00"}
   ]
 }

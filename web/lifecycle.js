@@ -65,8 +65,9 @@ export function effectsOf(t) {
 }
 
 // isFieldName is model.IsIdentifier: what can name a field, so an effect's
-// key (an ASCII letter, then ASCII letters, digits or underscores).
-const isFieldName = (s) => /^[A-Za-z][A-Za-z0-9_]*$/.test(String(s));
+// key (an ASCII letter, then ASCII letters, digits or underscores;
+// internal/model/testdata/names.json pins the two together).
+export const isFieldName = (s) => /^[A-Za-z][A-Za-z0-9_]*$/.test(String(s));
 
 // effectsLine is a transition's effects as one line: f = expr; g = expr.
 export const effectsLine = (pairs) => pairs.map(([f, x]) => f + " = " + x).join("; ");

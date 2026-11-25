@@ -50,22 +50,26 @@ function append(el, children) {
 // mark) and the line and paragraph separators are shown escaped as the TUI
 // and the diagram show them (internal/textsafe: \u200b, and \ue0001 past
 // the BMP, \u and at least four hex digits), so two names that differ only
-// by one are told apart; internal/textsafe/testdata/vectors.json pins the
-// two together. Long text is cut (the full text goes in the title).
+// by one are told apart. That is the one escape for a format character in
+// every front end (the CLI's printable too). A carriage return ends a line
+// only before a newline (\r\n); a lone one is dropped, as any other control
+// character. internal/textsafe/testdata/vectors.json pins the two together.
+// Long text is cut (the full text goes in the title).
 const CONTROL = /[\u0000-\u0008\u000B-\u001F\u007F-\u009F]/g;
 const FORMAT = /[\u2028\u2029\p{Cf}]/gu;
 function escapeFormat(s) {
   return s.replace(FORMAT, (c) => "\\u" + c.codePointAt(0).toString(16).padStart(4, "0"));
 }
 export function oneLine(s, max = 300) {
-  s = escapeFormat(String(s ?? "").replace(/\r\n|\r|\n/g, "\\n").replace(/\t/g, " ").replace(CONTROL, ""));
+  s = escapeFormat(String(s ?? "").replace(/\r?\n/g, "\\n").replace(/\t/g, " ").replace(CONTROL, ""));
   return s.length > max ? s.slice(0, max - 1) + "…" : s;
 }
 
 // clean keeps newlines (a description shown as a paragraph), drops the
-// other control characters and escapes format characters as oneLine does.
+// other control characters (a lone carriage return too) and escapes format
+// characters as oneLine does; a tab is four spaces (textsafe.Clean).
 export function clean(s) {
-  return escapeFormat(String(s ?? "").replace(/\r\n|\r/g, "\n").replace(/\t/g, "  ").replace(CONTROL, ""));
+  return escapeFormat(String(s ?? "").replace(/\r\n/g, "\n").replace(/\t/g, "    ").replace(CONTROL, ""));
 }
 
 // cell is a single-line text span with its full text as the title.

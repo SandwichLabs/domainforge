@@ -34,7 +34,7 @@
       "code": "glossary.missing_term",
       "severity": "info",
       "message": "the aggregate Order is not in the glossary",
-      "location": "contexts/ordering/objects/order.yaml:1 (Order)",
+      "location": "contexts/ordering/objects/order.yaml:<n> (Order)",
       "uri": "df://com.example.checkout/ordering/Order#01M7N59SS6PXABNAHN5PTK0NJ3"
     }
   ],

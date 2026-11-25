@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/SandwichLabs/domainforge/internal/contract"
 	"github.com/SandwichLabs/domainforge/internal/decimal"
 	"github.com/SandwichLabs/domainforge/internal/model"
 )
@@ -144,7 +145,7 @@ func simulate(t *testing.T, p *model.Project, in model.SimInput) model.SimOutput
 
 func TestSimulate_Effects(t *testing.T) {
 	p := effectsProject(t)
-	assert.Empty(t, slices.DeleteFunc(codes(validate(p)), func(c string) bool { return c == model.CodeMissingTerm || c == model.CodeOverlappingGuards }), "the fixture is valid (the unguarded Closed overlaps on purpose)")
+	assert.Empty(t, slices.DeleteFunc(contract.CodesOf(validate(p)), func(c string) bool { return c == model.CodeMissingTerm || c == model.CodeOverlappingGuards }), "the fixture is valid (the unguarded Closed overlaps on purpose)")
 	obj := map[string]any{"attempts": 0, "a": "x", "b": "y", "tags": []any{"t"}}
 	out := simulate(t, p, model.SimInput{Object: obj, Events: []model.SimEvent{{Name: "Retried"}, {Name: "Retried"}, {Name: "Retried"}, {Name: "Closed"}}})
 	require.Len(t, out.Steps, 4)
@@ -240,7 +241,7 @@ func TestValidate_Effects(t *testing.T) {
 					assert.True(t, strings.HasPrefix(pr.Field, "effects/"), "the cell: %q", pr.Field)
 				}
 			}
-			require.Len(t, got, 1, "%v", codes(validate(p)))
+			require.Len(t, got, 1, "%v", contract.CodesOf(validate(p)))
 			assert.Contains(t, got[0], c.msg)
 		})
 	}
@@ -250,7 +251,7 @@ func TestValidate_Effects(t *testing.T) {
 	for i := range model.MaxEffects + 1 {
 		o.Machines[0].Transitions[3].Effects["f"+strconv.Itoa(i)] = "1"
 	}
-	assert.Contains(t, codes(validate(p)), model.CodeInvalid)
+	assert.Contains(t, contract.CodesOf(validate(p)), model.CodeInvalid)
 	assert.True(t, model.BlocksWrite(validate(p)))
 }
 

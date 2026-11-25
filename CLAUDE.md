@@ -26,7 +26,7 @@ Automation is Taskfile.yml, not a Makefile:
 task build        # dist/domainforge, CGO_ENABLED=0
 task gen          # regenerate CLI commands, MCP tools, the catalog and cliform from core.Operations
 task test         # go test -race ./...
-task test:update  # rewrite CLI golden files
+task test:update  # rewrite the golden files (cli, tui, gen: internal/goldentest's -update)
 task wasm:smoke   # build GOOS=js and run `version --json` with no filesystem
 task tui:smoke    # the TUI journey in a pseudo-terminal (the TUI's exit test; CI job tui-smoke)
 task web:build    # the playground's wasm bundle and wasm_exec.js into dist/web (never committed)
@@ -44,6 +44,7 @@ task test:property # the full property tests; PROPERTY_PARALLEL=8 locally (CI ke
 task web:smoke:gate # web:smoke once with the flake rule (scripts/web-smoke.sh; flakes in dist/gates/flakes.log)
 task gate:fast    # scripts/gate.sh fast: check, the Go checker on G, go test of touched packages check did not run fresh, the scripts' own tests (the builder's gate)
 task gate:full    # scripts/gate.sh full: every gate on the final tree (the lead's; run it gate by gate with --only)
+task tla:update   # tla:check, then rewrite scripts/tla-expect.txt to what it found, comments kept (new/gone/flipped checks need TLA_REASONS)
 task hooks        # use .githooks (pre-commit runs the blob check)
 ```
 
@@ -97,6 +98,7 @@ internal/
                       rewrite); plain Go
   decimal/            exact decimals: a decimal field's values in CEL, payloads and TLA+ (rounding modes); plain Go
   exprlex/            the expression editor's lexer, shared by the TUI and the playground (bridge's exprLex); plain Go
+  goldentest/         the tests' golden files: the -update flag, File (compare or rewrite) and MaskLines
   diff/               line-based unified diffs (Myers) plus the structured hunks; plain Go
   diagram/            a state machine's text layout (the TUI's Flows Diagram and the playground's, via the bridge's diagram); plain Go
   textsafe/           OneLine/Clean: model text made safe for a cell (the TUI's oneLine, the diagram); plain Go
@@ -198,7 +200,9 @@ These follow Slaw (`../vibe`) and deli:
   - Any other untyped error is a bug and exits 70.
 - In MCP mode stdout is the protocol channel; nothing else writes to it.
 - Tests use testify (`require` for preconditions, `assert` for checks), table cases, and golden files under
-  `testdata/golden` (rewrite them with `-update`). Isolate config with
+  `testdata/golden` through `internal/goldentest` (one `-update` flag; the CLI's goldens go through
+  `goldentest.MaskLines`, so `file.yaml:NN`, `"line": NN` and diff hunk starts read `<n>` and a model file
+  gaining a line moves no golden). Isolate config with
   `t.Setenv("XDG_CONFIG_HOME", t.TempDir())`.
 - Lint with golangci-lint v2 (`.golangci.yml` is the Slaw base set) pinned to v2.14.0. GitHub Actions are
   pinned to commit SHAs. Releases come from native-matrix builds, with no GoReleaser.

@@ -9,7 +9,7 @@
     "issues": [
       {
         "message": "Order.status is the status field of a machine: a transition sets its own, and no effect may set one",
-        "line": 0,
+        "line": <n>,
         "column": 0
       }
     ],

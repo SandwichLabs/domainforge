@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/SandwichLabs/domainforge/internal/contract"
+	"github.com/SandwichLabs/domainforge/internal/goldentest"
 	"github.com/SandwichLabs/domainforge/internal/model"
 	"github.com/SandwichLabs/domainforge/internal/tlacheck"
 )
@@ -64,7 +65,7 @@ func TestTLA_PlainRulesModulesArePinned(t *testing.T) {
 	for name, p := range rulesFixtures(t) {
 		dir := filepath.Join("testdata", "tla", "plain", name)
 		got := rulesFiles(t, p, rulesOpts{plain: true})
-		if *update {
+		if goldentest.Update() {
 			// Re-pinned when the translation itself changes (exact
 			// decimals, issue #59 items 4-5); Oracle 2 still compares the
 			// plain module's verdicts with the factored one's.
@@ -165,15 +166,7 @@ func TestTLA_CondoPilot(t *testing.T) {
 	assert.Contains(t, group.Unchecked, "past the checker's cap")
 	require.NotNil(t, all)
 	assert.Equal(t, []string{"Satisfiable_Group_R008"}, all.Of, "every rule at once is the group's: unchecked too")
-	assert.Contains(t, codesOf(out.Findings), CodeTLAGroupFallback)
-}
-
-func codesOf(ps []contract.Problem) []string {
-	var out []string
-	for _, p := range ps {
-		out = append(out, p.Code)
-	}
-	return out
+	assert.Contains(t, contract.CodesOf(out.Findings), CodeTLAGroupFallback)
 }
 
 // Narrowing never costs more than a bounded constant: a class whose

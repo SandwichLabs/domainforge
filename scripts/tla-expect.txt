@@ -33,8 +33,12 @@
 # is held to every verdict, whole state space's count and depth, but not
 # to a violated invariant's states= (TLC's successor order; issue #50's
 # decision on exit criterion 1).
-# To update the numbers after a change on purpose: TLA_ACTUAL=FILE task
-# tla:check writes what the runs found, in this format, to FILE.
+# To update after a change on purpose: task tla:update rewrites this file
+# in place to what the runs found, every comment kept, unless a run failed.
+# A moved count is rewritten where it stands; a new, gone or flipped check
+# needs its reason in TLA_REASONS=FILE ("PROJECT/FILE.cfg NAME  # why"),
+# else nothing is written (docs/tla-checking.md, Updating the expect file).
+# TLA_ACTUAL=FILE task tla:check writes what the runs found to FILE.
 
 
 

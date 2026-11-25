@@ -34,7 +34,7 @@
       "code": "flow.lock_unshared",
       "severity": "warning",
       "message": "step PlaceOrder of PlaceOrder holds the instance order, which is not shared: each run has its own, so no other run can contend for it and it has no lock",
-      "location": "contexts/ordering/flows/place-order.yaml:10 (PlaceOrder/PlaceOrder)",
+      "location": "contexts/ordering/flows/place-order.yaml:<n> (PlaceOrder/PlaceOrder)",
       "hint": "domainforge flow instance edit Ordering.PlaceOrder order --shared",
       "uri": "df://com.example.checkout/ordering/flow:PlaceOrder/PlaceOrder#01M7NQ08W3S2SGX45WV7XPWYM9",
       "field": "holds/0"

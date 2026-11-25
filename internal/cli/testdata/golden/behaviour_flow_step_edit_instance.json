@@ -34,7 +34,7 @@
       "code": "flow.bad_step",
       "severity": "warning",
       "message": "step Settle of PlaceOrder names the aggregate Order while the flow declares instances of it (order, second): the step drives another Order, the flow's implicit one; name the instance instead",
-      "location": "contexts/ordering/flows/place-order.yaml:31 (PlaceOrder/Settle)",
+      "location": "contexts/ordering/flows/place-order.yaml:<n> (PlaceOrder/Settle)",
       "hint": "domainforge flow step edit 'Ordering.PlaceOrder/Settle' --instance order",
       "uri": "df://com.example.checkout/ordering/flow:PlaceOrder/Settle#01M3250V001S1D9JQ8GS4GHR5R",
       "field": "aggregate"

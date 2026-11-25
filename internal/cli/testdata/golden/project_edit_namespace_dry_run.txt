@@ -20,7 +20,7 @@ Would write 17 files:
 
 --- a/contexts/ordering/context.yaml
 +++ b/contexts/ordering/context.yaml
-@@ -6,6 +6,6 @@
+@@ -<n>,6 +<n>,6 @@
      role: downstream
      note: Ordering asks Payments to charge an order.
  meta: # written by DomainForge; do not edit
@@ -32,7 +32,7 @@ Would write 17 files:
 
 --- a/contexts/ordering/flows/place-order.yaml
 +++ b/contexts/ordering/flows/place-order.yaml
-@@ -26,15 +26,15 @@
+@@ -<n>,15 +<n>,15 @@
          instances: [order, payment]
          compensation: Decline the payment and cancel the order
  meta: # written by DomainForge; do not edit
@@ -61,7 +61,7 @@ Would write 17 files:
 
 --- a/contexts/ordering/objects/customer.yaml
 +++ b/contexts/ordering/objects/customer.yaml
-@@ -14,8 +14,8 @@
+@@ -<n>,8 +<n>,8 @@
      required: true
      schema: schema:email
  meta: # written by DomainForge; do not edit
@@ -77,7 +77,7 @@ Would write 17 files:
 
 --- a/contexts/ordering/objects/money.yaml
 +++ b/contexts/ordering/objects/money.yaml
-@@ -12,7 +12,7 @@
+@@ -<n>,7 +<n>,7 @@
      required: true
      schema: schema:currency
  meta: # written by DomainForge; do not edit
@@ -91,7 +91,7 @@ Would write 17 files:
 
 --- a/contexts/ordering/objects/order-cancelled.yaml
 +++ b/contexts/ordering/objects/order-cancelled.yaml
-@@ -1,4 +1,4 @@
+@@ -<n>,4 +<n>,4 @@
  name: OrderCancelled
  kind: event
  meta: # written by DomainForge; do not edit
@@ -100,7 +100,7 @@ Would write 17 files:
 
 --- a/contexts/ordering/objects/order-delivered.yaml
 +++ b/contexts/ordering/objects/order-delivered.yaml
-@@ -1,4 +1,4 @@
+@@ -<n>,4 +<n>,4 @@
  name: OrderDelivered
  kind: event
  meta: # written by DomainForge; do not edit
@@ -109,7 +109,7 @@ Would write 17 files:
 
 --- a/contexts/ordering/objects/order-line.yaml
 +++ b/contexts/ordering/objects/order-line.yaml
-@@ -20,12 +20,12 @@
+@@ -<n>,12 +<n>,12 @@
      type: Money
      required: true
  meta: # written by DomainForge; do not edit
@@ -132,7 +132,7 @@ Would write 17 files:
 
 --- a/contexts/ordering/objects/order-placed.yaml
 +++ b/contexts/ordering/objects/order-placed.yaml
-@@ -9,11 +9,11 @@
+@@ -<n>,11 +<n>,11 @@
      type: Money
      required: true
  meta: # written by DomainForge; do not edit
@@ -153,7 +153,7 @@ Would write 17 files:
 
 --- a/contexts/ordering/objects/order-refunded.yaml
 +++ b/contexts/ordering/objects/order-refunded.yaml
-@@ -1,4 +1,4 @@
+@@ -<n>,4 +<n>,4 @@
  name: OrderRefunded
  kind: event
  meta: # written by DomainForge; do not edit
@@ -162,7 +162,7 @@ Would write 17 files:
 
 --- a/contexts/ordering/objects/order-shipped.yaml
 +++ b/contexts/ordering/objects/order-shipped.yaml
-@@ -1,4 +1,4 @@
+@@ -<n>,4 +<n>,4 @@
  name: OrderShipped
  kind: event
  meta: # written by DomainForge; do not edit
@@ -171,7 +171,7 @@ Would write 17 files:
 
 --- a/contexts/ordering/objects/order.yaml
 +++ b/contexts/ordering/objects/order.yaml
-@@ -124,46 +124,46 @@
+@@ -<n>,46 +<n>,46 @@
                quantity: 1
            total: {amount: 10, currency: EUR}
  meta: # written by DomainForge; do not edit
@@ -257,7 +257,7 @@ Would write 17 files:
 
 --- a/contexts/ordering/objects/payment-received.yaml
 +++ b/contexts/ordering/objects/payment-received.yaml
-@@ -8,10 +8,10 @@
+@@ -<n>,10 +<n>,10 @@
      type: Money
      required: true
  meta: # written by DomainForge; do not edit
@@ -276,7 +276,7 @@ Would write 17 files:
 
 --- a/contexts/payments/context.yaml
 +++ b/contexts/payments/context.yaml
-@@ -6,6 +6,6 @@
+@@ -<n>,6 +<n>,6 @@
      role: upstream
      note: Payments charges the orders Ordering places.
  meta: # written by DomainForge; do not edit
@@ -288,7 +288,7 @@ Would write 17 files:
 
 --- a/contexts/payments/objects/payment-declined.yaml
 +++ b/contexts/payments/objects/payment-declined.yaml
-@@ -1,4 +1,4 @@
+@@ -<n>,4 +<n>,4 @@
  name: PaymentDeclined
  kind: event
  meta: # written by DomainForge; do not edit
@@ -297,7 +297,7 @@ Would write 17 files:
 
 --- a/contexts/payments/objects/payment.yaml
 +++ b/contexts/payments/objects/payment.yaml
-@@ -44,26 +44,26 @@
+@@ -<n>,26 +<n>,26 @@
          event: PaymentDeclined
          command: decline
  meta: # written by DomainForge; do not edit
@@ -344,7 +344,7 @@ Would write 17 files:
 
 --- a/domainforge.yaml
 +++ b/domainforge.yaml
-@@ -1,6 +1,6 @@
+@@ -<n>,6 +<n>,6 @@
  project:
    name: Checkout
 -  namespace: com.example.checkout
@@ -356,7 +356,7 @@ Would write 17 files:
 
 --- a/glossary.yaml
 +++ b/glossary.yaml
-@@ -9,6 +9,6 @@
+@@ -<n>,6 +<n>,6 @@
      definition: Money moved from a customer to settle an order.
  meta: # written by DomainForge; do not edit
    terms:

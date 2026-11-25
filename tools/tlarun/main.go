@@ -33,6 +33,11 @@
 //	TLA_GO_WORKERS             the Go checker's -workers (default auto)
 //	TLA_GO_CHECKER             a command taking tlacheck's arguments
 //	TLA_ACTUAL=FILE            what the runs found, in the file's format
+//	TLA_UPDATE=1               rewrite scripts/tla-expect.txt in place to
+//	                           what the runs found, comments kept, when
+//	                           no run failed (update.go; task tla:update)
+//	TLA_REASONS=FILE           the reasons TLA_UPDATE needs for a new,
+//	                           gone or flipped check ("CFG NAME  # why")
 //	TLA2TOOLS_JAR              the jar's path (default data/tla/tla2tools.jar)
 //
 // Exit codes: 0 every run as listed (or java missing under tlc: skipped),
@@ -184,6 +189,8 @@ func run(ctx context.Context, args []string, getenv func(string) string, lookPat
 		work:      work,
 		env:       childEnv(os.Environ(), work),
 		actual:    getenv("TLA_ACTUAL"),
+		updating:  getenv("TLA_UPDATE") == "1",
+		reasons:   getenv("TLA_REASONS"),
 		timeout:   runTimeout,
 		stderr:    stderr,
 	}

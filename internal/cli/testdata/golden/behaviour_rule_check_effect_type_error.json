@@ -9,7 +9,7 @@
     "issues": [
       {
         "message": "the expression gives an int; the field holds a timestamp",
-        "line": 1,
+        "line": <n>,
         "column": 1
       }
     ],

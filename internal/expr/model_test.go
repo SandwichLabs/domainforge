@@ -28,14 +28,6 @@ func validate(p *model.Project) []contract.Problem {
 	return model.Validate(context.Background(), p, model.Options{Expressions: New()})
 }
 
-func codes(ps []contract.Problem) []string {
-	out := []string{}
-	for _, p := range ps {
-		out = append(out, p.Code)
-	}
-	return out
-}
-
 func object(p *model.Project, ctx, name string) (*model.Context, *model.Object) {
 	c := model.ContextNamed(p, ctx)
 	return c, model.ObjectNamed(c, name)
@@ -44,7 +36,7 @@ func object(p *model.Project, ctx, name string) (*model.Context, *model.Object) 
 // No false positives: the example's guards type-check and its rules' cases
 // pass; the only finding is the schema database it was not checked with.
 func TestExample_ValidatesCleanWithCEL(t *testing.T) {
-	assert.Equal(t, []string{model.CodeSchemaUnchecked}, codes(validate(example(t))))
+	assert.Equal(t, []string{model.CodeSchemaUnchecked}, contract.CodesOf(validate(example(t))))
 }
 
 func TestValidate_ExpressionProblems(t *testing.T) {
@@ -268,7 +260,7 @@ func TestSpec_ValidatesCleanWithCEL(t *testing.T) {
 	require.NoError(t, err)
 	// GenerateOutputs' and ApplyDocument's failures are prose no guard can
 	// take (REQ-039).
-	assert.Equal(t, []string{model.CodeFlowFailureUnreach, model.CodeFlowFailureUnreach, model.CodeSchemaUnchecked}, codes(validate(p)))
+	assert.Equal(t, []string{model.CodeFlowFailureUnreach, model.CodeFlowFailureUnreach, model.CodeSchemaUnchecked}, contract.CodesOf(validate(p)))
 }
 
 // The review's scenarios: a rule that multiplies a stored 50 KB value with
@@ -288,7 +280,7 @@ func TestValidate_HostileRulesAreBounded(t *testing.T) {
 		runtime.ReadMemStats(&before)
 		probs := validate(p)
 		runtime.ReadMemStats(&after)
-		assert.Contains(t, codes(probs), model.CodeRuleTypeError, src)
+		assert.Contains(t, contract.CodesOf(probs), model.CodeRuleTypeError, src)
 		assert.Less(t, after.TotalAlloc-before.TotalAlloc, uint64(64<<20), src)
 	}
 }
@@ -302,7 +294,7 @@ func TestValidate_OversizedCase(t *testing.T) {
 	i := slices.IndexFunc(probs, func(pr contract.Problem) bool { return pr.Code == model.CodeRuleTestFailed })
 	require.GreaterOrEqual(t, i, 0, "%+v", probs)
 	assert.Contains(t, probs[i].Message, "the payload is too large")
-	assert.Contains(t, codes(probs), model.CodeUnknownPayloadKey, "note is not a field of Order")
+	assert.Contains(t, contract.CodesOf(probs), model.CodeUnknownPayloadKey, "note is not a field of Order")
 }
 
 // Simulations are bounded: more than MaxSimEvents events is refused, and

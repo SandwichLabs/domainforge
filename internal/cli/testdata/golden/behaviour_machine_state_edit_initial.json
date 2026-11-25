@@ -46,7 +46,7 @@
       "code": "machine.unreachable_state",
       "severity": "warning",
       "message": "Order#lifecycle/Draft cannot be reached from the initial state: no chain of transitions leads to it",
-      "location": "contexts/ordering/objects/order.yaml:34 (Order#lifecycle/Draft)",
+      "location": "contexts/ordering/objects/order.yaml:<n> (Order#lifecycle/Draft)",
       "hint": "domainforge machine transition add 'Ordering.Order#lifecycle' <From> Draft --event <Event>",
       "uri": "df://com.example.checkout/ordering/Order/machine:lifecycle/Draft#01M7NQ08M07V6CB5DBEPAPQ576"
     }

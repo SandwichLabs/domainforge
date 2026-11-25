@@ -12,7 +12,7 @@
       "code": "model.unknown_context",
       "severity": "error",
       "message": "Payments relates to Ordering, which is not a context in this project",
-      "location": "contexts/payments/context.yaml:4 (Payments -> Ordering)",
+      "location": "contexts/payments/context.yaml:<n> (Payments -> Ordering)",
       "hint": "domainforge context add Ordering; the relation resolves once it exists",
       "uri": "df://com.example.checkout/payments#01M7N59SS6FH7BVE5QFTJFVX4N"
     },
@@ -20,7 +20,7 @@
       "code": "model.unknown_context",
       "severity": "error",
       "message": "Payment.orderId: type ref Ordering.Order names the context Ordering, which does not exist",
-      "location": "contexts/payments/objects/payment.yaml:9 (Payment.orderId)",
+      "location": "contexts/payments/objects/payment.yaml:<n> (Payment.orderId)",
       "hint": "domainforge context add Ordering, then domainforge object add Ordering.Order --kind <kind>; the type resolves once both exist",
       "uri": "df://com.example.checkout/payments/Payment/orderId#01M7N59SS6CRQ2VZRKS1H39SXA"
     },
@@ -28,7 +28,7 @@
       "code": "model.unknown_context",
       "severity": "error",
       "message": "Payment.amount: type Ordering.Money names the context Ordering, which does not exist",
-      "location": "contexts/payments/objects/payment.yaml:12 (Payment.amount)",
+      "location": "contexts/payments/objects/payment.yaml:<n> (Payment.amount)",
       "hint": "domainforge context add Ordering, then domainforge object add Ordering.Money --kind <kind>; the type resolves once both exist",
       "uri": "df://com.example.checkout/payments/Payment/amount#01M7N59SS62239E1A4H25PQQTG"
     },
@@ -36,7 +36,7 @@
       "code": "machine.unknown_event",
       "severity": "error",
       "message": "the transition Pending:Ordering.PaymentReceived:Captured of Payment#lifecycle is fired by Ordering.PaymentReceived, which is not an object in Ordering",
-      "location": "contexts/payments/objects/payment.yaml:37 (Payment#lifecycle/Pending:Ordering.PaymentReceived:Captured)",
+      "location": "contexts/payments/objects/payment.yaml:<n> (Payment#lifecycle/Pending:Ordering.PaymentReceived:Captured)",
       "hint": "domainforge object add Ordering.PaymentReceived --kind event",
       "uri": "df://com.example.checkout/payments/Payment/machine:lifecycle/Pending:Ordering.PaymentReceived:Captured#01M823KSDZ7W25VXCRVFD3PN1G"
     }

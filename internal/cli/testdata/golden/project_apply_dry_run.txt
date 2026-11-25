@@ -6,7 +6,7 @@ Would write 1 file:
 
 --- /dev/null
 +++ b/contexts/payments/objects/refund.yaml
-@@ -0,0 +1,12 @@
+@@ -<n>,0 +<n>,12 @@
 +name: Refund
 +kind: value_object
 +fields:

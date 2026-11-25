@@ -3,7 +3,6 @@ package gen
 import (
 	"context"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -12,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/SandwichLabs/domainforge/internal/expr"
+	"github.com/SandwichLabs/domainforge/internal/goldentest"
 	"github.com/SandwichLabs/domainforge/internal/model"
 )
 
@@ -154,13 +154,7 @@ func TestTLA_FlowDifferentialGolden(t *testing.T) {
 	dir := filepath.Join("testdata", "tla", "differential")
 	files := map[string][]byte{"S_Split.tla": mod, "FlowSplit.tla": []byte(flowSplitWitnesses), "FlowSplit.cfg": []byte(wcfg)}
 	for name, data := range files {
-		path := filepath.Join(dir, name)
-		if *update {
-			require.NoError(t, os.WriteFile(path, data, 0o644))
-		}
-		want, err := os.ReadFile(path)
-		require.NoError(t, err, "run go test ./internal/gen -update")
-		assert.Equal(t, string(want), string(data), path)
+		goldentest.File(t, filepath.Join(dir, name), string(data), "go test ./internal/gen -update")
 	}
 }
 

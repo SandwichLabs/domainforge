@@ -3,7 +3,6 @@ package cli
 import (
 	"bytes"
 	"context"
-	"flag"
 	"io"
 	"os"
 	"path/filepath"
@@ -18,10 +17,9 @@ import (
 	"github.com/SandwichLabs/domainforge/internal/config"
 	"github.com/SandwichLabs/domainforge/internal/contract"
 	"github.com/SandwichLabs/domainforge/internal/core"
+	"github.com/SandwichLabs/domainforge/internal/goldentest"
 	"github.com/SandwichLabs/domainforge/internal/schemadb"
 )
-
-var update = flag.Bool("update", false, "rewrite golden files")
 
 // goldenDir is resolved at package init, before any test changes directory.
 var goldenDir = func() string {
@@ -99,16 +97,11 @@ func runWith(t *testing.T, opts Options, args ...string) result {
 	return result{code, out.String(), errb.String()}
 }
 
+// golden compares got with testdata/golden/name, its line numbers masked
+// (goldentest.MaskLines: a model file gaining a line moves no golden).
 func golden(t *testing.T, name, got string) {
 	t.Helper()
-	path := filepath.Join(goldenDir, name)
-	if *update {
-		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
-		require.NoError(t, os.WriteFile(path, []byte(got), 0o644))
-	}
-	want, err := os.ReadFile(path)
-	require.NoError(t, err, "missing golden file: run go test ./internal/cli -update")
-	assert.Equal(t, string(want), got)
+	goldentest.File(t, filepath.Join(goldenDir, name), got, "go test ./internal/cli -update", goldentest.MaskLines)
 }
 
 func TestRun_Golden(t *testing.T) {
