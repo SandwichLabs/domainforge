@@ -49,7 +49,7 @@ func TestRuleCheck_AgreesWithValidate(t *testing.T) {
 			res, err := RuleCheck().Run(ctx, d, RuleCheckIn{Object: "Ordering.Order", Event: "PaymentReceived", Expr: guard})
 			require.NoError(t, err)
 			var typeErrs []contract.Problem
-			val, err := Validate().Run(ctx, d, EmptyIn{})
+			val, err := Validate().Run(ctx, d, ValidateIn{})
 			probs := val.Problems
 			if err != nil {
 				probs = contract.ProblemsOf(err)
@@ -125,7 +125,7 @@ func TestRuleCheck_NewEventAgreesWithValidateAfterTheAdd(t *testing.T) {
 
 			_, err = MachineTransitionAdd().Run(ctx, d, MachineTransitionAddIn{Machine: "Ordering.Order#lifecycle", From: "Placed", To: "Paid", Event: "OrderHeld", Guard: tc.guard})
 			require.NoError(t, err)
-			val, err := Validate().Run(ctx, d, EmptyIn{})
+			val, err := Validate().Run(ctx, d, ValidateIn{})
 			probs := val.Problems
 			if err != nil {
 				probs = contract.ProblemsOf(err)

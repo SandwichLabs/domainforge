@@ -611,6 +611,9 @@ func (m *tlaModule) dom(o *model.Object) string {
 	if c != nil {
 		name = c.Name + "_" + o.Name
 	}
+	if imp := m.g.r.ImportOf(o); imp != nil {
+		name = imp.Name + "_" + name
+	}
 	d := m.names.take("D_" + name)
 	m.doms[o] = d
 	m.domOrd = append(m.domOrd, o)
@@ -1155,11 +1158,21 @@ func (g *generator) tla() *tlaInfo {
 			}
 		}
 	}
+	// The imported objects this project embeds, by Import:Context.Object
+	// (their expression type's name): read like a local object's.
+	for _, o := range g.imported {
+		ti.byName[g.r.ExprName(o)] = o
+		for _, f := range o.Fields {
+			for _, e := range f.Enum {
+				ti.enumStrings[e] = true
+			}
+		}
+	}
 	if ck, err := expr.NewChecker(model.ExprObjects(g.p, g.r)); err == nil {
 		ti.ck = ck
 	}
 	g.tlaInfo = ti
-	g.recursive = recursiveObjects(g.p, g.r)
+	g.recursive = recursiveObjects(g.p, g.r, g.imported)
 	return ti
 }
 
@@ -1168,10 +1181,14 @@ func (g *generator) checker() *expr.Checker { return g.tla().ck }
 // recursiveObjects are the objects that embed themselves, directly or
 // through others (as a field or list items; a ref is an identity): their
 // values have no finite domain, so they are not modelled.
-func recursiveObjects(p *model.Project, r *model.Resolution) map[*model.Object]bool {
+func recursiveObjects(p *model.Project, r *model.Resolution, imported []*model.Object) map[*model.Object]bool {
 	edges := map[*model.Object][]*model.Object{}
+	all := slices.Clone(imported)
 	for _, c := range p.Contexts {
-		for _, o := range c.Objects {
+		all = append(all, c.Objects...)
+	}
+	for _, o := range all {
+		{
 			for _, f := range o.Fields {
 				ft, err := model.ParseType(f.Type)
 				if err != nil || ft.Ref || ft.Primitive != "" {
@@ -1184,8 +1201,8 @@ func recursiveObjects(p *model.Project, r *model.Resolution) map[*model.Object]b
 		}
 	}
 	out := map[*model.Object]bool{}
-	for _, c := range p.Contexts {
-		for _, o := range c.Objects {
+	for _, o := range all {
+		{
 			seen := map[*model.Object]bool{}
 			stack := slices.Clone(edges[o])
 			for len(stack) > 0 {

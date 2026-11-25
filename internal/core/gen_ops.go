@@ -272,13 +272,8 @@ func runGen(ctx context.Context, d Deps, req genRequest) (Result[GenOut], error)
 		return Result[GenOut]{}, err
 	}
 	run, probs := req.selectTargets(p, cfgs)
-	var blocked *contract.Problem
-	valid := validateProject(ctx, d, p)
-	if n, _, _ := countSeverities(valid); n > 0 {
-		first := valid[slices.IndexFunc(valid, func(p contract.Problem) bool { return p.Severity == contract.SeverityError })]
-		msg := fmt.Sprintf("the model has %d %s, so nothing was generated; the first: %s", n, plural(n, "error", "errors"), first.Message)
-		blocked = &contract.Problem{Code: CodeGenBlocked, Severity: contract.SeverityError, Message: msg,
-			Location: first.Location, URI: first.URI, Hint: "domainforge validate"}
+	blocked, byImport := genBlocked(genGate(validateProject(ctx, d, p)))
+	if blocked != nil {
 		if !req.dryRun {
 			return Result[GenOut]{}, contract.Problems(contract.ExitInvalid, []contract.Problem{*blocked})
 		}
@@ -335,6 +330,14 @@ func runGen(ctx context.Context, d Deps, req genRequest) (Result[GenOut], error)
 		}
 	}
 	res.UpToDate = res.Totals.New+res.Totals.Changed+res.Totals.Removed == 0
+	if req.check && byImport {
+		// What a run here would write is not what the imports say: no
+		// file is called out of date for it.
+		b := *blocked
+		b.Message = strings.Replace(b.Message, "so a real run would generate nothing", "so nothing can be generated", 1)
+		b.Severity = contract.SeverityError
+		return Result[GenOut]{}, checkFailed(res, []contract.Problem{b}, nil)
+	}
 	if req.check && (blocked != nil || !res.UpToDate) {
 		return Result[GenOut]{}, genCheckFailed(res, blocked, req.again, append(probs, append(pl.Problems, out.Findings...)...))
 	}
@@ -680,4 +683,37 @@ func generatedFiles(files Files, man *gen.Manifest) []string {
 	}
 	slices.Sort(out)
 	return slices.Compact(out)
+}
+
+// genGate is validation as generation sees it: an import that does not
+// load here (import.unavailable included) and a stale pin (import.changed)
+// are errors, so no output is written from a model this machine cannot
+// read in full, nor from imports other than the pinned ones.
+func genGate(probs []contract.Problem) []contract.Problem {
+	for i := range probs {
+		if probs[i].Code == model.CodeImportUnavailable || probs[i].Code == model.CodeImportChanged {
+			probs[i].Severity = contract.SeverityError
+		}
+	}
+	return probs
+}
+
+// genBlocked is gen.blocked when the model has errors (nil otherwise),
+// naming its first error, and byImport when any of them is an import's (one
+// that does not load or is not its pin): the check then reports it alone,
+// since what a run here would write is not what the imports say.
+func genBlocked(valid []contract.Problem) (blocked *contract.Problem, byImport bool) {
+	n, _, _ := countSeverities(valid)
+	if n == 0 {
+		return nil, false
+	}
+	first := valid[slices.IndexFunc(valid, func(p contract.Problem) bool { return p.Severity == contract.SeverityError })]
+	if i := slices.IndexFunc(valid, func(p contract.Problem) bool {
+		return p.Severity == contract.SeverityError && strings.HasPrefix(p.Code, "import.")
+	}); i >= 0 {
+		first, byImport = valid[i], true
+	}
+	msg := fmt.Sprintf("the model has %d %s, so nothing was generated; the first: %s", n, plural(n, "error", "errors"), first.Message)
+	return &contract.Problem{Code: CodeGenBlocked, Severity: contract.SeverityError, Message: msg,
+		Location: first.Location, URI: first.URI, Hint: "domainforge validate"}, byImport
 }

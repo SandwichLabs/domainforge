@@ -33,6 +33,9 @@ func genOpenAPI(g *generator, cfg *Config) []*File {
 	for _, x := range g.objects {
 		o.used[strings.ToLower(g.names[x.o])] = true
 	}
+	for _, ob := range g.imported {
+		o.used[strings.ToLower(g.names[ob])] = true
+	}
 	o.problem = o.helper("Problem")
 	ps := g.src.project
 	doc := obj(ps).set("openapi", str(cfg.Get("version")))
@@ -597,6 +600,11 @@ func (o *openapi) components() *Node {
 		// strict_responses, so a server may add members (links).
 		// Event bodies are requests: closed.
 		schemas.set(g.names[x.o], g.objectSchema(x.c, x.o, o.opt, shape{kind: shapeRead, open: x.o.Kind != model.KindEvent && !strict}))
+	}
+	// The imported value objects this project embeds, inlined after its
+	// own (OpenAPI tools need one self-contained document).
+	for _, ob := range g.imported {
+		schemas.set(g.names[ob], g.objectSchema(g.r.ContextOf(ob), ob, o.opt, shape{kind: shapeRead, open: !strict}))
 	}
 	offset := o.cfg.Get("pagination") == "offset"
 	for _, r := range o.aggs {

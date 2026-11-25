@@ -271,20 +271,28 @@ type ValidateOut struct {
 }
 
 // Validate checks the project.
-func Validate() Op[EmptyIn, ValidateOut] {
-	return Op[EmptyIn, ValidateOut]{
+// ValidateIn is validate's input.
+type ValidateIn struct {
+	Strict bool `json:"strict,omitempty" flag:"strict" jsonschema:"also fail on stale import pins (import.changed is an error)"`
+}
+
+func Validate() Op[ValidateIn, ValidateOut] {
+	return Op[ValidateIn, ValidateOut]{
 		Meta: Meta{Name: "validate", Path: []string{"validate"}, Tool: "validate",
 			Summary: "Check the project model and report problems", ReadOnly: true},
 		Run: runValidate,
 	}
 }
 
-func runValidate(ctx context.Context, d Deps, _ EmptyIn) (Result[ValidateOut], error) {
+func runValidate(ctx context.Context, d Deps, in ValidateIn) (Result[ValidateOut], error) {
 	p, _, err := loadProject(d)
 	if err != nil {
 		return Result[ValidateOut]{}, err
 	}
 	probs := validateProject(ctx, d, p)
+	if in.Strict {
+		strictPins(probs)
+	}
 	errs, warns, infos := countSeverities(probs)
 	if errs > 0 {
 		return Result[ValidateOut]{}, contract.Problems(contract.ExitInvalid, probs)
@@ -300,14 +308,32 @@ func runValidate(ctx context.Context, d Deps, _ EmptyIn) (Result[ValidateOut], e
 }
 
 // Export returns the whole model as one apply document.
-func Export() Op[EmptyIn, model.Document] {
-	return Op[EmptyIn, model.Document]{
+// ExportIn is export's input.
+type ExportIn struct {
+	Import string `json:"import,omitempty" flag:"import" jsonschema:"export this import's project instead (read-only: what this project may name, as Import:Context.Object, Import:Term, Import:REQ-nnn)"`
+}
+
+func Export() Op[ExportIn, model.Document] {
+	return Op[ExportIn, model.Document]{
 		Meta: Meta{Name: "export", Path: []string{"export"}, Tool: "model_get",
 			Summary: "Return the whole model as one document, the shape apply reads", ReadOnly: true},
-		Run: func(_ context.Context, d Deps, _ EmptyIn) (Result[model.Document], error) {
-			p, _, err := loadProject(d)
+		Run: func(_ context.Context, d Deps, in ExportIn) (Result[model.Document], error) {
+			p, files, err := loadProject(d)
 			if err != nil {
 				return Result[model.Document]{}, err
+			}
+			if in.Import != "" {
+				imp := p.ImportNamed(in.Import)
+				if imp == nil {
+					return Result[model.Document]{}, contract.Fail(contract.ExitNotFound, model.CodeImportUnknown,
+						"the project has no import named "+in.Import, "domainforge import list")
+				}
+				loadImports(d, p, files, []*model.Import{imp})
+				if _, err := resolveImported(p, imp, in.Import+":x", KindTerm); err != nil && !imp.Loaded() {
+					return Result[model.Document]{}, err
+				}
+				return Result[model.Document]{Data: *model.Export(imp.Project),
+					Next: []string{"domainforge import list"}}, nil
 			}
 			return Result[model.Document]{
 				Data: *model.Export(p),
@@ -463,5 +489,15 @@ func Fmt() Op[FmtIn, FmtOut] {
 			}
 			return Result[FmtOut]{Data: FmtOut{DryRun: in.DryRun, Renamed: renamed, Files: changes}, Next: next}, nil
 		},
+	}
+}
+
+// strictPins makes stale import pins errors (validate --strict; gen's real
+// runs and gen diff --check refuse on them too).
+func strictPins(probs []contract.Problem) {
+	for i := range probs {
+		if probs[i].Code == model.CodeImportChanged {
+			probs[i].Severity = contract.SeverityError
+		}
 	}
 }

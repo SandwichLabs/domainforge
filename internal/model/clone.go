@@ -11,6 +11,10 @@ func Clone(p *Project) *Project {
 	q.loaded = maps.Clone(p.loaded)
 	q.notes = slices.Clone(p.notes)
 	q.Gen = slices.Clone(p.Gen)
+	q.Imports = nil
+	for _, i := range p.Imports {
+		q.Imports = append(q.Imports, cloneImport(i))
+	}
 	q.GlossaryShards = slices.Clone(p.GlossaryShards)
 	q.RequirementsShards = slices.Clone(p.RequirementsShards)
 	for i, t := range q.Gen {

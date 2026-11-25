@@ -116,7 +116,7 @@ type snapshotMsg struct {
 func loadSnapshot(ctx context.Context, d core.Deps, gen int) snapshot {
 	s := snapshot{gen: gen, terms: map[string]core.TermUsage{}}
 	s.stamp, s.files = fingerprint(d)
-	exp, err := core.Export().Run(ctx, d, core.EmptyIn{})
+	exp, err := core.Export().Run(ctx, d, core.ExportIn{})
 	if err != nil {
 		s.problems = contract.ProblemsOf(err)
 		s.state = stateError
@@ -130,7 +130,7 @@ func loadSnapshot(ctx context.Context, d core.Deps, gen int) snapshot {
 	s.state, s.doc = stateReady, exp.Data
 	// validate fails (exit 1) when the model has errors; its problems are
 	// what the header counts either way.
-	val, err := core.Validate().Run(ctx, d, core.EmptyIn{})
+	val, err := core.Validate().Run(ctx, d, core.ValidateIn{})
 	if err != nil {
 		s.problems = contract.ProblemsOf(err)
 	} else {

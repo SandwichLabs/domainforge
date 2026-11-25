@@ -42,6 +42,7 @@ func options(build buildinfo.Info) cli.Options {
 		},
 		OpenFiles: func(dir string) (core.Files, error) { return store.Open(dir) },
 		MakeDir:   store.MakeDir,
+		Imports:   func(roots []string) core.ImportOpener { return store.NewImports(roots) },
 		Projects:  func(cli.Env) core.Projects { return projects.Open(config.DataDir(), nil) },
 		RealPath: func(dir string) string {
 			if c, err := projects.Canon(dir); err == nil {

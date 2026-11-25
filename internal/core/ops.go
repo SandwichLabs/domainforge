@@ -28,6 +28,10 @@ func Operations() []Describer {
 		ProjectForget(),
 		ProjectDuplicate(),
 		ProjectDelete(),
+		ImportList(),
+		ImportAdd(),
+		ImportRm(),
+		ImportPin(),
 		ContextAdd(),
 		ContextList(),
 		ContextShow(),
@@ -161,5 +165,6 @@ func GroupSummaries() map[string]string {
 		"project":      "List, show, edit, duplicate, archive and delete projects; restore files (the TUI's undo)",
 		"agent":        "Describe the commands for agents and write agent guidance",
 		"config":       "Show and change configuration",
+		"import":       "Import other projects read-only, list, pin and remove them",
 	}
 }

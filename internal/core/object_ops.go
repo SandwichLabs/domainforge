@@ -30,6 +30,7 @@ type FieldView struct {
 
 // ObjectShowOut describes one object.
 type ObjectShowOut struct {
+	Import       string            `json:"import,omitempty" jsonschema:"the import it belongs to (read-only here); empty for this project's own"`
 	Context      string            `json:"context" jsonschema:"the context it belongs to"`
 	Name         string            `json:"name" jsonschema:"the object's name"`
 	Kind         string            `json:"kind" jsonschema:"aggregate, entity, value_object, event or service"`
@@ -188,9 +189,13 @@ func ObjectShow() Op[ObjectShowIn, ObjectShowOut] {
 			if err != nil {
 				return Result[ObjectShowOut]{}, err
 			}
-			c, o, err := findObject(p, in.Object)
+			e, imp, err := resolveRead(d, p, in.Object, KindObject)
 			if err != nil {
 				return Result[ObjectShowOut]{}, err
+			}
+			c, o := e.ctx, e.obj
+			if imp != nil {
+				return importedObjectShow(p, imp, c, o), nil
 			}
 			out := ObjectShowOut{
 				Context: c.Name, Name: o.Name, Kind: o.Kind, Aggregate: o.Aggregate, Description: o.Description,
@@ -372,3 +377,26 @@ func ObjectRm() Op[ObjectRmIn, EditOut] {
 // splitWords splits a camelCase or snake_case name into lower-case words:
 // placedAt is "placed at".
 func splitWords(name string) string { return strings.ReplaceAll(model.Kebab(name), "-", " ") }
+
+// importedObjectShow is object show of an imported object: read from its
+// own project, marked with its import, without problems (its project's
+// own validate reports them) or source.
+func importedObjectShow(p *model.Project, imp *model.Import, c *model.Context, o *model.Object) Result[ObjectShowOut] {
+	ip := imp.Project
+	out := ObjectShowOut{
+		Import: imp.Name, Context: c.Name, Name: o.Name, Kind: o.Kind, Aggregate: o.Aggregate, Description: o.Description,
+		Schema: o.Schema, Requirements: nonNilStrings(o.Requirements), Fields: []FieldView{},
+		References: model.ReferencesFrom(ip, o), ReferencedBy: model.ReferencesTo(p, o),
+		URI: model.ObjectURI(ip, c, o), File: model.ObjectFile(c, o), Machines: []string{}, Rules: []string{},
+	}
+	for _, f := range o.Fields {
+		out.Fields = append(out.Fields, fieldView(ip, c, o, f))
+	}
+	for _, m := range o.Machines {
+		out.Machines = append(out.Machines, machineRef(c, o, m))
+	}
+	for _, r := range o.Rules {
+		out.Rules = append(out.Rules, r.ID)
+	}
+	return Result[ObjectShowOut]{Data: out, Problems: []contract.Problem{}, Next: []string{"domainforge export --import " + imp.Name}}
+}

@@ -146,7 +146,7 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 		group(root).AddCommand(cmd)
 	}
 	{ // validate
-		var in core.EmptyIn
+		var in core.ValidateIn
 		cmd := &cobra.Command{
 			Use:         "validate",
 			Short:       "Check the project model and report problems",
@@ -156,10 +156,11 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 				return runOp(cmd, a, core.Validate(), in)
 			},
 		}
+		cmd.Flags().BoolVar(&in.Strict, "strict", false, "also fail on stale import pins (import.changed is an error)")
 		group(root).AddCommand(cmd)
 	}
 	{ // export
-		var in core.EmptyIn
+		var in core.ExportIn
 		cmd := &cobra.Command{
 			Use:         "export",
 			Short:       "Return the whole model as one document, the shape apply reads",
@@ -169,6 +170,7 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 				return runOp(cmd, a, core.Export(), in)
 			},
 		}
+		cmd.Flags().StringVar(&in.Import, "import", "", "export this import's project instead (read-only: what this project may name, as Import:Context.Object, Import:Term, Import:REQ-nnn)")
 		group(root).AddCommand(cmd)
 	}
 	{ // apply
@@ -378,6 +380,72 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "list the files it would remove, without removing them")
 		cmd.Flags().BoolVar(&in.Yes, "yes", false, "confirm: the project's files are removed")
 		group(root, "project").AddCommand(cmd)
+	}
+	{ // import.list
+		var in core.EmptyIn
+		cmd := &cobra.Command{
+			Use:         "list",
+			Short:       "List the projects this one imports and whether each loads",
+			Args:        usageArgs(cobra.ExactArgs(0)),
+			Annotations: map[string]string{"operation": "import.list", "read_only": "true"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				return runOp(cmd, a, core.ImportList(), in)
+			},
+		}
+		group(root, "import").AddCommand(cmd)
+	}
+	{ // import.add
+		var in core.ImportAddIn
+		cmd := &cobra.Command{
+			Use:         "add <name>",
+			Short:       "Import another project, read-only: its terms, value objects, objects by ref and requirements",
+			Args:        usageArgs(cobra.ExactArgs(1)),
+			Annotations: map[string]string{"operation": "import.add", "read_only": "false"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				in.Name = args[0]
+				return runOp(cmd, a, core.ImportAdd(), in)
+			},
+		}
+		cmd.Flags().StringVar(&in.Path, "path", "", "the imported project's directory, relative to this one (../landlord-tenant)")
+		cmd.Flags().StringVar(&in.Namespace, "namespace", "", "the imported project's namespace (gov.chicago.rlto)")
+		cmd.Flags().BoolVar(&in.Pin, "pin", false, "also pin the imported model's fingerprint now")
+		cmd.Flags().BoolVar(&in.IfNotExists, "if-not-exists", false, "succeed without changes when an import of that name exists")
+		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the changes without writing")
+		group(root, "import").AddCommand(cmd)
+	}
+	{ // import.rm
+		var in core.ImportRmIn
+		cmd := &cobra.Command{
+			Use:         "rm <name>",
+			Short:       "Stop importing a project (elements that name it are listed)",
+			Args:        usageArgs(cobra.ExactArgs(1)),
+			Annotations: map[string]string{"operation": "import.rm", "read_only": "false"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				in.Name = args[0]
+				return runOp(cmd, a, core.ImportRm(), in)
+			},
+		}
+		cmd.Flags().BoolVarP(&in.Yes, "yes", "y", false, "confirm the removal when elements still name the import")
+		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the changes without writing")
+		group(root, "import").AddCommand(cmd)
+	}
+	{ // import.pin
+		var in core.ImportPinIn
+		cmd := &cobra.Command{
+			Use:         "pin [name]",
+			Short:       "Pin imports to the imported models as they are now (their fingerprints)",
+			Args:        usageArgs(cobra.RangeArgs(0, 1)),
+			Annotations: map[string]string{"operation": "import.pin", "read_only": "false"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				if len(args) > 0 {
+					in.Name = args[0]
+				}
+				return runOp(cmd, a, core.ImportPin(), in)
+			},
+		}
+		cmd.Flags().BoolVar(&in.All, "all", false, "pin every import")
+		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the changes without writing")
+		group(root, "import").AddCommand(cmd)
 	}
 	{ // context.add
 		var in core.ContextAddIn
@@ -2463,6 +2531,8 @@ func groupSummary(name string) string {
 		return "Add and show flows (use cases) and their steps"
 	case "gen":
 		return "Generate OpenAPI, JSON Schema, TLA+ and docs from the model, and trace them back to it"
+	case "import":
+		return "Import other projects read-only, list, pin and remove them"
 	case "instance":
 		return "Declare, change and remove the instances a flow drives"
 	case "interruption":

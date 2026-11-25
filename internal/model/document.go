@@ -21,6 +21,9 @@ const DocumentName = "document"
 type Document struct {
 	Project *DocProject `json:"project,omitempty" jsonschema:"project settings; their presence marks the document as a whole model"`
 	Meta    *DocMeta    `json:"meta,omitempty" jsonschema:"the project's meta URI"`
+	// Imports is domainforge.yaml's imports: (absent keeps them; a present
+	// list adds and updates by name, and keeps those it leaves out).
+	Imports []*DocImport `json:"imports,omitempty" jsonschema:"the projects this one imports, read-only (name, path, namespace, pin)"`
 	// The lists are written even when empty (export always sets them), so
 	// a whole-model document says "no terms" rather than nothing.
 	Glossary     []*DocTerm        `json:"glossary" jsonschema:"glossary terms"`
@@ -35,6 +38,15 @@ type Document struct {
 	// refuses it as model.bad_value rather than as a parse error: it is
 	// informational, but must not hide a mistake).
 	shardsFault string
+}
+
+// DocImport is one import of the project.
+type DocImport struct {
+	Name      string  `json:"name" jsonschema:"the qualifier: an identifier"`
+	Path      *string `json:"path,omitempty" jsonschema:"the imported project's directory, relative to this one"`
+	Namespace *string `json:"namespace,omitempty" jsonschema:"the imported project's namespace"`
+	Pin       *string `json:"pin,omitempty" jsonschema:"the imported model's fingerprint (sha256:...); empty removes it"`
+	line      int
 }
 
 // DocShards lists the shards of the dir-layout kinds.
@@ -150,6 +162,7 @@ func Export(p *Project) *Document {
 			SchemaorgVersion: opt(p.SchemaorgVersion),
 		},
 		Meta:         docMeta(p.ID, ProjectURI(p)),
+		Imports:      exportImports(p),
 		Glossary:     []*DocTerm{},
 		Requirements: []*DocRequirement{},
 		Contexts:     []*DocContext{},
@@ -252,4 +265,12 @@ func docMeta(id, uri string) *DocMeta {
 		return nil
 	}
 	return &DocMeta{URI: uri}
+}
+
+func exportImports(p *Project) []*DocImport {
+	var out []*DocImport
+	for _, i := range p.Imports {
+		out = append(out, &DocImport{Name: i.Name, Path: opt(i.Path), Namespace: opt(i.Namespace), Pin: opt(i.Pin)})
+	}
+	return out
 }

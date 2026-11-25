@@ -306,7 +306,7 @@ func sourcesJSON(ss []model.Source) []string {
 func sourcesGuarded[In any](op core.Op[In, core.EditOut], h srcHolder, same bool) core.Op[In, core.EditOut] {
 	run := op.Run
 	op.Run = func(ctx context.Context, d core.Deps, in In) (core.Result[core.EditOut], error) {
-		exp, err := core.Export().Run(ctx, d, core.EmptyIn{})
+		exp, err := core.Export().Run(ctx, d, core.ExportIn{})
 		if err != nil {
 			return core.Result[core.EditOut]{}, err
 		}

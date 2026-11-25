@@ -210,6 +210,10 @@ var fixtures = map[string][]fixture{
 		{label: "check", in: map[string]any{"document": refundDoc, "check_unchanged": true}, fails: true}},
 	"fmt":                 {{prep: handEdit, in: map[string]any{}}},
 	"project.restore":     {{inFn: restoreGlossary, in: map[string]any{"yes": true}}},
+	"import.list":         {{prep: withImport}},
+	"import.add":          {{in: map[string]any{"name": "Hud", "path": "../hud", "namespace": "gov.hud"}}},
+	"import.rm":           {{prep: withImport, in: map[string]any{"name": "Rlto", "yes": true}}},
+	"import.pin":          {{prep: withImport, in: map[string]any{"name": "Rlto"}, fails: true}}, // no import opener in tests
 	"context.add":         {{in: map[string]any{"name": "Shipping", "description": "Getting orders to customers."}}},
 	"context.list":        {{}},
 	"context.show":        {{in: map[string]any{"context": "Ordering"}}},
@@ -413,6 +417,15 @@ func allFixtures() map[string][]fixture {
 
 // handEdit leaves the glossary in a form fmt rewrites: a comment and a
 // flow-style list.
+// withImport declares an import (which no opener in these tests reads).
+func withImport(t *testing.T, dir string) {
+	t.Helper()
+	path := filepath.Join(dir, "domainforge.yaml")
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(path, append(data, []byte("imports:\n  - name: Rlto\n    path: ../rlto\n    namespace: gov.chicago.rlto\n")...), 0o644))
+}
+
 func handEdit(t *testing.T, dir string) {
 	t.Helper()
 	path := filepath.Join(dir, "glossary.yaml")

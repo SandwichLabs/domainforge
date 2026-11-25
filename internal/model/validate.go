@@ -153,6 +153,7 @@ func Validate(ctx context.Context, p *Project, opts Options) []contract.Problem 
 	v.checkValues()
 	for _, c := range p.Contexts {
 		v.checkRelations(c)
+		v.checkImportPositions(c)
 		for _, o := range c.Objects {
 			v.checkFieldTypes(c, o)
 			v.checkConstraints(c, o)
@@ -171,6 +172,7 @@ func Validate(ctx context.Context, p *Project, opts Options) []contract.Problem 
 		}
 	}
 	v.checkRuleIDs()
+	v.checkImports()
 	v.checkGlossary()
 	v.checkSources()
 	v.checkExternalIDs()
@@ -309,6 +311,7 @@ func blockingProblems(p *Project) []contract.Problem {
 		b.add(CodeInvalid, location(orFile(p.Pos, ProjectFile), "project"), "%s", why)
 	}
 	b.sources(p)
+	b.imports(p)
 	for _, dir := range []string{GlossaryDir, RequirementsDir} {
 		if (dir == GlossaryDir && !p.GlossaryInDir()) || (dir == RequirementsDir && !p.RequirementsInDir()) {
 			continue
@@ -534,6 +537,10 @@ func (v *validator) checkFieldTypes(c *Context, o *Object) {
 		if t.Primitive != "" {
 			continue
 		}
+		if t.Import != "" {
+			v.checkImportedType(c, o, f, t)
+			continue
+		}
 		target := v.r.Object(o, t.Target())
 		switch {
 		case target == nil && t.Context != "" && v.r.ctxByName[t.Context] == nil:
@@ -602,6 +609,8 @@ func (v *validator) checkDDD(c *Context, o *Object) {
 		}
 		hint := "domainforge object edit " + ref + " --aggregate " + root + " (or --kind aggregate if it is a root itself)"
 		switch t := v.r.Object(o, o.Aggregate); {
+		case IsQualifiedImport(o.Aggregate):
+			// import.not_importable (checkImportPositions)
 		case o.Aggregate == "":
 			v.add(CodeEntityWithoutAggregate, contract.SeverityWarning, loc, hint, "the entity %s has no aggregate: set aggregate: to the aggregate that owns it", o.Name)
 		case t == nil:
@@ -626,6 +635,9 @@ func (v *validator) checkDDD(c *Context, o *Object) {
 
 func (v *validator) checkRequirementLinks(c *Context, o *Object) {
 	for _, id := range o.Requirements {
+		if v.importLink(objLoc(c, o), o.Name, id) {
+			continue
+		}
 		if v.r.Requirement(id) == nil {
 			v.add(CodeReqUnknown, contract.SeverityError, objLoc(c, o),
 				"add "+id+" (apply requirements: [{id: "+id+", title: …}]), or domainforge req unlink "+id+" "+shellQuote(c.Name+"."+o.Name),
@@ -636,7 +648,7 @@ func (v *validator) checkRequirementLinks(c *Context, o *Object) {
 
 func (v *validator) checkGlossary() {
 	forbidden := map[string]string{} // lower-case forbidden word -> its term
-	known := map[string]bool{}       // lower-case term names and synonyms
+	known := v.importTerms()         // lower-case term names and synonyms (imported ones too)
 	for _, t := range v.p.Glossary {
 		known[strings.ToLower(t.Name)] = true
 		for _, s := range t.Synonyms {

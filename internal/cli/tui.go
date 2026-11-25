@@ -159,6 +159,9 @@ func (a *app) sessionDeps(deps core.Deps, flags map[string]string, dir string) (
 	if !a.opts.NoConfigFiles {
 		deps.Config = &configStore{src: src, flags: flags}
 	}
+	if a.opts.Imports != nil {
+		deps.Imports = a.opts.Imports(cfg.ImportRootList())
+	}
 	if reflect.DeepEqual(cfg, a.cfg) {
 		return deps, func() {}, nil
 	}

@@ -44,6 +44,8 @@ type Deps struct {
 	suggestClock func() time.Time
 	// suggestBudget, when set (tests), replaces SuggestBudget.
 	suggestBudget time.Duration
+	// importCaps, when set (tests), replaces the imports' caps.
+	importCaps *importCaps
 
 	Build buildinfo.Info
 	// Schema is the schema.org database. It opens lazily, so commands that
@@ -73,6 +75,10 @@ type Deps struct {
 	// of one directory compare equal. Nil is a lexical clean (the browser,
 	// and tests that do not set it).
 	RealPath func(dir string) string
+	// Imports opens imported projects read-only (Federation): natively
+	// only under import_roots; nil where imports cannot be read (the
+	// browser, tests that do not set it).
+	Imports ImportOpener
 	// Config reads the resolved settings and writes the user config file
 	// (the config commands). It is nil where there are no config files
 	// (the browser).

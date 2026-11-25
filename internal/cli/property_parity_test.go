@@ -85,6 +85,9 @@ func parityCases(t *testing.T, op core.CatalogOp) []parityCase {
 					continue // a third of the values per property, by name
 				}
 				in := maps.Clone(fx.in)
+				if in == nil {
+					in = map[string]any{}
+				}
 				in[p] = v
 				out = append(out, parityCase{name: fmt.Sprintf("%s/%s=%.20q", fx.name(op.Name), p, fmt.Sprint(v)), fx: fx, in: in})
 			}

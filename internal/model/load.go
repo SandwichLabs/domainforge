@@ -145,6 +145,7 @@ func decodeProject(d decoder, top map[string]*yaml.Node) *Project {
 	p.Gen = decodeGen(d, top["gen"])
 	p.Layout = decodeLayout(d, top["layout"])
 	p.SourceBase = decodeSourcesSection(d, top["sources"])
+	p.Imports = decodeImports(d, top["imports"])
 	return p
 }
 

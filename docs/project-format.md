@@ -189,8 +189,9 @@ meta:
 # Optional tool config (embed.url and so on) can follow, as today.
 ```
 
-Only `project:`, `meta:` and `gen:` (the generators' settings; see
-[Generation](#generation)) are model data. Other keys are the existing
+Only `project:`, `meta:`, `gen:` (the generators' settings; see
+[Generation](#generation)), `layout:`, `sources:` and `imports:`
+([Federation](#federation-imports)) are model data. Other keys are the existing
 config layer (`config.Load` already reads this file). Changing
 `namespace` rewrites every URI's authority; the fragments stay.
 
@@ -1533,8 +1534,8 @@ system find it. It is a label, not the identity:
   (`model.HiddenRune`), no white space at either end, not starting with
   `-` (it would read as a flag). It may not have the shape of a `REQ-nnn`
   ID (any case: `req-012` too), of a rule ID (`R-nnn`, any case), of an
-  identifier, a colon and a `REQ-nnn` ID (`RLTO:REQ-012`, the planned
-  import reference: [Federation](#federation-imports-planned-not-implemented)),
+  identifier, a colon and a `REQ-nnn` ID (`RLTO:REQ-012`, an
+  imported requirement: [Federation](#federation-imports)),
   or start with `df:`, so a reference never means two things. Other
   colons are fine. Any of these is `model.invalid` (structural: a write
   refuses it; from the commands, `model.bad_value`, exit 2). Absent and
@@ -1874,118 +1875,384 @@ rules:
   comments ([generation.md](generation.md#sources)). A model without
   sources generates exactly the bytes it did before, in every target.
 
-## Federation: imports (planned, not implemented)
-
-To be built later, after the mobile interface. Nothing below is read
-today (a top-level `imports:` key in `domainforge.yaml` is, like any other
-key outside `project:`, `meta:` and `gen:`, not the model's business, and
-no import code reserves it yet). Written now so that sources, external
-IDs and shards do not close it off; the codes below are reserved, not in
-the validate table.
+## Federation: imports
 
 A large domain (a city's municipal code: hundreds of chapters that cite one
 another) is many projects, each reviewable on its own, that share terms,
-types and requirements. A project **imports** another, read-only:
+types and requirements. A project **imports** another, read-only: it can
+name the other's terms, value objects, objects held by `ref` and
+requirements, qualified by the import's name, and nothing else. Natively
+only; the playground and the TUI's display of imported elements come
+later (below).
+
+### The entry
 
 ```yaml
 # domainforge.yaml
 project: {name: Condominiums, namespace: gov.chicago.mcc.condominiums}
 imports:
-  - name: RLTO                       # the qualifier: an identifier
-    path: ../landlord-tenant         # a sibling project directory
+  - name: RLTO                       # the qualifier
+    path: ../landlord-tenant         # where the project is, from this one
     namespace: gov.chicago.mcc.rlto  # must be the imported project's
     pin: sha256:3f9a…                # optional: the imported model's fingerprint
 ```
 
-- **What can be imported**: the imported project's glossary terms (they
-  count for `glossary.*` checks and `term show`), its objects as targets
-  of `ref` (`ref RLTO:Leasing.RentalAgreement`) and as embedded value
-  objects (`type: RLTO:Leasing.Money`), its event objects nowhere yet
-  (transitions and steps stay on the project's own events), and its
-  requirements as links (`requirements: [RLTO:REQ-012]`). Machines, rules
-  and flows are not importable: behaviour stays in the project that owns
-  it.
-- **Qualified names** take the import's name and a colon:
-  `RLTO:Leasing.RentalAgreement`, `RLTO:REQ-012`, `RLTO:Tenant` (a term).
-  A colon cannot appear in an identifier, a `Context.Name` or a
-  `REQ-nnn`, so `RLTO.RentalAgreement` keeps meaning a context's object
-  and nothing local is ever read as an import. An import's name is an
-  identifier, unique among imports ignoring case
-  (`model.duplicate_name`). `meta.refs` records an imported element's own
-  URI (`df://gov.chicago.mcc.rlto/leasing/RentalAgreement#01JD…`), so a
-  rename in the imported project still resolves by fragment and warns
-  `meta.stale_name` here, as a hand rename does.
-- **Resolution.** `path` is relative to the project directory, cleaned
-  (`model.CleanRelPath`, leading `..` allowed), and names a directory
-  holding a project; its `namespace` must be the import's
+- **`imports:`** is model data, read strictly like `layout:` and
+  `sources:` (an unknown key in an entry is a `model.parse_error`), a list
+  of at most 64 entries (more: `model.too_large`, structural). Keys, in
+  order: `name`, `path`, `namespace`, `pin`. The import commands and
+  `apply` write it (right after `meta:` when it is new; removed when the
+  last import goes); every other write keeps it as it is.
+- **`name`**: an identifier (an ASCII letter, then letters, digits,
+  underscores; at most 128 bytes; else `model.invalid_name`), unique among
+  the imports ignoring case (`model.duplicate_name`). These are reserved
+  in any case (`model.reserved_name`): `df`, `rule`, `flow`, `machine`
+  (prefixes of references on the command line), `schema` (a mapping's
+  prefix), `term`, `req`, `object`, `context`, `import`, `http`, `https`,
+  `urn`, `file`. All structural.
+- **`path`**: the imported project's directory, relative to this
+  project's, with `/` separators: zero or more `..` segments, then names
+  (`../landlord-tenant`, `../../title-5/rlto`, `vendor/rlto`), clean
+  otherwise, at most 1024 bytes, not empty and not `.`, and a name every
+  disk can hold: no `:` anywhere (a drive or stream on Windows), no
+  Windows device name (`con`, `nul`, `com1`, … with any extension), no
+  name ending in a dot or a space, no control or format character.
+  Anything else is `model.invalid` (structural). A path is relative to
+  the project, so it means the same in every clone.
+- **`namespace`**: required, a namespace's shape (`model.invalid`
+  otherwise). The imported project's `project.namespace` must be it
   (`import.namespace_mismatch`, error), so a path that now points at
-  another project fails rather than resolving to the wrong types. **No
-  transitive imports** in the first version: an imported project's own
-  `imports:` are not followed, and its elements that need them are
-  unresolved where this project uses them (`import.transitive`, warning;
-  generation treats them as unresolved types). So there are no cycles; an
-  import of the project itself (the same canonical directory, by
-  `Deps.RealPath`) is `import.self` (error). Later, a `package:` source
-  (a published, hash-named bundle, pinned in an `imports.lock`) can stand
-  beside `path:`, fetched only as the database is: from a user-only URL,
-  verified, never on a check.
-- **Pinning.** `pin` is a SHA-256 over the imported project's model files
-  only (`domainforge.yaml`'s `project:`, `meta:` and `layout:`, the
-  glossary and requirements files, `contexts/`), in path order, not
-  `bundle.Fingerprint` (which hashes every file, `gen/` included). When given and the imported files differ,
-  `validate` warns `import.changed` (with both fingerprints) and goes on;
-  `import pin NAME` (a command) writes the current one. Without `pin`
-  the import follows the files as they are.
-- **Read-only, always.** Nothing writes into an imported project:
-  `rm`, `rename`, the edit commands and `apply` refuse an imported element
-  (`import.read_only`, exit 2); `export` leaves imported elements out
-  (the document names them by qualified name, as the files do); `fmt`
-  never touches them; the imported project's problems are its own
-  (`validate` there), and here only failing to load it is reported
-  (`import.not_found`, `import.unreadable`, errors, semantic: references
-  to it then stay unresolved). An apply document that names an imported
-  element resolves it and never creates it.
-- **Generation.** A `ref` to an imported object is its identity schema
-  inline, as today, with `x-domainforge-ref: RLTO:Leasing.RentalAgreement`.
-  An embedded imported value object is a `$ref` to the imported project's
-  schema by its absolute `$id` in JSON Schema (its jsonschema `base_uri`
-  and file name: `gen.jsonschema.settings.base_uri` is the one key of the
-  imported `domainforge.yaml`'s `gen:` that is read, else its default), and inlined into OpenAPI's `components.schemas` under a name
-  qualified by the import (`RLTOMoney`), since most OpenAPI tools need one
-  self-contained document; the sources an inlined schema carries are
-  rebased (their `path`s are relative to the other project's source base,
-  so they are rewritten relative to this project's, or left out when that
-  cannot be said). TLA+ records read the imported object's fields
-  like a local one's. Nothing of the imported project is regenerated here.
-- **Who allows the read.** A project file comes with whatever repository
-  was cloned, so it must not choose what DomainForge reads on the user's
-  machine (the spirit of `config.UserOnlyKeys`). An import's directory is
-  read only when it is the project's own directory tree, a project in the
-  user's list of projects (`Deps.Projects`: one the user has opened), or
-  under a directory the user configures in `import_roots` (a user-only
-  key: flags, `DOMAINFORGE_IMPORT_ROOTS`, the user config; a project file
-  that sets it is a config error). Any other path is `import.not_allowed`
-  (error) and is never opened, not even to say whether it exists; its hint
-  is `domainforge project open <dir>` or `domainforge config set
-  import_roots …`. CI sets the environment variable. The resolved path
-  is checked without following links (`model.LinkAlong`) and read through
-  its own `os.Root`; only model files are read (`project:`, `meta:`, the
-  glossary, the requirements, `contexts/`), never the imported
-  `domainforge.yaml`'s tool config or `gen:` (but `base_uri`, above), and
-  never its imports. Local term names holding `:` are warned of now
-  (`term.reserved_colon`), and become an error when imports are built.
-  Messages about imported files name the import and the file, never their
-  contents beyond the usual parse error.
-- **Limits.** At most 16 imports; each imported project is read under the
-  same limits as a project (the playground's 10 000 files), and all of
-  them together count toward one validation's budget.
-- **The browser.** The playground has no `OpenFiles` or `Projects` seam:
-  there, an import names a sibling OPFS project by its directory
-  (`../landlord-tenant`), all of which are the user's own on that origin.
-  Until that is built, every import is unresolved with one
-  `import.unavailable` warning, and references to it are not errors
-  (like `model.schema_unchecked`). A zip export carries only the
-  project's own files and its `imports:` as written.
+  another project fails rather than resolving to the wrong types. It is
+  the authority of the imported elements' URIs.
+- **`pin`**: optional, `sha256:` and 64 lower-case hex digits
+  (`model.invalid` otherwise): the imported model's fingerprint (below).
+- **Later**: `project: NAME` instead of `path` (a name in the user's list
+  of projects, a locator only, still gated as a path is), and a
+  `package:` source (a published, hash-named bundle pinned in an
+  `imports.lock`, fetched only as the database is: from a user-only URL,
+  verified, never on a check).
+
+### Who allows the read (the trust model)
+
+A project file comes with whatever repository was cloned, so it must not
+choose what DomainForge reads on the user's machine (the spirit of
+`config.UserOnlyKeys`). **Only the user's `import_roots` allow a read**:
+no directory is readable because it is the project's own repository, a
+neighbour, or in the user's list of projects.
+
+- **`import_roots`** is a user-only key (in `config.UserOnlyKeys`: flags,
+  `DOMAINFORGE_IMPORT_ROOTS`, the user config; a project file that sets
+  it is a config error, exit 2). Its value is absolute directories joined
+  by the OS's list separator (`:`, `;` on Windows), in every layer
+  (`config set import_roots /srv/mcc:/srv/shared`); at most 64, each at
+  most 1024 bytes; a relative entry, the home directory and a volume's
+  root (`/`, `C:\`) are refused (config error, exit 2: they would allow
+  reading everything). Each is canonicalised once (links resolved); one
+  that does not resolve, or that resolves to a volume's root or the home
+  directory (a link to `/`), allows nothing. CI sets the variable.
+- **The check**, in this order, before anything at the import's path is
+  touched (`internal/store`'s `Imports.Open`):
+  1. The entry's path must have its shape (above).
+  2. Join it to the project's canonical directory (links resolved) and
+     clean it lexically: since the base has no links, each `..` is the
+     real parent.
+  3. Compare it, by whole segments and exactly (bytes, no case folding:
+     a case variant fails closed), with each root. Under none:
+     `import.not_allowed` (error, semantic), and the path is **never
+     opened, listed or stat'd**, so the message and the exit are the same
+     whether it exists ("import RLTO: import path ../x is outside the
+     directories import_roots allows"; hint `domainforge config set
+     import_roots <dir>`).
+  4. Open the root (an `os.Root`) and walk the rest with
+     `model.LinkAlong`: a symbolic link at or along the path, even one
+     that stays under the root, is `import.not_allowed` ("passes a
+     symbolic link"); a failure to tell (an unreadable directory, two
+     names that match ignoring case) refuses the same way, never taken
+     for "no link". A missing directory, or one with no `domainforge.yaml`
+     and its `project:`, is `import.not_found` (error, semantic).
+  5. Open the directory as its own root and read only through it,
+     read-only, and only what `model.Load` reads: `domainforge.yaml`'s
+     model sections (`project:`, `meta:`, `layout:`, `sources:`; never
+     its tool config, its `gen:` or its `imports:`), the glossary and
+     requirements (file or shards) and `contexts/`. Each file is opened
+     only when neither it nor a directory along it is a link, and only a
+     regular file or a directory (a FIFO or a device is refused, never
+     opened; the project's own files too); a link, a
+     file that does not parse or an imported model with a structural
+     problem is `import.unreadable` (error, semantic), naming the import,
+     the file and the problem's code, never the file's contents beyond
+     the parse error's own words. The imported project's semantic
+     problems are its own (`validate` there), but those of what this
+     project inlines (below).
+  6. Then: this project itself (the same directory by `os.SameFile` on
+     the opened roots, or the same namespace) is `import.self`; another
+     import's directory or namespace is `import.duplicate` (both errors,
+     semantic, the later entry unloaded). A copied project shares its
+     source's ULIDs, so this is what keeps lookups unambiguous: an
+     imported element is looked up only in the import whose namespace its
+     URI carries, never by fragment alone, and never enters this
+     project's identity logic (`meta.duplicate_id`, `ReleaseCopiedIDs`).
+- **Races.** A directory swapped for a link after the walk can only lead
+  somewhere under the same root: `os.Root` never leaves it.
+- **The seam.** Core reads imports only through `Deps.Imports` (an
+  `ImportOpener`: `Open(projectDir, path)`), natively the store's over the
+  resolved `import_roots`; **nil is unavailable** (the browser, tests that
+  do not set it): every import is then unloaded with one
+  `import.unavailable` warning. So a clone reads, at most, the model files
+  of DomainForge projects under a directory the user named.
+
+### What is imported, and where names may stand
+
+An imported project is loaded and resolved on its own (its context-local
+names, its own `meta.refs`) into a separate `model.Project` beside this
+one (`Import.Project`), never merged into it: no imported element is in
+this project's `claims`, `Plan`, `Commit`, `Locate`, `ReferencesTo`,
+`project delete`'s scan or `fmt`. Nothing writes an imported project, by
+construction, and the commands refuse to try (`import.read_only`).
+
+**Qualified names** take the import's name and a colon:
+`RLTO:Leasing.RentalAgreement` (an object, always `Context.Object`: a bare
+`RLTO:RentalAgreement` is not an object's name), `RLTO:Leasing` (a
+context, on the command line), `RLTO:Tenant` (a term: everything after the
+first colon is its name, exactly), `RLTO:REQ-012` (a requirement). The
+import's name matches exactly; one that matches only ignoring case is
+unknown, with a hint naming the import. A colon cannot appear in an
+identifier, a `Context.Name` or a `REQ-nnn`, so `RLTO.RentalAgreement`
+keeps meaning a context's object and nothing local reads as an import;
+the one overlap is a local term holding a colon (below).
+
+| Where a name is written | A qualified name |
+|---|---|
+| a field's embedded type (`type: RLTO:Leasing.Money`, `list RLTO:Leasing.Money`) | accepted when the imported object is a `value_object`; another kind is `import.not_importable` (hold it by `ref`) |
+| a field's `ref` (`ref RLTO:Leasing.RentalAgreement`, `list ref …`) | accepted, any kind |
+| `requirements:` on an object, rule or flow (`RLTO:REQ-012`; `req link RLTO:REQ-012 Units.Unit`) | accepted; `RLTO:Tenant` (no requirement ID) is `import.not_importable` |
+| the glossary checks | an imported term or synonym satisfies `glossary.missing_term`, and only that: an imported term's `forbidden` words are not applied here |
+| an entity's `aggregate:`, a transition's event, a step's aggregate and events, a failure's or interruption's event, an instance's object, a relation's `to:` | `import.not_importable`: behaviour and aggregates stay in the project that owns them. Every command, `apply` included, refuses to write one anew (`import.not_importable`, exit 2; some refuse it earlier, as `machine.bad_event`); one written by hand is never resolved to the imported element. A context map across projects (relations) is later |
+| machines, states, transitions, rules, flows, steps | not importable: nothing can name them |
+
+`import.not_importable` is an error, semantic. A qualifier that names no
+declared import is `import.unknown` (error, semantic). A qualified name
+into a loaded import that holds no such element is the usual problem
+(`model.unknown_type`, `req.unknown`).
+
+**References to an unloaded import** (any of its load problems,
+`import.unavailable` included) are not reported one by one: the import's
+own problem stands for them, as `model.schema_unchecked` does for schema
+mappings, and expressions that read into its types are typed `dyn` (not
+checked) until it loads.
+
+**No transitive imports.** An imported project's own `imports:` are never
+followed (so A importing B importing A is fine: each reads only the
+other's own elements, and there is no loop to detect). What this project
+**inlines** (the imported value objects it embeds, and what they embed
+within their own project) must resolve there, or its schema would accept
+anything: a field there that names one of the import's own imports is
+`import.transitive` (an error), and one whose type does not parse or
+resolve is `import.broken` (an error), both at the local field that embeds
+it. An import whose project declares imports of its own, none of them
+needed here, is one `import.transitive` warning. A source whose URL has a
+credential-like query parameter is `source.url_token` (warning) here too
+when this project's generated files carry it: a source of an inlined
+element, or of an imported requirement an inlined object links or a local
+object links (`RLTO:REQ-012`).
+
+**Expressions** read an embedded imported value object's fields like a
+local one's: rules, guards and effects type-check against them (an
+expression type named `RLTO:Leasing.Money`), `rule test` and the
+simulations bind payloads to them. Imported rules never run here.
+
+**`meta.refs`** records a qualified name's element by its own URI
+(`RLTO:Leasing.Money: df://gov.chicago.mcc.rlto/leasing/Money#01JD…`;
+`RLTO:REQ-012: df://gov.chicago.mcc.rlto/requirements/REQ-012`), keyed by
+the name as written. Its fragment is looked up only in that import: a
+rename there still resolves here and warns `meta.stale_name` (`fmt` and
+`apply` rewrite the local reference, as for a hand rename); a fragment
+that is not there is `meta.dangling`, and the name resolves by name.
+**An entry whose import is declared but not loaded is kept as it is** on
+every write, so a write on a machine (or in a browser) that cannot read
+the import never strips identities; an entry for an import no longer
+declared goes, as for any name that does not resolve.
+
+**Local terms holding a colon.** `term.reserved_colon` is an **error,
+semantic**, when the part before the term's first colon is an import's
+name, ignoring case (`RLTO:Tenant` in a project that imports `RLTO`), and
+a warning otherwise. Semantic, so it never blocks writes, but no command
+creates such a term or renames one to it (`term.reserved_colon`, exit 2;
+`apply` included). On the command line `RLTO:Tenant` names the local term
+when the import does not hold `Tenant` (so a hand-written one can be
+renamed away), the imported one when only it does, and is ambiguous
+(exit 2) when both do. A write command that has not loaded the import
+(nothing in the model names it) takes the local term.
+
+### Read-only, always
+
+- **The read commands** resolve qualified names (`refs.go`'s
+  `resolveRead`): `object show`, `term show`, `req show` and `context show`
+  show an imported element, marked `import: RLTO` (read from its own
+  project; no problems or source: its project's `validate` has them), and
+  `export --import RLTO` (`model_get` with `import`) returns the imported
+  project's own export, read-only, for an agent to see what it may name.
+  A reference into an import that does not load fails with that import's
+  problem (exit 3); one into a loaded import that holds nothing of the
+  name is `model.not_found` (exit 3); one that is both a local and an
+  imported element is `model.ambiguous` (exit 2).
+- **Every other command** refuses an imported element: `rm`, `rename`,
+  the edit commands, `source add|set|clear`, `schema map|unmap`
+  (`import.read_only`, exit 2, before anything is written).
+- **Writing a qualified name** as a value (`object field add Units.Unit
+  rent RLTO:Leasing.Money`, `req link RLTO:REQ-012 Units.Unit`, an apply
+  document) is an ordinary local edit, but never unchecked: a name not
+  there before into an import the project does not declare is refused
+  (`import.unknown`, exit 3), and one into an import that does not load
+  here is refused with its problem (`import.unavailable`, exit 3). A name
+  into a loaded import that holds no such element is written, as an
+  unknown local type is (validation reports it). `req unlink` of an
+  imported link needs no load.
+- **Removing or renaming local elements** never touches imports, and a
+  local element never shadows an imported one: their names differ by the
+  qualifier.
+- **The import commands** (CLI only; MCP has no new tool, by the tool
+  policy: `model_apply` sets `imports:`, `model_get` reads them and an
+  import's project):
+  - `import list` (read-only): each import with its path, namespace, pin,
+    current fingerprint and state (`loaded`, `changed`, or the code of
+    the problem that keeps it from loading); it loads every import.
+  - `import add NAME --path P --namespace N [--pin] [--if-not-exists]`
+    adds one (a load problem comes back as a problem; the entry is
+    written); `--pin` needs it to load.
+  - `import rm NAME [--yes]` (destructive): the elements that still name
+    the import are listed in `also_refs` as `broken`, and without `--yes`
+    it is `confirm.required` (exit 2) when there are any; after it, they
+    are `import.unknown`.
+  - `import pin NAME|--all` writes the current fingerprints; an import
+    that does not load is refused with its problem (exit 3).
+  All four write only `domainforge.yaml`'s `imports:`, through `edit`.
+- **`apply` and `export`.** `export` writes `imports:` as written, after
+  `meta:`, and never imported elements (the document names them by
+  qualified name, as the files do). In an apply document `imports:` is
+  matched by name: absent or null keeps the project's; a present entry
+  adds an import (it needs `path` and `namespace`) or updates that entry
+  (a changed path or namespace drops what was loaded); an import the list
+  leaves out is kept, with an `apply.not_in_document` warning (removing
+  one is `import rm`, which confirms). A structural fault refuses the
+  apply. So export → init → apply reproduces the imports, and a second
+  apply changes nothing.
+- **`project duplicate`** copies `imports:` as written (a relative path
+  from the copy's directory may now name another place, which the checks
+  report); `init --template` writes none; a zip export carries `imports:`
+  as written and none of the imported files. **`project delete`** removes
+  `imports:` with the other model sections and never anything of an
+  import.
+
+### Loading, fingerprints and caps
+
+- **When.** Every operation that loads the project loads the imports its
+  model names (field types, requirement links, `meta.refs` keys), once,
+  shared by `edit`'s before and after validation; an edit that writes a
+  name into another import loads that one too. The read commands load
+  the import a reference names, even one nothing names yet; `import list`
+  loads every entry and `import add` the new one, so each can be checked;
+  `validate` and the other commands load only the imports the model names
+  (an entry's shape is always checked). An import nothing names is not
+  read (its terms then do not count for `glossary.missing_term`, and its
+  load problem shows in `import list`, not in `validate`). A failure to load one never fails an
+  operation: it is that import's problem, and its references stay
+  unresolved. Nothing is cached across operations (a long-lived session,
+  the TUI or MCP, may later keep an import keyed by its directory and a
+  listing stamp).
+- **Caps.** All the imports one operation reads together (across its
+  loads), each file or directory counted once (listed or opened): at most
+  10 000 files and directories and 256 MiB (the playground's caps for one
+  project); the import that crosses them is `import.too_large` (error,
+  semantic) and stays unloaded. Each file is parsed with the project
+  files' limits (no collection aliases, sizes).
+- **The fingerprint** (`model.ImportFingerprint`) covers what this project
+  reads of the import: SHA-256 over one line per input, sorted by name
+  (bytes), `<name>` NUL `<hex SHA-256 of its bytes>` LF, where the inputs
+  are each model file read but `domainforge.yaml` (by its slash path:
+  `glossary.yaml`, `contexts/leasing/objects/money.yaml`) and one entry
+  `domainforge.yaml#model`, whose bytes are the lines `project.name=`,
+  `project.namespace=`, `project.schemaorg_version=`, `meta.uri=`,
+  `layout.glossary=`, `layout.requirements=`, `sources.base=`, each with
+  its value quoted as Go's `%q` writes it, and LF. Its `imports:`, `gen:`
+  and tool config are not in it, so two projects that import each other
+  can both pin, and the import's generator settings never change it. It
+  is not `bundle.Fingerprint` (which hashes every file, `gen/`
+  included). Written `sha256:<64 hex>`.
+- **Stale pins.** When `pin` is given and the fingerprint differs,
+  `validate` and the edits warn `import.changed` with both fingerprints
+  (hint `domainforge import pin NAME`) and go on with the files as they
+  are; `validate --strict` makes it an error (exit 1), and a real `gen`
+  run, `gen diff --check` and `gen check` refuse with `gen.blocked`
+  (below). Without `pin` the import follows its files.
+
+### Validate and generation
+
+The codes; a load problem is at the import's entry in `domainforge.yaml`
+(its line, `import NAME`), a reference's at the element that writes it:
+
+| Code | Severity | Kind | Check |
+|---|---|---|---|
+| `import.not_allowed` | error | semantic | the path is outside every `import_roots` directory, passes a symbolic link, or cannot be checked for one |
+| `import.not_found` | error | semantic | no directory at the path, or no `domainforge.yaml` with a `project:` in it |
+| `import.unreadable` | error | semantic | a model file of the import is a link or does not parse, or the imported model has a structural problem |
+| `import.namespace_mismatch` | error | semantic | the imported project's namespace is not the entry's |
+| `import.self` | error | semantic | the import is this project (its directory, or its namespace) |
+| `import.duplicate` | error | semantic | two imports of one directory or one namespace |
+| `import.too_large` | error | semantic | the imports one operation reads are over their caps |
+| `import.unknown` | error | semantic | a qualifier names no declared import |
+| `import.not_importable` | error | semantic | a qualified name where it may not stand, or an embedded imported object that is not a value object |
+| `import.broken` | error | semantic | an imported object this project inlines has a field whose type does not parse or resolve in its project |
+| `import.transitive` | error / warning | semantic | an object this project inlines names one of its project's own imports (error); an import whose project has imports of its own, none needed here (warning) |
+| `import.changed` | warning | | the import's fingerprint is not its `pin` (an error under `validate --strict`) |
+| `import.unavailable` | warning | | imports cannot be read here (no `Deps.Imports`: the browser) |
+| `import.read_only` | (command) | | exit 2: a command would change an imported element |
+
+**Generation** ([generation.md](generation.md#imports)) inlines what this
+project embeds, in both schema targets, with **this project's settings**
+(`decimal`, `ids`, `strict_responses`, `source_keys`): a JSON Schema file
+carries each imported value object it embeds (and their closure) under
+`$defs` (`"$ref": "#/$defs/RLTOMoney"`); OpenAPI puts them in
+`components.schemas` after the project's own (`RLTOMoney`,
+`RLTOMoneyPatch`); each is marked `x-domainforge-import` (the import's
+name and namespace, the object, the fingerprint). A `ref` to an imported
+object is the imported identity field's own type (never this project's
+`ids` format) with `x-domainforge-ref: RLTO:Leasing.RentalAgreement`.
+TLA+ reads an embedded imported object's fields like a local one's
+(`D_RLTO_Leasing_Money`); the docs target names imported elements as text.
+Nothing of the imported project is regenerated. A real run, `gen diff
+--check` and `gen check` refuse with `gen.blocked` while an import named
+here does not load (`import.unavailable` included) or is not its pin
+(`import.changed`); when any error blocking it is an `import.*` one, the check reports
+`gen.blocked` alone (naming it), never `gen.out_of_date` for output a
+machine without the import would give.
+`gen/.manifest` records the fingerprint of each import the run read.
+
+**What is published.** Inlining copies the imported value objects'
+descriptions, constraints, rules (as `x-domainforge-rules`, their
+requirement links qualified), lifecycles and sources (by this project's
+`source_keys`, paths rebased to this project's source base or left out)
+into this project's generated files. Import only what may be published
+with this project's API documents.
+
+**Later**: an opt-in external `$ref` to the imported project's published
+schema by its `$id` (it would read and fingerprint the import's
+`jsonschema` `base_uri`, `decimal` and `ids` settings and refuse a
+mismatch with this project's, so the two documents never disagree on a
+type).
+
+**The browser.** The playground has no `Deps.Imports`: every import is
+unloaded with `import.unavailable`, references to it are not errors,
+`meta.refs` entries are kept, writes of new qualified names are refused
+and real generation refuses. Later, an import there may name only a
+sibling OPFS project, `path: ../<name>` with one `..` and a valid project
+name (all OPFS projects on the origin are the user's own), read
+consistently (`consistent` in `worker.js`) without taking its lock, under
+the same caps; any other path is `import.not_allowed`.
+
+**The TUI and the playground** (part B, later) will show imported elements
+read-only and marked with their import; until then they show qualified
+names as the text they are.
 
 ## Formatting
 
@@ -2228,8 +2495,8 @@ contexts:
 | CLI | MCP tool | What it does |
 |---|---|---|
 | `init <name>` | `project_init` | Create a project in the project directory (`--project`, default the current one) |
-| `validate` | `validate` | Check the model; exit 1 on errors |
-| `export` | `model_get` | The whole model as one document |
+| `validate` | `validate` | Check the model; exit 1 on errors (`--strict`: a stale import pin too) |
+| `export` | `model_get` | The whole model as one document (`--import NAME`: an import's project, read-only) |
 | `apply -f FILE` | `model_apply` | Merge a document into the model; `--check-unchanged`: exit 1 if it would change anything |
 | `fmt` | `model_fmt` | Rewrite stale names, give elements without an identity one, and write every file in canonical form |
 | `rm <ref>` | `model_rm` | Remove any element; needs `--yes` ([Edit commands](#edit-commands)) |
@@ -2242,6 +2509,7 @@ contexts:
 | `machine`, `flow`, `rule` … | (CLI only) | Add, list, show, edit, analyse; see [Edit commands](#edit-commands) |
 | `context`, `object`, `object field`, `term`, `req` … | (CLI only) | Add, list, show, edit, rename, move and remove one element at a time |
 | `source add\|set\|clear REF`, `source list [--path P] [--url U] [--ref T] [--within REF]` | (CLI only) | Change an element's sources; list every element's sources, filtered: which elements cite a file, a URL or a citation ([Sources](#sources-citations-and-code-locations)) |
+| `import list\|add\|rm\|pin` | (CLI only: `model_apply` sets `imports:`, `model_get` with `import` reads an import's project) | Import other projects read-only ([Federation](#federation-imports)) |
 | `gen diff`, `gen trace` | `generate`, `trace` | Generate OpenAPI and JSON Schema (a dry run by default over MCP), and trace output to the model; `gen openapi\|jsonschema\|all\|targets` are CLI only ([Generation](#generation)) |
 
 **init** writes `domainforge.yaml` (name, namespace, `schemaorg_version`,
@@ -2651,7 +2919,8 @@ fragment whatever its line is now. The checks:
 | `model.layout_bad_name` | error | semantic | a file in a shard directory ends in `.yaml` or `.yml` (any case) but is not a shard name; it is not read |
 | `model.layout_ignored` | info | | another entry in a shard directory (a subdirectory, a dot file, another extension) is not read |
 | `model.shard_default` | info | | a new term or requirement went to the fallback shard; lists every shard |
-| `term.reserved_colon` | warning | | a term's name holds `:`, which the planned imports use as their qualifier (`RLTO:Tenant`); it becomes an error when imports are built |
+| `term.reserved_colon` | warning / error | semantic | a term's name holds `:`, which imports use as their qualifier (`RLTO:Tenant`): an error when the part before the first colon is an import's name ([Federation](#federation-imports)), a warning otherwise |
+| `import.*` | | | the imports' checks: their load problems, qualified names, the inlined closure and stale pins ([Validate and generation](#validate-and-generation)) |
 | `source.empty` | error | semantic | a source with none of `ref`, `path` and `url` |
 | `source.bad_url` | error | semantic | a source's `url` is not an absolute `http` or `https` URL with a host, or carries user information or white space |
 | `source.bad_path` | error | semantic | a source's `path` is not a clean relative path |

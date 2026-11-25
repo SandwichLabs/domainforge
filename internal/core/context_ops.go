@@ -45,6 +45,7 @@ type ObjectSummary struct {
 
 // ContextShowOut describes one context.
 type ContextShowOut struct {
+	Import      string          `json:"import,omitempty" jsonschema:"the import it belongs to (read-only here); empty for this project's own"`
 	Name        string          `json:"name" jsonschema:"the context's name"`
 	Description string          `json:"description" jsonschema:"what it is for"`
 	URI         string          `json:"uri" jsonschema:"its meta URI"`
@@ -129,9 +130,19 @@ func ContextShow() Op[ContextShowIn, ContextShowOut] {
 			if err != nil {
 				return Result[ContextShowOut]{}, err
 			}
-			c, err := findContext(p, in.Context)
+			e, imp, err := resolveRead(d, p, in.Context, KindContext)
 			if err != nil {
 				return Result[ContextShowOut]{}, err
+			}
+			c := e.ctx
+			if imp != nil {
+				ip := imp.Project
+				out := ContextShowOut{Import: imp.Name, Name: c.Name, Description: c.Description, URI: model.ContextURI(ip, c), File: model.ContextFile(c),
+					Relations: []RelationView{}, RelatedBy: []RelationView{}, Objects: objectSummaries(ip, c)}
+				for _, r := range c.Relations {
+					out.Relations = append(out.Relations, RelationView{From: c.Name, To: r.To, Kind: r.Kind, Role: r.Role, Note: r.Note})
+				}
+				return Result[ContextShowOut]{Data: out, Problems: []contract.Problem{}, Next: []string{"domainforge export --import " + imp.Name}}, nil
 			}
 			out := ContextShowOut{
 				Name: c.Name, Description: c.Description, URI: model.ContextURI(p, c), File: model.ContextFile(c),

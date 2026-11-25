@@ -36,6 +36,12 @@ type Resolution struct {
 	flowCtx   map[*Flow]*Context
 	ctxRefs   map[*Context]map[string]refResult[*Context]
 	probs     []contract.Problem
+	// imports are p's imports by name; owner says which loaded import an
+	// imported object or context belongs to (nil: p's own).
+	imports  map[string]*Import
+	owner    map[*Object]*Import
+	ownerCtx map[*Context]*Import
+	ires     map[*Import]*Resolution // each loaded import's own resolution
 }
 
 type element struct {
@@ -71,6 +77,26 @@ func Resolve(p *Project) *Resolution {
 		flowRefs:  map[*Flow]map[string]refResult[*Object]{},
 		flowCtx:   map[*Flow]*Context{},
 		ctxRefs:   map[*Context]map[string]refResult[*Context]{},
+		imports:   map[string]*Import{},
+		owner:     map[*Object]*Import{},
+		ownerCtx:  map[*Context]*Import{},
+		ires:      map[*Import]*Resolution{},
+	}
+	for _, i := range p.Imports {
+		if _, dup := r.imports[i.Name]; dup {
+			continue
+		}
+		r.imports[i.Name] = i
+		if !i.Loaded() {
+			continue
+		}
+		r.ires[i] = i.resolution()
+		for _, c := range i.Project.Contexts {
+			r.ownerCtx[c] = i
+			for _, o := range c.Objects {
+				r.owner[o] = i
+			}
+		}
 	}
 	r.index()
 	r.checkElementURIs()
@@ -85,6 +111,65 @@ func Resolve(p *Project) *Resolution {
 		}
 	}
 	return r
+}
+
+// ImportOf returns the import an object belongs to, or nil for one of the
+// project's own.
+func (r *Resolution) ImportOf(o *Object) *Import { return r.owner[o] }
+
+// ImportOfContext returns the import a context belongs to, or nil.
+func (r *Resolution) ImportOfContext(c *Context) *Import { return r.ownerCtx[c] }
+
+// Import returns the project's import called name exactly, or nil.
+func (r *Resolution) Import(name string) *Import { return r.imports[name] }
+
+// ObjectURIOf is an object's meta URI in its own project (an imported
+// object's carries its project's namespace).
+func (r *Resolution) ObjectURIOf(o *Object) string {
+	if i := r.owner[o]; i != nil {
+		return ObjectURI(i.Project, r.ires[i].ContextOf(o), o)
+	}
+	return ObjectURI(r.p, r.ctxOf[o], o)
+}
+
+// ExprName is an object's name as an expression type: Context.Object, or
+// Import:Context.Object for an imported one.
+func (r *Resolution) ExprName(o *Object) string {
+	c := r.ContextOf(o)
+	if c == nil {
+		return o.Name
+	}
+	if i := r.owner[o]; i != nil {
+		return i.Name + ":" + c.Name + "." + o.Name
+	}
+	return c.Name + "." + o.Name
+}
+
+// unloadedImport reports a qualified name whose import is declared but not
+// loaded: its meta.refs entry is kept as it is.
+func (r *Resolution) unloadedImport(name string) bool {
+	imp, _, ok := SplitImport(name)
+	if !ok {
+		return false
+	}
+	i := r.imports[imp]
+	return i != nil && !i.Loaded()
+}
+
+// importedObject is what Import:Context.Object names in a loaded import.
+func (r *Resolution) importedObject(name string) *Object {
+	imp, rest, ok := SplitImport(name)
+	if !ok {
+		return nil
+	}
+	i := r.imports[imp]
+	if !i.Loaded() {
+		return nil
+	}
+	if _, _, qualified := cutQualified(rest); !qualified {
+		return nil
+	}
+	return r.ires[i].lookupObject(nil, rest)
 }
 
 // FlowObject returns the object name, as written in flow f, refers to, or
@@ -107,6 +192,11 @@ func (r *Resolution) Problems() []contract.Problem { return r.probs }
 
 // Object returns what name, as written in from, refers to, or nil.
 func (r *Resolution) Object(from *Object, name string) *Object {
+	if i := r.owner[from]; i != nil {
+		// An imported object's names resolve in its own project (whose own
+		// imports are never loaded: no transitive imports).
+		return r.ires[i].Object(from, name)
+	}
 	if res, ok := r.objRefs[from][name]; ok {
 		return res.target
 	}
@@ -122,14 +212,57 @@ func (r *Resolution) Context(from *Context, name string) *Context {
 }
 
 // ContextOf returns the context an object belongs to.
-func (r *Resolution) ContextOf(o *Object) *Context { return r.ctxOf[o] }
+func (r *Resolution) ContextOf(o *Object) *Context {
+	if i := r.owner[o]; i != nil {
+		return r.ires[i].ContextOf(o)
+	}
+	return r.ctxOf[o]
+}
 
-// Requirement returns the requirement with the given ID, or nil.
-func (r *Resolution) Requirement(id string) *Requirement { return r.reqs[id] }
+// Requirement returns the requirement with the given ID (Import:REQ-nnn
+// for an imported one), or nil.
+func (r *Resolution) Requirement(id string) *Requirement {
+	if imp, rest, ok := SplitImport(id); ok {
+		if i := r.imports[imp]; i.Loaded() {
+			return r.ires[i].reqs[rest]
+		}
+		return nil
+	}
+	return r.reqs[id]
+}
+
+// RequirementOf returns the requirement id names as written in from's
+// project (an imported object's links are its own project's).
+func (r *Resolution) RequirementOf(from *Object, id string) *Requirement {
+	if i := r.owner[from]; i != nil {
+		return r.ires[i].Requirement(id)
+	}
+	return r.Requirement(id)
+}
+
+// RequirementURIOf is the meta URI of a requirement id names (an imported
+// one carries its project's namespace), or "".
+func (r *Resolution) RequirementURIOf(id string) string {
+	q := r.Requirement(id)
+	if q == nil {
+		return ""
+	}
+	if imp, _, ok := SplitImport(id); ok {
+		return RequirementURI(r.imports[imp].Project, q)
+	}
+	return RequirementURI(r.p, q)
+}
 
 // QualifiedName is how an object of context from writes t: its bare name in
-// the same context, Context.Name across contexts.
+// the same context, Context.Name across contexts, Import:Context.Name for
+// an object of an import (from this project).
 func (r *Resolution) QualifiedName(from *Context, t *Object) string {
+	if i := r.owner[t]; i != nil {
+		if r.ownerCtx[from] == i {
+			return r.ires[i].QualifiedName(from, t)
+		}
+		return i.Name + ":" + r.ires[i].ContextOf(t).Name + "." + t.Name
+	}
 	if c := r.ctxOf[t]; c != nil && c != from {
 		return c.Name + "." + t.Name
 	}
@@ -212,6 +345,9 @@ func (r *Resolution) checkElementURIs() {
 }
 
 func (r *Resolution) lookupObject(from *Context, name string) *Object {
+	if _, _, ok := SplitImport(name); ok {
+		return r.importedObject(name)
+	}
 	ctxName, objName, qualified := cutQualified(name)
 	c := from
 	if qualified {
@@ -236,6 +372,9 @@ type namedRef struct {
 	name string
 	pos  Pos
 	elem string
+	// field marks a field type's target: the only place an imported
+	// object resolves (aggregates, events and flows' objects never do).
+	field bool
 }
 
 // namer collects names in first-appearance order.
@@ -244,13 +383,15 @@ type namer struct {
 	seen map[string]bool
 }
 
-func (nm *namer) add(n string, pos Pos, elem string) {
+func (nm *namer) add(n string, pos Pos, elem string) { nm.addAs(n, pos, elem, false) }
+
+func (nm *namer) addAs(n string, pos Pos, elem string, field bool) {
 	if nm.seen == nil {
 		nm.seen = map[string]bool{}
 	}
 	if n != "" && !nm.seen[n] {
 		nm.seen[n] = true
-		nm.out = append(nm.out, namedRef{n, pos, elem})
+		nm.out = append(nm.out, namedRef{name: n, pos: pos, elem: elem, field: field})
 	}
 }
 
@@ -262,7 +403,7 @@ func objectNames(o *Object) []namedRef {
 	nm.add(o.Aggregate, o.Pos, o.Name)
 	for _, f := range o.Fields {
 		if t, err := ParseType(f.Type); err == nil && t.Primitive == "" {
-			nm.add(t.Target(), f.Pos, o.Name+"."+f.Name)
+			nm.addAs(t.Target(), f.Pos, o.Name+"."+f.Name, true)
 		}
 	}
 	for _, m := range o.Machines {
@@ -301,10 +442,18 @@ func flowNames(f *Flow) []namedRef {
 func (r *Resolution) resolveRefs(c *Context, refs map[string]string, names []namedRef) map[string]refResult[*Object] {
 	res := map[string]refResult[*Object]{}
 	for _, n := range names {
+		if _, _, imported := SplitImport(n.name); imported && !n.field {
+			res[n.name] = refResult[*Object]{} // import.not_importable: never resolved
+			continue
+		}
 		byName := r.lookupObject(c, n.name)
 		uri, has := refs[n.name]
 		if !has {
 			res[n.name] = refResult[*Object]{target: byName}
+			continue
+		}
+		if imp, _, ok := SplitImport(n.name); ok {
+			r.resolveImportedRef(c, n, imp, uri, byName, res)
 			continue
 		}
 		if e, ok := r.byID[Fragment(uri)]; ok && Fragment(uri) != "" && e.isObject() {
@@ -328,6 +477,31 @@ func (r *Resolution) resolveRefs(c *Context, refs map[string]string, names []nam
 		res[n.name] = refResult[*Object]{target: byName}
 	}
 	return res
+}
+
+// resolveImportedRef resolves an imported name through its meta.refs entry:
+// by fragment in that import only (whose namespace the URI must carry), so
+// a rename there resolves here and warns meta.stale_name. An entry whose
+// import is not loaded resolves to nothing and is kept by the next write.
+func (r *Resolution) resolveImportedRef(c *Context, n namedRef, imp, uri string, byName *Object, res map[string]refResult[*Object]) {
+	i := r.imports[imp]
+	if !i.Loaded() {
+		res[n.name] = refResult[*Object]{target: nil}
+		return
+	}
+	ir := r.ires[i]
+	if e, ok := ir.byID[Fragment(uri)]; ok && Fragment(uri) != "" && e.isObject() && uriAuthority(uri) == i.Namespace {
+		stale := e.obj != byName
+		if stale {
+			r.warn(CodeStaleName, n.pos, n.elem,
+				fmt.Sprintf("%s refers to %s, which is now named %s (renamed in the import?)", n.elem, n.name, r.QualifiedName(c, e.obj)), fmtHint)
+		}
+		res[n.name] = refResult[*Object]{target: e.obj, stale: stale}
+		return
+	}
+	r.warn(CodeDangling, n.pos, n.elem,
+		fmt.Sprintf("%s: the element %s last resolved to (%s) is not in the import %s; resolving %s by name", n.elem, n.name, uri, imp, n.name), fmtHint)
+	res[n.name] = refResult[*Object]{target: byName}
 }
 
 func (r *Resolution) resolveRelations(c *Context) {
@@ -455,7 +629,7 @@ func renameInObject(o *Object, renames map[string]string) int {
 			continue
 		}
 		if to, ok := renames[t.Target()]; ok {
-			t.Context, t.Name, _ = cutQualified(to)
+			t.setTarget(to)
 			f.Type = t.String()
 			n++
 		}

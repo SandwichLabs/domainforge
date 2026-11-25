@@ -183,7 +183,7 @@ func edit(ctx context.Context, d Deps, opts editOpts, change func(p *model.Proje
 		base = model.Clone(p)
 		before = validateWith(ctx, d, base, cases)
 	}
-	if err := change(p); err != nil {
+	if err := changeChecked(d, p, files, change); err != nil {
 		return nil, err
 	}
 	// An overlong name or pattern is refused before the work that grows
@@ -381,6 +381,9 @@ func firstMessage(err error) string {
 // sameModel compares two projects as their JSON: names, values, identities
 // and URIs, not positions.
 func sameModel(a, b *model.Project) bool {
+	if model.ImportsKey(a) != model.ImportsKey(b) {
+		return false
+	}
 	// Both through Clone, which writes empty lists where a loaded project
 	// may have nil ones.
 	x, errA := json.Marshal(model.Clone(a))

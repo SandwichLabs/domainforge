@@ -123,6 +123,15 @@ func ExprObjects(p *Project, r *Resolution) map[string][]ExprField {
 			out[c.Name+"."+o.Name] = fields
 		}
 	}
+	// The imported objects this project embeds, by Import:Context.Object:
+	// their fields are read like a local object's.
+	for _, o := range EmbeddedImports(p, r) {
+		fields := make([]ExprField, 0, len(o.Fields))
+		for _, f := range o.Fields {
+			fields = append(fields, ExprField{Name: f.Name, Type: FieldExpr(r, o, f)})
+		}
+		out[r.ExprName(o)] = fields
+	}
 	return out
 }
 
@@ -144,7 +153,7 @@ func FieldExprType(r *Resolution, o *Object, typ string) ExprType {
 		elem = PrimitiveExprType(t.Primitive)
 	default:
 		if target := r.Object(o, t.Target()); target != nil {
-			elem = ExprType{Kind: ExprObject, Object: r.ContextOf(target).Name + "." + target.Name}
+			elem = ExprType{Kind: ExprObject, Object: r.ExprName(target)}
 		} else {
 			elem = ExprType{Kind: ExprDyn}
 		}
@@ -219,7 +228,7 @@ func GuardVars(r *Resolution, c *Context, o *Object, t *Transition) []ExprVar {
 	vars := RuleVars(r, c, o)
 	ev := ExprType{Kind: ExprDyn}
 	if e := r.Object(o, t.Event); e != nil && t.Event != "" {
-		ev = ExprType{Kind: ExprObject, Object: r.ContextOf(e).Name + "." + e.Name}
+		ev = ExprType{Kind: ExprObject, Object: r.ExprName(e)}
 	}
 	return addVar(vars, VarEvent, ev)
 }

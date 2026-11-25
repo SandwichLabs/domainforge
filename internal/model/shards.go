@@ -382,9 +382,13 @@ func (v *validator) checkExternalIDs() {
 		seen[k] = q.ID
 	}
 	for _, t := range v.p.Glossary {
-		if strings.Contains(t.Name, ":") {
+		switch {
+		case colonTermIsImport(v.p, t.Name):
+			v.add(CodeReservedColon, contract.SeverityError, location(orFile(t.Pos, TermFile(v.p, t)), t.Name), "",
+				"the term %q holds a colon after the name of an import, so it reads as that import's term; rename it", t.Name)
+		case strings.Contains(t.Name, ":"):
 			v.add(CodeReservedColon, contract.SeverityWarning, location(orFile(t.Pos, TermFile(v.p, t)), t.Name), "",
-				"the term %q holds a colon, which imports will use as their qualifier (Import:Term); rename it before imports are built, when this becomes an error", t.Name)
+				"the term %q holds a colon, which imports use as their qualifier (Import:Term); it is an error once the part before it names an import", t.Name)
 		}
 	}
 }

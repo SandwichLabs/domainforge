@@ -50,6 +50,7 @@ func loadProject(d Deps) (*model.Project, Files, error) {
 	if err != nil {
 		return nil, nil, err
 	}
+	loadNamedImports(d, p, files)
 	return p, files, nil
 }
 
