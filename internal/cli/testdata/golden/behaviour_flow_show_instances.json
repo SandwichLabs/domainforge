@@ -37,6 +37,8 @@
         "aggregate": "",
         "instance": "order",
         "instances": [],
+        "holds": [],
+        "releases": [],
         "event": "OrderPlaced",
         "policy": "When an order is placed, request payment for its total.",
         "failures": [
@@ -58,6 +60,8 @@
           "payment",
           "order"
         ],
+        "holds": [],
+        "releases": [],
         "event": "PaymentReceived",
         "policy": "One payment, seen by both: the payment is captured and the order paid together, when the amount received is the payment's amount and the order's total.",
         "failures": [
@@ -79,6 +83,8 @@
         "aggregate": "",
         "instance": "second",
         "instances": [],
+        "holds": [],
+        "releases": [],
         "event": "PaymentReceived",
         "policy": "",
         "failures": [],

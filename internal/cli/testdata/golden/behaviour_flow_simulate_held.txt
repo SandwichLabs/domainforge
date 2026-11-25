@@ -1,0 +1,11 @@
+Ordering.PlaceOrder:
+  order starts lifecycle Draft
+  payment starts lifecycle Pending
+  1 PlaceOrder: OrderPlaced to order: blocked (another run holds the lock of order (held), so the step is refused)
+      failure path 1: The order has no lines (Keep the order in Draft)
+          OrderCancelled to order (another run holds the lock of order: its event is not delivered there)
+Ended failed at step 1 (PlaceOrder).
+  order: lifecycle Draft {"status":"draft"}
+      rule R-001 not checked: the object leaves out lines, total
+      rule R-002 not checked: the object leaves out lines, total
+  payment: lifecycle Pending {"status":"pending"}

@@ -510,7 +510,7 @@ func stepsOf(actions []string) []string {
 func TestFlowSimulate_SpecRenameProject(t *testing.T) {
 	ctx := context.Background()
 	d := storeDeps(t, filepath.Join("..", "..", "spec"))
-	locks := `TakeLocks={"oldLockFree": true, "nameFree": true, "sameIdent": true}`
+	locks := `TakeLocks={"nameFree": true, "sameIdent": true}`
 	rename := `rename={"from": "a", "to": "b"}`
 	cases := []struct {
 		name   string
@@ -525,7 +525,10 @@ func TestFlowSimulate_SpecRenameProject(t *testing.T) {
 			[]string{"rename=BothComplete", "old=Complete", "new=Complete"}},
 		{"the tab closes after the old marker", FlowSimulateIn{Object: []string{rename}, Payload: []string{locks, `AdoptCopy={"written": true}`}, Interrupt: "The tab closes", InterruptAt: "RemoveOld", Expect: sp("interrupted@RemoveOld")},
 			[]string{"rename=OldLeft", "old=Incomplete", "new=Complete"}},
-		{"the locks are not free", FlowSimulateIn{Object: []string{rename}, Payload: []string{`TakeLocks={"oldLockFree": false, "nameFree": true, "sameIdent": true}`}, Expect: sp("failed@TakeLocks")},
+		// REQ-044: the old lock is TakeLocks' holds now, not a payload.
+		{"another tab holds the old lock", FlowSimulateIn{Object: []string{rename}, Payload: []string{locks}, Held: []string{"old"}, Expect: sp("failed@TakeLocks")},
+			[]string{"rename=Refused", "old=Complete", "new=Claimed"}},
+		{"the new name is taken", FlowSimulateIn{Object: []string{rename}, Payload: []string{`TakeLocks={"nameFree": false, "sameIdent": true}`}, Expect: sp("failed@TakeLocks")},
 			[]string{"rename=Refused", "old=Complete", "new=Claimed"}},
 		{"the copy cannot be written", FlowSimulateIn{Object: []string{rename}, Payload: []string{locks, `AdoptCopy={"written": false}`}, Expect: sp("failed@AdoptCopy")},
 			[]string{"rename=Abandoned", "old=Complete", "new=Removed"}},

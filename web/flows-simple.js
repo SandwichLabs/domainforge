@@ -70,6 +70,15 @@ export function flowsSimpleOf(host) {
     return xs.filter((x) => x.instance).slice(0, 8).map((x) => oneLine(x.instance, 40) + " · " + ((x.machines || []).map((m) => m.outcome === "fired" ? m.from + " → " + m.to : m.from + " (" + m.outcome + ")").join(", ") || "—"));
   }
 
+  // locks is what a step's locks say (read-only here: flow step edit
+  // --holds and --releases in the command bar), or "".
+  function locks(s) {
+    const parts = [];
+    if ((s.holds || []).length) parts.push("holds " + s.holds.join(", "));
+    if ((s.releases || []).length) parts.push("releases " + s.releases.join(", "));
+    return parts.join("; ");
+  }
+
   function stepCard(fe, r, i, n, lanes) {
     const s = r.s;
     const rm = host.run.stepMark(fe, s);
@@ -84,6 +93,7 @@ export function flowsSimpleOf(host) {
       s.event ? h("span", { class: "card-sub mono" }, "↯ " + oneLine(s.event, 80)) : null,
       keys.length && lanes.length < 2 ? h("span", { class: "card-sub mono muted" }, "◇ " + oneLine(keys.join(", "), 120)) : null,
       mv.length ? h("span", { class: "moves" }, mv.map((t) => h("span", { class: "move mono" }, t))) : null,
+      locks(s) ? h("span", { class: "card-sub mono muted" }, oneLine(locks(s), 160)) : null,
       s.policy ? h("span", { class: "card-sub muted" }, oneLine(s.policy, 160)) : null);
     b.setAttribute("aria-label", "step " + n + " " + oneLine(s.command) + (keys.length ? ", on " + oneLine(keys.join(", "), 120) : "") + (s.event ? ", raises " + oneLine(s.event) : "") + (rm ? ", " + rm.label : "") + ": tap to edit");
     b.onclick = () => {

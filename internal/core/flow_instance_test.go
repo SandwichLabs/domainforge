@@ -362,3 +362,54 @@ func TestFlowInstance_Rename(t *testing.T) {
 		"flow Ordering.PlaceOrder: step CapturePayment failure 1 (The amount received is not the payment's amount or the order's total), interruption 1 (Gone) now name the instance pay (was payment)"}, labels)
 	assert.False(t, hasProblemCode(res.Problems, model.CodeFlowUnknownInst))
 }
+
+// REQ-044: a step's holds and releases through flow step add and edit;
+// a dry run equals the real run, a second run changes nothing.
+func TestFlowLocks_Ops(t *testing.T) {
+	ctx := context.Background()
+	list := func(s ...string) *[]string { return &s }
+	_, d := checkoutDeps(t, nil)
+	f := func() *model.Flow { return placeOrder(t, d) }
+	dry, err := FlowStepEdit().Run(ctx, d, FlowStepEditIn{Step: "Ordering.PlaceOrder/PlaceOrder", Holds: list(" order "), DryRun: true})
+	require.NoError(t, err)
+	assert.Empty(t, f().Steps[0].Holds, "a dry run writes nothing")
+	real, err := FlowStepEdit().Run(ctx, d, FlowStepEditIn{Step: "Ordering.PlaceOrder/PlaceOrder", Holds: list(" order ")})
+	require.NoError(t, err)
+	require.NotEmpty(t, real.Data.Files)
+	require.NotNil(t, dry.Data.Files[0].New)
+	require.Len(t, real.Data.Files, len(dry.Data.Files))
+	for i, fc := range real.Data.Files {
+		assert.Equal(t, dry.Data.Files[i].New, fc.New, "the dry run is the real run")
+	}
+	assert.Equal(t, []string{"order"}, f().Steps[0].Holds)
+	again, err := FlowStepEdit().Run(ctx, d, FlowStepEditIn{Step: "Ordering.PlaceOrder/PlaceOrder", Holds: list("order")})
+	require.NoError(t, err)
+	assert.Empty(t, again.Data.Files, "a second run changes nothing")
+	_, err = FlowStepEdit().Run(ctx, d, FlowStepEditIn{Step: "Ordering.PlaceOrder/CapturePayment", Releases: list("order")})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"order"}, f().Steps[1].Releases)
+	_, err = FlowStepEdit().Run(ctx, d, FlowStepEditIn{Step: "Ordering.PlaceOrder/PlaceOrder", Holds: list("")})
+	require.NoError(t, err)
+	assert.Empty(t, f().Steps[0].Holds, "empty clears")
+	_, err = FlowStepAdd().Run(ctx, d, FlowStepAddIn{Flow: "Ordering.PlaceOrder", Command: "Gate", Holds: []string{"order"}})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"order"}, model.StepNamed(f(), "Gate").Holds)
+
+	many := make([]string, model.MaxTargets+1)
+	for i := range many {
+		many[i] = fmt.Sprint("i", i)
+	}
+	for _, bad := range []struct {
+		in   FlowStepEditIn
+		code string
+	}{
+		{FlowStepEditIn{Step: "Ordering.PlaceOrder/PlaceOrder", Holds: list("order", "order")}, model.CodeFlowBadLock},
+		{FlowStepEditIn{Step: "Ordering.PlaceOrder/PlaceOrder", Releases: &many}, model.CodeTooLarge},
+	} {
+		_, err := FlowStepEdit().Run(ctx, d, bad.in)
+		assert.Equal(t, contract.ExitUsage, contract.ExitCode(err), "%+v", bad.in)
+		var ce *contract.Error
+		require.ErrorAs(t, err, &ce)
+		assert.Equal(t, bad.code, ce.Problems[0].Code)
+	}
+}

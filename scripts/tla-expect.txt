@@ -373,6 +373,85 @@ hostile/TLC_Vals_rules.witness.cfg violated Satisfiable_R045 states=- depth=1  #
 hostile/TLC_Vals_rules.witness.cfg violated Satisfiable_R046 states=- depth=1  # the enum is pooled before d2 (declared first) is checked: no empty domain
 hostile/TLC_Vals_rules.witness.cfg violated Satisfiable_R047 states=- depth=1  # e33 is an enum value, not a literal past the 32 cap
 
+# The locks fixtures (internal/gen/testdata/tla/locks.yaml at runs 2,
+# locks3.yaml at runs 3; REQ-044): a step's holds takes a shared instance's
+# lock for its run, another run's step on it is refused and its
+# compensations skip it, the run's end or a releases lets go.
+# LockHeldByItsRun is the translation's self-check.
+locks3/Lk3_Journal_lifecycle.cfg holds AlwaysTerminates states=2
+locks3/Lk3_Journal_lifecycle.cfg holds NoDeadEnd states=2
+locks3/Lk3_Journal_lifecycle.cfg holds NoTrap states=2
+locks3/Lk3_Journal_lifecycle.cfg holds TypeOK states=2
+locks3/Lk3_Journal_lifecycle.witness.cfg violated Reachable_Empty states=- depth=1
+locks3/Lk3_Journal_lifecycle.witness.cfg violated Reachable_Written states=2 depth=2
+locks3/Lk3_Three.cfg holds LockHeldByItsRun states=193
+locks3/Lk3_Three.cfg holds NeverStuck states=193  # three runs pass one lock (Take holds, Put releases)
+locks3/Lk3_Three.cfg holds TypeOK states=193
+locks3/Lk3_Three.witness.cfg violated Reachable_all_done states=193 depth=10  # all three end done, one after another on the worker
+locks3/Lk3_Three.witness.cfg violated Reachable_done states=26 depth=4
+locks3/Lk3_Three.witness.cfg violated Reachable_failed states=17 depth=3
+locks3/Lk3_Three.witness.cfg violated Reachable_interrupted states=3 depth=2
+locks3/Lk3_Three.witness.cfg violated StepDelivers_Log states=26 depth=4
+locks3/Lk3_Three.witness.cfg violated StepDelivers_Put states=8 depth=3
+locks3/Lk3_Three.witness.cfg violated StepDelivers_Take states=2 depth=2
+locks3/Lk3_Worker_lifecycle.cfg holds NoDeadEnd states=3
+locks3/Lk3_Worker_lifecycle.cfg holds NoTrap states=3
+locks3/Lk3_Worker_lifecycle.cfg holds TypeOK states=3
+locks3/Lk3_Worker_lifecycle.cfg violated AlwaysTerminates states=3
+locks3/Lk3_Worker_lifecycle.witness.cfg violated Reachable_Busy states=2 depth=2
+locks3/Lk3_Worker_lifecycle.witness.cfg violated Reachable_Done states=3 depth=3
+locks3/Lk3_Worker_lifecycle.witness.cfg violated Reachable_Idle states=- depth=1
+locks/Lk_Journal_lifecycle.cfg holds AlwaysTerminates states=2
+locks/Lk_Journal_lifecycle.cfg holds NoDeadEnd states=2
+locks/Lk_Journal_lifecycle.cfg holds NoTrap states=2
+locks/Lk_Journal_lifecycle.cfg holds TypeOK states=2
+locks/Lk_Journal_lifecycle.witness.cfg violated Reachable_Empty states=- depth=1
+locks/Lk_Journal_lifecycle.witness.cfg violated Reachable_Written states=2 depth=2
+locks/Lk_ReleaseMid.cfg holds LockHeldByItsRun states=32
+locks/Lk_ReleaseMid.cfg holds NeverStuck states=32  # Put releases x mid-run: the other run may take it while this one logs
+locks/Lk_ReleaseMid.cfg holds TypeOK states=32
+locks/Lk_ReleaseMid.witness.cfg violated Reachable_all_done states=32 depth=7  # the lock passes from run to run: both can end done
+locks/Lk_ReleaseMid.witness.cfg violated Reachable_done states=13 depth=4
+locks/Lk_ReleaseMid.witness.cfg violated Reachable_failed states=11 depth=3
+locks/Lk_ReleaseMid.witness.cfg violated Reachable_interrupted states=3 depth=2
+locks/Lk_ReleaseMid.witness.cfg violated StepDelivers_Log states=13 depth=4
+locks/Lk_ReleaseMid.witness.cfg violated StepDelivers_Put states=6 depth=3
+locks/Lk_ReleaseMid.witness.cfg violated StepDelivers_Take states=2 depth=2
+locks/Lk_Skip.cfg holds LockHeldByItsRun states=18
+locks/Lk_Skip.cfg holds NeverStuck states=18  # the skip decides: run 2's TabClosed does not reset the worker run 1 holds, so Finish finds it Busy
+locks/Lk_Skip.cfg holds TypeOK states=18
+locks/Lk_SkipUnheld.cfg holds TypeOK states=22
+locks/Lk_SkipUnheld.cfg violated NeverStuck states=18 depth=4  # the same flow without holds: Take, the other run's TabClosed resets the worker to Idle, Finish is stuck (depth 4)
+locks/Lk_SkipUnheld.witness.cfg holds Reachable_all_done states=22
+locks/Lk_SkipUnheld.witness.cfg violated Reachable_done states=6 depth=3
+locks/Lk_SkipUnheld.witness.cfg violated Reachable_failed states=11 depth=3
+locks/Lk_SkipUnheld.witness.cfg violated Reachable_interrupted states=3 depth=2
+locks/Lk_SkipUnheld.witness.cfg violated StepDelivers_Finish states=6 depth=3
+locks/Lk_SkipUnheld.witness.cfg violated StepDelivers_Take states=2 depth=2
+locks/Lk_Skip.witness.cfg holds Reachable_all_done states=18
+locks/Lk_Skip.witness.cfg violated Reachable_done states=6 depth=3
+locks/Lk_Skip.witness.cfg violated Reachable_failed states=11 depth=3
+locks/Lk_Skip.witness.cfg violated Reachable_interrupted states=3 depth=2
+locks/Lk_Skip.witness.cfg violated StepDelivers_Finish states=6 depth=3
+locks/Lk_Skip.witness.cfg violated StepDelivers_Take states=2 depth=2
+locks/Lk_TwoLocks.cfg holds LockHeldByItsRun states=32
+locks/Lk_TwoLocks.cfg holds NeverStuck states=32  # Gate holds a with no target (the lock alone is tested and taken), Take holds b; Both, with no failure path, is never stuck under both locks
+locks/Lk_TwoLocks.cfg holds TypeOK states=32
+locks/Lk_TwoLocks.witness.cfg holds Reachable_all_done states=32  # only one run gets both locks; the other fails at Gate or Take
+locks/Lk_TwoLocks.witness.cfg violated Reachable_done states=21 depth=5
+locks/Lk_TwoLocks.witness.cfg violated Reachable_failed states=11 depth=3
+locks/Lk_TwoLocks.witness.cfg violated Reachable_interrupted states=3 depth=2
+locks/Lk_TwoLocks.witness.cfg violated StepDelivers_Both states=21 depth=5
+locks/Lk_TwoLocks.witness.cfg violated StepDelivers_Take states=6 depth=3
+locks/Lk_TwoLocks.witness.cfg violated StepDelivers_UseA states=13 depth=4
+locks/Lk_Worker_lifecycle.cfg holds NoDeadEnd states=3
+locks/Lk_Worker_lifecycle.cfg holds NoTrap states=3
+locks/Lk_Worker_lifecycle.cfg holds TypeOK states=3
+locks/Lk_Worker_lifecycle.cfg violated AlwaysTerminates states=3
+locks/Lk_Worker_lifecycle.witness.cfg violated Reachable_Busy states=2 depth=2
+locks/Lk_Worker_lifecycle.witness.cfg violated Reachable_Done states=3 depth=3
+locks/Lk_Worker_lifecycle.witness.cfg violated Reachable_Idle states=- depth=1
+
 # spec/: DomainForge modelled in DomainForge (V1, docs/specs/README.md, Part A).
 # Its flows run as two tabs (tla-check.sh sets runs 2 in its copy, REQ-039 G3): each flow
 # module interleaves two runs; RenameProject's old directory and
@@ -382,6 +461,11 @@ hostile/TLC_Vals_rules.witness.cfg violated Satisfiable_R047 states=- depth=1  #
 # MarkOld and RemoveOld each deliver one event to the directory and the
 # rename together, so a tab that closes after the commit point leaves
 # the rename BothComplete, never CopyLeft with both directories complete.
+# RenameProject's TakeLocks holds the old directory and DeleteProject's
+# StartRemoval holds the directory (REQ-044, docs/project-format.md,
+# Locks): the other tab's steps on it are refused and its TabClosed skips
+# it while the lock is not free or its own (the worker's Web Lock, taken
+# ifAvailable and released when the tab ends).
 spec/Generation_GenerateOutputs.cfg holds NeverStuck states=4
 spec/Generation_GenerateOutputs.cfg holds TypeOK states=4
 spec/Generation_GenerateOutputs.witness.cfg holds Reachable_failed states=4  # a gap: the failures (validation errors, a hand edit) are prose; no guard can block Generated (validate: flow.failure_unreachable)
@@ -410,14 +494,15 @@ spec/Modelling_Requirement_lifecycle.witness.cfg violated Reachable_Accepted sta
 spec/Modelling_Requirement_lifecycle.witness.cfg violated Reachable_Done states=4 depth=3
 spec/Modelling_Requirement_lifecycle.witness.cfg violated Reachable_Draft states=- depth=1
 spec/Modelling_Requirement_lifecycle.witness.cfg violated Reachable_Dropped states=3 depth=2
-spec/Tooling_DeleteProject.cfg holds NeverStuck states=28  # two tabs on one shared directory (runs 2): neither is ever stuck
-spec/Tooling_DeleteProject.cfg holds TypeOK states=28
-spec/Tooling_DeleteProject.witness.cfg violated Reachable_done states=11 depth=3  # the instance dir starts at Complete (REQ-039 G1): the gap is closed
-spec/Tooling_DeleteProject.witness.cfg violated Reachable_failed states=2 depth=2  # another tab holds the lock (RemovalStarted's lockHeld)
-spec/Tooling_DeleteProject.witness.cfg violated Reachable_interrupted states=4 depth=2  # the tab closes: Removing moves to Incomplete, Complete stays
-spec/Tooling_DeleteProject.witness.cfg violated StepDelivers_Remove states=11 depth=3
-spec/Tooling_DeleteProject.witness.cfg violated StepDelivers_StartRemoval states=3 depth=2
-spec/Tooling_DeleteProject.witness.cfg holds Reachable_all_done states=28  # two tabs never both delete one project: the second finds it Removing or Removed, and StartRemoval's failure path is taken (refused)
+spec/Tooling_DeleteProject.cfg holds LockHeldByItsRun states=21  # the lock's self-check: a run holds dir exactly from StartRemoval to its end
+spec/Tooling_DeleteProject.cfg holds NeverStuck states=21  # two tabs on one shared directory (runs 2), StartRemoval holds dir (REQ-044): neither is ever stuck
+spec/Tooling_DeleteProject.cfg holds TypeOK states=21  # fewer states than the 28 before: the other tab's TabClosed no longer moves the holder's Removing to Incomplete
+spec/Tooling_DeleteProject.witness.cfg violated Reachable_done states=6 depth=3  # the instance dir starts at Complete (REQ-039 G1): the gap is closed
+spec/Tooling_DeleteProject.witness.cfg violated Reachable_failed states=12 depth=3  # another tab holds the lock (StartRemoval holds dir, REQ-044; lockHeld is gone from RemovalStarted), or found it Removing or Removed: one step later than the payload's refusal
+spec/Tooling_DeleteProject.witness.cfg violated Reachable_interrupted states=3 depth=2  # the tab closes: Removing moves to Incomplete, Complete stays
+spec/Tooling_DeleteProject.witness.cfg violated StepDelivers_Remove states=6 depth=3
+spec/Tooling_DeleteProject.witness.cfg violated StepDelivers_StartRemoval states=2 depth=2
+spec/Tooling_DeleteProject.witness.cfg holds Reachable_all_done states=21  # in the model two tabs never both delete one project: the second is refused by the lock, or finds it Removing or Removed
 spec/Tooling_DuplicateProject.cfg holds NeverStuck states=169
 spec/Tooling_DuplicateProject.cfg holds TypeOK states=169
 spec/Tooling_DuplicateProject.witness.cfg violated Reachable_done states=78 depth=4
@@ -463,17 +548,18 @@ spec/Tooling_ProjectRename_lifecycle.witness.cfg violated Reachable_Requested st
 spec/Tooling_ProjectRename_lifecycle.witness.cfg violated Reachable_Abandoned states=6 depth=3  # a copy that cannot be written: AdoptCopy's failure path names the rename too (REQ-039 G3)
 spec/Tooling_ProjectRename_rules.cfg holds TypeOK states=4
 spec/Tooling_ProjectRename_rules.witness.cfg violated Satisfiable_R090 states=- depth=1
-spec/Tooling_RenameProject.cfg violated NeverStuck states=158 depth=9  # FINDING (two tabs, REQ-044): TakeLocks now goes to the rename and the old directory, which takes it only while Complete, so a tab whose old directory is marked or gone is refused; what remains: both tabs take the locks while old is still Complete (the lock itself is LocksTaken's payload, oldLockFree), the first marks old RenamedAway and the second is stuck at MarkOld. The worker's Web Lock (ifAvailable) refuses the second tab, which the model cannot say: a lock is one tab's, and a shared flag cannot tell whose a closing tab releases
-spec/Tooling_RenameProject.cfg holds TypeOK states=174
-spec/Tooling_RenameProject.witness.cfg violated Reachable_done states=69 depth=6
+spec/Tooling_RenameProject.cfg holds LockHeldByItsRun states=133  # the lock's self-check: a run holds old exactly from TakeLocks to its end
+spec/Tooling_RenameProject.cfg holds NeverStuck states=133  # two tabs (runs 2), TakeLocks holds old to the run's end (REQ-044): the other tab is refused at TakeLocks, by the lock or because old is no longer Complete, and its TabClosed skips old while this tab holds it; 133 states, down from 174
+spec/Tooling_RenameProject.cfg holds TypeOK states=133
+spec/Tooling_RenameProject.witness.cfg holds Reachable_all_done states=133  # in the model two tabs never both rename one project: the second is refused. A modelling simplification: the worker's old marker write may fail (MarkCanFail, a warning), leaving old Complete for a second tab; the model has no such path
+spec/Tooling_RenameProject.witness.cfg violated Reachable_done states=63 depth=6
 spec/Tooling_RenameProject.witness.cfg violated Reachable_failed states=2 depth=2  # refused, or a file of the copy not written
 spec/Tooling_RenameProject.witness.cfg violated Reachable_interrupted states=4 depth=2  # the tab closes at any step: rename, old and new each move on TabClosed or stay
-spec/Tooling_RenameProject.witness.cfg violated StepDelivers_AdoptCopy states=24 depth=4  # new (starts Claimed) is Importing after MarkCopy
+spec/Tooling_RenameProject.witness.cfg violated StepDelivers_AdoptCopy states=23 depth=4  # new (starts Claimed) is Importing after MarkCopy
 spec/Tooling_RenameProject.witness.cfg violated StepDelivers_MarkCopy states=11 depth=3
-spec/Tooling_RenameProject.witness.cfg violated StepDelivers_MarkOld states=45 depth=5  # old starts at Complete (REQ-039 G1)
-spec/Tooling_RenameProject.witness.cfg violated StepDelivers_RemoveOld states=69 depth=6
+spec/Tooling_RenameProject.witness.cfg violated StepDelivers_MarkOld states=42 depth=5  # old starts at Complete (REQ-039 G1)
+spec/Tooling_RenameProject.witness.cfg violated StepDelivers_RemoveOld states=63 depth=6
 spec/Tooling_RenameProject.witness.cfg violated StepDelivers_TakeLocks states=3 depth=2
-spec/Tooling_RenameProject.witness.cfg holds Reachable_all_done states=174  # two tabs never both rename one project: the second is stuck or refused
 
 # docs/specs/: the hand-written specifications (docs/specs/README.md).
 # The browser's OPFS projects, as the code is after V1 and its review.

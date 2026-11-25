@@ -44,13 +44,16 @@ func tlaProjects(t *testing.T) map[string]map[string][]byte {
 	}
 	out["checkout"] = fromDir(filepath.Join("testdata", "tla", "checkout"))
 	out["differential"] = fromDir(filepath.Join("testdata", "tla", "differential"))
-	for _, fx := range []struct{ name, settingScale string }{{"hostile", "1"}, {"condo", ""}, {"effects", ""}} {
+	for _, fx := range []struct{ name, settingScale, runs string }{{"hostile", "1", ""}, {"condo", "", ""}, {"effects", "", ""}, {"locks", "", "2"}, {"locks3", "", "3"}} {
 		data, err := os.ReadFile(filepath.Join("testdata", "tla", fx.name+".yaml"))
 		require.NoError(t, err)
 		p := projectFrom(t, string(data))
-		gt := &model.GenTarget{Name: TargetTLA, Enabled: new(true)}
+		gt := &model.GenTarget{Name: TargetTLA, Enabled: new(true), Settings: map[string]string{}}
 		if fx.settingScale != "" {
-			gt.Settings = map[string]string{"decimal_scale": fx.settingScale}
+			gt.Settings["decimal_scale"] = fx.settingScale
+		}
+		if fx.runs != "" {
+			gt.Settings["runs"] = fx.runs // as tla-check.sh sets it
 		}
 		p.Gen = []*model.GenTarget{gt}
 		out[fx.name] = fromGen(generate(t, p, nil))
@@ -87,7 +90,7 @@ func TestTLA_GeneratedModulesStayInTheGoCheckersSubset(t *testing.T) {
 			require.NoError(t, err, "%s/%s", proj, name)
 		}
 	}
-	assert.Equal(t, 54, n, "checkout 4, differential 3, hostile 18, condo 1, effects 16, spec 12")
+	assert.Equal(t, 63, n, "checkout 4, differential 3, hostile 18, condo 1, effects 16, locks 6, locks3 3, spec 12")
 }
 
 // expectLine is a line of scripts/tla-expect.txt: "PROJECT/FILE.cfg

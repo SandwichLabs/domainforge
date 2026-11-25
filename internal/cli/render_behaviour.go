@@ -262,6 +262,9 @@ func renderFlowStep(w io.Writer, s model.FlowRunStep) {
 		head += " (" + printable(s.Note) + ")"
 	}
 	_, _ = fmt.Fprintln(w, head)
+	if len(s.Holding) > 0 {
+		_, _ = fmt.Fprintln(w, "      holding the locks of "+printable(strings.Join(s.Holding, ", ")))
+	}
 	if len(s.Instances) > 0 {
 		for _, si := range s.Instances {
 			_, _ = fmt.Fprintln(w, "      "+printable(si.Instance)+":")

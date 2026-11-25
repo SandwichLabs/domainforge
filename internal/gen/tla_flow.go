@@ -97,6 +97,16 @@ type flowGen struct {
 	// it took its event.
 	delivers []stepWitness
 	skip     string // why the module is not written
+	// locks are the held instances' lock variables (docs/generation.md,
+	// Locks in several runs): none at one run.
+	locks []lockVar
+}
+
+// lockVar is a held instance's lock: 0 when free, else the run that
+// holds it.
+type lockVar struct {
+	in *model.Instance
+	v  string
 }
 
 type deliveryKey struct {
@@ -152,6 +162,11 @@ func (g *generator) tlaFlow(b tlaBounds, c *model.Context, f *model.Flow, name s
 	fg.collect()
 	if fg.skip != "" {
 		return tlaMod{skip: fg.skip}
+	}
+	if fg.runs > 1 {
+		for _, in := range model.Held(f) {
+			fg.locks = append(fg.locks, lockVar{in: in, v: fg.m.names.take(in.Name + "_holder")})
+		}
 	}
 	var steps []flowStep
 	for r := 0; r < fg.runs; r++ {
@@ -363,7 +378,7 @@ func (fg *flowGen) others(pc string, changed ...string) []string {
 			out = append(out, v)
 		}
 	}
-	for _, v := range append(slices.Clone(fg.states), fg.recs...) {
+	for _, v := range append(append(slices.Clone(fg.states), fg.recs...), fg.lockVars()...) {
 		if !slices.Contains(changed, v) {
 			out = append(out, v)
 		}
@@ -725,6 +740,12 @@ func (fg *flowGen) step(i int, s *model.Step) flowStep {
 	case len(s.Instances) > 0:
 		st.label += " (instances " + strings.Join(s.Instances, ", ") + ")"
 	}
+	if len(fg.locks) > 0 && len(s.Holds) > 0 {
+		st.label += " (holds " + strings.Join(s.Holds, ", ") + ")"
+	}
+	if len(fg.locks) > 0 && len(s.Releases) > 0 {
+		st.label += " (releases " + strings.Join(s.Releases, ", ") + ")"
+	}
 	if fg.run > 0 {
 		st.label += " (run " + strconv.Itoa(fg.run+1) + ")"
 	}
@@ -735,11 +756,24 @@ func (fg *flowGen) step(i int, s *model.Step) flowStep {
 	if s.Event != "" {
 		ev = g.r.FlowObject(f, s.Event)
 	}
+	// Its locks (none at one run): the test that no other run holds what
+	// it names, and what it takes and lets go of when it succeeds.
+	test := fg.lockTest(s)
+	moves, moved := fg.lockMoves(s, next == fg.end["done"])
 	if len(fis) == 0 || ev == nil {
 		// The step just completes.
-		st.lines = append(st.lines, func() tlaLine {
-			return tlaLine{ssrc, "  " + strings.Join(drop(at, "("+pc+"' = "+next+")", unchanged(fg.others(pc))), " /\\ ")}
+		if test == "" {
+			st.lines = append(st.lines, func() tlaLine {
+				return tlaLine{ssrc, "  " + strings.Join(drop(append(append([]string{at}, moves...), "("+pc+"' = "+next+")", unchanged(fg.others(pc, moved...)))...), " /\\ ")}
+			})
+			return st
+		}
+		// Unless another run holds a lock it names: then it is blocked.
+		fails := fg.failures(&st, ssrc, fis, s)
+		st.lines = append(st.lines, func() tlaLine { return tlaLine{ssrc, "  " + at + " /\\"} }, func() tlaLine {
+			return tlaLine{ssrc, "  (" + conj(append(append([]string{test}, moves...), "("+pc+"' = "+next+")", unchanged(fg.others(pc, moved...)))...) + " \\/"}
 		})
+		fg.blockedLines(&st, ssrc, "(~"+test+")", fails)
 		return st
 	}
 	ds, binds := fg.stepDeliveries(ssrc, fis, ev)
@@ -773,16 +807,25 @@ func (fg *flowGen) step(i int, s *model.Step) flowStep {
 	})
 	isBlocked := "TRUE"
 	if !blocked {
-		isBlocked = "(~(" + strings.Join(takes, " /\\ ") + "))"
+		isBlocked = "(~(" + strings.Join(drop(append([]string{test}, takes...)...), " /\\ ") + "))"
+		changed = append(changed, moved...)
 		st.lines = append(st.lines, func() tlaLine {
-			return tlaLine{ssrc, "    " + conj(append(fires, "("+pc+"' = "+next+")", unchanged(fg.others(pc, changed...)))...) + " \\/"}
+			return tlaLine{ssrc, "    " + conj(append(append(append(drop(test), fires...), moves...), "("+pc+"' = "+next+")", unchanged(fg.others(pc, changed...)))...) + " \\/"}
 		})
 	}
+	fg.blockedLines(&st, ssrc, isBlocked, fails)
+	return st
+}
+
+// blockedLines end a step's action: when isBlocked, its failure paths,
+// else stuck (keeping its run's locks).
+func (fg *flowGen) blockedLines(st *flowStep, ssrc *Source, isBlocked string, fails []func() string) {
+	pc := fg.pc
 	if len(fails) == 0 {
 		st.lines = append(st.lines, func() tlaLine {
 			return tlaLine{ssrc, "    " + conj(isBlocked, "("+pc+"' = "+fg.end["stuck"]+")", unchanged(fg.others(pc))) + ")"}
 		})
-		return st
+		return
 	}
 	st.lines = append(st.lines, func() tlaLine { return tlaLine{ssrc, "    (" + isBlocked + " /\\ ("} })
 	for k, fn := range fails {
@@ -792,7 +835,94 @@ func (fg *flowGen) step(i int, s *model.Step) flowStep {
 		}
 		st.lines = append(st.lines, func() tlaLine { return tlaLine{ssrc, "      " + fn() + sep} })
 	}
-	return st
+}
+
+// lockVars are the lock variables.
+func (fg *flowGen) lockVars() []string {
+	var out []string
+	for _, l := range fg.locks {
+		out = append(out, l.v)
+	}
+	return out
+}
+
+// lockOf is the lock variable of the instance called name, or "".
+func (fg *flowGen) lockOf(name string) string {
+	for _, l := range fg.locks {
+		if l.in.Name == name {
+			return l.v
+		}
+	}
+	return ""
+}
+
+// run is the current run's number, as its lock holds it.
+func (fg *flowGen) runNo() string { return strconv.Itoa(fg.run + 1) }
+
+// lockTest says no other run holds a lock step s names (a target, holds
+// or releases): "" when it names none.
+func (fg *flowGen) lockTest(s *model.Step) string {
+	var parts []string
+	for _, n := range s.Named() {
+		if v := fg.lockOf(n); v != "" {
+			parts = append(parts, "("+v+" \\in {0, "+fg.runNo()+"})")
+		}
+	}
+	switch len(parts) {
+	case 0:
+		return ""
+	case 1:
+		return parts[0]
+	}
+	return "(" + strings.Join(parts, " /\\ ") + ")"
+}
+
+// lockMoves are what step s does to the locks when it succeeds: it takes
+// what it holds and lets go of what it releases; a step that ends the run
+// done lets go of every lock the run holds. It returns the conjuncts and
+// the variables they change.
+func (fg *flowGen) lockMoves(s *model.Step, done bool) ([]string, []string) {
+	if done {
+		return fg.releaseAll()
+	}
+	var parts, changed []string
+	for _, l := range fg.locks {
+		switch {
+		case slices.Contains(s.Releases, l.in.Name):
+			parts = append(parts, "("+l.v+"' = 0)")
+		case slices.Contains(s.Holds, l.in.Name):
+			parts = append(parts, "("+l.v+"' = "+fg.runNo()+")")
+		default:
+			continue
+		}
+		changed = append(changed, l.v)
+	}
+	return parts, changed
+}
+
+// releaseAll lets go of every lock the current run holds (its run
+// ended done, failed or interrupted; never another run's).
+func (fg *flowGen) releaseAll() ([]string, []string) {
+	var parts, changed []string
+	k := fg.runNo()
+	for _, l := range fg.locks {
+		parts = append(parts, "("+l.v+"' = IF "+l.v+" = "+k+" THEN 0 ELSE "+l.v+")")
+		changed = append(changed, l.v)
+	}
+	return parts, changed
+}
+
+// guardComp keeps a compensation to fi off a held instance while another
+// run (not run k) holds its lock: there it is UNCHANGED.
+func (fg *flowGen) guardComp(fi *flowInst, k string, comp, changed []string) []string {
+	if fi.in == nil || len(comp) == 0 {
+		return comp
+	}
+	v := fg.lockOf(fi.in.Name)
+	if v == "" {
+		return comp
+	}
+	return []string{"(IF " + v + " \\in {0, " + k + "} THEN " + conj(comp...) + " ELSE " + unchanged(changed) + ")"}
 }
 
 // stepDeliveries delivers a step's event to its instances: to one as a
@@ -850,7 +980,8 @@ func (fg *flowGen) countUnknowns(src *Source, fi *flowInst, ev *model.Object) in
 // the step's) on the machines that can take it, and ends the flow
 // failed.
 func (fg *flowGen) failures(st *flowStep, ssrc *Source, fis []*flowInst, s *model.Step) []func() string {
-	pc, failed := fg.pc, fg.end["failed"]
+	pc, failed, k := fg.pc, fg.end["failed"], fg.runNo()
+	rel, relCh := fg.releaseAll()
 	var fails []func() string
 	for _, fl := range s.Failures {
 		var fev *model.Object
@@ -862,21 +993,24 @@ func (fg *flowGen) failures(st *flowStep, ssrc *Source, fis []*flowInst, s *mode
 			targets = fg.namedInsts(names)
 		}
 		if fev == nil || len(targets) == 0 {
-			fails = append(fails, func() string { return conj("("+pc+"' = "+failed+")", unchanged(fg.others(pc))) })
+			fails = append(fails, func() string {
+				return conj(append(append([]string{"(" + pc + "' = " + failed + ")"}, rel...), unchanged(fg.others(pc, relCh...)))...)
+			})
 			continue
 		}
 		if len(targets) == 1 {
-			fd := fg.deliver(ssrc, targets[0], fev)
+			fd, fi := fg.deliver(ssrc, targets[0], fev), targets[0]
 			st.defs = append(st.defs, fd.defs...)
 			fails = append(fails, func() string {
 				comp, ch := compensate(fd)
-				return quant(fd.binds, conj(append(comp, "("+pc+"' = "+failed+")", unchanged(fg.others(pc, ch...)))...))
+				comp = fg.guardComp(fi, k, comp, ch)
+				return quant(fd.binds, conj(append(append(append(comp, "("+pc+"' = "+failed+")"), rel...), unchanged(fg.others(pc, append(ch, relCh...)...)))...))
 			})
 			continue
 		}
 		binds, comp, changed := fg.compensateAll(st, ssrc, targets, fev)
 		fails = append(fails, func() string {
-			return quant(binds, conj(append(comp, "("+pc+"' = "+failed+")", unchanged(fg.others(pc, changed...)))...))
+			return quant(binds, conj(append(append(append(comp, "("+pc+"' = "+failed+")"), rel...), unchanged(fg.others(pc, append(changed, relCh...)...)))...))
 		})
 	}
 	return fails
@@ -895,6 +1029,7 @@ func (fg *flowGen) compensateAll(st *flowStep, src *Source, targets []*flowInst,
 		st.defs = append(st.defs, d.defs...)
 		reads = reads || d.event
 		mine, ch := compensate(d)
+		mine = fg.guardComp(fi, fg.runNo(), mine, ch)
 		changed = append(changed, ch...)
 		if len(mine) > 0 {
 			comp = append(comp, quant(d.binds, conj(mine...)))
@@ -963,6 +1098,8 @@ func (fg *flowGen) interruption(it *model.Interruption) flowStep {
 	if ev != nil {
 		binds, comp, changed = fg.compensateAll(&st, fsrc, targets, ev)
 	}
+	rel, relCh := fg.releaseAll()
+	comp, changed = append(comp, rel...), append(changed, relCh...)
 	st.lines = append(st.lines, func() tlaLine { return tlaLine{fsrc, st.name + " =="} }, func() tlaLine {
 		return tlaLine{fsrc, "  (" + pc + " \\notin {" + strings.Join(ends, ", ") + "}) /\\"}
 	}, func() tlaLine {
@@ -1005,6 +1142,27 @@ func (fg *flowGen) runsNote() {
 		line += " but the shared ones (" + strings.Join(shared, ", ") + "), which every run drives"
 	}
 	fg.m.header = append(fg.m.header, tlaComment(line)+".")
+	if len(fg.locks) == 0 {
+		return
+	}
+	var held []string
+	for _, l := range fg.locks {
+		var by []string
+		for _, s := range fg.f.Steps {
+			if slices.Contains(s.Holds, l.in.Name) {
+				by = append(by, "held by "+s.Command)
+			}
+			if slices.Contains(s.Releases, l.in.Name) {
+				by = append(by, "released by "+s.Command)
+			}
+		}
+		held = append(held, l.in.Name+" ("+l.v+"; "+strings.Join(by, ", ")+")")
+	}
+	fg.m.header = append(fg.m.header, tlaComment("Locks (docs/project-format.md, Locks): "+strings.Join(held, "; "))+".",
+		"Each lock is 0 when free, else the run that holds it. A run's step that names a held instance while another run holds its lock is blocked.",
+		"A run lets go of its locks when it ends done, failed or interrupted (a stuck run keeps them), never of another run's.",
+		"Declaring holds asserts that every writer of a held instance respects its lock: another run's failure path or interruption skips it",
+		"while the lock is another run's. That is an assumption the model makes, not a fact this module checks.")
 }
 
 // header writes the labels, each driven machine's sets, the variables,
@@ -1052,7 +1210,7 @@ func (fg *flowGen) header() {
 			m.line(msrc, "ASSUME "+fm.init+" /= {}")
 		}
 	}
-	vars := append(append(slices.Clone(fg.pcs), fg.states...), fg.recs...)
+	vars := append(append(append(slices.Clone(fg.pcs), fg.states...), fg.recs...), fg.lockVars()...)
 	m.line(fsrc, "")
 	m.line(fsrc, "VARIABLES "+strings.Join(vars, ", "))
 	m.line(fsrc, "vars == "+tlaTuple(vars))
@@ -1070,6 +1228,10 @@ func (fg *flowGen) header() {
 	for _, fi := range fg.insts {
 		ty, in, bound := fg.instHeader(fi)
 		typeOK, init, inBounds = append(typeOK, ty...), append(init, in...), append(inBounds, bound...)
+	}
+	for _, l := range fg.locks {
+		typeOK = append(typeOK, "("+l.v+" \\in 0.."+strconv.Itoa(fg.runs)+")")
+		init = append(init, "("+l.v+" = 0)")
 	}
 	m.line(fsrc, "TypeOK == "+strings.Join(typeOK, " /\\ "))
 	m.line(fsrc, "Init == "+strings.Join(init, " /\\ "))
@@ -1140,6 +1302,11 @@ func (fg *flowGen) checks(names []string) [][]tlaLine {
 	}
 	m.line(fsrc, "NeverStuck == "+fg.allRuns(func(pc string) string { return pc + " /= " + fg.end["stuck"] }))
 	checks := []tlaLine{{fsrc, "INVARIANT TypeOK"}, {fsrc, "INVARIANT NeverStuck"}}
+	if len(fg.locks) > 0 {
+		m.line(fsrc, "\\* A self-check of the lock translation: a run holds a lock exactly at the steps after it took it and before it let go (and stuck at one of them).")
+		m.line(fsrc, "LockHeldByItsRun == "+fg.lockHeldByItsRun())
+		checks = append(checks, tlaLine{fsrc, "INVARIANT LockHeldByItsRun"})
+	}
 	if m.bounded {
 		checks = append([]tlaLine{{fsrc, "CONSTRAINT InBounds"}, {fsrc, "INVARIANT InBounds"}}, checks...)
 	}
@@ -1152,6 +1319,36 @@ func (fg *flowGen) checks(names []string) [][]tlaLine {
 		wit = append([]tlaLine{{fsrc, "CONSTRAINT InBounds"}}, wit...)
 	}
 	return [][]tlaLine{checks, wit}
+}
+
+// lockHeldByItsRun is, for each lock and run: at a step after the run
+// took the lock and before it let go of it, the run holds it; and the
+// run holds it only there, or stuck.
+func (fg *flowGen) lockHeldByItsRun() string {
+	var parts []string
+	for _, l := range fg.locks {
+		var at []string
+		held := false
+		for _, s := range fg.f.Steps {
+			if held {
+				at = append(at, fg.label[s])
+			}
+			if slices.Contains(s.Holds, l.in.Name) {
+				held = true
+			}
+			if slices.Contains(s.Releases, l.in.Name) {
+				held = false
+			}
+		}
+		for r, pc := range fg.pcs {
+			k := strconv.Itoa(r + 1)
+			if len(at) > 0 {
+				parts = append(parts, "(("+pc+" \\in "+tlaSet(at)+") => ("+l.v+" = "+k+"))")
+			}
+			parts = append(parts, "(("+l.v+" = "+k+") => ("+pc+" \\in "+tlaSet(append(slices.Clone(at), fg.end["stuck"]))+"))")
+		}
+	}
+	return strings.Join(parts, " /\\ ")
 }
 
 // witnessLines writes run 1's witnesses (the runs are copies of one

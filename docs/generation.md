@@ -537,7 +537,8 @@ when it is `schema:<identifier>`, else code), the requirements it links
 a table of its instances (name, aggregate, start, `with` as compact JSON
 with keys sorted and `<`, `>`, `&` as they are, or a note when it is not
 JSON, shared), a Mermaid `sequenceDiagram`, then a table of steps (step, actor,
-handled by: its instances or aggregate, event, policy) and, per step with
+handled by: its instances or aggregate, with its locks after them when it
+has any, `(holds old; releases old)`, event, policy) and, per step with
 failure paths, a list: when, the event and where it goes, the
 compensation; then a table of interruptions (when, event, where,
 compensation). In the diagram the participants are the actors (in step
@@ -863,6 +864,63 @@ flow stopped, so "compensated" has no meaning the model gives. A flow
 module inlines the machines rather than `INSTANCE` them: the flow delivers
 events to one machine's transitions at a time and must tell a blocked
 event apart, which a machine's `Next` cannot express.
+
+**Locks in several runs** (`holds:`, REQ-044; [the
+rules](project-format.md#flows)). At `runs: 1` nothing is generated for a
+lock (it is never contended): no variable, no header line, no `(holds x)`
+in a trace comment, so that module is the one above, byte for byte,
+`holds` or not (`TestTLA_OneRunIgnoresLocks`). At runs 2 and 3 each held
+instance `x` (shared, named in some step's `holds`) gets one variable,
+named through the module's used set (`x_holder`): `0` when free, else the
+number of the run that holds it (`TypeOK`: `x_holder \in 0..N`; `Init`:
+`x_holder = 0`); every action that does not change it lists it
+`UNCHANGED`. In run k:
+
+- a step that names `x` (target, `holds` or `releases`) conjoins
+  `x_holder \in {0, k}` into its fire condition: the step fires when the
+  lock test and every `Take` hold, and is blocked (its failure paths, else
+  `"stuck"`) on the negation of the whole, so a lock and a guard refuse
+  alike. A step that just completes (no event or no machine) has the same
+  two branches, the lock test alone deciding. The test is exact state,
+  outside every binder: it adds no unknown, is not counted in the
+  12-unknown cap, and is never collapsed with the guards;
+- on success, `holds` sets `x_holder' = k` and `releases` sets
+  `x_holder' = 0` (the lock test has just said it is free or k's); a step
+  that leaves the run `"done"` releases every lock, as below;
+- a compensation (failure path or interruption) to `x` is `IF x_holder \in
+  {0, k} THEN (IF Take THEN Fire ELSE UNCHANGED) ELSE UNCHANGED`;
+- every action that ends run k `done`, `failed` or `interrupted` also sets
+  `x_holder' = IF x_holder = k THEN 0 ELSE x_holder` for every held `x`;
+  `"stuck"` keeps them.
+
+Soundness: the lock is modelled exactly (a holder per instance, the rules
+`flow simulate --held` follows), so it adds no approximation; the guards'
+unknowns are as before, and a "holds" is still trustworthy only in a module
+without unknowns. **The compensation skip removes behaviour**: it is
+sound only under the assumption that declaring `holds` makes, that every
+writer of a held instance respects its lock. The module's header says so,
+lists the held instances with the steps that hold and release them, and
+says a run lets go only of its own locks; a step's trace comment adds
+`(holds x)` and `(releases x)`. The locks fixture
+(internal/gen/testdata/tla/locks.yaml) shows the skip deciding: `Skip`
+(Take holds the worker, Idle to Busy; Finish needs it Busy; the tab
+closing resets Busy to Idle) holds `NeverStuck`, and `SkipUnheld`, the
+same flow without `holds`, is stuck at depth 4 (the other run's
+interruption resets the worker). A module with locks also checks
+`INVARIANT LockHeldByItsRun`, a self-check of the translation: for each
+lock and run, the run's pc is at a step after its `holds` and before its
+`releases` exactly when it holds the lock (or it is `"stuck"` there).
+
+**spec/'s `RenameProject` and `DeleteProject` with the lock** (measured;
+tla:check runs them at runs 2): `TakeLocks` holds `old` to the run's end
+and `StartRemoval` holds `dir`. RenameProject's `NeverStuck` holds over
+133 states (174 before: the lock prunes the interleavings where both tabs
+pass `TakeLocks`), as do `TypeOK`, `LockHeldByItsRun` and
+`Reachable_all_done` (in the model two tabs never both rename one
+project); its witnesses keep their depths. DeleteProject's checks hold
+over 21 states (28 before: the other tab's `TabClosed` no longer moves the
+holder's `Removing` to `Incomplete`), and `Reachable_failed` now takes
+depth 3 (the refusal is the other tab's lock, not a payload).
 
 **Effects in TLA+.** The record variable of a machine module (`self`)
 and of each flow instance holds every field a guard or an effect of its

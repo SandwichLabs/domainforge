@@ -17,6 +17,7 @@ steps:
   - command: TakeLocks
     actor: Worker
     instances: [rename, old]
+    holds: [old]
     event: LocksTaken
     policy: When the old lock and the new name's are held and the identity matches, the copy starts; the old directory must still be complete.
     failures:

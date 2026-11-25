@@ -52,7 +52,7 @@ machines:
         to: Copying
         event: LocksTaken
         command: rename
-        guard: event.oldLockFree && event.nameFree && event.sameIdent
+        guard: event.nameFree && event.sameIdent
       - from: Requested
         to: Refused
         event: RenameRefused

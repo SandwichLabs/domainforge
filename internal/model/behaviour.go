@@ -197,12 +197,17 @@ type Step struct {
 	Instance  string `json:"instance,omitempty"`  // or the flow's instance that does
 	// Instances, instead, are several of the flow's instances that take
 	// its one event together (all or none).
-	Instances []string   `json:"instances,omitempty"`
-	Event     string     `json:"event,omitempty"`  // the event that results
-	Policy    string     `json:"policy,omitempty"` // what happens next, as prose
-	Sources   []Source   `json:"sources,omitempty"`
-	Failures  []*Failure `json:"failures,omitempty"`
-	Pos       Pos        `json:"-"`
+	Instances []string `json:"instances,omitempty"`
+	// Holds and Releases name shared instances whose lock the step takes
+	// for its run, or lets go of, when it succeeds (docs/project-format.md,
+	// Locks).
+	Holds    []string   `json:"holds,omitempty"`
+	Releases []string   `json:"releases,omitempty"`
+	Event    string     `json:"event,omitempty"`  // the event that results
+	Policy   string     `json:"policy,omitempty"` // what happens next, as prose
+	Sources  []Source   `json:"sources,omitempty"`
+	Failures []*Failure `json:"failures,omitempty"`
+	Pos      Pos        `json:"-"`
 }
 
 // Failure is what can go wrong at a step and how it is compensated.
@@ -263,6 +268,61 @@ func targets(one string, several []string) []string {
 		return []string{one}
 	}
 	return nil
+}
+
+// Locks are the instances a step names in holds and releases, in that
+// order, each once.
+func (s *Step) Locks() []string {
+	var out []string
+	for _, n := range append(slices.Clone(s.Holds), s.Releases...) {
+		if !slices.Contains(out, n) {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+// Named are the declared instances a step names anywhere: its targets,
+// then its locks, each once.
+func (s *Step) Named() []string {
+	out := slices.Clone(s.Targets())
+	for _, n := range s.Locks() {
+		if !slices.Contains(out, n) {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+// Held are f's held instances (docs/project-format.md, Locks): the shared
+// declared instances some step holds, in declaration order. Only these
+// have a lock.
+func Held(f *Flow) []*Instance {
+	holds := map[string]bool{}
+	for _, s := range f.Steps {
+		for _, n := range s.Holds {
+			holds[n] = true
+		}
+	}
+	var out []*Instance
+	for _, in := range f.Instances {
+		if in.Shared && holds[in.Name] {
+			out = append(out, in)
+		}
+	}
+	return out
+}
+
+// IsHeld says whether f's instance called name is held (has a lock).
+func IsHeld(f *Flow, name string) bool { return HeldNames(f)[name] }
+
+// HeldNames are f's held instances by name, worked out once (Held).
+func HeldNames(f *Flow) map[string]bool {
+	out := map[string]bool{}
+	for _, in := range Held(f) {
+		out[in.Name] = true
+	}
+	return out
 }
 
 // InstanceNamed returns f's instance called name, or nil.

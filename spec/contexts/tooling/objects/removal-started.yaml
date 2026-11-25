@@ -1,12 +1,5 @@
 name: RemovalStarted
 kind: event
 description: 'A remove began: the marker written into a finished project, under its lock (this tab''s, or one no tab holds).'
-fields:
-  - name: lockHeld
-    type: boolean
-    required: true
-    description: the removing tab holds the project's lock; another tab holding it refuses
 meta: # written by DomainForge; do not edit
   uri: df://dev.sandwichlabs.domainforge/tooling/RemovalStarted#01M816ZS00Y78X5XAP9XK7465S
-  fields:
-    lockHeld: df://dev.sandwichlabs.domainforge/tooling/RemovalStarted/lockHeld#01M816ZS00220D200CAV0TVRV8

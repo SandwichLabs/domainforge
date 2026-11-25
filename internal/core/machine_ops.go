@@ -754,6 +754,7 @@ type MachineSimulateIn struct {
 	FailurePayload []string `json:"failure_payload,omitempty" flag:"failure-payload" jsonschema:"with flow and no machine: the payload of the event a step's failure path delivers (repeat the flag), STEP=PAYLOAD (default empty)"`
 	InterruptAt    string   `json:"interrupt_at,omitempty" flag:"interrupt-at" jsonschema:"with flow and no machine: the step the interruption takes the place of (its command or number, 1 before the first); needed with interrupt"`
 	Expect         *string  `json:"expect,omitempty" flag:"expect" jsonschema:"with flow and no machine: make the run a check, the end it must have (done, failed, stuck or interrupted, optionally @STEP); another end fails (exit 1)"`
+	Held           []string `json:"held,omitempty" flag:"held" jsonschema:"with flow and no machine: a held instance (one a step holds) whose lock another run holds throughout (repeat the flag): a step that names it is blocked, a compensation skips it"`
 }
 
 // CodeSimRuleFailed is a rule that does not hold on the simulated object
@@ -773,8 +774,8 @@ func MachineSimulate() Op[MachineSimulateIn, model.SimOutput] {
 			if strings.TrimSpace(in.Machine) == "" {
 				return machineSimulateFlow(ctx, d, in)
 			}
-			if len(in.InstanceObject) > 0 || len(in.Payload) > 0 || len(in.Failure) > 0 || len(in.FailurePayload) > 0 || strings.TrimSpace(in.InterruptAt) != "" || in.Expect != nil {
-				return Result[model.SimOutput]{}, usage(CodeBadValue, "instance objects, step payloads, failure paths, the interruption's step and expect are a flow run's: give the flow and no machine", "")
+			if len(in.InstanceObject) > 0 || len(in.Payload) > 0 || len(in.Failure) > 0 || len(in.FailurePayload) > 0 || strings.TrimSpace(in.InterruptAt) != "" || in.Expect != nil || len(in.Held) > 0 {
+				return Result[model.SimOutput]{}, usage(CodeBadValue, "instance objects, step payloads, failure paths, the interruption's step, held locks and expect are a flow run's: give the flow and no machine", "")
 			}
 			sim := model.SimInput{From: strings.TrimSpace(in.From)}
 			obj, err := payloadMap(in.Object, "object")
@@ -882,7 +883,7 @@ func machineSimulateFlow(ctx context.Context, d Deps, in MachineSimulateIn) (Res
 		return model.SimOutput{Steps: []model.SimStep{}, Run: &out}
 	}
 	res, err := runFlow(ctx, d, FlowSimulateIn{Flow: in.Flow, Object: in.InstanceObject, Payload: in.Payload, Failure: in.Failure, FailurePayload: in.FailurePayload,
-		Interrupt: in.Interrupt, InterruptAt: in.InterruptAt, InterruptPayload: in.InterruptPayload, Expect: in.Expect}, func(out model.FlowRunOutput) any { return wrap(out) })
+		Interrupt: in.Interrupt, InterruptAt: in.InterruptAt, InterruptPayload: in.InterruptPayload, Expect: in.Expect, Held: in.Held}, func(out model.FlowRunOutput) any { return wrap(out) })
 	if err != nil {
 		return Result[model.SimOutput]{}, err
 	}

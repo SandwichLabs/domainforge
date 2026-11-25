@@ -48,7 +48,7 @@
 # states= too, are the same at any number of workers (it merges each BFS
 # level in one fixed order), while TLC's violated runs stay on one worker.
 # TLA_SCOPE=G checks only the generated modules (checkout, hostile,
-# condo, effects, differential, spec); TLA_SCOPE=H only the hand-written
+# condo, effects, locks, locks3, differential, spec); TLA_SCOPE=H only the hand-written
 # docs/specs; the default, all, checks both. TLA_SCOPE=auto is G, plus H
 # when the change against TLA_BASE (default origin/main: its merge base with
 # HEAD, against the working tree, untracked files included) touches what H
@@ -143,8 +143,8 @@ if [ "$SCOPE" = auto ]; then
 	fi
 fi
 case $SCOPE in
-all) PROJECTS="checkout hostile condo effects differential spec specs" ;;
-G) PROJECTS="checkout hostile condo effects differential spec" ;;
+all) PROJECTS="checkout hostile condo effects locks locks3 differential spec specs" ;;
+G) PROJECTS="checkout hostile condo effects locks locks3 differential spec" ;;
 H) PROJECTS="specs" ;;
 *)
 	echo "tla:check: TLA_SCOPE is all, G, H or auto, not $SCOPE" >&2
@@ -245,6 +245,20 @@ mkdir "$WORK/effects"
 step "$WORK/effects" init Fx --namespace com.example.fx
 step "$WORK/effects" apply -f "$ROOT/internal/gen/testdata/tla/effects.yaml"
 step "$WORK/effects" gen tla
+
+# The locks fixtures (internal/gen/testdata/tla/locks.yaml at runs 2,
+# locks3.yaml at runs 3): holds and releases across interleaved runs
+# (docs/generation.md, Locks in several runs), the compensation skip
+# deciding in Skip against SkipUnheld.
+mkdir "$WORK/locks" "$WORK/locks3"
+step "$WORK/locks" init Lk --namespace com.example.lk
+step "$WORK/locks" apply -f "$ROOT/internal/gen/testdata/tla/locks.yaml"
+step "$WORK/locks" gen set tla runs 2
+step "$WORK/locks" gen tla
+step "$WORK/locks3" init Lk3 --namespace com.example.lk3
+step "$WORK/locks3" apply -f "$ROOT/internal/gen/testdata/tla/locks3.yaml"
+step "$WORK/locks3" gen set tla runs 3
+step "$WORK/locks3" gen tla
 
 # spec/: DomainForge modelled in DomainForge, generated in a copy (gen tla
 # runs while the target is off: tla stays off in spec/, as in the example,

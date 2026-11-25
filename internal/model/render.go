@@ -609,6 +609,8 @@ func renderFlow(p *Project, r *Resolution, c *Context, f *Flow) *yaml.Node {
 			putStr(sn, "aggregate", s.Aggregate)
 			putStr(sn, "instance", s.Instance)
 			putStrs(sn, "instances", s.Instances, true)
+			putStrs(sn, "holds", s.Holds, true)
+			putStrs(sn, "releases", s.Releases, true)
 			putStr(sn, "event", s.Event)
 			putStr(sn, "policy", s.Policy)
 			putSources(sn, s.Sources)

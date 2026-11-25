@@ -158,6 +158,9 @@ func (v *validator) checkStepTarget(c *Context, f *Flow, s *Step, sloc string) {
 		v.add(CodeFlowBadStep, contract.SeverityError, sloc, "domainforge flow step edit "+sref+" "+clear,
 			"step %s of %s names %s; name one", s.Command, f.Name, strings.Join(what, " and "))
 		field(at)
+	case named == 0 && len(s.Locks()) > 0:
+		// A step that only takes or lets go of locks drives nothing on
+		// purpose (docs/project-format.md, Locks).
 	case named == 0:
 		v.add(CodeFlowBadStep, contract.SeverityWarning, sloc, "domainforge flow step edit "+sref+" --aggregate <Object>",
 			"step %s of %s names no aggregate or instance, so it drives nothing and just completes", s.Command, f.Name)
@@ -344,11 +347,16 @@ func (v *validator) checkUnreachableFailures(c *Context, f *Flow) {
 	at := map[instKey]*combos{}
 	keys, bad, later := v.stepKeys(f)
 	unsettled := false // an earlier step whose target does not resolve
+	held := HeldNames(f)
 	for i, s := range f.Steps {
 		if bad[i] {
 			unsettled = true // it might be any instance's
 			continue
 		}
+		// A step that holds or releases a held instance may be blocked by
+		// another run's lock, whatever it drives (docs/project-format.md,
+		// Locks): it settles nothing, a step that just completes too.
+		locked := slices.ContainsFunc(s.Locks(), func(n string) bool { return held[n] })
 		if len(keys[i]) == 0 {
 			continue
 		}
@@ -358,7 +366,7 @@ func (v *validator) checkUnreachableFailures(c *Context, f *Flow) {
 				continue // it just completes, but nothing is settled about it
 			}
 		}
-		never := v.neverBlockedAll(at, keys[i], ev, s.Event == "")
+		never := v.neverBlockedAll(at, keys[i], ev, s.Event == "") && !locked
 		if len(s.Failures) > 0 && !unsettled && never {
 			v.add(CodeFlowFailureUnreach, contract.SeverityWarning, stepLoc(c, f, s), "",
 				"step %s of %s has failure paths that are never taken: %s, so the step always succeeds; give a transition a guard that says when it is blocked",
@@ -617,7 +625,7 @@ func StartsIn(p *Project, o *Object, m *Machine, state string) []Reference {
 func StepsOn(f *Flow, name string) []*Step {
 	var out []*Step
 	for _, s := range f.Steps {
-		if slices.Contains(s.Targets(), name) {
+		if slices.Contains(s.Named(), name) {
 			out = append(out, s)
 		}
 	}
@@ -643,6 +651,8 @@ func RenameInstance(f *Flow, in *Instance, name string) (steps []*Step, values [
 	}
 	for _, s := range f.Steps {
 		rw(&s.Instance, s.Instances)
+		rw(new(string), s.Holds)
+		rw(new(string), s.Releases)
 		for _, fl := range s.Failures {
 			rw(&fl.Instance, fl.Instances)
 		}
@@ -672,4 +682,92 @@ func TargetsOn(f *Flow, name string) []string {
 		}
 	}
 	return out
+}
+
+// checkLocks checks the steps' holds and releases (docs/project-format.md,
+// Locks): each a declared instance (flow.unknown_instance), named once in
+// its list (flow.bad_lock); a held one shared (flow.lock_unshared); a
+// release of what the run holds there, in declared order
+// (flow.lock_not_held); a hold of what it already holds, or a hold and
+// release of one of the step's own targets (flow.lock_redundant).
+func (v *validator) checkLocks(c *Context, f *Flow) {
+	fref := shellQuote(c.Name + "." + f.Name)
+	held := map[string]bool{} // what the run holds before the step
+	for _, s := range f.Steps {
+		if len(s.Holds) == 0 && len(s.Releases) == 0 {
+			continue
+		}
+		sloc := stepLoc(c, f, s)
+		sref := shellQuote(c.Name + "." + f.Name + "/" + s.Command)
+		what := "step " + s.Command + " of " + f.Name
+		known := func(list, name string, j int) bool {
+			at := list + "/" + strconv.Itoa(j)
+			seen := slices.Index(fieldOf(s, list), name)
+			switch {
+			case seen < j:
+				v.add(CodeFlowBadLock, contract.SeverityError, sloc, "",
+					"%s names the instance %s twice in its %s", what, name, list)
+			case InstanceNamed(f, name) == nil:
+				v.add(CodeFlowUnknownInst, contract.SeverityError, sloc, "domainforge flow instance add "+fref+" "+shellQuote(name)+" --aggregate <Object>",
+					"%s %s the instance %s, which the flow does not declare", what, list, name)
+			default:
+				return true
+			}
+			v.probs[len(v.probs)-1].Field = at
+			return false
+		}
+		for j, name := range s.Holds {
+			if known("holds", name, j) {
+				v.checkHold(f, s, sloc, sref, fref, what, name, j, held)
+			}
+		}
+		for j, name := range s.Releases {
+			if !known("releases", name, j) {
+				continue
+			}
+			if held[name] || slices.Contains(s.Holds, name) || !InstanceNamed(f, name).Shared {
+				continue
+			}
+			v.add(CodeFlowLockNotHeld, contract.SeverityWarning, sloc, "domainforge flow step edit "+sref+" --releases ''",
+				"%s releases the instance %s, which its run does not hold there (no earlier step holds it since it was last released): nothing is released", what, name)
+			v.probs[len(v.probs)-1].Field = "releases/" + strconv.Itoa(j)
+		}
+		for _, name := range s.Holds {
+			if in := InstanceNamed(f, name); in != nil && in.Shared {
+				held[name] = true
+			}
+		}
+		for _, name := range s.Releases {
+			delete(held, name)
+		}
+	}
+}
+
+// checkHold checks step s's j-th hold, name, of a declared instance:
+// shared (flow.lock_unshared), not held already, nor held and released as
+// one of the step's own targets (flow.lock_redundant).
+func (v *validator) checkHold(f *Flow, s *Step, sloc, sref, fref, what, name string, j int, held map[string]bool) {
+	in := InstanceNamed(f, name)
+	switch {
+	case !in.Shared:
+		v.add(CodeFlowLockUnshared, contract.SeverityWarning, sloc, "domainforge flow instance edit "+fref+" "+shellQuote(name)+" --shared",
+			"%s holds the instance %s, which is not shared: each run has its own, so no other run can contend for it and it has no lock", what, name)
+	case held[name]:
+		v.add(CodeFlowLockRedundant, contract.SeverityWarning, sloc, "domainforge flow step edit "+sref+" --holds ''",
+			"%s holds the instance %s, which its run already holds there (an earlier step holds it): holding it again changes nothing", what, name)
+	case slices.Contains(s.Releases, name) && slices.Contains(s.Targets(), name):
+		v.add(CodeFlowLockRedundant, contract.SeverityWarning, sloc, "domainforge flow step edit "+sref+" --holds '' --releases ''",
+			"%s holds and releases the instance %s, one of its own targets: it keeps nothing, and naming it as a target already refuses another run's lock", what, name)
+	default:
+		return
+	}
+	v.probs[len(v.probs)-1].Field = "holds/" + strconv.Itoa(j)
+}
+
+// fieldOf is a step's holds or releases.
+func fieldOf(s *Step, list string) []string {
+	if list == "holds" {
+		return s.Holds
+	}
+	return s.Releases
 }

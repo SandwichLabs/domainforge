@@ -1,0 +1,84 @@
+{
+  "ok": true,
+  "data": {
+    "flow": "Ordering.PlaceOrder",
+    "description": "A customer checks out and pays for the order.",
+    "requirements": [
+      "REQ-001",
+      "REQ-002"
+    ],
+    "instances": [
+      {
+        "name": "order",
+        "aggregate": "Order",
+        "start": "",
+        "with": [],
+        "shared": true
+      },
+      {
+        "name": "payment",
+        "aggregate": "Payments.Payment",
+        "start": "",
+        "with": [],
+        "shared": false
+      }
+    ],
+    "steps": [
+      {
+        "command": "PlaceOrder",
+        "actor": "Customer",
+        "aggregate": "",
+        "instance": "order",
+        "instances": [],
+        "holds": [
+          "order"
+        ],
+        "releases": [],
+        "event": "OrderPlaced",
+        "policy": "When an order is placed, request payment for its total.",
+        "failures": [
+          {
+            "when": "The order has no lines",
+            "event": "OrderCancelled",
+            "instances": [],
+            "compensation": "Keep the order in Draft"
+          }
+        ],
+        "uri": "df://com.example.checkout/ordering/flow:PlaceOrder/PlaceOrder#01M7NQ08W3S2SGX45WV7XPWYM9"
+      },
+      {
+        "command": "CapturePayment",
+        "actor": "Payments",
+        "aggregate": "",
+        "instance": "",
+        "instances": [
+          "payment",
+          "order"
+        ],
+        "holds": [],
+        "releases": [],
+        "event": "PaymentReceived",
+        "policy": "One payment, seen by both: the payment is captured and the order paid together, when the amount received is the payment's amount and the order's total.",
+        "failures": [
+          {
+            "when": "The amount received is not the payment's amount or the order's total",
+            "event": "Payments.PaymentDeclined",
+            "instances": [
+              "order",
+              "payment"
+            ],
+            "compensation": "Decline the payment and cancel the order"
+          }
+        ],
+        "uri": "df://com.example.checkout/ordering/flow:PlaceOrder/CapturePayment#01M7NQ08WZV7BV3S3RTXC59M2Y"
+      }
+    ],
+    "interruptions": [],
+    "uri": "df://com.example.checkout/ordering/flow:PlaceOrder#01M7NQ08VME1X3F75SZ4GY6N3E",
+    "file": "contexts/ordering/flows/place-order.yaml"
+  },
+  "problems": [],
+  "next": [
+    "domainforge flow step add Ordering.PlaceOrder <Command> --aggregate <Object> --event <Event>"
+  ]
+}

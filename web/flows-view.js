@@ -342,6 +342,15 @@ export function viewsOf(host) {
     return ts.slice(0, 64).map((t) => { const m = refMark(meta, t.field); return oneLine(t.name, 60) + (m.sev ? " (" + m.sev + ": " + m.title + ")" : ""); }).join(", ") +
       (ts.length > 64 ? " and " + (ts.length - 64) + " more" : "") + (whole.sev ? " (" + whole.sev + ": " + whole.title + ")" : "");
   }
+  // lockText is what a step's locks say before its policy (read-only
+  // here: flow step edit --holds and --releases in the command bar).
+  function lockText(s) {
+    const parts = [];
+    if ((s.holds || []).length) parts.push("holds " + s.holds.join(", "));
+    if ((s.releases || []).length) parts.push("releases " + s.releases.join(", "));
+    return parts.length ? parts.join("; ") + "  " : "";
+  }
+
   // instancesBlock lists the flow's declared instances above the steps.
   function instancesBlock(fe) {
     const xs = fe.f.instances || [];
@@ -447,7 +456,7 @@ export function viewsOf(host) {
         const rm = host.run.stepMark(fe, s);
         put(li, rm ? rm.node : null, others.length ? h("span", { class: others.some((p) => p.severity === "error") ? "err-t" : "warn-t", "aria-label": others[0].severity }, others.some((p) => p.severity === "error") ? "✖" : "⚠") : null,
           marked(s.actor || "", {}, ""), cell(s.command, "strong"), targetCell(fe, s),
-          marked(s.event ? "↯ " + s.event : "", refMark(s.meta, "event"), "ev"), cell(s.policy || "", "dim grow", 120));
+          marked(s.event ? "↯ " + s.event : "", refMark(s.meta, "event"), "ev"), cell(lockText(s) + (s.policy || ""), "dim grow", 120));
         li.setAttribute("aria-label", "step " + oneLine(s.command) + (s.actor ? ", by " + oneLine(s.actor) : "") + targetLabel(fe, s) + (s.event ? ", raises " + oneLine(s.event) : "") + ((s.failures || []).length ? ", " + plural(s.failures.length, "failure path") : "") + (rm ? ", " + rm.label : ""));
       } else if (r.kind === "failure") {
         const fl = r.fl;

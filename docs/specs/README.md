@@ -230,4 +230,11 @@ concurrency between tabs, two instances of one aggregate in a flow (a
 rename's old and new directory: modelled as a `ProjectRename` aggregate
 instead), a flow starting part way through a lifecycle, a crash at any step
 (encoded as a `tabOpen` guard on each event), and transitions that change
-fields. REQ-039 (draft) asks for these.
+fields. REQ-039 (draft) asks for these. Since REQ-039 and REQ-044 the generator says most of them: two tabs
+are two interleaved runs (`runs: 2`) on shared instances, and a tab's
+Web Lock is a step's `holds` (taken `ifAvailable`, refused when another
+run holds it, let go at the run's end, a closing tab releasing only its
+own): `RenameProject` and `DeleteProject` never get stuck at two tabs.
+What stays this spec's alone: the queued `wait()`, a tab that already
+holds its project's lock before a rename, two tabs claiming one new name,
+and the old marker's failed write (`MarkCanFail`).
