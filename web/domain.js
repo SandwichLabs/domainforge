@@ -27,7 +27,7 @@
 // busy rule, help, palette) is workspace.js's.
 import { h, put, fill, oneLine, clean, cell, $, windowed, pageFrom } from "./dom.js";
 import { openForm as openFormRaw, anyOpen, problemText } from "./forms.js";
-import { frag, uriFrag, cmd, cliOf, plural, summary, pick, AMBIG, done, envOf, cancelled } from "./session.js";
+import { frag, uriFrag, cmd, cliOf, plural, summary, pick, AMBIG, done } from "./session.js";
 import { resolveMachine, machineLabel, trKey } from "./lifecycle.js";
 import { recheckAll, cancelChecks, settled as exprSettled, states as exprStates } from "./expr.js";
 import { createFrame, act, undoActions, navActions } from "./workspace.js";
@@ -35,7 +35,8 @@ import { fieldsOf } from "./domain-fields.js";
 import { lifecycleOf } from "./domain-lifecycle.js";
 import { formsOf, kindLabel, KIND_LABEL } from "./domain-forms.js";
 import { problemsOf } from "./problems.js";
-import { simpleOf, simple } from "./domain-simple.js";
+import { simpleOf } from "./domain-simple.js";
+import { simple } from "./layout.js";
 import { sourcesEditor, sourcesBlock, carriesSources } from "./sources.js";
 
 const LISTS = ["contexts", "objects", "terms", "reqs"];
@@ -401,29 +402,16 @@ export function createDomain(ctx, P) {
 
   // ---- lazy reads -----------------------------------------------------
 
-  // detail returns a cached lazy read for this snapshot, or starts it (a
-  // newer read cancels the one in flight) and returns null.
+  // detail returns a cached lazy read for this snapshot, or starts it (the
+  // session's lazyRead: a newer read cancels the one in flight) and returns
+  // null. A reply of an older snapshot renders too, which asks again for
+  // the current one; a superseded reply that was not cancelled still
+  // installs under its own key.
   function detail(argv) {
     const key = argv.join("\u0000");
     const have = S.details.get(key);
     if (have && have.gen === S.gen) return have;
-    if (S.reading && S.reading.key === key) return null;
-    if (S.reading) bridge.send("cancel", { target: S.reading.id });
-    const gen = S.gen;
-    const { id, done } = bridge.start("run", { argv: ["--json", ...argv], files: {} });
-    S.reading = { key, id };
-    page.busy++;
-    done.then((res) => {
-      if (S.reading && S.reading.id === id) S.reading = null;
-      const env = envOf(res);
-      if (cancelled(env)) return;
-      if (gen !== S.gen) {
-        renderMain(); // the snapshot moved on: ask again for the current one
-        return;
-      }
-      S.details.set(key, { gen, data: env && env.ok ? env.data : null, problems: (env && env.problems) || [], error: env ? "" : res.error || res.stderr || "failed" });
-      renderMain();
-    }).finally(() => { page.busy--; });
+    P.lazyRead({ holder: S, slot: "reading", cache: S.details, key, argv, settled: (o) => { if (o === "installed" || o === "stale") renderMain(); } });
     return null;
   }
 

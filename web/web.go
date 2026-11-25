@@ -8,5 +8,5 @@ import "embed"
 
 // FS is the page's files.
 //
-//go:embed index.html style.css app.js bridge.js worker.js opfs.js dom.js forms.js undo.js session.js palette.js workspace.js sources.js schema-batch.js domain.js domain-fields.js domain-lifecycle.js domain-forms.js problems.js schema.js schema-map.js generate.js generate-view.js picker.js expr.js lifecycle.js projects.js projects-ws.js transfer.js shell.js boot.js cmdassist.js domain-simple.js projects-simple.js flows.js flows-edit.js flows-view.js flows-sim.js flows-run.js rules.js rules-view.js rules-edit.js schema-simple.js generate-simple.js flows-simple.js rules-simple.js log-simple.js
+//go:embed index.html style.css app.js bridge.js worker.js opfs.js dom.js layout.js limits.js forms.js undo.js session.js palette.js workspace.js sources.js schema-batch.js domain.js domain-fields.js domain-lifecycle.js domain-forms.js problems.js schema.js schema-map.js generate.js generate-view.js picker.js expr.js lifecycle.js projects.js projects-ws.js transfer.js shell.js boot.js cmdassist.js domain-simple.js projects-simple.js flows.js flows-edit.js flows-view.js flows-sim.js flows-run.js rules.js rules-view.js rules-edit.js schema-simple.js generate-simple.js flows-simple.js rules-simple.js log-simple.js
 var FS embed.FS

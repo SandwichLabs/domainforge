@@ -16,8 +16,10 @@ Read [docs/playground.md](../docs/playground.md) before changing anything here (
   `cliOf(cmd(...))`.
 - `;` focuses the command bar, `:` opens the palette and `!` the problems list in every workspace: check
   every workspace's keys before binding any of them.
-- What the workspaces share is `workspace.js`'s frame (toast, toolbar, keys, busy rule, help, palette) and
-  one action record (`act`); a workspace changes only its hooks. Domain's modules (`domain*.js`,
+- What the workspaces share is `workspace.js`'s frame (toast, toolbar, keys, busy rule, help, palette, the
+  write gate `refused`/`gated`) and one action record (`act`); a workspace changes only its hooks. A Simplified
+  view (`*-simple.js`) reaches its workspace only through its host (`layout.js`'s contract, `needs`). Go's caps
+  come from `limits.js` (`bridge.Limits`, read at use time), never a module constant. Domain's modules (`domain*.js`,
   `problems.js`) share one host `D` and call it late (`via`). A new module goes in `web.go`'s embed line,
   or the page fails to load (`TestFS_EmbedsEveryServedFile` checks); this file is not embedded.
 - The lifecycle and rule editors are shared (`lifecycle.js`, `rules-edit.js`): Domain, Flows and Rules call them,

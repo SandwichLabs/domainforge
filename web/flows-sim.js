@@ -9,18 +9,16 @@
 // the event just added, or the object's payload just edited (kept as a
 // draft E opens again). One Log entry per simulation, replaced as it grows.
 import { h, put, oneLine, cell } from "./dom.js";
-import { cmd, cliOf, envOf, cancelled, frag, plural } from "./session.js";
+import { cmd, cliOf, envOf, cancelled, frag, plural, bytes } from "./session.js";
 import { picker } from "./picker.js";
+import { limits } from "./limits.js";
 
-// The page's bounds before anything is sent: core's payload cap (and the
-// bridge's per-argument cap is the same 64 KiB), core's event cap.
-const MAX_PAYLOAD = 64 << 10;
-// MAX_ARGV: the bridge's MaxArgBytes (cliform.MaxLine), checked on the
-// whole command line of the simulation: past it the page says so plainly
-// rather than send what the bridge refuses.
-const MAX_ARGV = 64 << 10;
-const MAX_EVENTS = 1000;
-const bytes = (s) => new TextEncoder().encode(s).length;
+// The page's bounds before anything is sent (limits.js, Go's): core's
+// payload cap (limits.payload; the bridge's per-argument cap is the same
+// 64 KiB), core's event cap (limits.simEvents), and the bridge's
+// MaxArgBytes (limits.argBytes, cliform.MaxLine), checked on the whole
+// command line of the simulation: past it the page says so plainly rather
+// than send what the bridge refuses.
 
 export function simOf(host) {
   const { W, P, ctx, bridge, page } = host;
@@ -89,7 +87,7 @@ export function simOf(host) {
     const at = now();
     const evs = allowed(r.m, at);
     if (!evs.length) return host.toast("No transition leaves " + oneLine(at) + ": the simulation ends here (x starts again)");
-    if (sim.events.length >= MAX_EVENTS) return host.toast("A simulation takes at most " + MAX_EVENTS + " events: x starts again");
+    if (sim.events.length >= limits.simEvents) return host.toast("A simulation takes at most " + limits.simEvents + " events: x starts again");
     // A failed event's text is kept as a draft and offered again (the
     // event, if still allowed here, and its payload).
     const draft = sim.evDraft && evs.includes(sim.evDraft.name) ? sim.evDraft : null;
@@ -104,7 +102,7 @@ export function simOf(host) {
         if (!v.event) return { error: pk.missing() };
         // The whole --event argument (Name=PAYLOAD) within the bridge's
         // per-argument cap, which is core's payload cap too.
-        if (bytes(v.event + "=" + v.payload.trim()) > MAX_PAYLOAD) return { error: "The payload is over 64 KiB, the most a simulation takes" };
+        if (bytes(v.event + "=" + v.payload.trim()) > limits.payload) return { error: "The payload is over 64 KiB, the most a simulation takes" };
         sim.events.push({ name: v.event, payload: v.payload });
         sim.evDraft = null;
         sim.row = sim.events.length - 1;
@@ -147,7 +145,7 @@ export function simOf(host) {
       onSubmit: (v) => {
         if (sim !== mine || !active()) return { error: "The simulation was restarted or its machine changed: nothing was run" };
         const t = v.object.trim();
-        if (bytes(t) > MAX_PAYLOAD) return { error: "The payload is over 64 KiB, the most a simulation takes" };
+        if (bytes(t) > limits.payload) return { error: "The payload is over 64 KiB, the most a simulation takes" };
         const was = sim.object;
         sim.object = t === "{}" ? "" : t;
         sim.draft = "";
@@ -180,7 +178,7 @@ export function simOf(host) {
     const my = seq;
     const gen = P.S.gen;
     const words = argv(mine);
-    if (bytes(words.join(" ")) > MAX_ARGV) {
+    if (bytes(words.join(" ")) > limits.argBytes) {
       mine.busy = false;
       mine.err = [{ severity: "error", message: "The simulation is too long to run here: its command line is over 64 KiB (the events and payloads). Take events back (backspace) or start again (x)." }];
       if (undo) undo();

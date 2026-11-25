@@ -17,18 +17,19 @@
 //     captured by identity and re-resolved when the action fires.
 import { h, put, fill, oneLine, cell, $, windowed, pageFrom } from "./dom.js";
 import { openForm as openFormRaw, confirm, anyOpen } from "./forms.js";
-import { frag, uriFrag, cmd, cliOf, plural, summary, pick, AMBIG, done, envOf, cancelled } from "./session.js";
+import { frag, uriFrag, cmd, cliOf, plural, summary, pick, AMBIG, done } from "./session.js";
 import { lifecycleEditor, resolveMachine, machineLabel, removalLines, trKey, effectsCells, effectsOf, effectsLine } from "./lifecycle.js";
 import { cancelChecks } from "./expr.js";
-import { createFrame, act, undoActions, navActions } from "./workspace.js";
+import { createFrame, act, undoActions, navActions, gated } from "./workspace.js";
 import { viewsOf } from "./flows-view.js";
 import { simOf } from "./flows-sim.js";
 import { runOf } from "./flows-run.js";
 import { sourcesEditor } from "./sources.js";
 import { editsOf } from "./flows-edit.js";
-import { flowsSimpleOf, simple } from "./flows-simple.js";
+import { flowsSimpleOf } from "./flows-simple.js";
+import { simple } from "./layout.js";
 
-export const TABS = ["Diagram", "Table", "Swimlane", "Simulate", "Analysis", "Source"];
+const TABS = ["Diagram", "Table", "Swimlane", "Simulate", "Analysis", "Source"];
 // SPACED: text with white space at either end as Go's unicode.IsSpace has
 // it (JS's \s, which adds U+FEFF, plus U+0085).
 const SPACED = /^[\s\u0085]|[\s\u0085]$/u;
@@ -444,28 +445,13 @@ export function createFlows(ctx, P) {
 
   // ---- reads ----------------------------------------------------------------
 
-  // read is one latest-wins read through the worker (never busy): slot
-  // names the read in flight, key what it is for; the reply installs into
-  // cache under key only while it is the latest.
+  // read is one latest-wins read through the worker (the session's
+  // lazyRead, never busy): slot names the read in flight, key what it is
+  // for; the reply installs into cache under key only while it is the
+  // latest, and every reply renders (which asks again for a moved
+  // snapshot).
   function read(slot, cache, key, argv) {
-    if (W[slot] && W[slot].key === key) return;
-    if (W[slot]) bridge.send("cancel", { target: W[slot].id });
-    const gen = P.S.gen;
-    const { id, done: reply } = bridge.start("run", { argv: ["--json", ...argv], files: {} });
-    W[slot] = { key, id };
-    W.reads++;
-    page.busy++;
-    reply.then((res) => {
-      if (!W[slot] || W[slot].id !== id) return;
-      W[slot] = null;
-      const env = envOf(res);
-      if (cancelled(env)) return;
-      if (gen !== P.S.gen) return; // asked again for the current snapshot
-      cache.set(key, { gen, data: env && env.ok ? env.data : null, problems: (env && env.problems) || [], error: env ? "" : res.error || res.stderr || "it failed" });
-    }).finally(() => {
-      page.busy--;
-      render();
-    });
+    if (P.lazyRead({ holder: W, slot, cache, key, argv, fail: "it failed", latestOnly: true, settled: () => render() })) W.reads++;
   }
 
   // layoutOf is the machine's diagram from the bridge (cached per machine
@@ -545,11 +531,7 @@ export function createFlows(ctx, P) {
   // tab) under the write gate, or the flow run's "running" wait.
   host.verb = (name) => {
     const writes = { editStep, newItem };
-    if (writes[name]) {
-      const why = P.blocked();
-      if (why) return toast(why);
-      return writes[name]();
-    }
+    if (writes[name]) return gated(P, toast, writes[name])();
     if (RUN.busy()) return toast("The flow is running… (ignored)");
     return name === "payloads" ? RUN.payloads() : RUN.start();
   };
@@ -810,8 +792,7 @@ export function createFlows(ctx, P) {
     if (W.focus === "flows") {
       if (!flow()) {
         // The add row: n's form, so gated like n (read-only, busy).
-        const why = P.blocked();
-        return why ? toast(why) : newItem();
+        return gated(P, toast, newItem)();
       }
       W.tab = TABS.indexOf("Swimlane");
     } else if (W.tab === TABS.indexOf("Swimlane")) W.tab = 0;
@@ -887,8 +868,7 @@ export function createFlows(ctx, P) {
     if (simple() && (p === "machines" || p === "flows")) {
       if (p === "flows" && !flow()) {
         render();
-        const why = P.blocked();
-        return why ? toast(why) : newItem();
+        return gated(P, toast, newItem)();
       }
       if (p === "machines" && W.tab === TABS.indexOf("Swimlane")) W.tab = 0;
       return focusPanel("main");

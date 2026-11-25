@@ -86,7 +86,7 @@ function decimalOf(t) {
 // is) in lossy, a WeakMap from the object or array holding it to its
 // keys' source texts. Without context.source nothing is recorded (unsafe
 // integers are still caught by value: lossyIn).
-export function envExact(res) {
+function envExact(res) {
   const lossy = new WeakMap();
   try {
     const env = JSON.parse(res.stdout, function (k, v, c) {
@@ -106,6 +106,18 @@ export function envExact(res) {
 // cancelled: the envelope is a run cancelled before it finished
 // (run.cancelled), which shows nothing rather than a guess.
 export const cancelled = (env) => !!env && (env.problems || []).some((p) => p.code === "run.cancelled");
+
+// changedSinceShown: a write aimed at what was shown (its guard the
+// snapshot's stamp, guardShown) was refused because the project changed
+// since (page.changed_since_shown). x is the write's result or its
+// problems; the caller reloads, so what is shown is what a retry names.
+export function changedSinceShown(x) {
+  const ps = Array.isArray(x) ? x : x && x.problems;
+  return Array.isArray(ps) && ps.some((p) => !!p && p.code === "page.changed_since_shown");
+}
+
+// bytes is s's length in UTF-8 bytes, as core counts a payload's.
+export const bytes = (s) => new TextEncoder().encode(s).length;
 
 // cliOf is argv as a palette or toolbar shows it: "domainforge " and
 // cliform.Line's words. An empty word shows as ph (a placeholder), never
@@ -544,6 +556,47 @@ export function createSession(ctx) {
     }, true);
   }
 
+  // lazyRead is one latest-wins read through the worker for the snapshot on
+  // screen (a pane's details: Domain's Source and Trace, Flows' Analysis
+  // and Source). It is never busy for the write gate, but page.busy counts
+  // it (the exit test waits for it). holder[slot] is the read in flight
+  // ({key, id}): a read of the same key is not asked again (false); another
+  // cancels it. The reply goes in cache under key as {gen, data, problems,
+  // error} unless it was cancelled, the snapshot moved on (stale: ask again
+  // for the current one) or, with latestOnly, a newer read replaced it;
+  // settled(outcome) runs after page.busy counts it off: "installed",
+  // "stale", "cancelled" or "dropped". fail is the error text when the
+  // reply carries no envelope. true: the read was sent.
+  function lazyRead({ holder, slot, cache, key, argv, fail = "failed", latestOnly = false, settled = () => {} }) {
+    if (holder[slot] && holder[slot].key === key) return false;
+    if (holder[slot]) bridge.send("cancel", { target: holder[slot].id });
+    const gen = S.gen;
+    const { id, done } = bridge.start("run", { argv: ["--json", ...argv], files: {} });
+    holder[slot] = { key, id };
+    page.busy++;
+    let outcome = "dropped";
+    done.then((res) => {
+      const latest = !!holder[slot] && holder[slot].id === id;
+      if (latest) holder[slot] = null;
+      if (latestOnly && !latest) return;
+      const env = envOf(res);
+      if (cancelled(env)) {
+        outcome = "cancelled";
+        return;
+      }
+      if (gen !== S.gen) {
+        outcome = "stale";
+        return;
+      }
+      cache.set(key, { gen, data: env && env.ok ? env.data : null, problems: (env && env.problems) || [], error: env ? "" : res.error || res.stderr || fail });
+      outcome = "installed";
+    }).finally(() => {
+      page.busy--;
+      settled(outcome);
+    });
+    return true;
+  }
+
   // reset forgets everything about the project: another one opened, or
   // none. The undo stack is the project's.
   function reset() {
@@ -564,6 +617,7 @@ export function createSession(ctx) {
     blocked,
     write,
     chain,
+    lazyRead,
     undoRedo,
     busy,
     ignoreOne,

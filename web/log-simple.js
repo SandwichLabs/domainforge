@@ -8,11 +8,11 @@
 // pane (#output) stays what Advanced shows; the cards are a second view of
 // the same entries. Nothing here runs in Advanced.
 import { h, $, fill, oneLine } from "./dom.js";
+import { simple, needs } from "./layout.js";
 
 const MAX = 500; // cards kept; older ones drop off (the output keeps them)
 const SHOWN = 100; // drawn before "N earlier"
 
-export const simple = () => document.documentElement.dataset.layout === "simple";
 
 // counts reads an envelope's problems (a bar run with --json), else none.
 function countsOf(stdout) {
@@ -28,6 +28,7 @@ function countsOf(stdout) {
 
 // createLogCards: ctx gives page and runAgain(line).
 export function createLogCards(ctx) {
+  needs("log-simple", ctx, ["page", "runAgain"]);
   const { page } = ctx;
   const items = [];
   let seq = 0;

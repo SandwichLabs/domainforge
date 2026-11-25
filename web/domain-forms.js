@@ -7,14 +7,14 @@
 import { oneLine } from "./dom.js";
 import { confirm, problemText } from "./forms.js";
 import { frag, cmd, plural, pick, done } from "./session.js";
-import { via } from "./workspace.js";
+import { via, refused } from "./workspace.js";
 import { removalLines as sharedRemovalLines } from "./lifecycle.js";
 
-export const KINDS = ["aggregate", "entity", "value_object", "event", "service"];
+const KINDS = ["aggregate", "entity", "value_object", "event", "service"];
 // Lookups keyed by model data are Maps: a kind or status named
 // "__proto__" or "constructor" is just an unknown one.
 export const KIND_LABEL = new Map([["aggregate", "Aggregate root"], ["entity", "Entity"], ["value_object", "Value object"], ["event", "Domain event"], ["service", "Domain service"]]);
-export const STATUSES = ["draft", "accepted", "done", "dropped"];
+const STATUSES = ["draft", "accepted", "done", "dropped"];
 export const kindLabel = (kind) => KIND_LABEL.get(kind) || "Unknown kind";
 // A shard's name (model.ShardName): lower-case letters, digits and
 // hyphens, starting with a letter or digit, at most 64 bytes.
@@ -27,7 +27,7 @@ const SHARD_DIR = new Map([["glossary", "glossary/"], ["requirements", "requirem
 // shardsOf is the kind's shard names when domainforge.yaml declares its
 // layout dir (the export lists them, empty ones too), else null: the file
 // layout has no shards and its forms no shard field.
-export function shardsOf(doc, kind) {
+function shardsOf(doc, kind) {
   const sh = doc && doc.shards;
   const xs = sh && typeof sh === "object" && !Array.isArray(sh) ? sh[kind] : null;
   return Array.isArray(xs) ? xs.filter((x) => typeof x === "string") : null;
@@ -54,7 +54,7 @@ function shardError(v, adding) {
 
 export function formsOf(D) {
   const { S } = D;
-  const { doc, inFields, target, resolve, gone, label, toast, render, restore, selKind, shared, openForm, edit, write, blocked, focusSelection, newField, editField } = via(D, ["doc", "inFields", "target", "resolve", "gone", "label", "toast", "render", "restore", "selKind", "shared", "openForm", "edit", "write", "blocked", "focusSelection", "newField", "editField"]);
+  const { doc, inFields, target, resolve, gone, label, toast, render, restore, selKind, shared, openForm, edit, write, focusSelection, newField, editField } = via(D, ["doc", "inFields", "target", "resolve", "gone", "label", "toast", "render", "restore", "selKind", "shared", "openForm", "edit", "write", "focusSelection", "newField", "editField"]);
 
   // ---- forms: one per action, each one core op -------------------------
 
@@ -245,8 +245,7 @@ export function formsOf(D) {
   async function deleteItem() {
     const t = target();
     if (!t) return toast("Select something to delete");
-    const why = blocked();
-    if (why) return toast(why);
+    if (refused(D, toast)) return null;
     const verb = { context: ["context", "rm"], object: ["object", "rm"], term: ["term", "rm"], req: ["req", "rm"], field: ["object", "field", "rm"] }[t.kind];
     const r = resolve(t);
     if (!r) return gone(t);

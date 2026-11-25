@@ -119,7 +119,7 @@ const engine = (async () => {
   postMessage(status({
     engine: "ready",
     load_ms: Math.round(performance.now() - t0),
-    limits: { files: self.domainforge.maxFiles, bytes: self.domainforge.maxDocumentBytes, archive: self.domainforge.maxArchive, expr: self.domainforge.maxCheckExpr },
+    limits: JSON.parse(self.domainforge.limits || "{}"), // bridge.Limits (web/limits.js)
     templates: JSON.parse(self.domainforge.templates || "[]"),
   }));
   return self.domainforge;

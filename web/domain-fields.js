@@ -7,7 +7,7 @@ import { h, fill, oneLine, cell } from "./dom.js";
 import { problemText } from "./forms.js";
 import { WIN, frag, cmd, pick, windowStart, done } from "./session.js";
 import { PRIMITIVES } from "./expr.js";
-import { via } from "./workspace.js";
+import { via, gated, refused } from "./workspace.js";
 
 export function cardOf(f) {
   const list = (f.type || "").startsWith("list ");
@@ -35,7 +35,7 @@ function rulesOf(f, machines) {
 
 export function fieldsOf(D) {
   const { S, fieldBy } = D;
-  const { selObject, objKey, shared, worst, blocked, toast, render, focusMain, target, resolve, gone, openForm, edit, write, doc, nothing, restore } = via(D, ["selObject", "objKey", "shared", "worst", "blocked", "toast", "render", "focusMain", "target", "resolve", "gone", "openForm", "edit", "write", "doc", "nothing", "restore"]);
+  const { selObject, objKey, shared, worst, toast, render, focusMain, target, resolve, gone, openForm, edit, write, doc, nothing, restore } = via(D, ["selObject", "objKey", "shared", "worst", "toast", "render", "focusMain", "target", "resolve", "gone", "openForm", "edit", "write", "doc", "nothing", "restore"]);
 
   // The Fields cursor is per object: leaving an object keeps its row (by
   // field identity) for when it is selected again.
@@ -83,11 +83,7 @@ export function fieldsOf(D) {
         h("td", {}, f.custom ? h("span", { class: "strong" }, "custom") : f.schema ? cell(f.schema, "good") : h("span", { class: "dim" }, "—")),
         h("td", { class: "right" }, rulesOf(f, machines)));
       tr.onclick = () => clickField(i);
-      tr.ondblclick = () => {
-        const why = blocked();
-        if (why) return toast(why);
-        return editField();
-      };
+      tr.ondblclick = gated(D, toast, () => editField());
       return tr;
     });
     // One table element for the session: a dialog opened from the grid
@@ -241,8 +237,7 @@ export function fieldsOf(D) {
   async function moveField(d) {
     const t = target("field");
     if (!t) return null;
-    const why = blocked();
-    if (why) return toast(why);
+    if (refused(D, toast)) return null;
     const r = resolve(t);
     if (!r) return gone(t);
     const fs = r.o.fields || [];

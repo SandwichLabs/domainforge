@@ -9,16 +9,15 @@
 // Log entry per flow, replaced as it reruns. The step-by-step simulator
 // (flows-sim.js) is unchanged.
 import { h, oneLine, cell } from "./dom.js";
-import { cmd, cliOf, envOf, cancelled, frag } from "./session.js";
+import { cmd, cliOf, envOf, cancelled, frag, bytes } from "./session.js";
+import { limits } from "./limits.js";
 
 // Core's payload cap (64 KiB) is checked on each payload as the form is
 // submitted; the bridge takes at most 64 KiB of arguments in all
 // (bridge.MaxArgBytes, cliform.MaxLine), a smaller bound than core's, so a
 // run whose command line passes it is refused before it is sent, saying
-// so (the CLI takes core's caps: docs/playground.md, Run flow).
-const MAX_PAYLOAD = 64 << 10;
-const MAX_ARGV = 64 << 10;
-const bytes = (s) => new TextEncoder().encode(s).length;
+// so (the CLI takes core's caps: docs/playground.md, Run flow). Both are
+// Go's (limits.js: limits.payload, limits.argBytes).
 const given = (s) => { const t = (s || "").trim(); return t !== "" && t !== "{}"; };
 const SHOWN = 64; // per-instance results and deliveries listed before "and N more"
 
@@ -169,7 +168,7 @@ export function runOf(host) {
       onSubmit: (v) => {
         const now = host.flow();
         if (run !== r || !mine(now)) return { error: "The flow changed: nothing was run" };
-        const big = [...ks.map((k, i) => [k, v["o" + i]]), ...steps.map((c, i) => [c, v["p" + i]])].find(([, t]) => bytes((t || "").trim()) > MAX_PAYLOAD);
+        const big = [...ks.map((k, i) => [k, v["o" + i]]), ...steps.map((c, i) => [c, v["p" + i]])].find(([, t]) => bytes((t || "").trim()) > limits.payload);
         if (big) return { error: "The payload of " + oneLine(big[0]) + " is over 64 KiB, the most a run takes" };
         ks.forEach((k, i) => r.objects.set(k, v["o" + i] || ""));
         steps.forEach((c, i) => r.payloads.set(c, v["p" + i] || ""));
@@ -187,7 +186,7 @@ export function runOf(host) {
     const my = seq;
     const words = argv(r, fe, path);
     r.sent = words; // what this run sends (state's argv)
-    if (bytes(words.join(" ")) > MAX_ARGV) {
+    if (bytes(words.join(" ")) > limits.argBytes) {
       r.err = [{ severity: "error", message: "The run is too long to send here: its command line is over 64 KiB (the payloads). Shorten them (p)." }];
       host.render();
       return null;

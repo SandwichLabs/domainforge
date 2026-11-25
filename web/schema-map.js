@@ -3,6 +3,7 @@
 import { oneLine } from "./dom.js";
 import { confirm, problemText } from "./forms.js";
 import { frag, cmd, plural, pick, done } from "./session.js";
+import { refused } from "./workspace.js";
 
 const ACCEPT_FLOOR = 0.6; // a: suggest's own floor for proposing a mapping
 
@@ -116,8 +117,7 @@ export function mapsOf(host) {
     const m = mapping();
     if (m.gone) return goneFor();
     if (m.why) return toast(m.why);
-    const blockedWhy = P.blocked();
-    if (blockedWhy) return toast(blockedWhy);
+    if (refused(P, toast)) return null;
     if ((m.r.o.schema || "") !== m.type) return mapObject(m);
     // Mapped already: m applies the boxes, which only the Properties tab
     // shows; elsewhere it opens that tab (as the TUI's openMapping).
@@ -197,8 +197,7 @@ export function mapsOf(host) {
     const m = mapping();
     if (m.gone) return goneFor();
     if (m.why) return toast(m.why.replace(/^m /, "a ").replace("then m maps", "then a maps"));
-    const blockedWhy = P.blocked();
-    if (blockedWhy) return toast(blockedWhy);
+    if (refused(P, toast)) return null;
     // a acts on the suggestions the Properties tab shows; elsewhere it opens it.
     if (curTab() !== "Properties") return openProperties("The suggestions for " + oneLine(m.r.ref) + ": a accepts every one scoring " + ACCEPT_FLOOR.toFixed(2) + " or more");
     const s = freshSuggestions(m);

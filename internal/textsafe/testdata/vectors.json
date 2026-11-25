@@ -1,0 +1,20 @@
+{
+  "_doc": "Escape vectors shared by internal/textsafe (OneLine, Clean) and web/dom.js (oneLine, clean): TestVectors here and TestBrowser_EscapeVectors in internal/playground read this file. ASCII only; every input is short (dom.js cuts oneLine at 300) and has no tab or lone carriage return, where the two differ by design (Clean's tab is four spaces, clean's two; a lone CR is dropped in Go and a line break in the page). A case without clean is checked on oneLine only.",
+  "cases": [
+    {"name": "plain", "in": "Order", "oneLine": "Order", "clean": "Order"},
+    {"name": "newline", "in": "a\nb", "oneLine": "a\\nb", "clean": "a\nb"},
+    {"name": "crlf", "in": "a\r\nb", "oneLine": "a\\nb", "clean": "a\nb"},
+    {"name": "tab in a line", "in": "a\tb", "oneLine": "a b"},
+    {"name": "C0", "in": "a\u0007b\u0000c", "oneLine": "abc", "clean": "abc"},
+    {"name": "escape", "in": "esc\u001b[31mred", "oneLine": "esc[31mred", "clean": "esc[31mred"},
+    {"name": "DEL and C1", "in": "a\u007fb\u0085c\u009fd", "oneLine": "abcd", "clean": "abcd"},
+    {"name": "bidi", "in": "bidi\u202eevil\u2066x\u2069", "oneLine": "bidi\\u202eevil\\u2066x\\u2069", "clean": "bidi\\u202eevil\\u2066x\\u2069"},
+    {"name": "zero width and friends", "in": "Zero\u200bwidth\u200cnon\u200djoin\u2060word\ufeffbom\u061calm\u00adsoft", "oneLine": "Zero\\u200bwidth\\u200cnon\\u200djoin\\u2060word\\ufeffbom\\u061calm\\u00adsoft", "clean": "Zero\\u200bwidth\\u200cnon\\u200djoin\\u2060word\\ufeffbom\\u061calm\\u00adsoft"},
+    {"name": "line and paragraph separators", "in": "a\u2028b\u2029c", "oneLine": "a\\u2028b\\u2029c", "clean": "a\\u2028b\\u2029c"},
+    {"name": "language tag, past the BMP", "in": "tag\udb40\udc01x", "oneLine": "tag\\ue0001x", "clean": "tag\\ue0001x"},
+    {"name": "tag letters and cancel tag", "in": "\udb40\udc41\udb40\udc7f", "oneLine": "\\ue0041\\ue007f", "clean": "\\ue0041\\ue007f"},
+    {"name": "musical format character", "in": "beam\ud834\udd73", "oneLine": "beam\\u1d173", "clean": "beam\\u1d173"},
+    {"name": "emoji is no format character", "in": "ok\ud83d\ude00", "oneLine": "ok\ud83d\ude00", "clean": "ok\ud83d\ude00"},
+    {"name": "lines kept by clean", "in": "one\ntwo\u200b", "oneLine": "one\\ntwo\\u200b", "clean": "one\ntwo\\u200b"}
+  ]
+}

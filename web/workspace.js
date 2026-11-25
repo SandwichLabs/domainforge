@@ -17,6 +17,7 @@ import { panel } from "./forms.js";
 import { IGNORED, cliOf, cmd } from "./session.js";
 import { line as undoLine } from "./undo.js";
 import { openPalette as palette, BAR_KEY } from "./palette.js";
+import { simple } from "./layout.js";
 
 // via makes late-bound calls into a host whose functions are assigned
 // after the parts that call them are made (Domain's modules share one
@@ -26,6 +27,25 @@ export function via(host, names) {
   for (const n of names) o[n] = (...a) => host[n](...a);
   return o;
 }
+
+// refused is the write gate where a write starts (docs/playground.md, The
+// shared session: one write path): when the session would not take a
+// write now (G.blocked(): read-only, busy, the project loads; G is the
+// session, or Domain's host D) it says why through say, the workspace's
+// toast, and is true, and the caller returns with nothing sent. It sits
+// where the write's own checks put it (after a target that is gone, say).
+export function refused(G, say) {
+  const why = G.blocked();
+  if (why) say(why);
+  return !!why;
+}
+
+// gated is an opener behind the write gate: fn() when the session would
+// take a write, else say(why) (refused). Arguments are not passed on.
+export const gated = (G, say, fn) => () => {
+  const why = G.blocked();
+  return why ? say(why) : fn();
+};
 
 // act fills an action's defaults: no CLI form, not on the toolbar, always
 // enabled, not a write.
@@ -91,7 +111,7 @@ let sToastTimer = 0;
 function simpleToast(text, el, owner) {
   const box = document.getElementById("s-toast");
   if (!box) return;
-  const show = !!text && document.documentElement.dataset.layout === "simple" && !(el && el.offsetParent);
+  const show = !!text && simple() && !(el && el.offsetParent);
   if (!show && box.dataset.owner !== owner) return;
   clearTimeout(sToastTimer);
   box.textContent = show ? text : "";
@@ -170,13 +190,7 @@ export function createFrame(P, o) {
       toast(wait);
       return true;
     }
-    if (a.write) {
-      const why = P.blocked();
-      if (why) {
-        toast(why);
-        return true;
-      }
-    }
+    if (a.write && refused(P, toast)) return true;
     if (wait) {
       toast(wait);
       return true;

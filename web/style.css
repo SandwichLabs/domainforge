@@ -616,7 +616,7 @@ a.source-url:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px;
    phone (data-pane="drill"), the list beside the detail from 744 px
    (split); #ws-domain's data-show names the list on screen, data-detail
    whether the detail is. None of it is drawn in Advanced. */
-#d-crumbs, .d-entries, #d-new, .row-meta, .row-badge, .lc-strip { display: none; }
+#d-crumbs, .d-entries, #d-new, .row-meta, .lc-strip { display: none; }
 :root[data-layout="simple"] .work.domain { flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 12px; padding: 12px 16px 96px; }
 :root[data-layout="simple"] #d-crumbs:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; }
 .crumb { min-height: 44px; font-family: var(--mono); font-size: 13px; font-weight: 700; padding: 0 8px 0 0; box-shadow: none; text-transform: none; letter-spacing: 0; }

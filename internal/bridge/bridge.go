@@ -36,6 +36,7 @@ import (
 	"github.com/SandwichLabs/domainforge/internal/contract"
 	"github.com/SandwichLabs/domainforge/internal/core"
 	"github.com/SandwichLabs/domainforge/internal/exprlex"
+	"github.com/SandwichLabs/domainforge/internal/model"
 	"github.com/SandwichLabs/domainforge/internal/schemaapi"
 	"github.com/SandwichLabs/domainforge/internal/schemadb"
 	"github.com/SandwichLabs/domainforge/internal/store"
@@ -627,16 +628,38 @@ func ExprLex(args []Value) (res Reply) {
 	return Reply{"roles": l.Roles, "in_string": l.InString, "token_start": l.TokenStart, "token": l.Token}
 }
 
-// Constants are the caps and the templates the page reads off the
-// domainforge object: maxCheckExpr, maxDocumentBytes, maxFiles,
-// maxArchive and templates (init --template's, as JSON, for the picker's
-// New from example).
+// Limits are the caps and the name lists the page checks before it sends
+// (web/limits.js: the worker passes them on in the ready status as
+// limits), so the page holds no copy of its own: files and bytes for an
+// attached file, archive for an import, expr for an expression, argBytes
+// for a run's arguments in all, payload for one payload, simEvents for a
+// simulation, sources for an element's sources, effects for a
+// transition's, suggestTargets for a batch suggest, and the rule
+// severities and test expectations a form offers.
+func Limits() map[string]any {
+	return map[string]any{
+		"files":          MaxFiles,
+		"bytes":          core.MaxDocumentBytes,
+		"archive":        bundle.MaxArchive,
+		"expr":           core.MaxCheckExpr,
+		"argBytes":       MaxArgBytes,
+		"payload":        model.MaxPayloadBytes,
+		"simEvents":      model.MaxSimEvents,
+		"sources":        model.MaxSources,
+		"effects":        model.MaxEffects,
+		"suggestTargets": core.MaxSuggestTargets,
+		"severities":     model.RuleSeverities(),
+		"expectations":   model.RuleExpectations(),
+	}
+}
+
+// Constants are what the page reads off the domainforge object: limits
+// (Limits, as JSON) and templates (init --template's, as JSON, for the
+// picker's New from example).
 func Constants() map[string]any {
-	c := map[string]any{
-		"maxCheckExpr":     core.MaxCheckExpr,
-		"maxDocumentBytes": core.MaxDocumentBytes,
-		"maxFiles":         MaxFiles,
-		"maxArchive":       bundle.MaxArchive,
+	c := map[string]any{}
+	if l, err := json.Marshal(Limits()); err == nil {
+		c["limits"] = string(l)
 	}
 	if t, err := json.Marshal(core.ProjectTemplates()); err == nil {
 		c["templates"] = string(t)

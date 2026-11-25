@@ -22,7 +22,7 @@ export const enfGlyph = (enf) => (ENF.get(enf) || ENF.get("docs"))[0];
 
 
 // locWhat says how a generated line carries the rule, from its pointer.
-export function locWhat(l) {
+function locWhat(l) {
   const p = String(l.pointer || "");
   if (p.includes("/x-domainforge-rules")) return "x-domainforge-rules entry";
   if (p.includes("/x-domainforge-lifecycle")) return "x-domainforge-lifecycle transition";

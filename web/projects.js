@@ -15,7 +15,7 @@ import { quote, cliOf, cmd } from "./session.js";
 import { $, h, oneLine } from "./dom.js";
 import { openForm } from "./forms.js";
 
-export const NAME = /^[a-z0-9][a-z0-9._-]{0,63}$/;
+const NAME = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 // INCOMPLETE: the worker's words for a name an incomplete directory holds.
 const INCOMPLETE = (name) => name + " is an incomplete project directory (no domainforge.yaml, or an import, duplicate or rename that did not finish): delete it in Projects (d) first, or choose another name";
 const NAME_RULE = "A project name is lower case letters, digits and . _ -, up to 64 characters.";

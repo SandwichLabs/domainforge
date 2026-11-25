@@ -30,7 +30,8 @@ import { createFrame, act, undoActions, navActions } from "./workspace.js";
 import { glyphOf } from "./domain.js";
 import { batchOf } from "./schema-batch.js";
 import { mapsOf } from "./schema-map.js";
-import { schemaSimpleOf, simple } from "./schema-simple.js";
+import { schemaSimpleOf } from "./schema-simple.js";
+import { simple } from "./layout.js";
 
 const LIMIT = 20; // results per search, as the TUI's
 const DEBOUNCE = 150; // ms
