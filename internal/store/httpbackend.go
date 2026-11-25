@@ -266,13 +266,21 @@ func decode(resp *http.Response, raw []byte, out any) error {
 }
 
 // treeOf checks a tree reply and makes it a Tree: every path a clean
-// relative one, each file's size and hash its bytes', a stamp of a
+// relative one, named once (as a file, a directory, a link or skipped), each file's size and hash its bytes', a stamp of a
 // stamp's size. A reply that is not is serve failing, not the project.
 func treeOf(out filesapi.TreeOut) (Tree, error) {
 	if out.Stamp == "" || len(out.Stamp) > filesapi.MaxStamp {
 		return Tree{}, unavailable("the tree has no stamp")
 	}
-	bad := func(p string) bool { return p == "." || !fs.ValidPath(p) }
+	seen := map[string]bool{}
+	twice := ""
+	bad := func(p string) bool {
+		if seen[p] && twice == "" {
+			twice = p
+		}
+		seen[p] = true
+		return p == "." || !fs.ValidPath(p)
+	}
 	t := Tree{Files: make(map[string][]byte, len(out.Files)), CaseInsensitive: out.CaseInsensitive}
 	for _, f := range out.Files {
 		sum := sha256.Sum256(f.Data)
@@ -312,6 +320,9 @@ func treeOf(out filesapi.TreeOut) (Tree, error) {
 			k = SkipDir
 		}
 		t.Skipped = append(t.Skipped, Skipped{Path: s.Path, Kind: k, Size: s.Size, Why: s.Why})
+	}
+	if twice != "" {
+		return Tree{}, unavailable("the tree names " + strconv.Quote(twice) + " twice")
 	}
 	return t, nil
 }

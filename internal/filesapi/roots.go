@@ -30,7 +30,7 @@ func RemoteFiles() error {
 
 func badProject(dir, why string) error {
 	return contract.Fail(contract.ExitUsage, CodeBadProject, "--project "+dir+" "+why,
-		"name each project directory once, none inside another, never / or your home directory")
+		"name each project directory once, none inside another, never / or your home directory or one that holds it")
 }
 
 // Prober says whether a project's filesystem folds case (ProbeFold, or a
@@ -43,72 +43,96 @@ type Prober func(root *os.Root) bool
 type Roots struct {
 	Home  string
 	Probe Prober
+	// realPath resolves a directory (nil: realPath); a test's stands in
+	// for a disk where two spellings of one directory both resolve.
+	realPath func(string) string
 }
 
 // OpenProjects resolves each directory once (its real path), refuses what
 // serve must not serve (not a directory, the same one twice, one inside
-// another, / and the home directory), opens each as an os.Root and probes
-// whether it folds case. The id is the first 16 hex digits of the
-// SHA-256 of the real path.
+// another, /, the home directory and any directory around it), opens each
+// as an os.Root and probes whether it folds case. Directories are
+// compared by os.SameFile, never by their spelling, so two spellings of
+// one directory on a disk that folds case are one. The id is the first 16
+// hex digits of the SHA-256 of the real path; two with one id are refused.
 func OpenProjects(dirs []string, o Roots) ([]*Project, error) {
 	probe := o.Probe
 	if probe == nil {
 		probe = ProbeFold
 	}
-	home := ""
+	resolve := o.realPath
+	if resolve == nil {
+		resolve = realPath
+	}
+	var home os.FileInfo
+	homeDir := ""
 	if o.Home != "" {
-		home = realPath(o.Home)
+		homeDir = resolve(o.Home)
+		home, _ = os.Stat(homeDir)
 	}
 	var out []*Project
-	closeAll := func() {
+	fail := func(d, why string) ([]*Project, error) {
 		for _, p := range out {
 			_ = p.Close()
 		}
+		return nil, badProject(d, why)
 	}
 	for _, d := range dirs {
-		real := realPath(d)
+		real := resolve(d)
 		info, err := os.Stat(real)
 		switch {
 		case err != nil:
-			closeAll()
-			return nil, badProject(d, "does not exist or cannot be read")
+			return fail(d, "does not exist or cannot be read")
 		case !info.IsDir():
-			closeAll()
-			return nil, badProject(d, "is not a directory")
-		case real == filepath.VolumeName(real)+string(filepath.Separator):
-			closeAll()
-			return nil, badProject(d, "is the root of the filesystem")
-		case home != "" && real == home:
-			closeAll()
-			return nil, badProject(d, "is your home directory")
+			return fail(d, "is not a directory")
+		case real == filepath.VolumeName(real)+string(filepath.Separator) || isFSRoot(real, info):
+			return fail(d, "is the root of the filesystem")
+		case home != nil && os.SameFile(info, home):
+			return fail(d, "is your home directory")
+		case home != nil && under(homeDir, info):
+			return fail(d, "holds your home directory")
 		}
+		sum := sha256.Sum256([]byte(real))
+		id := hex.EncodeToString(sum[:])[:IDLen]
 		for _, p := range out {
 			switch {
-			case p.Dir == real:
-				closeAll()
-				return nil, badProject(d, "is named twice")
-			case within(real, p.Dir), within(p.Dir, real):
-				closeAll()
-				return nil, badProject(d, "overlaps another --project (one is inside the other)")
+			case os.SameFile(info, p.info), p.ID == id:
+				return fail(d, "is named twice")
+			case under(real, p.info), under(p.Dir, info):
+				return fail(d, "overlaps another --project (one is inside the other)")
 			}
 		}
 		root, err := os.OpenRoot(real)
 		if err != nil {
-			closeAll()
-			return nil, badProject(d, "does not open as a directory")
+			return fail(d, "does not open as a directory")
 		}
-		sum := sha256.Sum256([]byte(real))
-		p := &Project{ID: hex.EncodeToString(sum[:])[:IDLen], Dir: real, Base: filepath.Base(real), root: root}
+		p := &Project{ID: id, Dir: real, Base: filepath.Base(real), root: root, info: info}
 		p.Fold = probe(root)
 		out = append(out, p)
 	}
 	return out, nil
 }
 
-// within reports whether dir is inside parent (both real and clean).
-func within(dir, parent string) bool {
-	sep := string(filepath.Separator)
-	return strings.HasPrefix(dir, strings.TrimSuffix(parent, sep)+sep)
+// under reports whether a directory strictly above dir (a real path) is
+// the directory parent describes: compared by os.SameFile, so a spelling
+// of parent that differs in case (a folding disk) is still above it.
+func under(dir string, parent os.FileInfo) bool {
+	for d := filepath.Dir(dir); ; d = filepath.Dir(d) {
+		if st, err := os.Stat(d); err == nil && os.SameFile(st, parent) {
+			return true
+		}
+		if up := filepath.Dir(d); up == d {
+			return false
+		}
+	}
+}
+
+// isFSRoot reports whether info is the directory at the top of real's
+// path: / under another spelling.
+func isFSRoot(real string, info os.FileInfo) bool {
+	top := filepath.VolumeName(real) + string(filepath.Separator)
+	st, err := os.Stat(top)
+	return err == nil && os.SameFile(st, info)
 }
 
 // realPath is dir absolute, clean and with links resolved, or as given

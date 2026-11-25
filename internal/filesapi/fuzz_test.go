@@ -28,7 +28,11 @@ func FuzzHandler(f *testing.F) {
 		f.Fatal(err)
 	}
 	f.Cleanup(func() { _ = ps[0].Close() })
-	h := http.StripPrefix("/api/files", filesapi.Handler(ps, "tok", nil))
+	fh, err := filesapi.Handler(ps, "tok", nil)
+	if err != nil {
+		f.Fatal(err)
+	}
+	h := http.StripPrefix("/api/files", fh)
 	id := ps[0].ID
 	for _, s := range []string{"/", "/" + id + "/tree", "/" + id + "/stamp", "/" + id + "/../tree", "/%2e%2e/tree",
 		"/" + id + "/write", "/" + id + "//tree", "/" + strings.Repeat("a", 4096)} {
@@ -49,7 +53,7 @@ func FuzzHandler(f *testing.F) {
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, req)
 		out := rec.Body.String()
-		if strings.Contains(out, dir) || strings.Contains(out, sentinel) {
+		if strings.Contains(out, dir) || leaks(out) {
 			t.Fatalf("%s %s leaked: %s", method, p, out)
 		}
 		if rec.Code == http.StatusNotModified || rec.Code == http.StatusMovedPermanently || rec.Code == http.StatusTemporaryRedirect {

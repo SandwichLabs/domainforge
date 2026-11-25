@@ -6,6 +6,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -47,12 +48,19 @@ func newDisk(t *testing.T) *diskFixture {
 
 func serveDiskDir(t *testing.T, dir string) *diskFixture {
 	t.Helper()
-	ps, err := filesapi.OpenProjects([]string{dir}, filesapi.Roots{})
+	return serveDiskDirWith(t, dir, filesapi.Roots{})
+}
+
+func serveDiskDirWith(t *testing.T, dir string, o filesapi.Roots) *diskFixture {
+	t.Helper()
+	ps, err := filesapi.OpenProjects([]string{dir}, o)
 	require.NoError(t, err)
 	token, err := filesapi.NewToken()
 	require.NoError(t, err)
 	d := &diskFixture{dir: dir, id: ps[0].ID, token: token}
-	h := http.StripPrefix("/api/files", filesapi.Handler(ps, token, nil))
+	fh, err := filesapi.Handler(ps, token, nil)
+	require.NoError(t, err)
+	h := http.StripPrefix("/api/files", fh)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if d.hold != nil {
 			release := make(chan struct{})
@@ -225,6 +233,12 @@ func TestDisk_ExportZipLeavesSkippedOut(t *testing.T) {
 	for _, f := range zr.File {
 		assert.False(t, strings.Contains(f.Name, ".env") || strings.Contains(f.Name, ".github") ||
 			strings.Contains(f.Name, "node_modules") || strings.Contains(f.Name, ".secret"), f.Name)
+		rc, err := f.Open()
+		require.NoError(t, err)
+		body, err := io.ReadAll(rc)
+		_ = rc.Close()
+		require.NoError(t, err)
+		assert.False(t, bytes.Contains(body, []byte(secret)), "no skipped bytes in %s (decompressed)", f.Name)
 	}
 	assert.NotEmpty(t, zr.File)
 
@@ -313,4 +327,23 @@ func TestDisk_MessagesNameTheProject(t *testing.T) {
 		assert.NotContains(t, out, "/disk/")
 		assert.NotContains(t, out, d.dir)
 	}
+}
+
+// A load the Browser refuses (two spellings on a disk that folds case) is
+// project.unreadable naming the project, never project.not_found naming
+// /disk/<id>.
+func TestDisk_RefusedLoadNamesTheProject(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "checkout")
+	require.NoError(t, os.CopyFS(dir, os.DirFS("../../examples/checkout")))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "Notes.txt"), []byte("a"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "notes.txt"), []byte("b"), 0o644))
+	d := serveDiskDirWith(t, dir, filesapi.Roots{Probe: func(*os.Root) bool { return true }})
+	res := diskBridge().Run(d.req("validate", "--json"))
+	assert.Equal(t, 4, res["exit"], res["stdout"], res["stderr"])
+	stdout, _ := res["stdout"].(string)
+	stderr, _ := res["stderr"].(string)
+	out := stdout + stderr
+	assert.Contains(t, out, `"project.unreadable"`)
+	assert.Contains(t, out, "project Checkout")
+	assert.NotContains(t, out, "/disk/")
 }

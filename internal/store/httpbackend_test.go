@@ -43,7 +43,9 @@ func serveDisk(t *testing.T, dirs ...string) *diskServer {
 	for _, p := range ps {
 		d.ids = append(d.ids, p.ID)
 	}
-	h := http.StripPrefix("/api/files", filesapi.Handler(ps, token, nil))
+	fh, err := filesapi.Handler(ps, token, nil)
+	require.NoError(t, err)
+	h := http.StripPrefix("/api/files", fh)
 	d.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		rec := &statusRec{ResponseWriter: w}
 		h.ServeHTTP(rec, r)

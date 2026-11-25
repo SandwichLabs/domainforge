@@ -50,6 +50,19 @@ const (
 	// MaxResponse is what a client reads of one response: a 64 MiB tree
 	// as base64 with its envelope.
 	MaxResponse = 96 << 20
+	// MaxNames is the bytes every listed path and link target may take in
+	// a tree's reply, JSON-encoded (quotes and escapes counted): over it
+	// is project.too_large, so a legal tree's reply always fits
+	// MaxResponse (base64 of MaxTree, MaxEntries entries of at most
+	// EntryOverhead bytes besides their names, and EnvelopeSlack).
+	MaxNames = 8 << 20
+	// EntryOverhead bounds what one entry adds to a reply besides its
+	// path, a link's target and a file's base64: its keys, a file's size,
+	// hash and time, base64's padding, the commas (TestReplyBudget).
+	EntryOverhead = 192
+	// EnvelopeSlack bounds the reply's envelope and the tree's fixed
+	// fields (its name, the stamp).
+	EnvelopeSlack = 64 << 10
 )
 
 // Deadlines: a walk of the whole tree (tree, stamp) and any other call.
@@ -147,7 +160,8 @@ const (
 	WhyModules    = "node_modules"
 	WhyIrregular  = "not a regular file"
 	WhyOversized  = "over 16 MiB"
-	ManifestPath  = "gen/.manifest" // the one dot file read
+	WhyBadName    = "name not valid UTF-8" // its path is listed escaped (EscapeName)
+	ManifestPath  = "gen/.manifest"        // the one dot file read
 	gitName       = ".git"
 	modulesName   = "node_modules"
 	tempPatternRE = `^\..+\.[0-9a-f]{16}\.tmp$`

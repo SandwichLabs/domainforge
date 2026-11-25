@@ -178,14 +178,14 @@ func loadTree(b Backend, dir string) (Tree, error) {
 // of a name on a folding storage.
 func (f *Browser) entry(name string, dirDepth int) error {
 	if !fs.ValidPath(name) || name == "." {
-		return fmt.Errorf("load %s: bad path %q", f.label, name)
+		return badLoad(f.label, "it names a bad path "+strconv.Quote(name), "run the command again")
 	}
 	if depth(name)+dirDepth > MaxBrowserDepth {
 		return TooLarge(f.label, "nested over "+strconv.Itoa(MaxBrowserDepth)+" directories deep")
 	}
 	if f.fold {
 		if other, ok := f.index[foldKey(name)]; ok && other != name {
-			return fmt.Errorf("load %s: %q and %q are one name on a case-insensitive disk", f.label, other, name)
+			return twoSpellings(f.label, other, name)
 		}
 	}
 	return nil
@@ -233,16 +233,29 @@ func (f *Browser) fill(t Tree) error {
 func (f *Browser) oneKindPerName() error {
 	for p := range f.links {
 		if _, ok := f.files[p]; ok || f.dirs[p] {
-			return fmt.Errorf("load %s: %q is listed as a link and as something else", f.label, p)
+			return badLoad(f.label, strconv.Quote(p)+" is listed as a link and as something else", "run the command again")
 		}
 	}
 	for p := range f.skipped {
 		_, isLink := f.links[p]
 		if _, ok := f.files[p]; ok || f.dirs[p] || isLink {
-			return fmt.Errorf("load %s: %q is listed as skipped and as something else", f.label, p)
+			return badLoad(f.label, strconv.Quote(p)+" is listed as skipped and as something else", "run the command again")
 		}
 	}
 	return nil
+}
+
+// badLoad is a load the Browser refuses (exit 4, project.unreadable),
+// naming the project as messages do (its label: a disk project's name).
+func badLoad(label, why, hint string) error {
+	return contract.Fail(contract.ExitUnavailable, model.CodeUnreadable, "cannot load project "+label+": "+why, hint)
+}
+
+// twoSpellings is a load holding two spellings of one name on a folding
+// disk.
+func twoSpellings(label, a, b string) error {
+	return badLoad(label, strconv.Quote(a)+" and "+strconv.Quote(b)+" are one name on a case-insensitive disk",
+		"rename one of them on disk")
 }
 
 // depth is how many directories a path is under: a.yaml 0, a/b.yaml 1.
@@ -311,7 +324,7 @@ func (f *Browser) loadParents(name string) error {
 	if f.fold {
 		for d := path.Dir(name); d != "."; d = path.Dir(d) {
 			if other, ok := f.index[foldKey(d)]; ok && other != d {
-				return fmt.Errorf("load %s: %q and %q are one name on a case-insensitive disk", f.label, other, d)
+				return twoSpellings(f.label, other, d)
 			}
 		}
 	}

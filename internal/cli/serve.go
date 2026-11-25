@@ -48,7 +48,11 @@ func newServeCmd(a *app) *cobra.Command {
 				if err != nil {
 					return fmt.Errorf("mint the files token: %w", err)
 				}
-				o.Files, o.Token = filesapi.Handler(ps, token, a.deps.Log), token
+				files, err := filesapi.Handler(ps, token, a.deps.Log)
+				if err != nil {
+					return err
+				}
+				o.Files, o.Token = files, token
 			}
 			a.rendered = true
 			deps := a.deps

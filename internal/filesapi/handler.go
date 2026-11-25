@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"go.yaml.in/yaml/v3"
 
@@ -30,7 +31,11 @@ type Project struct {
 	Base string // the directory's base name: the name when domainforge.yaml has none
 	Fold bool   // the root's filesystem folds case (probed at startup)
 	root *os.Root
-	mu   sync.Mutex // one call at a time per project (the lease is A2)
+	info os.FileInfo // the directory's, at startup: OpenProjects compares by it
+	mu   sync.Mutex  // one call at a time per project (the lease is A2)
+	// afterLstat, when set (tests only, before serving), runs in each walk
+	// between an entry's Lstat and its open.
+	afterLstat func(rel string)
 }
 
 // Close releases the directory handle.
@@ -40,9 +45,20 @@ func (p *Project) Close() error { return p.root.Close() }
 // sent: base64url), relative to where it is mounted (http.StripPrefix).
 // The guards run in the doc's order: the loopback Host, same origin, the
 // token, then a slot with the call's deadline (docs/playground.md, Guards).
-func Handler(projects []*Project, token string, log *slog.Logger) http.Handler {
-	h := &handler{byID: map[string]*Project{}, projects: projects, log: log}
+// Two projects with one id are refused (serve.bad_project), never one
+// served in the other's place.
+func Handler(projects []*Project, token string, log *slog.Logger) (http.Handler, error) {
+	_, hh, err := newHandler(projects, token, log)
+	return hh, err
+}
+
+func newHandler(projects []*Project, token string, log *slog.Logger) (*handler, http.Handler, error) {
+	h := &handler{byID: map[string]*Project{}, projects: projects, log: log, encode: make(chan struct{}, 1)}
 	for _, p := range projects {
+		if _, dup := h.byID[p.ID]; dup {
+			return nil, nil, contract.Fail(contract.ExitUsage, CodeBadProject,
+				"two --project directories have one id ("+p.ID+")", "name each project directory once")
+		}
 		h.byID[p.ID] = p
 	}
 	mux := http.NewServeMux()
@@ -60,13 +76,19 @@ func Handler(projects []*Project, token string, log *slog.Logger) http.Handler {
 		Busy:      func() error { return apiguard.Busy("the files API") },
 	}
 	limited := apiguard.Limit(rf, apiguard.NewSlots(MaxConcurrent), WalkTimeout, mux)
-	return hostCheck(rf, apiguard.SameOrigin(rf, tokenCheck(h, token, limited)))
+	return h, hostCheck(rf, apiguard.SameOrigin(rf, tokenCheck(h, token, limited))), nil
 }
 
 type handler struct {
 	byID     map[string]*Project
 	projects []*Project
 	log      *slog.Logger
+	// encode is one tree at a time, from its walk to its reply written: a
+	// tree holds up to MaxTree bytes and their encoding (MaxResponse), so
+	// 16 at once would be gigabytes. Another tree waits for it under its
+	// deadline, then is api.busy.
+	encode  chan struct{}
+	waiting atomic.Int32 // trees waiting for encode (the tests' view)
 }
 
 // hostCheck refuses a Host that is not a loopback name: files are served
@@ -152,7 +174,7 @@ func (h *handler) list(w http.ResponseWriter, r *http.Request) {
 			}
 			// The counts a tree would read; over a cap (or unreadable)
 			// they are 0, and opening it says why.
-			t, err := walk(r.Context(), p.root, name, false)
+			t, err := walk(r.Context(), p.root, name, walkCount, p.afterLstat)
 			if err == nil {
 				pw.Files = len(t.Files)
 				for _, f := range t.Files {
@@ -212,7 +234,21 @@ func (p *Project) Name() string {
 }
 
 func (h *handler) tree(w http.ResponseWriter, r *http.Request) {
-	p, t, err := h.walk(r)
+	if _, err := h.project(r); err != nil {
+		h.fail(w, err) // an unknown id never waits behind another tree
+		return
+	}
+	h.waiting.Add(1)
+	select {
+	case h.encode <- struct{}{}:
+		h.waiting.Add(-1)
+		defer func() { <-h.encode }()
+	case <-r.Context().Done():
+		h.waiting.Add(-1)
+		h.fail(w, apiguard.Busy("the files API"))
+		return
+	}
+	p, t, err := h.walk(r, walkRead)
 	if err != nil {
 		h.fail(w, err)
 		return
@@ -230,7 +266,7 @@ func (h *handler) tree(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *handler) stamp(w http.ResponseWriter, r *http.Request) {
-	_, t, err := h.walk(r)
+	_, t, err := h.walk(r, walkHash)
 	if err != nil {
 		h.fail(w, err)
 		return
@@ -239,7 +275,7 @@ func (h *handler) stamp(w http.ResponseWriter, r *http.Request) {
 }
 
 // walk is one walk of the request's project, under its mutex.
-func (h *handler) walk(r *http.Request) (*Project, TreeOut, error) {
+func (h *handler) walk(r *http.Request, mode walkMode) (*Project, TreeOut, error) {
 	p, err := h.project(r)
 	if err != nil {
 		return nil, TreeOut{}, err
@@ -250,7 +286,7 @@ func (h *handler) walk(r *http.Request) (*Project, TreeOut, error) {
 	if p.missing() {
 		return nil, TreeOut{}, gone(name)
 	}
-	t, err := walk(r.Context(), p.root, name, true)
+	t, err := walk(r.Context(), p.root, name, mode, p.afterLstat)
 	if err != nil {
 		return nil, TreeOut{}, err
 	}

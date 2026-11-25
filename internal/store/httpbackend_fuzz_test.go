@@ -4,11 +4,16 @@ package store_test
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"io"
 	"io/fs"
 	"net/http"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/SandwichLabs/domainforge/internal/contract"
 	"github.com/SandwichLabs/domainforge/internal/filesapi"
@@ -50,4 +55,56 @@ func FuzzTreeReply(f *testing.F) {
 			return nil
 		})
 	})
+}
+
+func sum(b []byte) string {
+	s := sha256.Sum256(b)
+	return hex.EncodeToString(s[:])
+}
+
+// A tree reply naming one path twice (two files, a file and a directory,
+// a directory and a skipped entry) is serve failing: files.unavailable,
+// never one entry silently taking the other's place.
+func TestHTTPBackend_RefusesAPathTwice(t *testing.T) {
+	file := func(p string) filesapi.FileWire {
+		return filesapi.FileWire{Path: p, Size: 1, SHA256: sum([]byte("x")), Data: []byte("x")}
+	}
+	for name, tr := range map[string]filesapi.TreeOut{
+		"two files":            {Files: []filesapi.FileWire{file("a.yaml"), file("a.yaml")}},
+		"a file and a dir":     {Files: []filesapi.FileWire{file("a")}, Dirs: []string{"a"}},
+		"a dir twice":          {Dirs: []string{"a", "a"}},
+		"a link and a skipped": {Links: []filesapi.LinkWire{{Path: "a", Target: "b"}}, Skipped: []filesapi.SkippedWire{{Path: "a", Kind: "file"}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			tr.Stamp = "s"
+			b, err := json.Marshal(contract.Success(tr, nil, nil))
+			require.NoError(t, err)
+			hb := &store.HTTPBackend{Base: "http://127.0.0.1/api/files", Token: "t", HTTP: &http.Client{Transport: replyWith(b)}}
+			_, err = hb.LoadTree("/disk/0123456789abcdef")
+			require.Error(t, err)
+			assert.Equal(t, filesapi.CodeUnavailable, contract.ProblemsOf(err)[0].Code)
+			assert.Contains(t, err.Error(), "twice")
+		})
+	}
+}
+
+// A load the Browser refuses (two spellings on a folding disk) is a typed
+// project.unreadable naming the project, never an untyped error the CLI
+// would call project.not_found naming /disk/<id>.
+func TestOpenBrowser_RefusalsAreTyped(t *testing.T) {
+	file := func(p string) filesapi.FileWire {
+		return filesapi.FileWire{Path: p, Size: 1, SHA256: sum([]byte("x")), Data: []byte("x")}
+	}
+	tr := filesapi.TreeOut{Name: "Shop", Stamp: "s", CaseInsensitive: true, Files: []filesapi.FileWire{file("A.yaml"), file("a.yaml")}}
+	b, err := json.Marshal(contract.Success(tr, nil, nil))
+	require.NoError(t, err)
+	sess := &store.DiskSession{}
+	hb := &store.HTTPBackend{Base: "http://127.0.0.1/api/files", Token: "t", Session: sess, HTTP: &http.Client{Transport: replyWith(b)}}
+	_, err = store.OpenBrowser(hb, "/disk/0123456789abcdef", nil)
+	var ce *contract.Error
+	require.ErrorAs(t, err, &ce)
+	assert.Equal(t, contract.ExitUnavailable, ce.Exit)
+	assert.Equal(t, "project.unreadable", ce.Problems[0].Code)
+	assert.Contains(t, ce.Problems[0].Message, "Shop")
+	assert.NotContains(t, ce.Problems[0].Message, "/disk/")
 }

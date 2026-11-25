@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -14,6 +15,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/SandwichLabs/domainforge/internal/contract"
 	"github.com/SandwichLabs/domainforge/internal/model"
@@ -37,15 +39,28 @@ const dirBatch = 256
 // and a directory or a file is opened only after that and checked to be
 // the one the Lstat described, so nothing is ever followed.
 type walker struct {
-	ctx   context.Context
-	name  string // the project's name, for messages
-	read  bool   // false: count what a tree would read, read nothing (the list)
-	n     int    // entries seen (files, directories, links, skipped)
-	raw   int    // names seen, left-out ones too
-	bytes int64  // bytes of the files read (or that would be)
-	out   TreeOut
-	stamp []stampEntry
+	ctx       context.Context
+	name      string // the project's name, for messages
+	mode      walkMode
+	n         int   // entries seen (files, directories, links, skipped)
+	raw       int   // names seen, left-out ones too
+	bytes     int64 // bytes of the files read (or that would be)
+	nameBytes int   // the JSON-encoded bytes of every listed path and link target
+	// afterLstat, when set (tests only), runs between an entry's Lstat and
+	// its open, so a test can swap the entry there.
+	afterLstat func(rel string)
+	out        TreeOut
+	stamp      []stampEntry
 }
+
+// walkMode is what a walk does with a regular file.
+type walkMode int
+
+const (
+	walkCount walkMode = iota // count what a tree would read, read nothing (the list)
+	walkHash                  // read and hash each file, keep no bytes (the stamp)
+	walkRead                  // read, hash and keep each file's bytes (the tree)
+)
 
 // stampEntry is one listed entry as the stamp counts it.
 type stampEntry struct{ path, kind, extra string }
@@ -53,9 +68,9 @@ type stampEntry struct{ path, kind, extra string }
 // walk walks root (the project's directory) and returns its tree. Over a
 // cap is project.too_large; an entry that changes under the walk starts it
 // again, at most walkAttempts times.
-func walk(ctx context.Context, root *os.Root, name string, read bool) (TreeOut, error) {
+func walk(ctx context.Context, root *os.Root, name string, mode walkMode, afterLstat func(string)) (TreeOut, error) {
 	for range walkAttempts {
-		w := &walker{ctx: ctx, name: name, read: read}
+		w := &walker{ctx: ctx, name: name, mode: mode, afterLstat: afterLstat}
 		err := w.dir(root, ".", 0)
 		if errors.Is(err, errChanged) {
 			continue
@@ -74,7 +89,25 @@ func walk(ctx context.Context, root *os.Root, name string, read bool) (TreeOut, 
 func (w *walker) tooLarge(why string) error {
 	return contract.Fail(contract.ExitUsage, "project.too_large", "project "+w.name+" is too large: "+why,
 		"the playground loads at most "+strconv.Itoa(MaxEntries)+" files and directories, "+
-			strconv.Itoa(MaxDepth)+" deep, "+strconv.Itoa(MaxTree>>20)+" MiB")
+			strconv.Itoa(MaxDepth)+" deep, "+strconv.Itoa(MaxTree>>20)+" MiB, "+
+			strconv.Itoa(MaxNames>>20)+" MiB of names")
+}
+
+// countName counts s (a listed path or a link's target) against MaxNames, as
+// the reply encodes it (quoted, escaped), so a legal tree's reply always
+// fits MaxResponse.
+func (w *walker) countName(s string) error {
+	if w.nameBytes += EncodedLen(s); w.nameBytes > MaxNames {
+		return w.tooLarge("over " + strconv.Itoa(MaxNames>>20) + " MiB of names")
+	}
+	return nil
+}
+
+// EncodedLen is the bytes s takes in the reply: its JSON string, quotes
+// and escapes included (json.Marshal's, HTML escaping too).
+func EncodedLen(s string) int {
+	b, _ := json.Marshal(s)
+	return len(b)
 }
 
 // unreadable words an OS failure with the project's name and the entry's
@@ -106,19 +139,57 @@ func (w *walker) dir(d *os.Root, rel string, depth int) error {
 	if err != nil {
 		return err
 	}
+	var listed map[string]bool // the directory's names, made on its first bad name
 	for _, n := range names {
-		p := n
-		if rel != "." {
-			p = rel + "/" + n
-		}
 		if n == gitName || IsTemp(n) {
 			continue // left out entirely: not listed, not read, not in the stamp
 		}
-		if err := w.entry(d, n, p, depth); err != nil {
+		bad := !utf8.ValidString(n)
+		shown := n
+		if bad {
+			// The reply's JSON would make it U+FFFD (two names one path,
+			// a path that is not on disk): listed skipped, escaped
+			// losslessly, unless that spelling is a real name beside it.
+			if listed == nil {
+				listed = make(map[string]bool, len(names))
+				for _, m := range names {
+					listed[m] = true
+				}
+			}
+			if shown = EscapeName(n); listed[shown] {
+				continue
+			}
+		}
+		p := shown
+		if rel != "." {
+			p = rel + "/" + shown
+		}
+		if err := w.entry(d, n, p, depth, bad); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// EscapeName spells a name that is not valid UTF-8 in ASCII, losslessly:
+// each byte of an invalid sequence as \xNN and a backslash as \\; the
+// rest as it is.
+func EscapeName(n string) string {
+	var b strings.Builder
+	for i := 0; i < len(n); {
+		r, size := utf8.DecodeRuneInString(n[i:])
+		switch {
+		case r == utf8.RuneError && size <= 1:
+			b.WriteString(`\x`)
+			b.WriteString(hex.EncodeToString([]byte{n[i]}))
+		case r == '\\':
+			b.WriteString(`\\`)
+		default:
+			b.WriteString(n[i : i+size])
+		}
+		i += max(size, 1)
+	}
+	return b.String()
 }
 
 // names lists a directory in batches, refusing one over the caps before
@@ -149,8 +220,9 @@ func (w *walker) names(d *os.Root, rel string) ([]string, error) {
 	return out, nil
 }
 
-// entry lists one name of d (n, at path p).
-func (w *walker) entry(d *os.Root, n, p string, depth int) error {
+// entry lists one name of d (n, at path p; bad: n is not valid UTF-8, so
+// it is listed skipped, never read or walked).
+func (w *walker) entry(d *os.Root, n, p string, depth int, bad bool) error {
 	info, err := d.Lstat(n)
 	if errors.Is(err, fs.ErrNotExist) {
 		return errChanged // removed since it was listed
@@ -158,19 +230,35 @@ func (w *walker) entry(d *os.Root, n, p string, depth int) error {
 	if err != nil {
 		return w.unreadable(p, err)
 	}
+	if w.afterLstat != nil {
+		w.afterLstat(p)
+	}
 	if err := w.count(); err != nil {
+		return err
+	}
+	if err := w.countName(p); err != nil {
 		return err
 	}
 	mode := info.Mode()
 	switch {
+	case bad:
+		w.badName(p, info)
 	case mode&fs.ModeSymlink != 0:
 		target, err := d.Readlink(n)
 		if err != nil {
 			return w.unreadable(p, err)
 		}
+		if !utf8.ValidString(target) {
+			target = EscapeName(target) // shown only, never followed
+		}
+		if err := w.countName(target); err != nil {
+			return err
+		}
 		w.out.Links = append(w.out.Links, LinkWire{Path: p, Target: target})
 		w.stamp = append(w.stamp, stampEntry{p, "link", target})
-	case strings.HasPrefix(n, ".") && p != ManifestPath:
+	case strings.HasPrefix(n, ".") && (p != ManifestPath || !mode.IsRegular()):
+		// gen/.manifest is read only as a regular file: a directory (or
+		// anything else) there is a dot entry like any other.
 		w.dot(p, info)
 	case mode.IsDir() && n == modulesName:
 		w.skip(p, KindDir, 0, WhyModules)
@@ -197,6 +285,19 @@ func (w *walker) entry(d *os.Root, n, p string, depth int) error {
 		return w.file(d, n, p, info)
 	}
 	return nil
+}
+
+// badName lists an entry whose name is not valid UTF-8 (p escaped), by
+// its kind and a file's size: never read, a directory never walked.
+func (w *walker) badName(p string, info fs.FileInfo) {
+	switch {
+	case info.IsDir():
+		w.skip(p, KindDir, 0, WhyBadName)
+	case info.Mode().IsRegular():
+		w.skip(p, KindFile, info.Size(), WhyBadName)
+	default:
+		w.skip(p, KindOther, 0, WhyBadName)
+	}
 }
 
 // dot lists a dot entry by name (a file with its size): never read.
@@ -229,7 +330,7 @@ func (w *walker) file(d *os.Root, n, p string, info fs.FileInfo) error {
 		return w.tooLarge("over " + strconv.Itoa(MaxTree>>20) + " MiB")
 	}
 	w.bytes += size
-	if !w.read {
+	if w.mode == walkCount {
 		w.out.Files = append(w.out.Files, FileWire{Path: p, Size: size})
 		return nil
 	}
@@ -254,6 +355,9 @@ func (w *walker) file(d *os.Root, n, p string, info fs.FileInfo) error {
 	}
 	sum := sha256.Sum256(data)
 	h := hex.EncodeToString(sum[:])
+	if w.mode != walkRead {
+		data = nil // the stamp keeps the hash, not the bytes
+	}
 	w.out.Files = append(w.out.Files, FileWire{Path: p, Size: size, SHA256: h, Data: data, MTime: st.ModTime().UnixNano()})
 	w.stamp = append(w.stamp, stampEntry{p, "file", h})
 	return nil

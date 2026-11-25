@@ -3,6 +3,7 @@
 package filesapi_test
 
 import (
+	"bytes"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -28,6 +29,27 @@ import (
 // response body may ever carry it.
 const sentinel = "SECRET-d0n0tread-7f3a"
 
+// leaks reports whether a reply carries the sentinel: in its body, or in
+// a file's bytes, which are base64 on the wire (so the body alone never
+// shows them).
+func leaks(body string) bool {
+	if strings.Contains(body, sentinel) {
+		return true
+	}
+	var env struct {
+		Data *filesapi.TreeOut `json:"data"`
+	}
+	if json.Unmarshal([]byte(body), &env) != nil || env.Data == nil {
+		return false
+	}
+	for _, f := range env.Data.Files {
+		if bytes.Contains(f.Data, []byte(sentinel)) {
+			return true
+		}
+	}
+	return false
+}
+
 type served struct {
 	srv      *httptest.Server
 	token    string
@@ -41,7 +63,9 @@ func serve(t *testing.T, o filesapi.Roots, dirs ...string) *served {
 	require.NoError(t, err)
 	token, err := filesapi.NewToken()
 	require.NoError(t, err)
-	srv := httptest.NewServer(http.StripPrefix("/api/files", filesapi.Handler(ps, token, nil)))
+	fh, err := filesapi.Handler(ps, token, nil)
+	require.NoError(t, err)
+	srv := httptest.NewServer(http.StripPrefix("/api/files", fh))
 	t.Cleanup(func() {
 		srv.Close()
 		for _, p := range ps {
@@ -181,7 +205,7 @@ func TestTree_DotAndSkipped(t *testing.T) {
 	s := serve(t, filesapi.Roots{}, dir)
 	r := s.get(t, "/"+s.projects[0].ID+"/tree", nil)
 	tr := r.tree(t)
-	assert.NotContains(t, r.body, sentinel, "nothing skipped is ever read")
+	assert.False(t, leaks(r.body), "nothing skipped is ever read")
 	assert.NotContains(t, r.body, dir)
 	assert.ElementsMatch(t, []string{"domainforge.yaml", "contexts/ordering/context.yaml", "gen/.manifest"}, filePaths(tr))
 	assert.Equal(t, map[string]string{
@@ -233,7 +257,7 @@ func TestTree_Links(t *testing.T) {
 			assert.Equal(t, []filesapi.LinkWire{{Path: c.link, Target: c.target}}, tr.Links)
 			assert.ElementsMatch(t, []string{"domainforge.yaml", "contexts/ordering/context.yaml"}, filePaths(tr),
 				"nothing through a link is read")
-			assert.NotContains(t, r.body, sentinel)
+			assert.False(t, leaks(r.body), "nothing through a link is read")
 			assert.NotContains(t, tr.Dirs, c.link, "a link is never descended")
 		})
 	}
@@ -383,7 +407,7 @@ func TestGuards(t *testing.T) {
 	}{
 		{"the token", "GET", "/" + id + "/tree", nil, "", 200, ""},
 		{"no token", "GET", "/" + id + "/tree", map[string]string{filesapi.TokenHeader: ""}, "", 401, filesapi.CodeUnauthorized},
-		{"a wrong token", "GET", "/" + id + "/tree", map[string]string{filesapi.TokenHeader: "x" + s.token[1:]}, "", 401, filesapi.CodeUnauthorized},
+		{"a wrong token", "GET", "/" + id + "/tree", map[string]string{filesapi.TokenHeader: flipFirst(s.token)}, "", 401, filesapi.CodeUnauthorized},
 		{"a prefix of the token", "GET", "/", map[string]string{filesapi.TokenHeader: s.token[:10]}, "", 401, filesapi.CodeUnauthorized},
 		{"cross-site, with the token", "GET", "/", map[string]string{"Sec-Fetch-Site": "cross-site"}, "", 403, "api.forbidden"},
 		{"another origin", "GET", "/", map[string]string{"Origin": "http://evil.example"}, "", 403, "api.forbidden"},
@@ -422,6 +446,16 @@ func TestGuards(t *testing.T) {
 			}
 		})
 	}
+}
+
+// flipFirst is token with its first character another one, so it is
+// never the token.
+func flipFirst(token string) string {
+	c := byte('a')
+	if token[0] == c {
+		c = 'b'
+	}
+	return string(c) + token[1:]
 }
 
 // The token is checked before a slot is taken: with every slot held, a
