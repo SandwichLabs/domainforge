@@ -149,11 +149,11 @@ func TestPlan_DistrustsTheManifest(t *testing.T) {
 	data := []byte("name: Order\n")
 	require.NoError(t, fsys.WriteFile(modelFile, data))
 	for _, bad := range []ManifestEntry{
-		{Path: modelFile, Target: TargetOpenAPI, SHA256: hashOf(data)},
-		{Path: "domainforge.yaml", Target: TargetJSONSchema, SHA256: hashOf(data)},
-		{Path: "../outside.yaml", Target: TargetOpenAPI, SHA256: hashOf(data)},
-		{Path: ".github/workflows/ci.yml", Target: TargetOpenAPI, SHA256: hashOf(data)},
-		{Path: "gen/x.json", Target: "asyncapi", SHA256: hashOf(data)},
+		{Path: modelFile, Target: TargetOpenAPI, SHA256: model.HashOf(data)},
+		{Path: "domainforge.yaml", Target: TargetJSONSchema, SHA256: model.HashOf(data)},
+		{Path: "../outside.yaml", Target: TargetOpenAPI, SHA256: model.HashOf(data)},
+		{Path: ".github/workflows/ci.yml", Target: TargetOpenAPI, SHA256: model.HashOf(data)},
+		{Path: "gen/x.json", Target: "asyncapi", SHA256: model.HashOf(data)},
 	} {
 		m := ReadManifest(fsys)
 		if m == nil {

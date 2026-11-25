@@ -141,3 +141,15 @@ func CleanRelPath(p string, dirSlash bool) PathFaults {
 	}
 	return f
 }
+
+// QuoteArg quotes a shell argument that needs it: one made of letters,
+// digits, '-', '_' and '.' stays as it is, anything else (the empty string
+// included) is single-quoted.
+func QuoteArg(s string) string {
+	if s != "" && strings.IndexFunc(s, func(r rune) bool {
+		return !(r == '-' || r == '_' || r == '.' || (r >= '0' && r <= '9') || (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z'))
+	}) < 0 {
+		return s
+	}
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}

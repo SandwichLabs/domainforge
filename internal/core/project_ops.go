@@ -329,7 +329,7 @@ func Export() Op[ExportIn, model.Document] {
 						"the project has no import named "+in.Import, "domainforge import list")
 				}
 				loadImports(d, p, files, []*model.Import{imp})
-				if _, err := resolveImported(p, imp, in.Import+":x", KindTerm); err != nil && !imp.Loaded() {
+				if _, err := resolveImported(imp, in.Import+":x", KindTerm); err != nil && !imp.Loaded() {
 					return Result[model.Document]{}, err
 				}
 				return Result[model.Document]{Data: *model.Export(imp.Project),

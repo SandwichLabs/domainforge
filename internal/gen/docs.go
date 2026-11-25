@@ -402,8 +402,8 @@ func (d *docs) sourceText(s model.Source) string {
 	return strings.Join(parts, " · ")
 }
 
-// sources writes an element's sources as a list, under a label.
-func (d *docs) sources(pg *docsPage, src *Source, label string, srcs []model.Source) {
+// sources writes an element's sources as a list, under Sources:.
+func (d *docs) sources(pg *docsPage, src *Source, srcs []model.Source) {
 	var items []string
 	for _, s := range srcs {
 		if t := d.sourceText(s); t != "" {
@@ -413,7 +413,7 @@ func (d *docs) sources(pg *docsPage, src *Source, label string, srcs []model.Sou
 	if len(items) == 0 {
 		return
 	}
-	pg.line(src, label+":")
+	pg.line(src, "Sources:")
 	pg.blank(src)
 	pg.lines(src, items)
 	pg.blank(src)
@@ -503,7 +503,7 @@ func (d *docs) contextPage(c *model.Context) *docsPage {
 	pg.line(src, "A bounded context of "+mdLink(mdText(g.p.Name), "README.md")+".")
 	pg.blank(src)
 	pg.prose(src, c.Description)
-	d.sources(pg, src, "Sources", c.Sources)
+	d.sources(pg, src, c.Sources)
 	if len(c.Relations) > 0 {
 		pg.line(src, "## Relations")
 		pg.blank(src)
@@ -574,7 +574,7 @@ func (d *docs) object(pg *docsPage, c *model.Context, o *model.Object) {
 	pg.line(src, strings.Join(meta, " · "))
 	pg.blank(src)
 	pg.prose(src, o.Description)
-	d.sources(pg, src, "Sources", o.Sources)
+	d.sources(pg, src, o.Sources)
 	if len(o.Fields) > 0 {
 		var rows [][]string
 		var srcs []*Source
@@ -663,7 +663,7 @@ func (d *docs) machine(pg *docsPage, c *model.Context, o *model.Object, mc *mode
 		pg.blank(src)
 	}
 	pg.prose(src, mc.Description)
-	d.sources(pg, src, "Sources", mc.Sources)
+	d.sources(pg, src, mc.Sources)
 	d.stateDiagram(pg, c, o, mc, src)
 	if len(mc.States) > 0 {
 		var rows [][]string
@@ -749,14 +749,13 @@ func (d *docs) stateDiagram(pg *docsPage, c *model.Context, o *model.Object, mc 
 	g := d.g
 	ids := map[string]string{}
 	ls := []docsLine{{src, "stateDiagram-v2"}}
-	declare := func(name string, s *Source) string {
-		if id, ok := ids[name]; ok {
-			return id
+	declare := func(name string, s *Source) {
+		if _, ok := ids[name]; ok {
+			return
 		}
 		id := "s" + strconv.Itoa(len(ids)+1)
 		ids[name] = id
 		ls = append(ls, docsLine{s, `  state "` + label(name) + `" as ` + id})
-		return id
 	}
 	for _, st := range mc.States {
 		declare(st.Name, g.src.state(c, o, mc, st))
@@ -874,7 +873,7 @@ func (d *docs) flow(pg *docsPage, c *model.Context, f *model.Flow) {
 		pg.blank(src)
 	}
 	pg.prose(src, f.Description)
-	d.sources(pg, src, "Sources", f.Sources)
+	d.sources(pg, src, f.Sources)
 	d.instances(pg, f, src)
 	d.sequence(pg, c, f, src)
 	d.steps(pg, c, f, src)
@@ -1224,7 +1223,7 @@ func (d *docs) glossaryPage() *docsPage {
 		}
 		list("Synonyms", t.Synonyms)
 		list("Avoid", t.Forbidden)
-		d.sources(pg, ts, "Sources", t.Sources)
+		d.sources(pg, ts, t.Sources)
 	}
 	return pg
 }
@@ -1273,7 +1272,7 @@ func (d *docs) requirementsPage() *docsPage {
 			}
 			pg.blank(qs)
 		}
-		d.sources(pg, qs, "Sources", q.Sources)
+		d.sources(pg, qs, q.Sources)
 		if bl := d.linked[q.ID]; len(bl) > 0 && tag != "" {
 			pg.line(qs, "Linked from:")
 			pg.blank(qs)

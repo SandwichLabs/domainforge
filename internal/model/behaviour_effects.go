@@ -95,7 +95,7 @@ func (v *validator) checkEffects(c *Context, o *Object, m *Machine, t *Transitio
 			continue // structural: model.invalid, from the blocker
 		}
 		if code, msg := EffectTarget(o, name); code != "" {
-			v.add(code, contract.SeverityError, tloc, "domainforge machine transition edit "+shellQuote(c.Name+"."+MachineRef(o, m)+"/"+t.Key())+" --effect "+shellQuote(name+"="),
+			v.add(code, contract.SeverityError, tloc, "domainforge machine transition edit "+QuoteArg(c.Name+"."+MachineRef(o, m)+"/"+t.Key())+" --effect "+QuoteArg(name+"="),
 				"%s: the effect on %s: %s", t.Key(), name, msg)
 			v.probs[len(v.probs)-1].Field = EffectProblemField(name)
 		}
@@ -174,7 +174,7 @@ func (v *validator) checkEffectTypes(sc *Scope, c *Context, o *Object, m *Machin
 			if is.Line > 0 {
 				at = fmt.Sprintf(" (line %d, column %d)", is.Line, is.Column)
 			}
-			v.add(CodeEffectType, contract.SeverityError, loc, "domainforge machine transition edit "+shellQuote(ref)+" --effect "+shellQuote(name+"=…"),
+			v.add(CodeEffectType, contract.SeverityError, loc, "domainforge machine transition edit "+QuoteArg(ref)+" --effect "+QuoteArg(name+"=…"),
 				"%s: the effect on %s does not type-check%s: %s", t.Key(), name, at, is.Message)
 			v.probs[len(v.probs)-1].Field = EffectProblemField(name)
 		}
@@ -282,7 +282,7 @@ func (v *validator) checkWith(c *Context, f *Flow, in *Instance, o *Object, at s
 	status := statusFields(o)
 	for _, k := range keys {
 		fld := FieldNamed(o, k)
-		hint := "domainforge flow instance edit " + shellQuote(fref) + " " + shellQuote(in.Name) + " --with " + shellQuote(k+"=")
+		hint := "domainforge flow instance edit " + QuoteArg(fref) + " " + QuoteArg(in.Name) + " --with " + QuoteArg(k+"=")
 		switch {
 		case fld == nil:
 			v.add(CodeWithUnknownField, contract.SeverityError, floc, hint, "flow %s: the instance %s starts with %s, which is not a field of %s", f.Name, in.Name, k, o.Name)

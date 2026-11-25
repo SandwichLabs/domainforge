@@ -138,7 +138,7 @@ func CheckSource(s Source) []SourceIssue {
 		out = append(out, SourceIssue{CodeSourceEmpty, "", "a source needs a ref, a path or a url"})
 	}
 	if s.Path != "" && !CleanRelPath(s.Path, false).OK() {
-		out = append(out, SourceIssue{CodeSourceBadPath, "path", fmt.Sprintf("the path %q is not a clean relative path (no leading /, backslash, empty, . or .. segment), relative to the source base", clipAt(s.Path, 64))})
+		out = append(out, SourceIssue{CodeSourceBadPath, "path", fmt.Sprintf("the path %q is not a clean relative path (no leading /, backslash, empty, . or .. segment), relative to the source base", ClipAt(s.Path, 64))})
 	}
 	if s.Line != nil {
 		switch {
@@ -150,9 +150,9 @@ func CheckSource(s Source) []SourceIssue {
 	}
 	if s.URL != "" {
 		if why := urlFault(s.URL); why != "" {
-			out = append(out, SourceIssue{CodeSourceBadURL, "url", fmt.Sprintf("the url %q %s", clipAt(s.URL, 64), why)})
+			out = append(out, SourceIssue{CodeSourceBadURL, "url", fmt.Sprintf("the url %q %s", ClipAt(s.URL, 64), why)})
 		} else if name := tokenParam(s.URL); name != "" {
-			out = append(out, SourceIssue{CodeSourceURLToken, "url", fmt.Sprintf("the url's query parameter %q looks like a credential; a source URL is committed and written into generated files", clipAt(name, 64))})
+			out = append(out, SourceIssue{CodeSourceURLToken, "url", fmt.Sprintf("the url's query parameter %q looks like a credential; a source URL is committed and written into generated files", ClipAt(name, 64))})
 		}
 	}
 	return out

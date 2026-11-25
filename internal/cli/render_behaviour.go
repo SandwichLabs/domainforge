@@ -35,11 +35,13 @@ func renderBehaviour(w io.Writer, data any) (done bool, err error) {
 		})
 	case model.SimOutput:
 		if d.Run != nil {
-			return true, renderFlowRun(w, *d.Run)
+			renderFlowRun(w, *d.Run)
+			return true, nil
 		}
 		return true, renderSimulation(w, d)
 	case model.FlowRunOutput:
-		return true, renderFlowRun(w, d)
+		renderFlowRun(w, d)
+		return true, nil
 	case core.RuleTestOut:
 		return true, renderRuleTest(w, d)
 	}
@@ -191,7 +193,7 @@ func renderRuleResults(w io.Writer, rule, expr string, results []model.TestResul
 // renderFlowRun shows a flow run: each instance's start, each step with
 // what each machine did, the failure path or interruption, the end and
 // the final objects.
-func renderFlowRun(w io.Writer, d model.FlowRunOutput) error {
+func renderFlowRun(w io.Writer, d model.FlowRunOutput) {
 	_, _ = fmt.Fprintf(w, "%s:\n", printable(d.Flow))
 	for _, in := range d.Instances {
 		line := "  " + printable(in.Instance)
@@ -238,7 +240,6 @@ func renderFlowRun(w io.Writer, d model.FlowRunOutput) error {
 			_, _ = fmt.Fprintf(w, "      rule %s not checked: the object leaves out %s\n", printable(u.Rule), printable(strings.Join(u.Missing, ", ")))
 		}
 	}
-	return nil
 }
 
 // renderFlowStep shows one step of a run and the failure path it took.

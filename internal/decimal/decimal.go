@@ -134,11 +134,6 @@ func FromInt(i int64) Decimal {
 	return d
 }
 
-// FromBig is c × 10^-places exactly, or ErrOverflow.
-func FromBig(c *big.Int, places int) (Decimal, error) {
-	return fromParts(new(big.Int).Set(c), places)
-}
-
 // FromFloat is the shortest decimal that reads back as f (what JSON and
 // strconv print: FromFloat(0.1) is 0.1). NaN and infinities are errors.
 func FromFloat(f float64) (Decimal, error) {

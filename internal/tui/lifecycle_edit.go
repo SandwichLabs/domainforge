@@ -199,7 +199,7 @@ func (m *Model) effectsForm(t machTarget, tr *model.DocTransition, at string, se
 	if len(ed.rows) == 0 && len(ed.free) == 0 {
 		return m.say(t.o.Name + " has no field an effect can set (identities and status fields are not set by effects)")
 	}
-	fields := ed.fields(m)
+	fields := ed.fields()
 	cur := 0
 	if ed.mode != nil {
 		cur = 1
@@ -294,7 +294,7 @@ func newEffectsEd(m *Model, t machTarget, tr *model.DocTransition) *effectsEd {
 
 // fields are the form's fields as it opens: the save picker (when the
 // transition has effects), a row per effect, an add row.
-func (ed *effectsEd) fields(m *Model) []*formField {
+func (ed *effectsEd) fields() []*formField {
 	var out []*formField
 	if len(ed.was) > 0 {
 		choices := []string{effEdit, effClear}

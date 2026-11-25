@@ -298,15 +298,15 @@ func Clip(s string) string {
 	if len(s) <= MaxNameLen {
 		return s
 	}
-	return clipAt(s, 32)
+	return ClipAt(s, 32)
 }
 
 // maxLocPart bounds each part of a problem's location (its file and its
 // element); a valid model's never comes near.
 const maxLocPart = 1024
 
-// clipAt cuts s to at most n bytes, at a rune boundary, with an ellipsis.
-func clipAt(s string, n int) string {
+// ClipAt cuts s to at most n bytes, at a rune boundary, with an ellipsis.
+func ClipAt(s string, n int) string {
 	if len(s) <= n {
 		return s
 	}

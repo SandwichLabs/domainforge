@@ -73,7 +73,8 @@ type loader struct {
 
 func (l *loader) dec(file string) decoder { return decoder{file: file, probs: &l.probs} }
 
-func hashOf(data []byte) string {
+// HashOf is data's SHA-256 in hex: a manifest's and a plan's file hash.
+func HashOf(data []byte) string {
 	sum := sha256.Sum256(data)
 	return hex.EncodeToString(sum[:])
 }
@@ -84,7 +85,7 @@ func (l *loader) read(file string) (root *yaml.Node, found bool, err error) {
 	if err != nil || data == nil {
 		return nil, false, err
 	}
-	l.hashes[file] = hashOf(data)
+	l.hashes[file] = HashOf(data)
 	return l.dec(file).parse(data), true, nil
 }
 

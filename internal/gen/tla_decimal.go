@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math/big"
 	"slices"
+	"strings"
 
 	"cel.dev/cel-go/common/ast"
 	"cel.dev/cel-go/common/operators"
@@ -19,6 +20,19 @@ import (
 // ranging over the multiples it can hold. An expression's units are a
 // multiple k of the scale (tlaTr.units), so +, -, * and comparisons are
 // integer operations, exact.
+
+// pow10 is 10^n (1 for n <= 0).
+func pow10(n int) *big.Int { return new(big.Int).Exp(big.NewInt(10), big.NewInt(int64(n)), nil) }
+
+// scaledRat is the decimal text v (white space around it trimmed) in units
+// of 10^-sc, false when v is not a number.
+func scaledRat(v string, sc int) (*big.Rat, bool) {
+	r, ok := new(big.Rat).SetString(strings.TrimSpace(v))
+	if !ok {
+		return nil, false
+	}
+	return r.Mul(r, new(big.Rat).SetInt(pow10(sc))), true
+}
 
 // decimalScale is the module scale: the largest of decimal_scale and the
 // declared scales (at most tlaMaxScale) of the model's decimal fields; -1

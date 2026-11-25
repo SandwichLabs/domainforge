@@ -116,9 +116,9 @@ func foldApplied(base map[string]string, done *Changes) map[string]string {
 			delete(out, c.Path)
 		case OpMove:
 			delete(out, c.From)
-			out[c.Path] = hashOf(c.Data)
+			out[c.Path] = HashOf(c.Data)
 		default:
-			out[c.Path] = hashOf(c.Data)
+			out[c.Path] = HashOf(c.Data)
 		}
 	}
 	return out

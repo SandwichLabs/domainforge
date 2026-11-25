@@ -173,11 +173,8 @@ const (
 	stageProject // domainforge.yaml
 )
 
-func planDelete(files Files, p *model.Project) (*deletePlan, error) {
-	return planDeleteWith(Deps{}, files, p)
-}
-
-// planDeleteWith is planDelete with d's generation (counted in tests).
+// planDeleteWith plans the removal of p's files, generating through d
+// (whose generation tests count).
 func planDeleteWith(d Deps, files Files, p *model.Project) (*deletePlan, error) {
 	top, err := fs.ReadDir(files, ".")
 	if err != nil {

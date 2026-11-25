@@ -158,12 +158,6 @@ func SplitImport(name string) (imp, rest string, ok bool) {
 	return imp, rest, true
 }
 
-// IsImportRequirement reports an imported requirement link, Import:REQ-nnn.
-func IsImportRequirement(id string) bool {
-	_, rest, ok := SplitImport(id)
-	return ok && IsRequirementID(rest)
-}
-
 // ImportPathFault says what is wrong with an import's path, or "": a path
 // relative to the project directory, with / separators, of zero or more ..
 // segments then names, clean otherwise, and a name Windows can open too
@@ -176,7 +170,7 @@ func ImportPathFault(p string) string {
 		return fmt.Sprintf("the path is %d bytes long; the limit is %d", len(p), MaxPath)
 	}
 	if strings.Contains(p, ":") {
-		return fmt.Sprintf("the path %q holds a colon (a drive or stream on Windows)", clipAt(p, 64))
+		return fmt.Sprintf("the path %q holds a colon (a drive or stream on Windows)", ClipAt(p, 64))
 	}
 	rest := p
 	for rest == ".." || strings.HasPrefix(rest, "../") {
@@ -190,15 +184,15 @@ func ImportPathFault(p string) string {
 		return ""
 	}
 	if !CleanRelPath(rest, false).OK() || strings.ContainsFunc(rest, HiddenRune) {
-		return fmt.Sprintf("the path %q is not relative: .. segments then names (no leading /, backslash, empty or . segment, or .. after a name)", clipAt(p, 64))
+		return fmt.Sprintf("the path %q is not relative: .. segments then names (no leading /, backslash, empty or . segment, or .. after a name)", ClipAt(p, 64))
 	}
 	for _, seg := range strings.Split(rest, "/") {
 		base, _, _ := strings.Cut(strings.ToLower(seg), ".")
 		switch {
 		case windowsDevice[strings.TrimRight(base, " ")]:
-			return fmt.Sprintf("the path %q names %s, a Windows device", clipAt(p, 64), seg)
+			return fmt.Sprintf("the path %q names %s, a Windows device", ClipAt(p, 64), seg)
 		case strings.HasSuffix(seg, ".") || strings.HasSuffix(seg, " "):
-			return fmt.Sprintf("the path %q has a name ending in a dot or space (%q), which Windows drops", clipAt(p, 64), seg)
+			return fmt.Sprintf("the path %q has a name ending in a dot or space (%q), which Windows drops", ClipAt(p, 64), seg)
 		}
 	}
 	return ""
@@ -268,7 +262,7 @@ func (b *blocker) imports(p *Project) {
 		case i.Namespace == "":
 			b.add(CodeInvalid, loc, "import %s has no namespace (the imported project's, e.g. com.example.other)", Clip(i.Name))
 		case !IsNamespace(i.Namespace):
-			b.add(CodeInvalid, loc, "import %s: the namespace %q must be reverse-DNS style, like com.example.other", Clip(i.Name), clipAt(i.Namespace, 64))
+			b.add(CodeInvalid, loc, "import %s: the namespace %q must be reverse-DNS style, like com.example.other", Clip(i.Name), ClipAt(i.Namespace, 64))
 		}
 		if i.Pin != "" && !IsPin(i.Pin) {
 			b.add(CodeInvalid, loc, "import %s: the pin must be sha256: and 64 lower-case hex digits (domainforge import pin %s writes it)", Clip(i.Name), Clip(i.Name))
@@ -298,7 +292,7 @@ func ImportFingerprint(p *Project) string {
 	} {
 		fmt.Fprintf(&model, "%s=%q\n", kv[0], kv[1])
 	}
-	ins = append(ins, in{ProjectFile + "#model", hashOf([]byte(model.String()))})
+	ins = append(ins, in{ProjectFile + "#model", HashOf([]byte(model.String()))})
 	sort.Slice(ins, func(a, b int) bool { return ins[a].name < ins[b].name })
 	h := sha256.New()
 	for _, x := range ins {
@@ -373,20 +367,6 @@ func QualifiedNames(p *Project) map[string]bool {
 		}
 	}
 	return out
-}
-
-// ImportedElementExists reports whether a qualified name (a type's target
-// or a requirement link) names an element of its loaded import.
-func ImportedElementExists(p *Project, name string) bool {
-	impName, rest, ok := SplitImport(name)
-	imp := p.ImportNamed(impName)
-	if !ok || !imp.Loaded() {
-		return false
-	}
-	if IsRequirementID(rest) {
-		return imp.resolution().reqs[rest] != nil
-	}
-	return imp.resolution().lookupObject(nil, rest) != nil
 }
 
 // RebaseImportPath rewrites a source path of an imported element, relative

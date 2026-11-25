@@ -210,7 +210,7 @@ func (m *tlaModule) effectsOf(c *model.Context, o *model.Object, mc *model.Machi
 		}
 		u.event = u.event || v.event
 		sets = append(sets, "!."+field+" = "+v.text)
-		if !v.literal && mayLeave(g, o, f) {
+		if !v.literal && mayLeave(f) {
 			if m.typed[o] == nil {
 				m.typed[o] = map[string]bool{}
 			}
@@ -350,7 +350,7 @@ func (m *tlaModule) presenceInit(o *model.Object, rec string, written map[string
 // enum (another string). A boolean, a plain text (every string the module
 // can write is in Strings) or an embedded object (a record of its one
 // domain) cannot.
-func mayLeave(g *generator, o *model.Object, f *model.Field) bool {
+func mayLeave(f *model.Field) bool {
 	ft, err := model.ParseType(f.Type)
 	if err != nil {
 		return false
@@ -386,7 +386,7 @@ func (m *tlaModule) withValue(o *model.Object, f *model.Field, v any) (string, s
 		}
 	case string:
 		if et.Kind == model.ExprTimestamp || et.Kind == model.ExprDuration {
-			return m.timeWith(f, x)
+			return m.timeWith(x)
 		}
 		if et.Kind == model.ExprString {
 			if lit, ok := m.stringLiteral(x); ok {
@@ -395,7 +395,7 @@ func (m *tlaModule) withValue(o *model.Object, f *model.Field, v any) (string, s
 			return "", "a string the module cannot write (not printable ASCII, over 64 bytes, or past its 32 literals)"
 		}
 	case time.Time, time.Duration:
-		return m.timeWith(f, x)
+		return m.timeWith(x)
 	case decimal.Decimal:
 		if et.Kind == model.ExprDecimal || et.Kind == model.ExprDouble {
 			return m.decimalWith(f, x)
@@ -428,8 +428,8 @@ func (m *tlaModule) withValue(o *model.Object, f *model.Field, v any) (string, s
 }
 
 // timeWith is a with: timestamp or duration in ticks, or why not.
-func (m *tlaModule) timeWith(f *model.Field, v any) (string, string) {
-	if s, ok := m.timeValue(f, v); ok {
+func (m *tlaModule) timeWith(v any) (string, string) {
+	if s, ok := m.timeValue(v); ok {
 		return s, ""
 	}
 	return "", "a timestamp or duration the module cannot write (time_ticks off, or not a whole number of ticks)"

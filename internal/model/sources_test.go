@@ -567,14 +567,14 @@ func TestRestore_ShardPaths(t *testing.T) {
 		tree := sourcesProject(t)
 		tree["requirements/foo.yaml"] = "theirs\n"
 		fsys := modeltest.NewMemFS(tree)
-		_, err := PlanRestore(fsys, []RestoreFile{{Path: "requirements/foo.yaml", SHA256: hashOf([]byte("theirs\n"))}})
+		_, err := PlanRestore(fsys, []RestoreFile{{Path: "requirements/foo.yaml", SHA256: HashOf([]byte("theirs\n"))}})
 		invalid(t, err)
 	})
 	t.Run("a shard that is a link", func(t *testing.T) {
 		m := modeltest.NewMemFS(shardTree(t))
 		m.Link("glossary/z.yaml", "a-terms.yaml")
 		a := m.Files["glossary/a-terms.yaml"]
-		_, err := PlanRestore(modeltest.LinkFS{MemFS: m}, []RestoreFile{{Path: "glossary/z.yaml", SHA256: hashOf(a), Data: []byte("terms: []\n")}})
+		_, err := PlanRestore(modeltest.LinkFS{MemFS: m}, []RestoreFile{{Path: "glossary/z.yaml", SHA256: HashOf(a), Data: []byte("terms: []\n")}})
 		invalid(t, err)
 	})
 	t.Run("a shard directory that is a link", func(t *testing.T) {
@@ -589,13 +589,13 @@ func TestRestore_ShardPaths(t *testing.T) {
 		}
 		m.Link("glossary", "realg")
 		a := m.Files["realg/a-terms.yaml"]
-		_, err := PlanRestore(modeltest.LinkFS{MemFS: m}, []RestoreFile{{Path: "glossary/a-terms.yaml", SHA256: hashOf(a), Data: []byte("terms: []\n")}})
+		_, err := PlanRestore(modeltest.LinkFS{MemFS: m}, []RestoreFile{{Path: "glossary/a-terms.yaml", SHA256: HashOf(a), Data: []byte("terms: []\n")}})
 		invalid(t, err)
 	})
 	t.Run("a declared shard restores", func(t *testing.T) {
 		fsys := modeltest.NewMemFS(shardTree(t))
 		a := fsys.Files["glossary/a-terms.yaml"]
-		ch, err := PlanRestore(fsys, []RestoreFile{{Path: "glossary/a-terms.yaml", SHA256: hashOf(a), Data: []byte("terms: []\n")}})
+		ch, err := PlanRestore(fsys, []RestoreFile{{Path: "glossary/a-terms.yaml", SHA256: HashOf(a), Data: []byte("terms: []\n")}})
 		require.NoError(t, err)
 		assert.Equal(t, []string{"update glossary/a-terms.yaml"}, ops(ch))
 	})

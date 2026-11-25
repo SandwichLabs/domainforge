@@ -179,7 +179,7 @@ func SourceBaseFault(base string) string {
 		break
 	}
 	if !CleanRelPath(rest, false).OK() {
-		return fmt.Sprintf("sources.base %q is not a relative path of .. segments then names (no leading /, backslash, empty or . segment, or .. after a name)", clipAt(base, 64))
+		return fmt.Sprintf("sources.base %q is not a relative path of .. segments then names (no leading /, backslash, empty or . segment, or .. after a name)", ClipAt(base, 64))
 	}
 	return ""
 }
@@ -452,7 +452,7 @@ func readDocShards(n *yaml.Node) (*DocShards, string) {
 		case "requirements":
 			dst = &out.Requirements
 		default:
-			return nil, fmt.Sprintf("shards has an unknown key %q (expected glossary or requirements)", clipAt(k.Value, 64))
+			return nil, fmt.Sprintf("shards has an unknown key %q (expected glossary or requirements)", ClipAt(k.Value, 64))
 		}
 		if isNull(v) {
 			continue
@@ -463,7 +463,7 @@ func readDocShards(n *yaml.Node) (*DocShards, string) {
 		for _, item := range v.Content {
 			item = deref(item)
 			if item.Kind != yaml.ScalarNode || !IsShardName(item.Value) {
-				return nil, fmt.Sprintf("shards.%s holds %q, which is not a shard name", k.Value, clipAt(item.Value, 64))
+				return nil, fmt.Sprintf("shards.%s holds %q, which is not a shard name", k.Value, ClipAt(item.Value, 64))
 			}
 			*dst = append(*dst, item.Value)
 		}

@@ -50,7 +50,7 @@ func Narrow(ch, base *Changes) (out *Changes, incidental []string, narrowed bool
 	out = &Changes{Files: kept, source: ch.source, next: ch.next, baseline: maps.Clone(ch.baseline)}
 	for _, c := range left {
 		// Only updates are left out (base, content-only, made only updates).
-		out.baseline[c.Path] = hashOf(c.Old)
+		out.baseline[c.Path] = HashOf(c.Old)
 	}
 	return out, incidental, true
 }

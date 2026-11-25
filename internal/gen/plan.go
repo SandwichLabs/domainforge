@@ -161,7 +161,7 @@ func PlanRun(fsys fs.FS, p *model.Project, out *Output, ran []string) (*Plan, er
 			pf.Status = StatusNew
 		case bytes.Equal(cur, f.Data):
 			pf.Status = StatusUnchanged
-		case mine && e.SHA256 == hashOf(cur):
+		case mine && e.SHA256 == model.HashOf(cur):
 			pf.Status = StatusChanged
 		case mine:
 			pf.Status, pf.Edited = StatusChanged, true
@@ -171,7 +171,7 @@ func PlanRun(fsys fs.FS, p *model.Project, out *Output, ran []string) (*Plan, er
 			pl.Problems = append(pl.Problems, foreignProblem(f.Path))
 		}
 		pl.Files = append(pl.Files, pf)
-		next.Files = append(next.Files, ManifestEntry{Path: f.Path, Target: f.Target, SHA256: hashOf(f.Data),
+		next.Files = append(next.Files, ManifestEntry{Path: f.Path, Target: f.Target, SHA256: model.HashOf(f.Data),
 			OneOff: oneOffRun(out.Configs, f.Target)})
 	}
 	if err := pl.removals(fsys, out, old, next, ran, generated); err != nil {
@@ -228,7 +228,7 @@ func (pl *Plan) removals(fsys fs.FS, out *Output, old, next *Manifest, ran []str
 			continue
 		}
 		pf := Planned{Path: e.Path, Target: e.Target, Status: StatusRemoved, Old: cur}
-		if hashOf(cur) != e.SHA256 {
+		if model.HashOf(cur) != e.SHA256 {
 			pf.Edited = true
 			pl.Problems = append(pl.Problems, editedProblem(e.Path, "removing it (the model no longer generates it)"))
 		}
@@ -364,11 +364,6 @@ func readOptional(fsys fs.FS, name string) ([]byte, error) {
 		data = []byte{}
 	}
 	return data, nil
-}
-
-func hashOf(data []byte) string {
-	sum := sha256.Sum256(data)
-	return hex.EncodeToString(sum[:])
 }
 
 // Hash is a short fingerprint of a target's files in a manifest: what it

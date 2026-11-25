@@ -329,7 +329,7 @@ func (s *simulator) bindObject(payload map[string]any) (map[string]any, error) {
 		return out, nil
 	}
 	self := ExprType{Kind: ExprObject, Object: s.c.Name + "." + s.o.Name}
-	v, err := s.sc.Coerce(self, payloadOrEmpty(payload), "object")
+	v, err := s.sc.Coerce(self, PayloadOrEmpty(payload), "object")
 	if err != nil {
 		return nil, err
 	}
@@ -387,7 +387,7 @@ func (s *simulator) vars(evType ExprType, obj map[string]any, ev SimEvent) (map[
 		}
 		bound, ok := s.events[key]
 		if !ok {
-			v, err := s.sc.Coerce(evType, payloadOrEmpty(ev.Payload), "event")
+			v, err := s.sc.Coerce(evType, PayloadOrEmpty(ev.Payload), "event")
 			if err != nil {
 				return nil, err
 			}

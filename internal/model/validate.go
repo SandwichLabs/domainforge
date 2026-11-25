@@ -205,7 +205,7 @@ func (v *validator) add(code string, sev contract.Severity, loc, hint, format st
 // so an overlong name (model.invalid_name) does not fill every problem
 // about it with copies of itself.
 func location(pos Pos, elem string) string {
-	loc, elem := clipAt(pos.File, maxLocPart), clipAt(elem, maxLocPart)
+	loc, elem := ClipAt(pos.File, maxLocPart), ClipAt(elem, maxLocPart)
 	if pos.Line > 0 {
 		loc += ":" + strconv.Itoa(pos.Line)
 	}
@@ -278,7 +278,7 @@ func blockingProblems(p *Project) []contract.Problem {
 		loc := location(orFile(t.Pos, TermFile(p, t)), t.Name)
 		switch {
 		case t.Shard != "" && !IsShardName(t.Shard):
-			b.add(CodeInvalid, loc, "the term %s names the shard %q; a shard's name is lower-case letters, digits and hyphens, at most %d", Clip(t.Name), clipAt(t.Shard, 64), MaxShardName)
+			b.add(CodeInvalid, loc, "the term %s names the shard %q; a shard's name is lower-case letters, digits and hyphens, at most %d", Clip(t.Name), ClipAt(t.Shard, 64), MaxShardName)
 		case strings.TrimSpace(t.Name) == "":
 			b.add(CodeInvalidName, loc, "a glossary term has no name")
 		case len(t.Name) > MaxNameLen:
@@ -297,7 +297,7 @@ func blockingProblems(p *Project) []contract.Problem {
 		}
 		switch {
 		case q.Shard != "" && !IsShardName(q.Shard):
-			b.add(CodeInvalid, loc, "%s names the shard %q; a shard's name is lower-case letters, digits and hyphens, at most %d", Clip(q.ID), clipAt(q.Shard, 64), MaxShardName)
+			b.add(CodeInvalid, loc, "%s names the shard %q; a shard's name is lower-case letters, digits and hyphens, at most %d", Clip(q.ID), ClipAt(q.Shard, 64), MaxShardName)
 		case len(q.ID) > MaxNameLen:
 			b.add(CodeInvalidName, loc, "the requirement ID %s is %d bytes long; an ID has at most %d", Clip(q.ID), len(q.ID), MaxNameLen)
 		case reqs[q.ID]:
@@ -477,7 +477,7 @@ func (v *validator) checkRelations(c *Context) {
 		case v.r.Context(c, rel.To) == c:
 			v.add(CodeInvalid, contract.SeverityError, loc, "", "a context cannot relate to itself (%s -> %s)", c.Name, rel.To)
 		case v.r.Context(c, rel.To) == nil:
-			v.add(CodeUnknownContext, contract.SeverityError, loc, "domainforge context add "+shellQuote(rel.To)+"; the relation resolves once it exists",
+			v.add(CodeUnknownContext, contract.SeverityError, loc, "domainforge context add "+QuoteArg(rel.To)+"; the relation resolves once it exists",
 				"%s relates to %s, which is not a context in this project", c.Name, rel.To)
 		default:
 			v.checkOtherSide(c, rel, loc)
@@ -503,7 +503,7 @@ func (v *validator) checkOtherSide(c *Context, rel *Relation, loc string) {
 	}
 	switch {
 	case back.Kind != rel.Kind:
-		v.add(CodeRelationMismatch, contract.SeverityWarning, loc, "domainforge context show "+shellQuote(other.Name),
+		v.add(CodeRelationMismatch, contract.SeverityWarning, loc, "domainforge context show "+QuoteArg(other.Name),
 			"%s calls its relation to %s %s, but %s calls it %s", c.Name, other.Name, rel.Kind, other.Name, back.Kind)
 	case rel.Role != "" && rel.Role == back.Role && !slices.Contains([]string{"shared_kernel", "partnership", "separate_ways"}, rel.Kind):
 		v.add(CodeRelationMismatch, contract.SeverityWarning, loc, "",
@@ -511,21 +511,11 @@ func (v *validator) checkOtherSide(c *Context, rel *Relation, loc string) {
 	}
 }
 
-// shellQuote quotes a command-line argument for a hint, when it needs it.
-func shellQuote(s string) string {
-	if s != "" && strings.IndexFunc(s, func(r rune) bool {
-		return !(r == '-' || r == '_' || r == '.' || (r >= '0' && r <= '9') || (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z'))
-	}) < 0 {
-		return s
-	}
-	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
-}
-
 func (v *validator) checkFieldTypes(c *Context, o *Object) {
 	for _, f := range o.Fields {
 		loc := fieldLoc(c, o, f)
 		if f.Type == "" {
-			v.add(CodeUnknownType, contract.SeverityError, loc, "domainforge object field edit "+shellQuote(c.Name+"."+o.Name+"."+f.Name)+" --type string",
+			v.add(CodeUnknownType, contract.SeverityError, loc, "domainforge object field edit "+QuoteArg(c.Name+"."+o.Name+"."+f.Name)+" --type string",
 				"%s.%s has no type", o.Name, f.Name)
 			continue
 		}
@@ -545,17 +535,17 @@ func (v *validator) checkFieldTypes(c *Context, o *Object) {
 		switch {
 		case target == nil && t.Context != "" && v.r.ctxByName[t.Context] == nil:
 			v.add(CodeUnknownContext, contract.SeverityError, loc,
-				"domainforge context add "+shellQuote(t.Context)+", then domainforge object add "+shellQuote(t.Context+"."+t.Name)+" --kind <kind>; the type resolves once both exist",
+				"domainforge context add "+QuoteArg(t.Context)+", then domainforge object add "+QuoteArg(t.Context+"."+t.Name)+" --kind <kind>; the type resolves once both exist",
 				"%s.%s: type %s names the context %s, which does not exist", o.Name, f.Name, f.Type, t.Context)
 		case target == nil:
 			home := t.Context
 			if home == "" {
 				home = c.Name
 			}
-			hint := "domainforge object add " + shellQuote(home+"."+t.Name) + " --kind <kind>; the type resolves once it exists"
+			hint := "domainforge object add " + QuoteArg(home+"."+t.Name) + " --kind <kind>; the type resolves once it exists"
 			if alt := v.elsewhere(c, t); alt != "" {
-				hint = "domainforge object field edit " + shellQuote(c.Name+"."+o.Name+"."+f.Name) + " --type " +
-					shellQuote(FieldType{List: t.List, Ref: t.Ref, Context: v.elsewhereContext(c, t), Name: t.Name}.String())
+				hint = "domainforge object field edit " + QuoteArg(c.Name+"."+o.Name+"."+f.Name) + " --type " +
+					QuoteArg(FieldType{List: t.List, Ref: t.Ref, Context: v.elsewhereContext(c, t), Name: t.Name}.String())
 			}
 			v.add(CodeUnknownType, contract.SeverityError, loc, hint, "%s.%s: type %s is neither a primitive nor an object in %s%s",
 				o.Name, f.Name, f.Type, c.Name, v.elsewhere(c, t))
@@ -603,9 +593,9 @@ func (v *validator) checkDDD(c *Context, o *Object) {
 		if len(roots) == 1 {
 			root = roots[0]
 		}
-		ref := shellQuote(c.Name + "." + o.Name)
+		ref := QuoteArg(c.Name + "." + o.Name)
 		if len(roots) == 1 {
-			root = shellQuote(root)
+			root = QuoteArg(root)
 		}
 		hint := "domainforge object edit " + ref + " --aggregate " + root + " (or --kind aggregate if it is a root itself)"
 		switch t := v.r.Object(o, o.Aggregate); {
@@ -619,7 +609,7 @@ func (v *validator) checkDDD(c *Context, o *Object) {
 			v.add(CodeEntityWithoutAggregate, contract.SeverityWarning, loc, hint, "the entity %s names %s as its aggregate, which is in %s; an entity belongs to an aggregate in its own context", o.Name, o.Aggregate, v.r.ContextOf(t).Name)
 		case t.Kind != KindAggregate:
 			v.add(CodeEntityWithoutAggregate, contract.SeverityWarning, loc,
-				"domainforge object edit "+shellQuote(c.Name+"."+t.Name)+" --kind aggregate (or point "+o.Name+" at another aggregate)",
+				"domainforge object edit "+QuoteArg(c.Name+"."+t.Name)+" --kind aggregate (or point "+o.Name+" at another aggregate)",
 				"the entity %s names %s as its aggregate, but %s is a %s", o.Name, o.Aggregate, t.Name, t.Kind)
 		}
 	}
@@ -640,7 +630,7 @@ func (v *validator) checkRequirementLinks(c *Context, o *Object) {
 		}
 		if v.r.Requirement(id) == nil {
 			v.add(CodeReqUnknown, contract.SeverityError, objLoc(c, o),
-				"add "+id+" (apply requirements: [{id: "+id+", title: …}]), or domainforge req unlink "+id+" "+shellQuote(c.Name+"."+o.Name),
+				"add "+id+" (apply requirements: [{id: "+id+", title: …}]), or domainforge req unlink "+id+" "+QuoteArg(c.Name+"."+o.Name),
 				"%s links %s, which is not in %s", o.Name, id, RequirementsWhere(v.p))
 		}
 	}

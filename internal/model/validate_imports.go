@@ -52,7 +52,7 @@ func (v *validator) checkImportedType(c *Context, o *Object, f *Field, t FieldTy
 			"%s.%s: type %s names no object of the import %s", o.Name, f.Name, f.Type, imp.Name)
 	case !t.Ref && target.Kind != KindValueObject:
 		v.add(CodeImportNotImportable, contract.SeverityError, loc,
-			"domainforge object field edit "+shellQuote(c.Name+"."+o.Name+"."+f.Name)+" --type "+shellQuote(FieldType{List: t.List, Ref: true, Import: t.Import, Context: t.Context, Name: t.Name}.String()),
+			"domainforge object field edit "+QuoteArg(c.Name+"."+o.Name+"."+f.Name)+" --type "+QuoteArg(FieldType{List: t.List, Ref: true, Import: t.Import, Context: t.Context, Name: t.Name}.String()),
 			"%s.%s embeds %s, a %s; only value objects are embedded from an import (hold others by ref)", o.Name, f.Name, t.Target(), target.Kind)
 	}
 }
@@ -182,21 +182,6 @@ func (v *validator) importTerms() map[string]bool {
 func colonTermIsImport(p *Project, name string) bool {
 	imp, _, ok := strings.Cut(name, ":")
 	return ok && slices.ContainsFunc(p.Imports, func(i *Import) bool { return strings.EqualFold(i.Name, imp) })
-}
-
-// ImportedTerm returns the term an Import:Term reference names, or nil.
-func ImportedTerm(p *Project, ref string) (*Import, *Term) {
-	impName, rest, ok := SplitImport(ref)
-	imp := p.ImportNamed(impName)
-	if !ok || !imp.Loaded() {
-		return imp, nil
-	}
-	for _, t := range imp.Project.Glossary {
-		if t.Name == rest {
-			return imp, t
-		}
-	}
-	return imp, nil
 }
 
 // importedURLTokens warns, here, of a credential-like URL in the sources

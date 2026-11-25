@@ -104,15 +104,6 @@ func runIndexes(insts []RunInstance, targets []StepTarget) []int {
 	return out
 }
 
-// RunInstanceOf is the index in insts of the (first) instance step s
-// drives, -1 when it drives none.
-func RunInstanceOf(r *Resolution, f *Flow, insts []RunInstance, s *Step) int {
-	if at := RunTargetsOf(r, f, insts, s); len(at) > 0 {
-		return at[0]
-	}
-	return -1
-}
-
 // FlowRunInput is what a flow run starts from and the choices it makes.
 type FlowRunInput struct {
 	// Objects are the instances' starting objects, by RunInstance.Name:

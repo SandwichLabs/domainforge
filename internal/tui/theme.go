@@ -203,9 +203,8 @@ func (g glyphs) monoFocus() glyphs {
 	return g
 }
 
-// Glyph modes (config tui.glyphs).
+// Glyph modes (config tui.glyphs); any other setting is auto.
 const (
-	GlyphsAuto    = "auto"
 	GlyphsUnicode = "unicode"
 	GlyphsASCII   = "ascii"
 )
