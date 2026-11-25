@@ -49,8 +49,11 @@ type walker struct {
 	// afterLstat, when set (tests only), runs between an entry's Lstat and
 	// its open, so a test can swap the entry there.
 	afterLstat func(rel string)
-	out        TreeOut
-	stamp      []stampEntry
+	// only, when set, are the names walked at the root (an import's model
+	// files, ImportScope); every other root name is left out entirely.
+	only  map[string]bool
+	out   TreeOut
+	stamp []stampEntry
 }
 
 // walkMode is what a walk does with a regular file.
@@ -69,8 +72,13 @@ type stampEntry struct{ path, kind, extra string }
 // cap is project.too_large; an entry that changes under the walk starts it
 // again, at most walkAttempts times.
 func walk(ctx context.Context, root *os.Root, name string, mode walkMode, afterLstat func(string)) (TreeOut, error) {
+	return walkOnly(ctx, root, name, mode, afterLstat, nil)
+}
+
+// walkOnly is walk, with only (when set) the names walked at the root.
+func walkOnly(ctx context.Context, root *os.Root, name string, mode walkMode, afterLstat func(string), only map[string]bool) (TreeOut, error) {
 	for range walkAttempts {
-		w := &walker{ctx: ctx, name: name, mode: mode, afterLstat: afterLstat}
+		w := &walker{ctx: ctx, name: name, mode: mode, afterLstat: afterLstat, only: only}
 		err := w.dir(root, ".", 0)
 		if errors.Is(err, errChanged) {
 			continue
@@ -141,7 +149,7 @@ func (w *walker) dir(d *os.Root, rel string, depth int) error {
 	}
 	var listed map[string]bool // the directory's names, made on its first bad name
 	for _, n := range names {
-		if n == gitName || IsTemp(n) {
+		if n == gitName || IsTemp(n) || (w.only != nil && rel == "." && !w.only[n]) {
 			continue // left out entirely: not listed, not read, not in the stamp
 		}
 		bad := !utf8.ValidString(n)

@@ -28,7 +28,25 @@ const (
 	PathRename = "/{id}/rename"
 	PathRemove = "/{id}/remove"
 	PathEnd    = "/{id}/end"
+	// PathImport and PathImportStamp read an import of a served project,
+	// named by its entry's path (?path=, as domainforge.yaml writes it):
+	// its model files' tree and its stamp (slice C; read-only, never
+	// under a lease).
+	PathImport      = "/{id}/import"
+	PathImportStamp = "/{id}/import/stamp"
 )
+
+// ImportQuery is the query parameter naming an import's path.
+const ImportQuery = "path"
+
+// ImportScope are the names an import's tree walks at its root: what
+// model.Load reads (domainforge.yaml, the glossary and requirements as a
+// file or shards, contexts/), nothing else of the imported directory
+// (docs/project-federation.md, Who allows the read, step 5).
+var ImportScope = map[string]bool{
+	"domainforge.yaml": true, "glossary.yaml": true, "glossary": true,
+	"requirements.yaml": true, "requirements": true, "contexts": true,
+}
 
 // Headers.
 const (

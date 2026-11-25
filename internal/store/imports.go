@@ -79,8 +79,25 @@ func importNotFound(path, why string) error {
 // root. A race that swaps a directory for a link after the walk can only
 // lead somewhere under the same root: os.Root never leaves it.
 func (im *Imports) Open(projectDir, path string) (*core.ImportDir, error) {
+	sub, info, err := im.open(projectDir, path)
+	if err != nil {
+		return nil, err
+	}
+	return &core.ImportDir{FS: noLinks{&OSFiles{root: sub, fsys: sub.FS()}}, Info: info, Close: sub.Close}, nil
+}
+
+// OpenRoot is Open's checks, answering the import's directory as an
+// os.Root the caller closes: serve's files API walks it for the page
+// (filesapi.ImportOpener; docs/playground.md, Disk projects), under the
+// same rules as the project's own tree.
+func (im *Imports) OpenRoot(projectDir, path string) (*os.Root, error) {
+	sub, _, err := im.open(projectDir, path)
+	return sub, err
+}
+
+func (im *Imports) open(projectDir, path string) (*os.Root, os.FileInfo, error) {
 	if model.ImportPathFault(path) != "" || projectDir == "" {
-		return nil, notAllowed(path, "is not a relative path of .. segments then names")
+		return nil, nil, notAllowed(path, "is not a relative path of .. segments then names")
 	}
 	target := filepath.Join(canonical(projectDir), filepath.FromSlash(path))
 	root, rel := "", ""
@@ -98,11 +115,11 @@ func (im *Imports) Open(projectDir, path string) (*core.ImportDir, error) {
 		}
 	}
 	if root == "" {
-		return nil, notAllowed(path, "is outside the directories import_roots allows")
+		return nil, nil, notAllowed(path, "is outside the directories import_roots allows")
 	}
 	rr, err := os.OpenRoot(root)
 	if err != nil {
-		return nil, importNotFound(path, "cannot be opened: its import root does not open")
+		return nil, nil, importNotFound(path, "cannot be opened: its import root does not open")
 	}
 	closeRoot := func() { _ = rr.Close() }
 	if rel != "." {
@@ -110,26 +127,26 @@ func (im *Imports) Open(projectDir, path string) (*core.ImportDir, error) {
 		switch {
 		case err != nil:
 			closeRoot()
-			return nil, notAllowed(path, "cannot be checked for symbolic links, so it is not read")
+			return nil, nil, notAllowed(path, "cannot be checked for symbolic links, so it is not read")
 		case link != "":
 			closeRoot()
-			return nil, notAllowed(path, "passes a symbolic link, which imports never follow")
+			return nil, nil, notAllowed(path, "passes a symbolic link, which imports never follow")
 		}
 	}
 	sub, err := rr.OpenRoot(rel)
 	closeRoot()
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
-			return nil, importNotFound(path, "is not there")
+			return nil, nil, importNotFound(path, "is not there")
 		}
-		return nil, importNotFound(path, "does not open as a directory")
+		return nil, nil, importNotFound(path, "does not open as a directory")
 	}
 	info, err := sub.Stat(".")
 	if err != nil || !info.IsDir() {
 		_ = sub.Close()
-		return nil, importNotFound(path, "is not a directory")
+		return nil, nil, importNotFound(path, "is not a directory")
 	}
-	return &core.ImportDir{FS: noLinks{&OSFiles{root: sub, fsys: sub.FS()}}, Info: info, Close: sub.Close}, nil
+	return sub, info, nil
 }
 
 // noLinks opens a name only when neither it nor a directory along it is a

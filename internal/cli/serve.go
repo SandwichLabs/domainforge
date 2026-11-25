@@ -23,8 +23,8 @@ func newServeCmd(a *app) *cobra.Command {
 		Short: "Serve the browser playground and its schema API on loopback",
 		Long: "Serve the browser playground: the page, the wasm bundle (task web:build puts it in dist/web) " +
 			"and a read-only schema.org API backed by the local database, on 127.0.0.1. Projects live in the " +
-			"browser's own storage; --project DIR (repeatable) also serves that directory to the page, read-only in " +
-			"this build, through a token printed in the URL. Stop it with ctrl+c.",
+			"browser's own storage; --project DIR (repeatable) also serves that directory to the page " +
+			"(read and written in place; its imports read only under your import_roots), through a token printed in the URL. Stop it with ctrl+c.",
 		Args: usageArgs(cobra.NoArgs),
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if len(projects) > 0 && o.AllowRemote {
@@ -48,7 +48,12 @@ func newServeCmd(a *app) *cobra.Command {
 				if err != nil {
 					return fmt.Errorf("mint the files token: %w", err)
 				}
-				files, err := filesapi.Handler(ps, token, a.deps.Log)
+				// A served project's imports resolve on the server, under
+				// the serving user's import_roots (config.Load's, at
+				// startup): never a project file's (docs/playground.md,
+				// Disk projects).
+				im, _ := a.deps.Imports.(filesapi.ImportOpener)
+				files, err := filesapi.HandlerWithImports(ps, token, a.deps.Log, im)
 				if err != nil {
 					return err
 				}

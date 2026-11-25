@@ -85,6 +85,8 @@ func newHandler(projects []*Project, token string, log *slog.Logger) (*handler, 
 	mux.HandleFunc("POST "+PathRename, h.rename)
 	mux.HandleFunc("POST "+PathRemove, h.remove)
 	mux.HandleFunc("POST "+PathEnd, h.end)
+	mux.HandleFunc("GET "+PathImport, h.importTree)
+	mux.HandleFunc("GET "+PathImportStamp, h.importStamp)
 	// Everything else answers an envelope, never the mux's plain-text 404
 	// or 405.
 	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
@@ -109,6 +111,8 @@ type handler struct {
 	// deadline, then is api.busy.
 	encode  chan struct{}
 	waiting atomic.Int32 // trees waiting for encode (the tests' view)
+	// imports opens a served project's imports (nil: none allowed).
+	imports ImportOpener
 }
 
 // hostCheck refuses a Host that is not a loopback name: files are served
