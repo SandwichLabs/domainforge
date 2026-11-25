@@ -15,7 +15,7 @@ import (
 // Validation problem codes (docs/project-format.md, validate).
 const (
 	CodeDuplicateName          = "model.duplicate_name"
-	CodeInvalidName            = "model.invalid_name"
+	CodeInvalidName            = "model.bad_name"
 	CodeInvalid                = "model.invalid"
 	CodeUnknownType            = "model.unknown_type"
 	CodeUnknownContext         = "model.unknown_context"
@@ -29,7 +29,7 @@ const (
 	CodeReqUnknown             = "req.unknown"
 	CodeRelationMismatch       = "model.relation_mismatch"
 	CodeDuplicateRelation      = "model.duplicate_relation"
-	CodeInvalidType            = "model.invalid_type"
+	CodeInvalidType            = "model.bad_type"
 	CodeSchemaVersionMismatch  = "model.schema_version_mismatch"
 )
 
@@ -202,7 +202,7 @@ func (v *validator) add(code string, sev contract.Severity, loc, hint, format st
 // problem's location names both the file to open and the element in it.
 //
 // Each part is clipped at maxLocPart bytes, which no valid name reaches,
-// so an overlong name (model.invalid_name) does not fill every problem
+// so an overlong name (model.bad_name) does not fill every problem
 // about it with copies of itself.
 func location(pos Pos, elem string) string {
 	loc, elem := ClipAt(pos.File, maxLocPart), ClipAt(elem, maxLocPart)

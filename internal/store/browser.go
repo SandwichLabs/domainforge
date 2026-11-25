@@ -44,7 +44,7 @@ const (
 
 // CodeLocked is the problem code of a write in a tab that does not hold the
 // project's lock (another tab has it open).
-const CodeLocked = "project.locked"
+const CodeLocked = "project.read_only"
 
 // Locked is the error writes return in a read-only tab.
 func Locked(name string) *contract.Error {

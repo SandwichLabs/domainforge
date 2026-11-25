@@ -64,7 +64,7 @@ func renderCatalog(ops []op) ([]byte, error) {
 			}
 			co.Flags = append(co.Flags, core.CatalogFlag{
 				Name: f.Name, Short: f.Short, Property: f.JSON, Type: typ, Usage: f.Usage,
-				Repeatable: f.Kind == "strings" && !f.Split, Comma: f.Split, File: f.File,
+				Repeatable: f.Kind == "strings" && !f.Split, Comma: f.Split, File: f.File, Deprecated: f.Deprecated,
 			})
 		}
 		if len(o.Flags) > 0 {

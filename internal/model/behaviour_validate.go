@@ -376,7 +376,7 @@ func (v *validator) checkConstraints(c *Context, o *Object) {
 	for _, f := range o.Fields {
 		t, err := ParseType(f.Type)
 		if err != nil {
-			continue // model.invalid_type says so
+			continue // model.bad_type says so
 		}
 		if f.HasConstraints() {
 			v.checkFieldConstraints(c, o, f, t)

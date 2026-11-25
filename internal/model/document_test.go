@@ -286,7 +286,7 @@ func TestApply_RefusesBadDocuments(t *testing.T) {
 		{"two new elements share a name", "glossary: [{name: Refund}, {name: Refund}]", "model.duplicate_name document:1 (Refund)"},
 		{"two new objects share a name", "contexts: [{name: Billing, objects: [{name: Invoice}, {name: Invoice}]}]", "model.duplicate_name document:1 (Invoice)"},
 		{"two new requirements share an id", "requirements: [{id: REQ-009}, {id: REQ-009}]", "model.duplicate_name document:1 (REQ-009)"},
-		{"no name", "contexts: [{description: x}]", "model.invalid_name document:1"},
+		{"no name", "contexts: [{description: x}]", "model.bad_name document:1"},
 		{"no requirement id", "requirements: [{title: x}]", "model.invalid document:1"},
 		{"relation without to", "contexts: [{name: Ordering, relations: [{kind: conformist}]}]", "model.invalid document:1 (Ordering)"},
 	}
@@ -675,7 +675,7 @@ func TestValidate_InvalidTypeIsStructural(t *testing.T) {
 	p, _ := loadExample(t)
 	findObject(p, "Ordering", "Order").Fields[0].Type = "list<"
 	probs := validateNoCEL(p)
-	assert.Contains(t, codesAt(probs), "model.invalid_type contexts/ordering/objects/order.yaml:7 (Order.id)")
+	assert.Contains(t, codesAt(probs), "model.bad_type contexts/ordering/objects/order.yaml:7 (Order.id)")
 	assert.True(t, BlocksWrite(probs))
 }
 

@@ -119,7 +119,7 @@ func TestImportEntry_Structural(t *testing.T) {
 		return s
 	}
 	cases := map[string]string{
-		"model.invalid_name":         entry("1bad", "../x", "a.b", ""),
+		"model.bad_name":             entry("1bad", "../x", "a.b", ""),
 		"model.reserved_name":        entry("Rule", "../x", "a.b", ""),
 		"model.duplicate_name":       entry("A", "../x", "a.b", "") + entry("a", "../y", "c.d", ""),
 		"model.invalid":              entry("A", "/abs", "a.b", ""),

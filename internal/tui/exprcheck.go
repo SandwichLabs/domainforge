@@ -94,7 +94,7 @@ func (m *Model) startExprCheck(f *form, fl *formField) tea.Cmd {
 	ctx, cancel := context.WithCancel(m.ctx)
 	c.cancel, c.busy = cancel, true
 	c.runs++
-	in := core.RuleCheckIn{Object: c.object, Expr: text, NewEvent: c.newEvent}
+	in := core.RuleCheckIn{Object: c.object, Expression: text, NewEvent: c.newEvent}
 	if c.objectOf != nil {
 		in.Object = c.objectOf(f)
 	}

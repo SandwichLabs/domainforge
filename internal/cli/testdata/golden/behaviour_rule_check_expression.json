@@ -1,0 +1,17 @@
+{
+  "ok": true,
+  "data": {
+    "object": "Ordering.Order",
+    "event": "",
+    "field": "",
+    "expression": "size(lines) > 0 && total.amount > 0.0",
+    "valid": true,
+    "issues": [],
+    "reads": [
+      "lines",
+      "total"
+    ]
+  },
+  "problems": [],
+  "next": []
+}

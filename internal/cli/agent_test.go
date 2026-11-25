@@ -321,7 +321,7 @@ func TestFieldEdit_Type(t *testing.T) {
 	assert.Contains(t, r.stdout, `"decimal"`)
 	r = p.run("object", "field", "edit", "Ordering.Order.total", "--type", "list<", "--json")
 	assert.Equal(t, contract.ExitUsage, r.code)
-	assert.Equal(t, []string{"model.invalid_type"}, contract.CodesOf(envelope(t, r).Problems))
+	assert.Equal(t, []string{"model.bad_type"}, contract.CodesOf(envelope(t, r).Problems))
 }
 
 // A forward reference is written, reported with a hint, and headed so in

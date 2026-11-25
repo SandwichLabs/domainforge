@@ -47,6 +47,10 @@ type field struct {
 	// omitempty: the command takes it or not ([name] in usage). Optional
 	// arguments come after every required one.
 	Optional bool
+	// Deprecated is set for a flag:"old" field tagged deprecated:"new":
+	// an old name kept as an alias of the flag new (docs/contract.md,
+	// Checks). The CLI hides it from help; core treats both alike.
+	Deprecated string
 }
 
 func describe(ds []core.Describer) ([]op, error) {
@@ -159,6 +163,11 @@ func describeOne(d core.Descriptor, pkg string) (op, error) {
 			o.Flags = append(o.Flags, fl)
 		}
 	}
+	for _, f := range o.Flags {
+		if f.Deprecated != "" && !slices.ContainsFunc(o.Flags, func(g field) bool { return g.Name == f.Deprecated && g.Deprecated == "" }) {
+			return o, fmt.Errorf("flag --%s is deprecated for --%s, which the operation does not have", f.Name, f.Deprecated)
+		}
+	}
 	return o, nil
 }
 
@@ -206,6 +215,8 @@ func describeField(f reflect.StructField) (field, bool, error) {
 	switch {
 	case bound > 1:
 		return fl, false, fmt.Errorf("has more than one of the arg, flag and file tags")
+	case f.Tag.Get("deprecated") != "" && flagName == "":
+		return fl, false, fmt.Errorf("only a flag can be deprecated")
 	case fl.Ptr && arg != "":
 		return fl, false, fmt.Errorf("positional arguments cannot be pointers")
 	case file != "":
@@ -224,7 +235,7 @@ func describeField(f reflect.StructField) (field, bool, error) {
 		fl.Optional = strings.Contains(opts, "omitempty")
 		return fl, true, nil
 	case flagName != "":
-		fl.Name = flagName
+		fl.Name, fl.Deprecated = flagName, f.Tag.Get("deprecated")
 		return fl, false, nil
 	default:
 		// Every input field must be reachable from the CLI, or the CLI and

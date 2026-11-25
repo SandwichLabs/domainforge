@@ -90,7 +90,7 @@ This is the complete list; anything else that writes a project goes through `edi
 
 ## Validation and gating
 
-- Writes refuse only structural errors (`model.BlocksWrite`: parse, names, duplicates, `model.invalid`, `model.invalid_type`); semantic errors (unknown type, context, requirement, schema term) ride along with `ok: true`. `validate` exits 1 on any error. A failed operation's envelope has `data: null`.
+- Writes refuse only structural errors (`model.BlocksWrite`: parse, names, duplicates, `model.invalid`, `model.bad_type`); semantic errors (unknown type, context, requirement, schema term) ride along with `ok: true`. `validate` exits 1 on any error. A failed operation's envelope has `data: null`.
 - In apply documents null means absent (`decoder.docMapping`); in project files null and absent both read as empty.
 
 ## Encoding and parsing limits

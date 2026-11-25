@@ -100,7 +100,7 @@ rule case edit           -                 Change a rule's test case: its payloa
 rule case rm             -                 Remove a test case from a rule
 rule test                rule_test         Run a rule's test cases, or evaluate a rule, field constraint, guard or ad-hoc CEL expression on a sample payload
 rule check               -                 Type-check a CEL expression against an object's fields (and an event's payload, for a guard) without saving it
-rule report              -                 Run the test cases of one rule or every rule and report each result as data (exit 0; rule test fails instead)
+rule report              -                 Run the test cases of one rule or every rule and report each result as data (exit 0; with --check a gate that fails, as rule test does)
 rule scaffold            -                 Propose test cases for a rule: a sample payload valid for the object's types and constraints, an invalid variant, and what the rule makes of each
 rule link                -                 Link a rule to a requirement it satisfies
 rule unlink              -                 Remove a rule's link to a requirement

@@ -151,6 +151,9 @@ scripts/              gate.sh (the gates, fast and full), tla-check.sh (execs to
 - Input pointers (`*string`, `*bool`, `*[]string`) mean "set only if given": opgen sets them when the flag
   `Changed`, so `--description ''` clears. `[]string` flags repeat without splitting (`StringArrayVar`); tag
   `split:","` for comma lists (`--enum a,b`).
+- `deprecated:"NEW"` keeps an old flag (and its MCP argument name) working as an alias of `NEW`, hidden
+  from help and the playground's completion (`--strict`, `--check-unchanged`, `--expr`); gates use
+  `--check` ([contract.md, Checks](docs/contract.md)).
 - Defaults and validation live in core, not in tags, so the CLI and MCP agree. Zero means unset; a field whose
   zero value is meaningful must be a pointer.
 - Every model write goes through `edit` (`internal/core/edit.go`): give it a closure, never write another

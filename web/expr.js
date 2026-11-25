@@ -323,7 +323,7 @@ export function exprField({ bridge, page, value = "", scope, check, checkNow = f
       drawResult();
       return;
     }
-    const flags = [["--object", object], ["--expr", text]];
+    const flags = [["--object", object], ["--expression", text]];
     const ev = check.event ? String(check.event() || "").trim() : "";
     if (ev) flags.push(["--event", ev]);
     if (field) flags.push(["--field", field]);

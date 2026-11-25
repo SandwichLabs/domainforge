@@ -860,6 +860,7 @@ func argsInit(in core.InitIn) []string {
 // argsValidate renders a validate input.
 func argsValidate(in core.ValidateIn) []string {
 	b := builder{path: []string{"validate"}}
+	b.boolean("check", in.Check)
 	b.boolean("strict", in.Strict)
 	return b.done()
 }
@@ -876,6 +877,7 @@ func argsApply(in core.ApplyIn) []string {
 	b := builder{path: []string{"apply"}}
 	b.file("file", in.Document)
 	b.boolean("dry-run", in.DryRun)
+	b.boolean("check", in.Check)
 	b.boolean("check-unchanged", in.CheckUnchanged)
 	return b.done()
 }
@@ -1629,6 +1631,7 @@ func argsMachineSimulate(in core.MachineSimulateIn) []string {
 		b.flag("expect", *in.Expect)
 	}
 	b.list("held", in.Held, false)
+	b.boolean("check", in.Check)
 	return b.done()
 }
 
@@ -1672,6 +1675,7 @@ func argsFlowSimulate(in core.FlowSimulateIn) []string {
 	if in.Expect != nil {
 		b.flag("expect", *in.Expect)
 	}
+	b.boolean("check", in.Check)
 	return b.done()
 }
 
@@ -1974,6 +1978,7 @@ func argsRuleTest(in core.RuleTestIn) []string {
 func argsRuleCheck(in core.RuleCheckIn) []string {
 	b := builder{path: []string{"rule", "check"}}
 	b.str("object", in.Object)
+	b.str("expression", in.Expression)
 	b.str("expr", in.Expr)
 	b.str("event", in.Event)
 	b.str("field", in.Field)
@@ -1987,6 +1992,7 @@ func argsRuleReport(in core.RuleReportIn) []string {
 	b.str("rule", in.Rule)
 	b.str("object", in.Object)
 	b.str("context", in.Context)
+	b.boolean("check", in.Check)
 	return b.done()
 }
 

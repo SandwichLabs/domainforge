@@ -803,7 +803,7 @@ target (the manifest included).
   DomainForge from before imports would not read one with `imports`; it
   never meets one it could use: the key is written only for a model that
   names an import, and such a model has an error to that DomainForge (a
-  qualified type is `model.invalid_type`, which refuses every write; a
+  qualified type is `model.bad_type`, which refuses every write; a
   qualified requirement link is `req.unknown`, which blocks generation).
   A manifest without imports is byte for byte what it was.
 - **Later**: an opt-in external `$ref` by the imported schema's `$id`,

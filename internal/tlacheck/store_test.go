@@ -364,7 +364,7 @@ func BenchmarkCheck_Search(b *testing.B) {
 }
 
 // A canceled context stops a run that would otherwise take long, with
-// tla.canceled, at any number of workers.
+// tla.cancelled, at any number of workers.
 func TestCheck_Canceled(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()

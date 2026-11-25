@@ -51,7 +51,7 @@ The Flows workspace reads state machines and flows from the snapshot
 `object show --source`, and its simulator `machine simulate` with the
 whole history each step (one log line per simulation, replaced as it
 grows); none of them writes. Its guard editor type-checks the expression
-on each pause in typing with `rule check --object Context.Object --expr
+on each pause in typing with `rule check --object Context.Object --expression
 EXPR [--event Event] [--new-event]` (CLI only, read-only, not logged),
 the guard's variables as validate has them: the object's fields, `self`
 and, with an event, its payload as `event`. An event that names nothing

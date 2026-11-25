@@ -227,8 +227,8 @@ rules:
 - **A test case is named by its `name`, else by its number** (1 is the
   first): `rule case edit|rm R-001 2`. A name is matched first, so a name
   that is all digits would hide the case of that number: `rule case add`
-  and `rule case edit --name` refuse one (`model.invalid_name`, exit 2), and
-  `validate` warns of one written by hand (`model.invalid_name`, a warning,
+  and `rule case edit --name` refuse one (`model.bad_name`, exit 2), and
+  `validate` warns of one written by hand (`model.bad_name`, a warning,
   so the project still loads) with the rename as its hint. `rule case add
   --case '{"name": …, "expect": …, "payload": {…}}'` (repeatable, at most
   64) adds several cases in one write: all or none.
@@ -462,8 +462,8 @@ is no legacy-double setting.
   exact answer (`price * 3 == 0.3` with a price of `0.1` becomes true; a
   sum of cents equals its total). A tolerance (`math.abs(a - b) < 0.0001`)
   still works.
-- **Expressions that stop type-checking** (`rule.type_error`,
-  `machine.guard_type`, `machine.effect_type`: semantic errors, so writes
+- **Expressions that stop type-checking** (`rule.type_error` for a rule
+  or a guard, `machine.effect_type` for an effect: semantic errors, so writes
   go ahead; the message names the rewrite): equality between a decimal and
   a double or an int (`double(level) == d` becomes `decimal(level) == d`;
   `d in [1, 2]` becomes `d in [1.0, 2.0]`), and `/` or `%` with a decimal
@@ -593,7 +593,7 @@ interruptions:
 ```
 
 - **`instances`** is a list of `{name, aggregate, start, with, shared}`. `name` is an
-  identifier unique in the flow (`model.invalid_name`,
+  identifier unique in the flow (`model.bad_name`,
   `model.duplicate_name`: structural); `aggregate` is an object reference
   resolved like a step's (bare in the flow's context, else
   `Context.Name`, through `meta.refs`, following renames and moves:
@@ -641,7 +641,7 @@ interruptions:
   what `instance: x` means; each is written as given (the commands write
   `instance:` for one name and `instances:` for several). A step,
   failure path or interruption names at most 64 instances, each name
-  at most as long as any name (more is `model.invalid_name`,
+  at most as long as any name (more is `model.bad_name`,
   structural: a write refuses it). A step with
   `aggregate:` only drives the **implicit instance** of that object: one
   per object (two steps naming the same aggregate, in any spelling that
@@ -711,7 +711,7 @@ steps:
   step that only names locks). They are values of the step, like
   `instances`: in an apply document absent or null keeps them, `[]`
   clears, a list replaces; at most 64 names, each at most as long as any
-  name (`model.invalid_name`, structural); renaming an instance rewrites
+  name (`model.bad_name`, structural); renaming an instance rewrites
   them (the step is listed as rewritten), and `flow instance rm` leaves
   them (`flow.unknown_instance`, the step listed). The commands are `flow
   step add|edit --holds old,new --releases old` (comma-separated; `''`
@@ -1223,8 +1223,8 @@ change). Read-only.
 - **One run.** A run is one run of the flow: `shared` changes nothing
   in it, and runs interleaved together are the `tla` target's (`runs`),
   which explores every interleaving rather than one.
-- **A run reports; `--expect` makes it a check.** It exits 0 whatever
-  its end, as `machine simulate` does. `--expect END` (`done`, `failed`,
+- **A run reports; `--check` or `--expect` makes it a check.** It exits 0 whatever
+  its end, as `machine simulate` does. `--check` alone expects `done`; `--expect END` (`done`, `failed`,
   `stuck` or `interrupted`), or `END@STEP` (`failed@2`,
   `stuck@CapturePayment`) for the step it ends at (given but blank is
   `model.bad_value`, never "no check"), fails with

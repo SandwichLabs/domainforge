@@ -29,7 +29,7 @@ func TestRun_Contract(t *testing.T) {
 		{"INVARIANTS, read as TLC reads it", []string{"-config", filepath.Join(dir, "Vac.cfg"), tla}, 1,
 			map[string]any{"result": "violated", "check": "Breaks"}},
 		{"no such module", []string{"-config", filepath.Join(dir, "Vac.holds.cfg"), filepath.Join(dir, "Nope.tla")}, 2,
-			map[string]any{"result": "error", "problem": "tla.module_not_found"}},
+			map[string]any{"result": "error", "problem": "tla.extends_not_found"}},
 		{"bad workers", []string{"-workers", "0", tla}, 2,
 			map[string]any{"result": "error", "problem": "usage"}},
 	} {

@@ -83,7 +83,7 @@ spec/                          the project root (any directory)
 - **Context, object and field names are identifiers**: an ASCII letter,
   then ASCII letters, digits or underscores. They appear in field types,
   become JSON property names and give file names (kebab-case is ASCII-only).
-  A write refuses any other name (`model.invalid_name`). Objects may not be
+  A write refuses any other name (`model.bad_name`). Objects may not be
   named after a primitive type, `ref` or `list` (`model.reserved_name`).
   Term names are free text.
 - **Names are at most 128 bytes**: every context, object, field, machine,
@@ -92,7 +92,7 @@ spec/                          the project root (any directory)
   states, event and command, a relation, an aggregate, a step's aggregate
   and events). Names give file names, kebab-cased (up to 5/3 as
   long) with `.yaml` and a temporary write's suffix, and file systems cap a
-  file name at 255 bytes. A longer name is `model.invalid_name`; a write
+  file name at 255 bytes. A longer name is `model.bad_name`; a write
   refuses it before any other work.
 - **What people write is names only.** Types, references, relations and
   aggregates name things (`ref Customer`). Identity is kept out of the way, in
@@ -156,7 +156,7 @@ df://com.example.checkout/requirements/REQ-001
   File names match the URI whatever their case (`Order.yaml`). `validate`,
   `fmt` and every edit pick the same one.
 - **A fragment that is not a ULID** (edited by hand) counts as no identity:
-  `validate` warns `meta.invalid_id` and the next write mints a new one.
+  `validate` warns `meta.bad_id` and the next write mints a new one.
 
 ```yaml
 # contexts/ordering/objects/order.yaml
@@ -980,7 +980,7 @@ contexts:
 - **`--dry-run`** returns the same data and problems without writing (see
   [Write results](#write-results)). A dry run that would fail fails the
   same way: with errors there is no data, as for every command.
-- **`--check-unchanged`** (`check_unchanged`) is a dry run that fails
+- **`--check`** (`check`; the old name `--check-unchanged`, `check_unchanged`, still works) is a dry run that fails
   (exit 1, `apply.would_change` per element it would create or update and
   per file it would write) unless applying the document would change
   nothing: the CI gate "the committed model is what this document says".
@@ -993,9 +993,9 @@ contexts:
 | CLI | MCP tool | What it does |
 |---|---|---|
 | `init <name>` | `project_init` | Create a project in the project directory (`--project`, default the current one) |
-| `validate` | `validate` | Check the model; exit 1 on errors (`--strict`: a stale import pin too) |
+| `validate` | `validate` | Check the model; exit 1 on errors (`--check`, the gate: a stale import pin too; `--strict` is its old name) |
 | `export` | `model_get` | The whole model as one document (`--import NAME`: an import's project, read-only) |
-| `apply -f FILE` | `model_apply` | Merge a document into the model; `--check-unchanged`: exit 1 if it would change anything |
+| `apply -f FILE` | `model_apply` | Merge a document into the model; `--check`: exit 1 if it would change anything |
 | `fmt` | `model_fmt` | Rewrite stale names, give elements without an identity one, and write every file in canonical form |
 | `rm <ref>` | `model_rm` | Remove any element; needs `--yes` ([Edit commands](#edit-commands)) |
 | `rename <ref> <new>` | `model_rename` | Rename any element, or move an object (`Context.Name`) |
@@ -1242,7 +1242,7 @@ behave alike:
   code, element URI and message. For a rename or move, the renamed
   element's old and new names are blanked out of messages before matching,
   so a problem that only changes its wording is not new; problems about
-  its name itself (`glossary.*`, `model.invalid_name`) are always reported.
+  its name itself (`glossary.*`, `model.bad_name`) are always reported.
   `validate` reports everything; `totals` counts it (below). `apply` and
   `fmt` go through the same path without normalising first, write every
   file that differs and report every problem, as before.
@@ -1404,10 +1404,10 @@ fragment whatever its line is now. The checks:
 |---|---|---|---|
 | `model.duplicate_name` | error | structural | two objects, contexts, fields of one object, terms, requirement IDs, machines of one object, states of one machine, transitions of one machine (`From:Event:To`), rules of one object, flows of one context, steps of one flow or instances of one flow share a name in one scope (terms and requirement IDs across shards too), or two names map to the same file (`OrderLine`, `Order_Line`) |
 | `model.duplicate_relation` | error | structural | a context has two relations to the same context |
-| `model.invalid_name` | error | structural | a context, object, field, machine, state, flow, step (command) or flow instance name is empty or not an identifier, or a rule has no ID; any name, ID, glossary term or part of a name reference is over 128 bytes A warning (not structural) for a rule test case named by a number |
+| `model.bad_name` | error | structural | a context, object, field, machine, state, flow, step (command) or flow instance name is empty or not an identifier, or a rule has no ID; any name, ID, glossary term or part of a name reference is over 128 bytes A warning (not structural) for a rule test case named by a number |
 | `model.reserved_name` | error | structural | a context is named `glossary` or `requirements`, or an object is named after a primitive, `ref` or `list` |
 | `model.invalid` | error | structural | more than 64 effects on one transition, or an effect key that is not an identifier; a value outside its vocabulary: object kind, relation kind or role, requirement ID or status, rule ID (`R-nnn`), severity or test expectation; a missing project name; a namespace that is not reverse-DNS style (two or more dot-separated labels of letters, digits and hyphens: `com.example.checkout`); text that is not UTF-8 (a field's pattern and format included); a pattern over 4 KiB or a format over 128 bytes. More than 64 sources on an element, a source field over its limit or holding a hidden rune or line break ([Sources](#sources-citations-and-code-locations)); an `external_id` over 128 bytes, not one line, with space at an end, starting with `-`, or shaped like `REQ-nnn`, `R-nnn`, `Name:REQ-nnn` or `df:`; a shard or shard directory that is a symbolic link; a `sources.base` that is not `..` segments then a clean path |
-| `model.invalid_type` | error | structural | a field type does not parse (`list<`, `ref uuid`, `ref list X`) |
+| `model.bad_type` | error | structural | a field type does not parse (`list<`, `ref uuid`, `ref list X`) |
 | `model.unknown_type` | error | semantic | a field type is neither a primitive nor a known object |
 | `model.unknown_context` | error | semantic | a relation or a qualified reference names a missing context |
 | `model.schema_unknown` | error | semantic | a `schema:` mapping is not in the pinned schema.org database (a warning when the installed database is another release; see below) |
@@ -1437,7 +1437,7 @@ fragment whatever its line is now. The checks:
 | `meta.stale_name` | warning | | a name in a reference or URI path no longer matches the element its fragment points to (a hand rename); the fix rewrites the name |
 | `meta.dangling` | warning | | a `meta` fragment points to an element that no longer exists; the name is resolved instead |
 | `meta.duplicate_id` | warning | | two elements carry the same fragment (a copied file); the copy gets a new ULID on the next write |
-| `meta.invalid_id` | warning | | a `meta` fragment is not a ULID; the element gets a new one on the next write |
+| `meta.bad_id` | warning | | a `meta` fragment is not a ULID; the element gets a new one on the next write |
 | `model.ignored_file` | info | | a `.yml` file or a directory in `objects/` is not read |
 | `machine.no_initial`, `machine.multiple_initial` | error | semantic | a machine has no initial state, or more than one |
 | `machine.unknown_state` | error | semantic | a transition names a state its machine does not have (or none) |

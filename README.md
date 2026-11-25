@@ -220,12 +220,14 @@ domainforge flow step add Ordering.PlaceOrder PlaceOrder --actor Customer --aggr
 Rules and guards are CEL, type-checked against the model; `validate` runs
 every rule's cases.
 
-In CI, six commands are gates (exit 1 when they do not pass):
-`validate`, `rule test` (with no rule: every rule's cases),
-`gen diff --check` (the committed `gen/` is what the model generates),
-`apply -f model.yaml --check-unchanged` (applying the document would
-change nothing), `flow simulate FLOW --expect END` (a run ends as it
-expects) and `gen check` (the `tla` target's checks hold). [Using DomainForge in CI](docs/contract.md#using-domainforge-in-ci)
+In CI, a command that reports becomes a gate (exit 1 when it does not
+pass) with `--check`: `validate --check`, `rule report --check` (or
+`rule test` with no rule: every rule's cases), `gen diff --check` (the
+committed `gen/` is what the model generates), `apply -f model.yaml
+--check` (applying the document would change nothing) and `flow simulate
+FLOW --check` (a run ends done; `--expect END` for another end); `gen
+check` (the `tla` target's checks hold) is a gate already. The old flags
+(`--strict`, `--check-unchanged`) still work. [Using DomainForge in CI](docs/contract.md#using-domainforge-in-ci)
 has a GitHub Actions job.
 
 `scripts/checkout.sh` (`task example`) builds the whole checkout example

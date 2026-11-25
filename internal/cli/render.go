@@ -186,9 +186,7 @@ func renderText(w io.Writer, data any) error {
 	case core.GenCheckOut:
 		return renderGenCheck(w, d)
 	case core.ValidateOut:
-		_, err := fmt.Fprintf(w, "OK: %d files checked, %d %s, %d info.\n",
-			d.Files, d.Warnings, plural(d.Warnings, "warning", "warnings"), d.Info)
-		return err
+		return renderValidate(w, d)
 	case core.EditOut:
 		return renderEdit(w, d, 0)
 	case core.ContextListOut:
@@ -438,4 +436,17 @@ func projectPathLine(d core.ConfigPathOut) string {
 		return "(no project directory)"
 	}
 	return printable(d.Project) + "  (" + existsWord(d.ProjectExists) + ")"
+}
+
+// renderValidate is validate's line; with errors it is the report of a
+// failed validate --check (docs/contract.md, Checks).
+func renderValidate(w io.Writer, d core.ValidateOut) error {
+	if d.Errors > 0 {
+		_, err := fmt.Fprintf(w, "Failed: %d files checked, %d %s, %d %s, %d info.\n",
+			d.Files, d.Errors, plural(d.Errors, "error", "errors"), d.Warnings, plural(d.Warnings, "warning", "warnings"), d.Info)
+		return err
+	}
+	_, err := fmt.Fprintf(w, "OK: %d files checked, %d %s, %d info.\n",
+		d.Files, d.Warnings, plural(d.Warnings, "warning", "warnings"), d.Info)
+	return err
 }

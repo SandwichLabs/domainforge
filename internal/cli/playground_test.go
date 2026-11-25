@@ -137,14 +137,14 @@ func TestPlayground_RefuseGuardsWrites(t *testing.T) {
 		o.Refuse = func(op string, readOnly bool) error {
 			seen = append(seen, op)
 			if !readOnly {
-				return contract.Fail(contract.ExitConflict, "project.locked", "read-only here", "")
+				return contract.Fail(contract.ExitConflict, "project.read_only", "read-only here", "")
 			}
 			return nil
 		}
 	}
 	r := p.runOpts(refuse, "object", "edit", "Ordering.Order", "--description", "x", "--dry-run", "--json")
 	assert.Equal(t, contract.ExitConflict, r.code)
-	assert.Equal(t, []string{"project.locked"}, contract.CodesOf(envelope(t, r).Problems))
+	assert.Equal(t, []string{"project.read_only"}, contract.CodesOf(envelope(t, r).Problems))
 	r = p.runOpts(refuse, "object", "edit", "Ordering.Order", "--description", "x")
 	assert.Equal(t, contract.ExitConflict, r.code)
 	assert.Contains(t, r.stderr, "error: read-only here")

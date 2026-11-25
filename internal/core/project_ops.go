@@ -273,7 +273,8 @@ type ValidateOut struct {
 // Validate checks the project.
 // ValidateIn is validate's input.
 type ValidateIn struct {
-	Strict bool `json:"strict,omitempty" flag:"strict" jsonschema:"also fail on stale import pins (import.changed is an error)"`
+	Check  bool `json:"check,omitempty" flag:"check" jsonschema:"the gate (docs/contract.md, Checks): also fail on stale import pins (import.changed is an error); without it validate fails on errors alone"`
+	Strict bool `json:"strict,omitempty" flag:"strict" deprecated:"check" jsonschema:"the old name of check (deprecated)"`
 }
 
 func Validate() Op[ValidateIn, ValidateOut] {
@@ -290,11 +291,16 @@ func runValidate(ctx context.Context, d Deps, in ValidateIn) (Result[ValidateOut
 		return Result[ValidateOut]{}, err
 	}
 	probs := validateProject(ctx, d, p)
-	if in.Strict {
+	check := in.Check || in.Strict
+	if check {
 		strictPins(probs)
 	}
 	errs, warns, infos := countSeverities(probs)
+	out := ValidateOut{Files: len(p.Files()), Errors: errs, Warnings: warns, Info: infos}
 	if errs > 0 {
+		if check {
+			return Result[ValidateOut]{}, checkFailed(out, probs, nil)
+		}
 		return Result[ValidateOut]{}, contract.Problems(contract.ExitInvalid, probs)
 	}
 	next := []string{"domainforge export"}
@@ -302,7 +308,7 @@ func runValidate(ctx context.Context, d Deps, in ValidateIn) (Result[ValidateOut
 		next = append([]string{"domainforge fmt"}, next...)
 	}
 	return Result[ValidateOut]{
-		Data:     ValidateOut{Files: len(p.Files()), Errors: errs, Warnings: warns, Info: infos},
+		Data:     out,
 		Problems: probs, Next: next,
 	}, nil
 }
@@ -347,9 +353,10 @@ func Export() Op[ExportIn, model.Document] {
 type ApplyIn struct {
 	Document string `json:"document" file:"file" short:"f" jsonschema:"the YAML or JSON document to apply"`
 	DryRun   bool   `json:"dry_run,omitempty" flag:"dry-run" jsonschema:"report the changes and problems without writing"`
-	// CheckUnchanged is the gate "the committed model is what the
-	// document says" (docs/contract.md, Checks).
-	CheckUnchanged bool `json:"check_unchanged,omitempty" flag:"check-unchanged" jsonschema:"a gate: fail (exit 1, apply.would_change per element and file) if applying the document would change anything; always a dry run"`
+	// Check is the gate "the committed model is what the document says"
+	// (docs/contract.md, Checks); CheckUnchanged is its old name.
+	Check          bool `json:"check,omitempty" flag:"check" jsonschema:"a gate: fail (exit 1, apply.would_change per element and file) if applying the document would change anything; always a dry run"`
+	CheckUnchanged bool `json:"check_unchanged,omitempty" flag:"check-unchanged" deprecated:"check" jsonschema:"the old name of check (deprecated)"`
 }
 
 // ApplyOut reports what apply changed.
@@ -388,6 +395,9 @@ func runApply(ctx context.Context, d Deps, in ApplyIn) (Result[ApplyOut], error)
 	// type, say) are reported with the result, so a model can be built up
 	// through incomplete states. validate still exits 1 on them.
 	if in.CheckUnchanged {
+		in.Check = true
+	}
+	if in.Check {
 		in.DryRun = true
 	}
 	var res model.ApplyResult
@@ -407,7 +417,7 @@ func runApply(ctx context.Context, d Deps, in ApplyIn) (Result[ApplyOut], error)
 	}
 	probs, changes := e.problems, e.files
 	out := ApplyOut{DryRun: in.DryRun, Created: res.Created, Updated: res.Updated, Files: changes}
-	if in.CheckUnchanged && (len(out.Created) > 0 || len(out.Updated) > 0 || len(out.Files) > 0) {
+	if in.Check && (len(out.Created) > 0 || len(out.Updated) > 0 || len(out.Files) > 0) {
 		return Result[ApplyOut]{}, checkFailed(out, wouldChange(out), probs)
 	}
 	next := []string{"domainforge validate"}
@@ -492,7 +502,7 @@ func Fmt() Op[FmtIn, FmtOut] {
 	}
 }
 
-// strictPins makes stale import pins errors (validate --strict; gen's real
+// strictPins makes stale import pins errors (validate --check; gen's real
 // runs and gen diff --check refuse on them too).
 func strictPins(probs []contract.Problem) {
 	for i := range probs {

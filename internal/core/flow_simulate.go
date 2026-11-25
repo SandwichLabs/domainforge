@@ -41,7 +41,8 @@ type FlowSimulateIn struct {
 	InterruptAt      string   `json:"interrupt_at,omitempty" flag:"interrupt-at" jsonschema:"the step the interruption takes the place of: its command or number (1: before the first step); needed with interrupt"`
 	InterruptPayload string   `json:"interrupt_payload,omitempty" flag:"interrupt-payload" jsonschema:"the payload of the interruption's event, as JSON or YAML"`
 	Held             []string `json:"held,omitempty" flag:"held" jsonschema:"a held instance (one a step holds: holds:) whose lock another run holds throughout (repeat the flag): a step that names it is blocked (refused), and a failure path's or interruption's event skips it"`
-	Expect           *string  `json:"expect,omitempty" flag:"expect" jsonschema:"make the run a check: the end it must have, done, failed, stuck or interrupted, optionally @STEP (failed@2, stuck@CapturePayment) for the step it ends at; another end fails (exit 1)"`
+	Expect           *string  `json:"expect,omitempty" flag:"expect" jsonschema:"make the run a check: the end it must have, done, failed, stuck or interrupted, optionally @STEP (failed@2, stuck@CapturePayment) for the step it ends at; another end fails (exit 1); expect alone is the gate"`
+	Check            bool     `json:"check,omitempty" flag:"check" jsonschema:"make the run a check (docs/contract.md, Checks): with expect, the same; without it, the run must end done"`
 }
 
 // FlowSimulate runs a flow's steps end to end.
@@ -80,6 +81,10 @@ func runFlow(ctx context.Context, d Deps, in FlowSimulateIn, report func(model.F
 		if c.n > maxRunArgs {
 			return flowRunResult{}, usage(model.CodeTooLarge, fmt.Sprintf("a flow run takes at most %d %s; this one has %d", maxRunArgs, c.what, c.n), "")
 		}
+	}
+	if in.Check && in.Expect == nil {
+		done := model.FlowDone
+		in.Expect = &done
 	}
 	expEnd, expAt, err := parseExpect(in.Expect)
 	if err != nil {

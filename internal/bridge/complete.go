@@ -122,7 +122,8 @@ func ownWord(prefix string, before []string, word string) bool {
 }
 
 // flagItems are the flags of the line's command and the global ones that
-// start with word, less those given already that do not repeat.
+// start with word, less those given already that do not repeat and the
+// old names kept as aliases (deprecated: hidden, as in help).
 func flagItems(p parsed, globals []core.CatalogFlag, word string) []any {
 	flags := globals
 	if p.op != nil {
@@ -133,7 +134,7 @@ func flagItems(p parsed, globals []core.CatalogFlag, word string) []any {
 		if len(items) >= MaxCompletions {
 			break
 		}
-		if (p.used[f.Name] && !f.Repeatable) || !strings.HasPrefix("--"+f.Name, word) {
+		if f.Deprecated != "" || (p.used[f.Name] && !f.Repeatable) || !strings.HasPrefix("--"+f.Name, word) {
 			continue
 		}
 		items = append(items, map[string]any{"text": "--" + f.Name, "kind": "flag", "usage": f.Usage})

@@ -1,0 +1,7 @@
+Failed: 18 files checked, 1 error, 1 warning, 0 info.
+--- stderr
+error: Order.coupon: type ref Coupon is neither a primitive nor an object in Ordering
+  at:  contexts/ordering/objects/order.yaml:<n> (Order.coupon)
+  fix: domainforge object add Ordering.Coupon --kind <kind>; the type resolves once it exists
+warning: schema.org mappings were not checked: no schema database is installed
+  fix: domainforge db pull

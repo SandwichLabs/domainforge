@@ -59,7 +59,7 @@
       },
       {
         "code": 1,
-        "meaning": "the model has validation errors, or a check did not pass: a rule case, gen diff --check, apply --check-unchanged"
+        "meaning": "the model has validation errors, or a check did not pass (--check): a rule case, gen diff --check, apply --check, validate --check, flow simulate --check"
       },
       {
         "code": 2,
