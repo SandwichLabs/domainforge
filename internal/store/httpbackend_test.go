@@ -110,16 +110,16 @@ func TestHTTPBackend_ConditionalTree(t *testing.T) {
 	sess := &store.DiskSession{}
 	at := store.DiskPrefix + d.ids[0]
 
-	f, err := store.OpenBrowser(d.backend(sess), at, store.DiskReadOnly())
+	f, err := store.OpenBrowser(d.backend(sess), at, nil)
 	require.NoError(t, err)
 	data, err := f.ReadFile("contexts/ordering/context.yaml")
 	require.NoError(t, err)
 	assert.Equal(t, "name: Ordering\n", string(data))
 
-	_, err = store.OpenBrowser(d.backend(sess), at, store.DiskReadOnly())
+	_, err = store.OpenBrowser(d.backend(sess), at, nil)
 	require.NoError(t, err)
 	put(t, dir, "contexts/ordering/context.yaml", "name: Ordering\ndescription: edited\n")
-	f, err = store.OpenBrowser(d.backend(sess), at, store.DiskReadOnly())
+	f, err = store.OpenBrowser(d.backend(sess), at, nil)
 	require.NoError(t, err)
 	data, err = f.ReadFile("contexts/ordering/context.yaml")
 	require.NoError(t, err)
@@ -152,15 +152,15 @@ func TestHTTPBackend_Failures(t *testing.T) {
 	d := serveDisk(t, dir)
 	at := store.DiskPrefix + d.ids[0]
 
-	t.Run("writes refuse (A1)", func(t *testing.T) {
+	t.Run("a write before a load, and a locked tab, refuse", func(t *testing.T) {
 		hb := d.backend(nil)
-		assert.Equal(t, store.CodeLocked, code(hb.Write(at, "x", nil)))
-		assert.Equal(t, store.CodeLocked, code(hb.Rename(at, "x", "y")))
-		assert.Equal(t, store.CodeLocked, code(hb.Remove(at, "x")))
-		f, err := store.OpenBrowser(hb, at, store.DiskReadOnly())
+		require.Error(t, hb.Write(at, ".x.0123456789abcdef.tmp", nil), "no load: no stamp to begin with")
+		require.Error(t, hb.Remove(at, "x"))
+		f, err := store.OpenBrowser(hb, at, store.Locked("Shop"))
 		require.NoError(t, err)
 		assert.Equal(t, store.CodeLocked, code(f.WriteFile("x.yaml", nil)))
 		assert.Equal(t, contract.ExitConflict, contract.ExitCode(f.WriteNew("y.yaml", nil)))
+		assert.Equal(t, []int{200}, d.statuses()[len(d.statuses())-1:], "nothing but the tree was sent")
 	})
 	t.Run("an unknown id is project.not_found", func(t *testing.T) {
 		_, err := store.OpenBrowser(d.backend(nil), store.DiskPrefix+"0123456789abcdef", nil)
@@ -260,7 +260,7 @@ func TestHTTPBackend_LinksAndSkipped(t *testing.T) {
 	put(t, dir, ".env", "SECRET=x")
 	require.NoError(t, os.Symlink("context.yaml", filepath.Join(dir, "contexts/ordering/objects.yaml")))
 	d := serveDisk(t, dir)
-	f, err := store.OpenBrowser(d.backend(nil), store.DiskPrefix+d.ids[0], store.DiskReadOnly())
+	f, err := store.OpenBrowser(d.backend(nil), store.DiskPrefix+d.ids[0], nil)
 	require.NoError(t, err)
 	target, err := f.ReadLink("contexts/ordering/objects.yaml")
 	require.NoError(t, err)

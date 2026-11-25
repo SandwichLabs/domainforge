@@ -804,9 +804,9 @@ directory's real path); no response names a server path.
 | `GET /` | `{projects: [{id, name, status, files, bytes}]}`: `status` `ok`, `incomplete` (no `domainforge.yaml`: it does not open) or `missing` (the directory no longer opens); `name` the project's, else the directory's base name |
 | `GET /{id}/tree` | `{name, files: [{path, size, sha256, data, mtime_ns}], dirs: [path], links: [{path, target}], skipped: [{path, kind, size, why}], case_insensitive, stamp}`: one walk that follows no link, `.git` and temp files left out entirely, dot entries and `node_modules` listed in `skipped` and never read (but `gen/.manifest`); `kind` is `file`, `dir` or `other`; `ETag: "<stamp>"`, and `If-None-Match: "<stamp>"` answers 304 when the stamp is unchanged |
 | `GET /{id}/stamp` | `{stamp}` (B's change notice) |
-| `POST /{id}/begin` `{stamp}` | `{lease, ttl_ms}` (A2): `files.changed` when the tree's stamp is not `stamp`, `files.busy` while another lease is live |
-| `POST /{id}/write` `{path, data, lease}` | `{sha256}`: an exclusive create, parents made |
-| `POST /{id}/rename` `{from, to, if_match, to_if_match \| to_if_absent, lease}` | `{}`: `from` a temp file this lease wrote, replacing `to` |
+| `POST /{id}/begin` `{stamp}` | `{lease, ttl_ms}`: `files.changed` when the tree's stamp is not `stamp`, `files.busy` while another lease is live |
+| `POST /{id}/write` `{path, data, lease}` | `{sha256}`: an exclusive create of a temp file's name (`.<base>.<16 hex>.tmp`, else `files.bad_path`), parents made, never through a link |
+| `POST /{id}/rename` `{from, to, if_match, to_if_match \| to_if_absent, lease}` | `{path}`: `from` a temp file this lease wrote (in `to`'s directory), replacing `to`, whose mode it keeps; `path` is `to` as the disk spells it after the rename (a disk that folds case may leave another spelling) |
 | `POST /{id}/remove` `{path, if_match \| dir, lease}` | `{}`: a file holding `if_match`, or an empty directory |
 | `POST /{id}/end` `{lease}` | `{}`: lets the lease go; a lease already gone is no error |
 
@@ -837,5 +837,7 @@ envelope a command prints:
 | no answer, not an envelope, a response over 96 MiB, an exit 70, a call past its deadline | `files.unavailable` (exit 4), never 70; the caller's own cancellation stays `run.cancelled` |
 
 A failure on the server that is not a call's own (a bug) is logged and
-answered `files.unavailable` with a generic message, never 70. In A1 every
-write is refused before it is sent, `project.read_only` (exit 5).
+answered `files.unavailable` with a generic message, never 70. A tab
+without the project's lock refuses every write before it is sent,
+`project.read_only` (exit 5). The lease's own command sends it as
+`X-Domainforge-Lease` on a `tree` or `stamp` and does not wait for it.

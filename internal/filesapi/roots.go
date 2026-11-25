@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/SandwichLabs/domainforge/internal/contract"
 )
@@ -43,6 +44,13 @@ type Prober func(root *os.Root) bool
 type Roots struct {
 	Home  string
 	Probe Prober
+	// Respell, when set (tests only), runs after each rename with the
+	// target's path: a test's stand-in, on a disk that does not fold case,
+	// for one that leaves the target under another spelling (it renames
+	// the file to that spelling), so the answer's read-back is tested.
+	Respell func(root *os.Root, to string)
+	// LeaseTTL, when set (tests only), stands in for LeaseTTL.
+	LeaseTTL time.Duration
 	// realPath resolves a directory (nil: realPath); a test's stands in
 	// for a disk where two spellings of one directory both resolve.
 	realPath func(string) string
@@ -106,7 +114,8 @@ func OpenProjects(dirs []string, o Roots) ([]*Project, error) {
 		if err != nil {
 			return fail(d, "does not open as a directory")
 		}
-		p := &Project{ID: id, Dir: real, Base: filepath.Base(real), root: root, info: info}
+		p := &Project{ID: id, Dir: real, Base: filepath.Base(real), root: root, info: info, afterRename: o.Respell,
+			leaseTTL: o.LeaseTTL}
 		p.Fold = probe(root)
 		out = append(out, p)
 	}

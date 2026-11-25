@@ -329,6 +329,9 @@ func (b *Bridge) Run(req Request) (res Reply) {
 	}()
 	var stdout, stderr bytes.Buffer
 	st := &runState{ctx: ctx}
+	// The command's write leases end when it does: success, failure, a
+	// cancel or a panic (Close ends them on a context of its own).
+	defer st.close()
 	code := cli.Run(ctx, req.Args, &stdout, &stderr, b.options(req, st))
 	res = Reply{"exit": code, "stdout": stdout.String(), "stderr": stderr.String(), "wrote": st.wrote()}
 	if st.inproc != "" {
@@ -347,6 +350,16 @@ type runState struct {
 	inproc  string
 	stamp   string
 	stamped bool // the project's first open took the stamp (and checked the guard)
+	// disks are the command's disk backends, one per project, shared by
+	// every open of it: one lease, one Load's hashes.
+	disks map[string]*store.HTTPBackend
+}
+
+// close ends the command's write leases.
+func (s *runState) close() {
+	for _, hb := range s.disks {
+		_ = hb.Close()
+	}
 }
 
 func (s *runState) wrote() bool {
@@ -364,16 +377,29 @@ type disk struct{ api, token string }
 func diskOf(r Request) disk { return disk{api: r.FilesAPI, token: r.Token} }
 
 // open opens dir's files (locked: read-only): a /disk/ directory through
-// the files API, read-only whatever locked says (A1), else the browser's
-// storage.
-func (b *Bridge) open(ctx context.Context, d disk, dir string, locked error) (*store.Browser, error) {
+// the files API (st's backend for it, made on its first open; st nil: one
+// of its own, for a read outside a command), else the browser's storage.
+func (b *Bridge) open(ctx context.Context, st *runState, d disk, dir string, locked error) (*store.Browser, error) {
 	if store.IsDiskDir(dir) {
 		if d.api == "" {
 			return nil, contract.Fail(contract.ExitUnavailable, filesapi.CodeUnavailable,
 				"disk projects need domainforge serve --project", "open the URL domainforge serve printed")
 		}
-		hb := &store.HTTPBackend{Base: d.api, Token: d.token, HTTP: b.HTTP, Ctx: ctx, Session: &b.disk}
-		return store.OpenBrowser(hb, dir, store.DiskReadOnly())
+		key := path.Clean(dir)
+		hb := (*store.HTTPBackend)(nil)
+		if st != nil {
+			hb = st.disks[key]
+		}
+		if hb == nil {
+			hb = &store.HTTPBackend{Base: d.api, Token: d.token, HTTP: b.HTTP, Ctx: ctx, Session: &b.disk}
+			if st != nil {
+				if st.disks == nil {
+					st.disks = map[string]*store.HTTPBackend{}
+				}
+				st.disks[key] = hb
+			}
+		}
+		return store.OpenBrowser(hb, dir, locked)
 	}
 	return store.OpenBrowser(b.Backend(), dir, locked)
 }
@@ -450,8 +476,10 @@ func (b *Bridge) options(req Request, st *runState) cli.Options {
 	}
 	var locked error
 	switch {
-	case store.IsDiskDir(req.Project):
-		locked = store.DiskReadOnly() // A1: disk projects are read-only, dry runs included
+	case !req.Writable && store.IsDiskDir(req.Project):
+		// Another tab holds the disk project's Web Lock (the page's, slice B):
+		// named as messages name it, never /disk/<id>.
+		locked = store.Locked(b.name(req.Project))
 	case !req.Writable:
 		locked = store.Locked(path.Base(req.Project))
 	}
@@ -488,7 +516,7 @@ func (b *Bridge) openFiles(req Request, st *runState, locked error, dir string) 
 		if !writable {
 			lock = store.Locked(path.Base(dir))
 		}
-		f, err := b.open(st.ctx, diskOf(req), dir, lock)
+		f, err := b.open(st.ctx, st, diskOf(req), dir, lock)
 		if err == nil {
 			st.opened = append(st.opened, f)
 		}
@@ -503,7 +531,7 @@ func (b *Bridge) openFiles(req Request, st *runState, locked error, dir string) 
 		}
 		return nil, fmt.Errorf("only the open project (%s) is available in the playground", b.name(req.Project))
 	}
-	f, err := b.open(st.ctx, diskOf(req), req.Project, locked)
+	f, err := b.open(st.ctx, st, diskOf(req), req.Project, locked)
 	if err != nil {
 		return f, err
 	}
@@ -589,7 +617,7 @@ func (b *Bridge) ExportZip(args []Value) Reply {
 		return fail("", "no project is open (pick or create one)")
 	}
 	d := disk{api: Str(args[0].Get("filesApi")), token: Str(args[0].Get("token"))}
-	f, err := b.open(context.Background(), d, dir, nil)
+	f, err := b.open(context.Background(), nil, d, dir, nil)
 	if err != nil {
 		return failed(err)
 	}
@@ -633,7 +661,7 @@ func (b *Bridge) ImportZip(args []Value, write bool) Reply {
 		if store.IsDiskDir(dir) {
 			return failed(projectUnavailable())
 		}
-		f, err := b.open(context.Background(), disk{}, dir, nil)
+		f, err := b.open(context.Background(), nil, disk{}, dir, nil)
 		if err != nil {
 			return failed(err)
 		}

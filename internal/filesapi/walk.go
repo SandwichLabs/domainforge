@@ -273,7 +273,7 @@ func (w *walker) entry(d *os.Root, n, p string, depth int, bad bool) error {
 			return w.unreadable(p, err)
 		}
 		defer func() { _ = sub.Close() }()
-		if st, err := sub.Stat("."); err != nil || !os.SameFile(info, st) {
+		if st, err := sub.Stat("."); err != nil || !sameStat(info, st) {
 			return errChanged // replaced (by a link, or another directory) since its Lstat
 		}
 		return w.dir(sub, p, depth+1)
@@ -343,7 +343,7 @@ func (w *walker) file(d *os.Root, n, p string, info fs.FileInfo) error {
 	}
 	defer func() { _ = f.Close() }()
 	st, err := f.Stat()
-	if err != nil || !os.SameFile(info, st) || !st.Mode().IsRegular() || st.Size() != size {
+	if err != nil || !sameStat(info, st) || !st.Mode().IsRegular() {
 		return errChanged
 	}
 	data, err := io.ReadAll(io.LimitReader(f, size+1))
@@ -361,6 +361,19 @@ func (w *walker) file(d *os.Root, n, p string, info fs.FileInfo) error {
 	w.out.Files = append(w.out.Files, FileWire{Path: p, Size: size, SHA256: h, Data: data, MTime: st.ModTime().UnixNano()})
 	w.stamp = append(w.stamp, stampEntry{p, "file", h})
 	return nil
+}
+
+// sameStat reports whether b describes the entry a did: one device and
+// inode, and one size and change time, so an entry removed and made again
+// under a reused inode between an Lstat and its open is not taken for
+// the one described.
+func sameStat(a, b os.FileInfo) bool {
+	if !os.SameFile(a, b) || a.Size() != b.Size() {
+		return false
+	}
+	ca, ok := ctime(a)
+	cb, okb := ctime(b)
+	return !ok || !okb || ca == cb
 }
 
 // sum is the stamp: a SHA-256 over every listed entry in path order (its

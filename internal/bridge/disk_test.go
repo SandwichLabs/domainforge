@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -37,7 +38,15 @@ type diskFixture struct {
 	mu     sync.Mutex
 	status []int
 	hold   chan chan struct{} // when set, each tree call waits on a channel sent here
+	// before, when set, runs before each call reaches the handler, with
+	// the call's name (tree, begin, write, rename, remove, end).
+	before func(call string, r *http.Request)
+	calls  []string // every call's name, in order
+	srv    *httptest.Server
 }
+
+// callName is the files API call r makes: the last part of its path.
+func callName(r *http.Request) string { return path.Base(r.URL.Path) }
 
 func newDisk(t *testing.T) *diskFixture {
 	t.Helper()
@@ -62,6 +71,13 @@ func serveDiskDirWith(t *testing.T, dir string, o filesapi.Roots) *diskFixture {
 	require.NoError(t, err)
 	h := http.StripPrefix("/api/files", fh)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		d.mu.Lock()
+		d.calls = append(d.calls, callName(r))
+		before := d.before
+		d.mu.Unlock()
+		if before != nil {
+			before(callName(r), r)
+		}
 		if d.hold != nil {
 			release := make(chan struct{})
 			d.hold <- release
@@ -78,7 +94,28 @@ func serveDiskDirWith(t *testing.T, dir string, o filesapi.Roots) *diskFixture {
 		_ = ps[0].Close()
 	})
 	d.api = srv.URL + "/api/files"
+	d.srv = srv
 	return d
+}
+
+// setBefore sets (nil: clears) the hook every call runs first.
+func (d *diskFixture) setBefore(f func(call string, r *http.Request)) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.before = f
+}
+
+// callsSince is the calls made after the first n.
+func (d *diskFixture) callsSince(n int) []string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return append([]string(nil), d.calls[n:]...)
+}
+
+func (d *diskFixture) nCalls() int {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return len(d.calls)
 }
 
 type recorder struct {
@@ -175,9 +212,12 @@ func TestDisk_ReadParity(t *testing.T) {
 	}
 }
 
-// Every op the bridge runs on a disk project: reads run, writes (dry runs
-// included) are project.read_only, and the commands that make, copy or
-// remove a project directory on /disk/ are project.unavailable.
+// Every op the bridge runs on a disk project: reads run; in a tab that
+// does not hold the project's Web Lock (req.Writable false: slice B's
+// page) writes, dry runs included, are project.read_only naming the
+// project; in one that does they write; and the commands that make, copy
+// or remove a project directory on /disk/ are project.unavailable either
+// way.
 func TestDisk_Refusals(t *testing.T) {
 	d := newDisk(t)
 	b := diskBridge()
@@ -191,7 +231,11 @@ func TestDisk_Refusals(t *testing.T) {
 	}{
 		{"validate", d.req("validate", "--json"), 0, "", false},
 		{"apply --dry-run", d.req("apply", "-f", "-", "--dry-run", "--json"), 5, "project.read_only", false},
-		{"gen diff (a dry run: refused up front in A1)", d.req("gen", "diff", "--json"), 5, "project.read_only", false},
+		{"gen diff in a read-only tab (a dry run: refused up front)", d.req("gen", "diff", "--json"), 5, "project.read_only", false},
+		{"gen diff in a writable tab", d.wreq("", "gen", "diff", "--json"), 0, "", false},
+		{"context add in a writable tab", d.wreq("", "context", "add", "Shipping", "--json"), 0, "", true},
+		{"init in a writable tab", d.wreq("", "init", "X", "--json"), 4, "project.unavailable", false},
+		{"delete in a writable tab", d.wreq("", "project", "delete", ".", "--yes", "--json"), 4, "project.unavailable", false},
 		{"gen all --dry-run", d.req("gen", "all", "--dry-run", "--json"), 5, "project.read_only", false},
 		{"fmt", d.req("fmt", "--json"), 5, "project.read_only", false},
 		{"context add", d.req("context", "add", "Billing", "--json"), 5, "project.read_only", false},

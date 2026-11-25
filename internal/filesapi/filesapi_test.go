@@ -416,8 +416,10 @@ func TestGuards(t *testing.T) {
 		{"localhost", "GET", "/", nil, "localhost:1", 200, ""},
 		{"an unknown id", "GET", "/0123456789abcdef/tree", nil, "", 404, filesapi.CodeNotFound},
 		{"a bad id", "GET", "/..%2f..%2fetc/tree", nil, "", 404, filesapi.CodeNotFound},
-		{"a write (A2)", "POST", "/" + id + "/write", nil, "", 400, "api.bad_request"},
-		{"begin (A2)", "POST", "/" + id + "/begin", nil, "", 400, "api.bad_request"},
+		{"a write without a lease", "POST", "/" + id + "/write", nil, "", 409, filesapi.CodeLeaseLost},
+		{"a write as a GET", "GET", "/" + id + "/write", nil, "", 400, "api.bad_request"},
+		{"begin without a stamp", "POST", "/" + id + "/begin", nil, "", 400, "api.bad_request"},
+		{"end of no lease", "POST", "/" + id + "/end", nil, "", 200, ""},
 		{"a method the route has not", "DELETE", "/" + id + "/tree", nil, "", 400, "api.bad_request"},
 		{"no such call", "GET", "/" + id + "/files", nil, "", 400, "api.bad_request"},
 	}

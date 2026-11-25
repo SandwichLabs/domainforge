@@ -124,8 +124,25 @@ func WriteTemp(fsys FS, name string, data []byte) (string, error) {
 	return "", last
 }
 
-// WriteFailed is the error for a file that did not write (exit 4).
+// passThrough marks a storage's error as the command's answer rather than
+// one file's failure: a conflict it detected (a disk project's
+// files.changed, its lease lost or busy: model.conflict, exit 5), a
+// refused token, a busy or absent server. WriteFailed returns it as it is.
+type passThrough struct{ err *contract.Error }
+
+func (p passThrough) Error() string { return p.err.Error() }
+func (p passThrough) Unwrap() error { return p.err }
+
+// PassThrough is e marked for WriteFailed to return unchanged
+// (docs/contract.md, Files API: conflicts keep their code).
+func PassThrough(e *contract.Error) error { return passThrough{e} }
+
+// WriteFailed is the error for a file that did not write (exit 4), or the
+// storage's own answer when it marked one (PassThrough).
 func WriteFailed(name string, err error) *contract.Error {
+	if pt := (passThrough{}); errors.As(err, &pt) {
+		return pt.err
+	}
 	return &contract.Error{Exit: contract.ExitUnavailable, Err: err, Problems: []contract.Problem{{
 		Code: CodeWriteFailed, Severity: contract.SeverityError, Location: name,
 		Message: fmt.Sprintf("cannot write %s: %v", name, err),

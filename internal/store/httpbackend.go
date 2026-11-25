@@ -1,12 +1,16 @@
 package store
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"net/http"
 	"path"
 	"strconv"
@@ -14,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/SandwichLabs/domainforge/internal/apiguard"
 	"github.com/SandwichLabs/domainforge/internal/contract"
 	"github.com/SandwichLabs/domainforge/internal/filesapi"
 	"github.com/SandwichLabs/domainforge/internal/model"
@@ -36,13 +41,6 @@ func DiskID(dir string) (string, bool) {
 	return id, ok && filesapi.ValidID(id)
 }
 
-// DiskReadOnly is every write on a disk project in this build (A1): the
-// refusal up front and the Files write methods' safety net.
-func DiskReadOnly() *contract.Error {
-	return contract.Fail(contract.ExitConflict, CodeLocked, "disk projects are read-only in this build",
-		"use the CLI or the TUI to change it")
-}
-
 // Namer is a Backend that knows a project's name, so a message about the
 // project names it rather than the engine's directory (/disk/<id>).
 type Namer interface {
@@ -59,8 +57,17 @@ type DiskSession struct {
 }
 
 type keptTree struct {
-	stamp string
-	tree  Tree
+	stamp  string
+	tree   Tree
+	hashes map[string]string // each file's SHA-256, by path
+}
+
+// drop forgets the kept tree k: a write of its own makes the next Load a
+// full one (DiskProjects.tla's FixCache).
+func (s *DiskSession) drop(k string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.kept, k)
 }
 
 func (s *DiskSession) get(k string) (keptTree, bool) {
@@ -80,6 +87,15 @@ func (s *DiskSession) put(k, id, name string, t keptTree) {
 	s.names[id] = name
 }
 
+func (s *DiskSession) setName(id, name string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.names == nil {
+		s.kept, s.names = map[string]keptTree{}, map[string]string{}
+	}
+	s.names[id] = name
+}
+
 func (s *DiskSession) name(id string) string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -90,8 +106,17 @@ func (s *DiskSession) name(id string) string {
 // serve's files API at Base (…/api/files), sending Token on every call.
 // Plain Go, so it builds for js (net/http over fetch; it must run off a
 // js.FuncOf callback, as every Backend). One is made per command with
-// that command's context; Session, shared across them, keeps the last
-// tree for If-None-Match. In A1 its writes refuse (DiskReadOnly).
+// that command's context, and every open of the project in that command
+// shares it; Session, shared across commands, keeps the last tree for
+// If-None-Match.
+//
+// Writes (docs/playground.md, Writes and conflicts): it keeps the hashes
+// of its last Load (updated by its own writes) and sends them as each
+// call's preconditions; its first write begins a lease with the stamp of
+// that Load (dropping the kept tree first), and Close ends it. Write is
+// an exclusive create only (the engine writes temp files and renames them
+// over their targets). A conflict reaches WriteFailed marked to pass
+// through (model.PassThrough): model.conflict, exit 5.
 type HTTPBackend struct {
 	Base    string
 	Token   string
@@ -102,6 +127,39 @@ type HTTPBackend struct {
 	// deadline plus the client's slack); past it the Load is
 	// files.unavailable.
 	Timeout time.Duration
+
+	mu     sync.Mutex
+	states map[string]*diskState // by project id
+}
+
+// diskState is what one command knows of one disk project.
+type diskState struct {
+	stamp  string            // the stamp of its last Load
+	hashes map[string]string // each file's SHA-256 by path: its last Load's, with its own writes
+	lease  string            // the write lease it holds ("" none)
+}
+
+func (h *HTTPBackend) state(id string) *diskState {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.states == nil {
+		h.states = map[string]*diskState{}
+	}
+	st, ok := h.states[id]
+	if !ok {
+		st = &diskState{hashes: map[string]string{}}
+		h.states[id] = st
+	}
+	return st
+}
+
+var _ SpellingRenamer = (*HTTPBackend)(nil)
+
+// SpellingRenamer is a Backend whose Rename can leave the target under a
+// spelling of its own (a disk that folds case): RenameSpelled says which,
+// so the Browser keys the file as the disk does.
+type SpellingRenamer interface {
+	RenameSpelled(dir, oldname, newname string) (string, error)
 }
 
 func (h *HTTPBackend) timeout() time.Duration {
@@ -133,14 +191,227 @@ func (h *HTTPBackend) Load(dir string) (map[string][]byte, []string, error) {
 	return t.Files, t.Dirs, err
 }
 
-// Write implements Backend: refused in A1.
-func (h *HTTPBackend) Write(string, string, []byte) error { return DiskReadOnly() }
+// Write implements Backend: an exclusive create of name (a temp file),
+// its parent directories made. A file its Load saw is never replaced
+// here: the files API has no truncating write.
+func (h *HTTPBackend) Write(dir, name string, data []byte) error {
+	id, st, err := h.writable(dir, filesapi.TempTarget(name))
+	if err != nil {
+		return err
+	}
+	if _, ok := st.hashes[name]; ok {
+		return errors.New("a disk project's file is replaced by a temp file renamed over it, never written in place")
+	}
+	var out filesapi.WriteOut
+	if err := h.call(id, filesapi.PathWrite, filesapi.WriteIn{Path: name, Data: data, Lease: st.lease}, &out); err != nil {
+		return writeErr(err, filesapi.TempTarget(name))
+	}
+	sum := sha256.Sum256(data)
+	if out.SHA256 != hex.EncodeToString(sum[:]) {
+		return unavailable("the server wrote other bytes than were sent")
+	}
+	st.hashes[name] = out.SHA256
+	return nil
+}
 
-// Rename implements Backend: refused in A1.
-func (h *HTTPBackend) Rename(string, string, string) error { return DiskReadOnly() }
+// Rename implements Backend.
+func (h *HTTPBackend) Rename(dir, oldname, newname string) error {
+	_, err := h.RenameSpelled(dir, oldname, newname)
+	return err
+}
 
-// Remove implements Backend: refused in A1.
-func (h *HTTPBackend) Remove(string, string) error { return DiskReadOnly() }
+// RenameSpelled implements SpellingRenamer: the temp file oldname this
+// command wrote renamed over newname, with newname's hash from the Load
+// (to_if_match) or, for a file it did not see, to_if_absent. It returns
+// the target's spelling on disk, and keeps the hash under it.
+func (h *HTTPBackend) RenameSpelled(dir, oldname, newname string) (string, error) {
+	id, st, err := h.writable(dir, newname)
+	if err != nil {
+		return "", err
+	}
+	in := filesapi.RenameIn{From: oldname, To: newname, IfMatch: st.hashes[oldname], Lease: st.lease}
+	if sum, ok := st.hashes[newname]; ok {
+		in.ToIfMatch = sum
+	} else {
+		in.ToIfAbsent = true
+	}
+	var out filesapi.RenameOut
+	if err := h.call(id, filesapi.PathRename, in, &out); err != nil {
+		return "", writeErr(err, newname)
+	}
+	spelled := newname
+	if out.Path != newname {
+		if !fs.ValidPath(out.Path) || !strings.EqualFold(out.Path, newname) {
+			return "", unavailable("the server answered a rename with another file's name")
+		}
+		spelled = out.Path
+	}
+	sum := st.hashes[oldname]
+	delete(st.hashes, oldname)
+	delete(st.hashes, newname)
+	st.hashes[spelled] = sum
+	return spelled, nil
+}
+
+// Remove implements Backend: a file with the hash this command knows it
+// by (if_match), anything else as an empty directory.
+func (h *HTTPBackend) Remove(dir, name string) error {
+	id, st, err := h.writable(dir, name)
+	if err != nil {
+		return err
+	}
+	in := filesapi.RemoveIn{Path: name, Lease: st.lease}
+	if sum, ok := st.hashes[name]; ok {
+		in.IfMatch = sum
+	} else {
+		in.Dir = true
+	}
+	if err := h.call(id, filesapi.PathRemove, in, &filesapi.Empty{}); err != nil {
+		return writeErr(err, filesapi.TempTarget(name))
+	}
+	delete(st.hashes, name)
+	return nil
+}
+
+// writable is dir's id and state with a lease held: the first write of a
+// command drops the kept tree (before anything is sent, so a cancel never
+// leaves one that hides this write) and begins one with its Load's stamp.
+// target is the file a refusal names.
+func (h *HTTPBackend) writable(dir, target string) (string, *diskState, error) {
+	id, ok := DiskID(dir)
+	if !ok {
+		return "", nil, diskNotFound()
+	}
+	st := h.state(id)
+	if st.lease != "" {
+		return id, st, nil
+	}
+	if st.stamp == "" {
+		return "", nil, errors.New("a disk project is written only after it is loaded")
+	}
+	if h.Session != nil {
+		h.Session.drop(h.Base + "\x00" + id)
+	}
+	var out filesapi.BeginOut
+	if err := h.call(id, filesapi.PathBegin, filesapi.BeginIn{Stamp: st.stamp}, &out); err != nil {
+		return "", nil, writeErr(err, target)
+	}
+	if out.Lease == "" {
+		return "", nil, unavailable("begin answered no lease")
+	}
+	st.lease = out.Lease
+	return id, st, nil
+}
+
+// Close implements io.Closer: it ends the leases this command holds (the
+// bridge's Run exit, a panic or a cancel included), on a context of its
+// own, so a cancelled command still lets its lease go. A lease the server
+// no longer has is no error.
+func (h *HTTPBackend) Close() error {
+	h.mu.Lock()
+	var ids []string
+	for id, st := range h.states {
+		if st.lease != "" {
+			ids = append(ids, id)
+		}
+	}
+	h.mu.Unlock()
+	var first error
+	for _, id := range ids {
+		st := h.state(id)
+		err := h.callCtx(context.WithoutCancel(h.parent()), id, filesapi.PathEnd, filesapi.EndIn{Lease: st.lease}, &filesapi.Empty{})
+		st.lease = ""
+		if first == nil {
+			first = err
+		}
+	}
+	return first
+}
+
+func (h *HTTPBackend) parent() context.Context {
+	if h.Ctx == nil {
+		return context.Background()
+	}
+	return h.Ctx
+}
+
+// call posts in to the project id's call and decodes its data into out,
+// under the call's deadline plus the client's slack.
+func (h *HTTPBackend) call(id, route string, in, out any) error {
+	return h.callCtx(h.parent(), id, route, in, out)
+}
+
+func (h *HTTPBackend) callCtx(parent context.Context, id, route string, in, out any) error {
+	timeout := filesapi.CallTimeout + filesapi.ClientSlack
+	if route == filesapi.PathBegin {
+		timeout = filesapi.WalkTimeout + filesapi.ClientSlack
+	}
+	ctx, cancel := context.WithTimeout(parent, timeout)
+	defer cancel()
+	body, err := json.Marshal(in)
+	if err != nil {
+		return fmt.Errorf("encode a files API call: %w", err)
+	}
+	u := h.Base + strings.Replace(route, "{id}", id, 1)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, u, bytes.NewReader(body))
+	if err != nil {
+		return unavailable("bad API address")
+	}
+	req.Header.Set(filesapi.TokenHeader, h.Token)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := h.client().Do(req)
+	if err != nil {
+		return failedIn(parent, ctx, timeout, "the request failed")
+	}
+	defer func() { _ = resp.Body.Close() }()
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, filesapi.MaxBody+1))
+	switch {
+	case err != nil:
+		return failedIn(parent, ctx, timeout, "reading the response failed")
+	case len(raw) > filesapi.MaxBody:
+		return unavailable("a write call's response is over " + strconv.Itoa(filesapi.MaxBody>>10) + " KiB")
+	}
+	return decode(resp, raw, out)
+}
+
+func (h *HTTPBackend) client() *http.Client {
+	if h.HTTP != nil {
+		return h.HTTP
+	}
+	return &http.Client{}
+}
+
+// writeErr is a write call's failure as the command reports it
+// (contract.md, Files API): a conflict is model.conflict (exit 5) naming
+// target, each with its own message; a refusal of the whole request (the
+// token, a busy or absent server, a cancel) is itself; both marked to pass
+// through WriteFailed. Anything else (files.link, files.bad_path,
+// files.too_large) stays the wire's error, which WriteFailed reports as
+// project.write_failed.
+func writeErr(err error, target string) error {
+	var ce *contract.Error
+	if !errors.As(err, &ce) || len(ce.Problems) == 0 {
+		return err
+	}
+	conflict := func(msg string) error {
+		return model.PassThrough(&contract.Error{Exit: contract.ExitConflict, Err: err, Problems: []contract.Problem{{
+			Code: model.CodeConflict, Severity: contract.SeverityError, Location: target, Message: msg,
+		}}})
+	}
+	switch ce.Problems[0].Code {
+	case filesapi.CodeChanged:
+		return conflict(target + " changed on disk since this command read it; run it again")
+	case filesapi.CodeBusy:
+		return conflict("another command (another tab or browser) is writing this project; run it again")
+	case filesapi.CodeLeaseLost:
+		return conflict("this command's write lease expired before it finished (a pause over " +
+			strconv.Itoa(int(filesapi.LeaseTTL/time.Second)) + " s); files it already wrote stay: run it again")
+	case filesapi.CodeUnauthorized, apiguard.CodeBusy, filesapi.CodeUnavailable, contract.CodeCancelled,
+		model.CodeProjectNotFound:
+		return model.PassThrough(ce)
+	}
+	return ce
+}
 
 // unavailable is a transport failure: serve is not reachable (exit 4),
 // never a bug.
@@ -166,9 +437,10 @@ func (h *HTTPBackend) LoadTree(dir string) (Tree, error) {
 	ctx, cancel := context.WithTimeout(parent, h.timeout())
 	defer cancel()
 	key := h.Base + "\x00" + id
+	st := h.state(id)
 	var kept keptTree
 	var haveKept bool
-	if h.Session != nil {
+	if h.Session != nil && st.lease == "" {
 		kept, haveKept = h.Session.get(key)
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, h.Base+"/"+id+"/tree", nil)
@@ -176,14 +448,15 @@ func (h *HTTPBackend) LoadTree(dir string) (Tree, error) {
 		return Tree{}, unavailable("bad API address")
 	}
 	req.Header.Set(filesapi.TokenHeader, h.Token)
+	if st.lease != "" {
+		// A second open in a command that has written: its own lease does
+		// not make it wait.
+		req.Header.Set(filesapi.LeaseHeader, st.lease)
+	}
 	if haveKept {
 		req.Header.Set("If-None-Match", `"`+kept.stamp+`"`)
 	}
-	hc := h.HTTP
-	if hc == nil {
-		hc = &http.Client{}
-	}
-	resp, err := hc.Do(req)
+	resp, err := h.client().Do(req)
 	if err != nil {
 		return Tree{}, h.failed(parent, ctx, "the request failed")
 	}
@@ -192,6 +465,7 @@ func (h *HTTPBackend) LoadTree(dir string) (Tree, error) {
 		if !haveKept {
 			return Tree{}, unavailable("a 304 for a tree this session does not hold")
 		}
+		st.stamp, st.hashes = kept.stamp, maps.Clone(kept.hashes)
 		return kept.tree, nil
 	}
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, filesapi.MaxResponse+1))
@@ -209,20 +483,35 @@ func (h *HTTPBackend) LoadTree(dir string) (Tree, error) {
 	if err != nil {
 		return Tree{}, err
 	}
+	hashes := make(map[string]string, len(out.Files))
+	for _, f := range out.Files {
+		hashes[f.Path] = f.SHA256 // treeOf checked each against its bytes
+	}
+	st.stamp, st.hashes = out.Stamp, hashes
 	if h.Session != nil {
-		h.Session.put(key, id, out.Name, keptTree{stamp: out.Stamp, tree: t})
+		if st.lease == "" {
+			h.Session.put(key, id, out.Name, keptTree{stamp: out.Stamp, tree: t, hashes: maps.Clone(hashes)})
+		} else {
+			h.Session.setName(id, out.Name) // a tree read under its own lease is never kept
+		}
 	}
 	return t, nil
 }
 
-// failed is a transport error: the caller's own cancellation as it is,
-// our deadline as serve not answering in time, anything else unavailable.
+// failed is a tree call's transport error (failedIn).
 func (h *HTTPBackend) failed(parent, ctx context.Context, what string) error {
+	return failedIn(parent, ctx, h.timeout(), what)
+}
+
+// failedIn is a transport error: the caller's own cancellation as it is,
+// our deadline (timeout) as serve not answering in time, anything else
+// unavailable.
+func failedIn(parent, ctx context.Context, timeout time.Duration, what string) error {
 	if parent.Err() != nil {
 		return contract.Cancelled(parent.Err())
 	}
 	if ctx.Err() != nil {
-		return unavailable("domainforge serve did not answer within " + h.timeout().String())
+		return unavailable("domainforge serve did not answer within " + timeout.String())
 	}
 	return unavailable(what)
 }

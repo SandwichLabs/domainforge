@@ -612,8 +612,10 @@ func (f *Browser) parentsAreDirs(op, name string) error {
 
 // WriteNew creates name only if nothing is there (under any spelling, on a
 // case-folding storage; a link or a skipped entry is something). OPFS has
-// no exclusive create, so this is the snapshot's check; it holds because
-// the tab owns the project's lock and runs one command at a time.
+// no exclusive create, so there this is the snapshot's check; it holds
+// because the tab owns the project's lock and runs one command at a time.
+// A disk project's backend (HTTPBackend) creates exclusively on the
+// server under the command's write lease, whatever the Web Lock says.
 func (f *Browser) WriteNew(name string, data []byte) error {
 	if err := f.check("write", name); err != nil {
 		return err
@@ -659,16 +661,30 @@ func (f *Browser) Rename(oldname, newname string) error {
 		return nil
 	}
 	f.wrote = true
-	if err := f.b.Rename(f.dir, ro, rn); err != nil {
+	spelled := rn
+	if sr, ok := f.b.(SpellingRenamer); ok {
+		s, err := sr.RenameSpelled(f.dir, ro, rn)
+		if err != nil {
+			return fmt.Errorf("rename %s to %s: %w", oldname, newname, err)
+		}
+		if s != rn && f.fold && foldKey(s) == foldKey(rn) {
+			spelled = s // the disk kept another spelling: key the file as it does
+		}
+	} else if err := f.b.Rename(f.dir, ro, rn); err != nil {
 		return fmt.Errorf("rename %s to %s: %w", oldname, newname, err)
 	}
 	delete(f.files, ro)
 	f.forget(ro)
-	f.mtimes[rn] = f.mtimes[ro]
+	f.mtimes[spelled] = f.mtimes[ro]
 	delete(f.mtimes, ro)
-	f.files[rn] = data
-	f.note(rn)
-	f.addParents(rn)
+	if spelled != rn {
+		delete(f.files, rn)
+		delete(f.mtimes, rn)
+		f.forget(rn)
+	}
+	f.files[spelled] = data
+	f.note(spelled)
+	f.addParents(spelled)
 	return nil
 }
 
