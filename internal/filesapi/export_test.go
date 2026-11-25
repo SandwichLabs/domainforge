@@ -5,6 +5,7 @@ package filesapi
 import (
 	"log/slog"
 	"net/http"
+	"time"
 )
 
 // HoldProject takes p's mutex, as a call in flight does, until the
@@ -12,6 +13,29 @@ import (
 func HoldProject(p *Project) func() {
 	p.mu.Lock()
 	return p.mu.Unlock
+}
+
+// SetLease sets p's lease TTL and how long a read waits for a lease (0:
+// the default); before serving p.
+func SetLease(p *Project, ttl, wait time.Duration) { p.leaseTTL, p.leaseWait = ttl, wait }
+
+// ExpireLease runs p's lease out now, as its TTL would (false: none live).
+func ExpireLease(p *Project) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	l := p.lease
+	if l == nil {
+		return false
+	}
+	l.expires = time.Time{}
+	return p.live() == nil
+}
+
+// HasLease reports whether p has a live lease.
+func HasLease(p *Project) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.live() != nil
 }
 
 // SetAfterLstat makes every walk of p call f between an entry's Lstat
@@ -32,3 +56,6 @@ func HandlerWaiting(projects []*Project, token string, log *slog.Logger) (http.H
 	}
 	return hh, func() int { return int(h.waiting.Load()) }, nil
 }
+
+// LeaseWaiters is how many reads wait for p's lease.
+func LeaseWaiters(p *Project) int { return int(p.leaseWaiting.Load()) }

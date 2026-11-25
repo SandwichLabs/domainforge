@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"go.yaml.in/yaml/v3"
 
@@ -32,10 +33,22 @@ type Project struct {
 	Fold bool   // the root's filesystem folds case (probed at startup)
 	root *os.Root
 	info os.FileInfo // the directory's, at startup: OpenProjects compares by it
-	mu   sync.Mutex  // one call at a time per project (the lease is A2)
+	mu   sync.Mutex  // one call at a time per project
+	// lease is the project's write lease, nil when none is live (under mu).
+	lease *lease
+	// liveID is lease's id, for the slot guard to read without mu.
+	liveID atomic.Pointer[string]
+	// leaseWaiting counts the reads waiting for a lease (the tests' view).
+	leaseWaiting atomic.Int32
+	// leaseTTL and leaseWait, when set (tests only, before serving),
+	// stand in for LeaseTTL and LeaseWait.
+	leaseTTL, leaseWait time.Duration
 	// afterLstat, when set (tests only, before serving), runs in each walk
 	// between an entry's Lstat and its open.
 	afterLstat func(rel string)
+	// afterRename, when set (tests only, before serving), runs after each
+	// rename: a test's stand-in for a disk that leaves another spelling.
+	afterRename func(root *os.Root, to string)
 }
 
 // Close releases the directory handle.
@@ -65,8 +78,13 @@ func newHandler(projects []*Project, token string, log *slog.Logger) (*handler, 
 	mux.HandleFunc("GET "+PathList+"{$}", h.list)
 	mux.HandleFunc("GET "+PathTree, h.tree)
 	mux.HandleFunc("GET "+PathStamp, h.stamp)
-	// Everything else (the write calls are A2) answers an envelope, never
-	// the mux's plain-text 404 or 405.
+	mux.HandleFunc("POST "+PathBegin, h.begin)
+	mux.HandleFunc("POST "+PathWrite, h.write)
+	mux.HandleFunc("POST "+PathRename, h.rename)
+	mux.HandleFunc("POST "+PathRemove, h.remove)
+	mux.HandleFunc("POST "+PathEnd, h.end)
+	// Everything else answers an envelope, never the mux's plain-text 404
+	// or 405.
 	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
 		h.fail(w, apiguard.BadRequest("the files API has no such call"))
 	})
@@ -75,7 +93,7 @@ func newHandler(projects []*Project, token string, log *slog.Logger) (*handler, 
 		Forbidden: func(what string) error { return apiguard.Forbidden("the files API", what) },
 		Busy:      func() error { return apiguard.Busy("the files API") },
 	}
-	limited := apiguard.Limit(rf, apiguard.NewSlots(MaxConcurrent), WalkTimeout, mux)
+	limited := h.limit(rf, apiguard.NewSlots(MaxConcurrent), WalkTimeout, mux)
 	return h, hostCheck(rf, apiguard.SameOrigin(rf, tokenCheck(h, token, limited))), nil
 }
 
@@ -233,40 +251,80 @@ func (p *Project) Name() string {
 	return name
 }
 
+// tree is GET /{id}/tree: it waits while another command holds the
+// project's lease (at most LeaseWait, then files.busy), then takes the
+// encode slot and the mutex, walks, and builds the reply's bytes. Both are
+// let go before the reply is written, under a deadline of its own, so a
+// reader that stalls holds only its own request slot.
 func (h *handler) tree(w http.ResponseWriter, r *http.Request) {
-	if _, err := h.project(r); err != nil {
+	p, err := h.project(r)
+	if err != nil {
 		h.fail(w, err) // an unknown id never waits behind another tree
 		return
 	}
-	h.waiting.Add(1)
-	select {
-	case h.encode <- struct{}{}:
-		h.waiting.Add(-1)
-		defer func() { <-h.encode }()
-	case <-r.Context().Done():
-		h.waiting.Add(-1)
-		h.fail(w, apiguard.Busy("the files API"))
-		return
+	ctx, mine := r.Context(), r.Header.Get(LeaseHeader)
+	end := time.Now().Add(p.wait())
+	for {
+		if err := p.lockFree(ctx, mine, end); err != nil {
+			h.fail(w, err)
+			return
+		}
+		p.mu.Unlock() // the encode slot comes first: one order, encode then mu
+		h.waiting.Add(1)
+		select {
+		case h.encode <- struct{}{}:
+			h.waiting.Add(-1)
+		case <-ctx.Done():
+			h.waiting.Add(-1)
+			h.fail(w, apiguard.Busy("the files API"))
+			return
+		}
+		p.mu.Lock()
+		if l := p.live(); l == nil || (mine != "" && sameLease(l.id, mine)) {
+			break
+		}
+		p.mu.Unlock() // a lease began meanwhile: wait for it again
+		<-h.encode
 	}
-	p, t, err := h.walk(r, walkRead)
+	t, err := walkLocked(ctx, p, walkRead)
+	p.mu.Unlock()
 	if err != nil {
+		<-h.encode
 		h.fail(w, err)
 		return
 	}
 	etag := `"` + t.Stamp + `"`
-	w.Header().Set("ETag", etag)
 	if inm := r.Header.Get("If-None-Match"); inm != "" && inm == etag {
+		<-h.encode
+		w.Header().Set("ETag", etag)
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set(ExitHeader, "0")
 		w.WriteHeader(http.StatusNotModified)
 		return
 	}
 	t.CaseInsensitive = p.Fold
-	writeEnvelope(w, h.log, contract.Success(t, nil, nil), nil)
+	exit, status, b := encodeEnvelope(h.log, contract.Success(t, nil, nil), nil)
+	t = TreeOut{} // the bytes are in b now
+	<-h.encode
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(TreeWriteTimeout))
+	w.Header().Set("ETag", etag)
+	send(w, exit, status, b)
 }
 
+// stamp is GET /{id}/stamp: it waits for another command's lease, as tree
+// does.
 func (h *handler) stamp(w http.ResponseWriter, r *http.Request) {
-	_, t, err := h.walk(r, walkHash)
+	p, err := h.project(r)
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	if err := p.lockFree(r.Context(), r.Header.Get(LeaseHeader), time.Now().Add(p.wait())); err != nil {
+		h.fail(w, err)
+		return
+	}
+	t, err := walkLocked(r.Context(), p, walkHash)
+	p.mu.Unlock()
 	if err != nil {
 		h.fail(w, err)
 		return
@@ -274,21 +332,134 @@ func (h *handler) stamp(w http.ResponseWriter, r *http.Request) {
 	writeEnvelope(w, h.log, contract.Success(StampOut{Stamp: t.Stamp}, nil, nil), nil)
 }
 
-// walk is one walk of the request's project, under its mutex.
-func (h *handler) walk(r *http.Request, mode walkMode) (*Project, TreeOut, error) {
+// serveCall is one write call: its body read (at most max bytes; over it
+// files.too_large), then do under the project's mutex with timeout on its
+// context. A call whose deadline passed while it waited for the mutex is
+// refused, never done late: its client has given up.
+func serveCall[In, Out any](h *handler, w http.ResponseWriter, r *http.Request, max int, timeout time.Duration,
+	do func(ctx context.Context, p *Project, in In) (Out, error)) {
 	p, err := h.project(r)
 	if err != nil {
-		return nil, TreeOut{}, err
+		h.fail(w, err)
+		return
 	}
-	p.mu.Lock()
-	defer p.mu.Unlock()
+	var in In
+	if err := apiguard.ReadJSON(r, max, &in); err != nil {
+		if contract.ProblemsOf(err)[0].Code == apiguard.CodeTooLarge {
+			err = tooLarge("the request's body is over " + strconv.Itoa(max>>20) + " MiB")
+			if max < 1<<20 {
+				err = tooLarge("the request's body is over " + strconv.Itoa(max>>10) + " KiB")
+			}
+		}
+		h.fail(w, err)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), timeout)
+	defer cancel()
+	out, err := func() (Out, error) {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		var zero Out
+		if ctx.Err() != nil {
+			return zero, apiguard.Busy("the files API")
+		}
+		if p.missing() {
+			return zero, gone(p.Name())
+		}
+		return do(ctx, p, in)
+	}()
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	writeEnvelope(w, h.log, contract.Success(out, nil, nil), nil)
+}
+
+// begin is POST /{id}/begin {stamp}: files.busy while another lease is
+// live, files.changed when a fresh walk's stamp is not the one the command
+// loaded (DiskProjects.tla's Begin, in that order), else a new lease.
+func (h *handler) begin(w http.ResponseWriter, r *http.Request) {
+	serveCall(h, w, r, MaxBody, WalkTimeout, func(ctx context.Context, p *Project, in BeginIn) (BeginOut, error) {
+		if in.Stamp == "" || len(in.Stamp) > MaxStamp {
+			return BeginOut{}, apiguard.BadRequest("begin carries the stamp of the tree the command loaded")
+		}
+		if p.live() != nil {
+			return BeginOut{}, busy()
+		}
+		name := p.Name()
+		t, err := walk(ctx, p.root, name, walkHash, p.afterLstat)
+		if err != nil {
+			return BeginOut{}, err
+		}
+		if t.Stamp != in.Stamp {
+			return BeginOut{}, contract.Fail(contract.ExitConflict, CodeChanged,
+				"project "+name+" changed on disk since this command read it", "run the command again")
+		}
+		l, err := p.begin()
+		if err != nil {
+			return BeginOut{}, err
+		}
+		if ctx.Err() != nil {
+			// The client went (or the call ran out) before it could read
+			// the lease: nobody could end it, so it goes now.
+			p.release(l)
+			return BeginOut{}, apiguard.Busy("the files API")
+		}
+		return BeginOut{Lease: l.id, TTLms: p.ttl().Milliseconds()}, nil
+	})
+}
+
+func (h *handler) write(w http.ResponseWriter, r *http.Request) {
+	serveCall(h, w, r, MaxWriteBody, CallTimeout, func(_ context.Context, p *Project, in WriteIn) (WriteOut, error) {
+		l, err := p.held(in.Lease)
+		if err != nil {
+			return WriteOut{}, err
+		}
+		return p.write(l, in)
+	})
+}
+
+func (h *handler) rename(w http.ResponseWriter, r *http.Request) {
+	serveCall(h, w, r, MaxBody, CallTimeout, func(_ context.Context, p *Project, in RenameIn) (RenameOut, error) {
+		l, err := p.held(in.Lease)
+		if err != nil {
+			return RenameOut{}, err
+		}
+		return p.rename(l, in)
+	})
+}
+
+func (h *handler) remove(w http.ResponseWriter, r *http.Request) {
+	serveCall(h, w, r, MaxBody, CallTimeout, func(_ context.Context, p *Project, in RemoveIn) (Empty, error) {
+		l, err := p.held(in.Lease)
+		if err != nil {
+			return Empty{}, err
+		}
+		return Empty{}, p.remove(l, in)
+	})
+}
+
+// end is POST /{id}/end {lease}: lets the lease go, removing the temp
+// files it wrote and did not rename (a command that failed part way); a
+// lease already gone is no error.
+func (h *handler) end(w http.ResponseWriter, r *http.Request) {
+	serveCall(h, w, r, MaxBody, CallTimeout, func(_ context.Context, p *Project, in EndIn) (Empty, error) {
+		if l := p.live(); l != nil && sameLease(l.id, in.Lease) {
+			p.expire(l)
+		}
+		return Empty{}, nil
+	})
+}
+
+// walkLocked is one walk of p, under its mutex (held by the caller).
+func walkLocked(ctx context.Context, p *Project, mode walkMode) (TreeOut, error) {
 	name := p.Name()
 	if p.missing() {
-		return nil, TreeOut{}, gone(name)
+		return TreeOut{}, gone(name)
 	}
-	t, err := walk(r.Context(), p.root, name, mode, p.afterLstat)
+	t, err := walk(ctx, p.root, name, mode, p.afterLstat)
 	if err != nil {
-		return nil, TreeOut{}, err
+		return TreeOut{}, err
 	}
 	if t.Files == nil {
 		t.Files = []FileWire{}
@@ -302,7 +473,7 @@ func (h *handler) walk(r *http.Request, mode walkMode) (*Project, TreeOut, error
 	if t.Skipped == nil {
 		t.Skipped = []SkippedWire{}
 	}
-	return p, t, nil
+	return t, nil
 }
 
 func (h *handler) fail(w http.ResponseWriter, err error) {
@@ -325,7 +496,7 @@ func statusOf(exit int, problems []contract.Problem) int {
 			return http.StatusUnauthorized
 		case apiguard.CodeForbidden:
 			return http.StatusForbidden
-		case apiguard.CodeTooLarge:
+		case apiguard.CodeTooLarge, CodeTooLarge:
 			return http.StatusRequestEntityTooLarge
 		}
 		return http.StatusBadRequest
@@ -350,6 +521,13 @@ func serverFailed() error {
 }
 
 func writeEnvelope[T any](w http.ResponseWriter, log *slog.Logger, env contract.Envelope[T], err error) {
+	exit, status, b := encodeEnvelope(log, env, err)
+	send(w, exit, status, b)
+}
+
+// encodeEnvelope is env's bytes, exit code and HTTP status (an untyped
+// err the generic files.unavailable).
+func encodeEnvelope[T any](log *slog.Logger, env contract.Envelope[T], err error) (int, int, []byte) {
 	exit := contract.ExitCode(err)
 	if exit == contract.ExitInternal {
 		if log != nil && !errors.Is(err, context.Canceled) {
@@ -364,11 +542,17 @@ func writeEnvelope[T any](w http.ResponseWriter, log *slog.Logger, env contract.
 			log.Error("files API response does not encode", "error", merr)
 		}
 		exit, b = contract.ExitUnavailable, []byte(`{"ok":false,"data":null,"problems":[{"code":"files.unavailable","severity":"error","message":"the files API failed on the server; its log has the details"}],"next":[]}`)
+		return exit, http.StatusServiceUnavailable, b
 	}
+	return exit, statusOf(exit, env.Problems), b
+}
+
+// send writes an encoded envelope.
+func send(w http.ResponseWriter, exit, status int, b []byte) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set(ExitHeader, strconv.Itoa(exit))
-	w.WriteHeader(statusOf(exit, env.Problems))
+	w.WriteHeader(status)
 	_, _ = w.Write(b)
 }

@@ -6,20 +6,27 @@
 // native (os.Root). It never imports store or bundle (bundle imports
 // store, which imports this package).
 //
-// A1 (this slice) is read-only: GET /, tree (conditional) and stamp. The
-// write calls (begin, write, rename, remove, end) are A2 and not mounted.
+// The reads are GET /, tree (conditional) and stamp; the writes are
+// begin, write, rename, remove and end, under a write lease per project
+// (docs/specs/DiskProjects.tla models them).
 package filesapi
 
 import (
 	"regexp"
+	"strings"
 	"time"
 )
 
 // Paths under the API's base (/api/files); {id} is a project's id.
 const (
-	PathList  = "/"
-	PathTree  = "/{id}/tree"
-	PathStamp = "/{id}/stamp"
+	PathList   = "/"
+	PathTree   = "/{id}/tree"
+	PathStamp  = "/{id}/stamp"
+	PathBegin  = "/{id}/begin"
+	PathWrite  = "/{id}/write"
+	PathRename = "/{id}/rename"
+	PathRemove = "/{id}/remove"
+	PathEnd    = "/{id}/end"
 )
 
 // Headers.
@@ -28,25 +35,43 @@ const (
 	ExitHeader = "X-Domainforge-Exit"
 	// TokenHeader carries the launch's token on every call.
 	TokenHeader = "X-Domainforge-Token"
+	// LeaseHeader carries the write lease on a tree or stamp its own
+	// command asks for: a command never waits for its own lease.
+	LeaseHeader = "X-Domainforge-Lease"
 )
 
-// Problem codes the files API emits in A1 (contract.md, Files API).
+// Problem codes the files API emits (contract.md, Files API).
 const (
 	CodeUnauthorized = "files.unauthorized" // no token, or not this launch's (exit 2, HTTP 401)
 	CodeNotFound     = "files.not_found"    // no served project has that id (exit 3)
 	CodeUnavailable  = "files.unavailable"  // serve did not answer in time, or not with an envelope; or its generic answer to a bug (exit 4)
+	CodeBadPath      = "files.bad_path"     // not a clean relative path, or not one this call may name (exit 2)
+	CodeTooLarge     = "files.too_large"    // a write's body, or a lease's writes, over its cap (exit 2, HTTP 413)
+	CodeLink         = "files.link"         // a write at, or a path through, a symbolic link (exit 5)
+	CodeChanged      = "files.changed"      // a precondition failed: the disk is not what the command read (exit 5)
+	CodeBusy         = "files.busy"         // another command holds the project's write lease (exit 5)
+	CodeLeaseLost    = "files.lease_lost"   // the call's lease is not the project's live one (exit 5)
 )
 
 // Caps (docs/playground.md, Guards). Over the entry, depth or tree cap is
 // project.too_large; a file over MaxFile is skipped, not a refusal.
 const (
-	MaxEntries    = 10000    // files, directories, links and skipped names together
-	MaxDepth      = 32       // directories along a path
-	MaxFile       = 16 << 20 // bytes of one file read (bundle.MaxEntry)
-	MaxTree       = 64 << 20 // bytes of every file read, together
-	MaxBody       = 64 << 10 // bytes of any request body but a write's (A2)
-	MaxConcurrent = 16       // requests in flight; more is 503 api.busy
-	MaxStamp      = 128      // bytes of a stamp
+	MaxEntries = 10000    // files, directories, links and skipped names together
+	MaxDepth   = 32       // directories along a path
+	MaxFile    = 16 << 20 // bytes of one file read (bundle.MaxEntry)
+	MaxTree    = 64 << 20 // bytes of every file read, together
+	MaxBody    = 64 << 10 // bytes of any request body but a write's
+	// MaxWriteBody is a write's body: a file of MaxFile bytes as base64,
+	// with its envelope.
+	MaxWriteBody = 24 << 20
+	// MaxPath is the bytes of a path a write call names.
+	MaxPath = 4096
+	// MaxLeaseCreates and MaxLeaseBytes bound what one lease writes: the
+	// files it creates and their bytes together (files.too_large).
+	MaxLeaseCreates = MaxEntries
+	MaxLeaseBytes   = MaxTree
+	MaxConcurrent   = 16  // requests in flight; more is 503 api.busy
+	MaxStamp        = 128 // bytes of a stamp
 	// MaxResponse is what a client reads of one response: a 64 MiB tree
 	// as base64 with its envelope.
 	MaxResponse = 96 << 20
@@ -65,10 +90,18 @@ const (
 	EnvelopeSlack = 64 << 10
 )
 
-// Deadlines: a walk of the whole tree (tree, stamp) and any other call.
+// Deadlines: a walk of the whole tree (tree, stamp, begin) and any other
+// call. A tree's reply is written under a deadline of its own, after the
+// walk's.
 const (
-	WalkTimeout = 30 * time.Second
-	CallTimeout = 10 * time.Second
+	WalkTimeout      = 30 * time.Second
+	CallTimeout      = 10 * time.Second
+	TreeWriteTimeout = 30 * time.Second
+	// LeaseTTL is a write lease's life, renewed by each call carrying it.
+	LeaseTTL = 30 * time.Second
+	// LeaseWait is how long a tree or stamp waits for another command's
+	// lease before it is files.busy.
+	LeaseWait = 10 * time.Second
 	// ClientSlack is what a client adds to a call's deadline for the trip.
 	ClientSlack = 5 * time.Second
 )
@@ -151,6 +184,79 @@ type SkippedWire struct {
 // StampOut is GET /{id}/stamp's data.
 type StampOut struct {
 	Stamp string `json:"stamp"`
+}
+
+// BeginIn is POST /{id}/begin's body: the stamp of the tree the command
+// loaded.
+type BeginIn struct {
+	Stamp string `json:"stamp"`
+}
+
+// BeginOut is begin's data: the lease every write call then carries.
+type BeginOut struct {
+	Lease string `json:"lease"`
+	TTLms int64  `json:"ttl_ms"`
+}
+
+// WriteIn is POST /{id}/write's body: an exclusive create of a temp file
+// (model.WriteTemp's name), its parent directories made.
+type WriteIn struct {
+	Path  string `json:"path"`
+	Data  []byte `json:"data"`
+	Lease string `json:"lease"`
+}
+
+// WriteOut is write's data: the SHA-256 of what was written.
+type WriteOut struct {
+	SHA256 string `json:"sha256"`
+}
+
+// RenameIn is POST /{id}/rename's body: From a temp file this lease
+// wrote, holding IfMatch; To holding ToIfMatch, or absent with
+// ToIfAbsent.
+type RenameIn struct {
+	From       string `json:"from"`
+	To         string `json:"to"`
+	IfMatch    string `json:"if_match"`
+	ToIfMatch  string `json:"to_if_match,omitempty"`
+	ToIfAbsent bool   `json:"to_if_absent,omitempty"`
+	Lease      string `json:"lease"`
+}
+
+// RenameOut is rename's data: the target's path as the disk spells it
+// after the rename (a disk that folds case may leave another spelling).
+type RenameOut struct {
+	Path string `json:"path"`
+}
+
+// RemoveIn is POST /{id}/remove's body: a file holding IfMatch, or with
+// Dir an empty directory.
+type RemoveIn struct {
+	Path    string `json:"path"`
+	IfMatch string `json:"if_match,omitempty"`
+	Dir     bool   `json:"dir,omitempty"`
+	Lease   string `json:"lease"`
+}
+
+// EndIn is POST /{id}/end's body.
+type EndIn struct {
+	Lease string `json:"lease"`
+}
+
+// Empty is the data of a call that answers success alone.
+type Empty struct{}
+
+// TempTarget is the file a temp file's name (.<base>.<16 hex>.tmp) is
+// written for, beside it; a name that is not a temp's is itself.
+func TempTarget(name string) string {
+	dir, base := "", name
+	if i := strings.LastIndexByte(name, '/'); i >= 0 {
+		dir, base = name[:i+1], name[i+1:]
+	}
+	if !temp.MatchString(base) {
+		return name
+	}
+	return dir + base[1:len(base)-len(".0123456789abcdef.tmp")]
 }
 
 // Why a skipped entry was not read.
