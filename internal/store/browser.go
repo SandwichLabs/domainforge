@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/SandwichLabs/domainforge/internal/contract"
 	"github.com/SandwichLabs/domainforge/internal/core"
@@ -33,6 +34,47 @@ type Backend interface {
 	// Remove deletes a file or an empty directory.
 	Remove(dir, name string) error
 }
+
+// TreeLoader is a Backend whose storage can hold what OPFS cannot: symbolic
+// links, entries it does not read, and names that fold case (a project
+// directory on disk, docs/playground.md, Disk projects). OpenBrowser uses
+// LoadTree instead of Load when a Backend has it.
+type TreeLoader interface {
+	LoadTree(dir string) (Tree, error)
+}
+
+// Tree is what a TreeLoader's Load saw.
+type Tree struct {
+	Files map[string][]byte
+	Dirs  []string
+	// Links maps each symbolic link's path to its target; none is read
+	// or followed.
+	Links map[string]string
+	// Skipped are the entries listed by name and never read.
+	Skipped []Skipped
+	// CaseInsensitive: the storage folds case, so every lookup does.
+	CaseInsensitive bool
+}
+
+// Skipped is an entry a Load listed and did not read.
+type Skipped struct {
+	Path string
+	Kind SkipKind
+	Size int64
+	Why  string // "dot file", "dot directory", "not a regular file", ...
+}
+
+// SkipKind is what a skipped entry is.
+type SkipKind int
+
+// A skipped entry is a file (a dot file, one over the size cap), a
+// directory (a dot directory, node_modules: its contents not walked) or
+// something else (a FIFO, a device, a socket).
+const (
+	SkipFile SkipKind = iota
+	SkipDir
+	SkipOther
+)
 
 // Caps on a project the playground loads: entries are files and
 // directories together, depth the directories along a path.
@@ -58,59 +100,139 @@ func Locked(name string) *contract.Error {
 // goes to the backend first and changes memory only when it succeeded, so
 // a failed write is the error the operation reports. A Browser lives for
 // one command (the bridge opens one per Run), so it never serves a tree
-// another tab has changed since. OPFS has no symbolic links, so nothing is
-// ever written through one: Lstat is Stat (O(1), so model.Lstat never
-// lists a directory per write here) and ReadLink says no name is a link.
+// another tab has changed since.
+//
+// OPFS has no symbolic links, so there Lstat is Stat (O(1), so model.Lstat
+// never lists a directory per write here) and ReadLink says no name is a
+// link. A TreeLoader may report links and skipped entries: Lstat and
+// ReadDir show them as they are, ReadLink gives a link's target, and
+// opening, reading or writing one, or a path through one, is
+// project.unreadable, never "missing" (nothing is ever followed or
+// written through). With CaseInsensitive every lookup folds case, as the
+// storage does, so a name is found under its spelling there.
 type Browser struct {
-	b      Backend
-	dir    string
-	files  map[string][]byte
-	dirs   map[string]bool
-	locked error // non-nil: every write fails with it
-	wrote  bool  // a write reached the backend
+	b       Backend
+	dir     string
+	files   map[string][]byte
+	dirs    map[string]bool
+	links   map[string]string
+	skipped map[string]Skipped
+	fold    bool
+	index   map[string]string // fold key -> the stored spelling, when fold
+	locked  error             // non-nil: every write fails with it
+	wrote   bool              // a write reached the backend
 }
 
 var (
 	_ core.Files    = (*Browser)(nil)
 	_ fs.ReadLinkFS = (*Browser)(nil)
+	_ fs.StatFS     = (*Browser)(nil)
 )
 
 // OpenBrowser loads dir from b. With locked set, the files are read-only
 // and every write returns locked.
 func OpenBrowser(b Backend, dir string, locked error) (*Browser, error) {
-	files, dirs, err := b.Load(dir)
+	t, err := loadTree(b, dir)
 	if err != nil {
 		return nil, err
 	}
-	if n := len(files) + len(dirs); n > MaxBrowserEntries {
+	if n := len(t.Files) + len(t.Dirs) + len(t.Links) + len(t.Skipped); n > MaxBrowserEntries {
 		return nil, TooLarge(dir, strconv.Itoa(n)+" files and directories, over "+strconv.Itoa(MaxBrowserEntries))
 	}
-	total := 0
-	f := &Browser{b: b, dir: dir, files: make(map[string][]byte, len(files)), dirs: map[string]bool{".": true}, locked: locked}
-	for name, data := range files {
-		if !fs.ValidPath(name) || name == "." {
-			return nil, fmt.Errorf("load %s: bad path %q", dir, name)
-		}
-		if depth(name) > MaxBrowserDepth {
-			return nil, TooLarge(dir, "nested over "+strconv.Itoa(MaxBrowserDepth)+" directories deep")
-		}
-		if total += len(data); total > MaxBrowserBytes {
-			return nil, TooLarge(dir, "over "+strconv.Itoa(MaxBrowserBytes>>20)+" MiB")
-		}
-		f.files[name] = data
-		f.addParents(name)
+	f := &Browser{
+		b: b, dir: dir, files: make(map[string][]byte, len(t.Files)), dirs: map[string]bool{".": true},
+		links: map[string]string{}, skipped: map[string]Skipped{}, fold: t.CaseInsensitive, locked: locked,
 	}
-	for _, d := range dirs {
-		if !fs.ValidPath(d) {
-			return nil, fmt.Errorf("load %s: bad path %q", dir, d)
-		}
-		if depth(d)+1 > MaxBrowserDepth {
-			return nil, TooLarge(dir, "nested over "+strconv.Itoa(MaxBrowserDepth)+" directories deep")
-		}
-		f.dirs[d] = true
-		f.addParents(d)
+	if f.fold {
+		f.index = map[string]string{}
+	}
+	if err := f.fill(t); err != nil {
+		return nil, err
+	}
+	if err := f.oneKindPerName(); err != nil {
+		return nil, err
 	}
 	return f, nil
+}
+
+// loadTree is b's LoadTree when it has one, else its Load.
+func loadTree(b Backend, dir string) (Tree, error) {
+	if tl, ok := b.(TreeLoader); ok {
+		return tl.LoadTree(dir)
+	}
+	files, dirs, err := b.Load(dir)
+	return Tree{Files: files, Dirs: dirs}, err
+}
+
+// entry refuses a loaded path that is bad, too deep, or a second spelling
+// of a name on a folding storage.
+func (f *Browser) entry(name string, dirDepth int) error {
+	if !fs.ValidPath(name) || name == "." {
+		return fmt.Errorf("load %s: bad path %q", f.dir, name)
+	}
+	if depth(name)+dirDepth > MaxBrowserDepth {
+		return TooLarge(f.dir, "nested over "+strconv.Itoa(MaxBrowserDepth)+" directories deep")
+	}
+	if f.fold {
+		if other, ok := f.index[foldKey(name)]; ok && other != name {
+			return fmt.Errorf("load %s: %q and %q are one name on a case-insensitive disk", f.dir, other, name)
+		}
+	}
+	return nil
+}
+
+// fill takes t into memory, checking each entry and the byte cap.
+func (f *Browser) fill(t Tree) error {
+	add := func(name string, dirDepth int, put func()) error {
+		if err := f.entry(name, dirDepth); err != nil {
+			return err
+		}
+		put()
+		f.note(name)
+		return f.loadParents(name)
+	}
+	total := 0
+	for name, data := range t.Files {
+		if total += len(data); total > MaxBrowserBytes {
+			return TooLarge(f.dir, "over "+strconv.Itoa(MaxBrowserBytes>>20)+" MiB")
+		}
+		if err := add(name, 0, func() { f.files[name] = data }); err != nil {
+			return err
+		}
+	}
+	for _, d := range t.Dirs {
+		if err := add(d, 1, func() { f.dirs[d] = true }); err != nil {
+			return err
+		}
+	}
+	for name, target := range t.Links {
+		if err := add(name, 0, func() { f.links[name] = target }); err != nil {
+			return err
+		}
+	}
+	for _, s := range t.Skipped {
+		if err := add(s.Path, 0, func() { f.skipped[s.Path] = s }); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// oneKindPerName refuses a load that lists a path as two kinds: a backend
+// that does is broken.
+func (f *Browser) oneKindPerName() error {
+	for p := range f.links {
+		if _, ok := f.files[p]; ok || f.dirs[p] {
+			return fmt.Errorf("load %s: %q is listed as a link and as something else", f.dir, p)
+		}
+	}
+	for p := range f.skipped {
+		_, isLink := f.links[p]
+		if _, ok := f.files[p]; ok || f.dirs[p] || isLink {
+			return fmt.Errorf("load %s: %q is listed as skipped and as something else", f.dir, p)
+		}
+	}
+	return nil
 }
 
 // depth is how many directories a path is under: a.yaml 0, a/b.yaml 1.
@@ -135,13 +257,126 @@ func Unreadable(dir, why string) error {
 		"cannot read project "+dir+" from this browser's storage: "+why, "run the command again")
 }
 
+// notFollowed is a path the playground does not read or write: a link, or
+// an entry the backend skipped (exit 4).
+func notFollowed(name, why string) *contract.Error {
+	return contract.Fail(contract.ExitUnavailable, model.CodeUnreadable,
+		name+" "+why, "open the project with the CLI or the TUI")
+}
+
 // Wrote reports whether a write, rename or remove reached the backend.
 func (f *Browser) Wrote() bool { return f.wrote }
 
+// foldKey is name with every rune replaced by the smallest of its simple
+// case folding orbit: two names have one key exactly when
+// strings.EqualFold says they are equal.
+func foldKey(name string) string {
+	return strings.Map(func(r rune) rune {
+		m := r
+		for f := unicode.SimpleFold(r); f != r; f = unicode.SimpleFold(f) {
+			m = min(m, f)
+		}
+		return m
+	}, name)
+}
+
+// note records name's spelling for folded lookups.
+func (f *Browser) note(name string) {
+	if f.fold {
+		f.index[foldKey(name)] = name
+	}
+}
+
+// forget drops name's spelling, if it is the one recorded.
+func (f *Browser) forget(name string) {
+	if f.fold && f.index[foldKey(name)] == name {
+		delete(f.index, foldKey(name))
+	}
+}
+
+// loadParents is addParents for a loaded path, refusing a directory the
+// load already holds under another spelling on a folding storage
+// (A/x.yaml and a/y.yaml with neither directory listed).
+func (f *Browser) loadParents(name string) error {
+	if f.fold {
+		for d := path.Dir(name); d != "."; d = path.Dir(d) {
+			if other, ok := f.index[foldKey(d)]; ok && other != d {
+				return fmt.Errorf("load %s: %q and %q are one name on a case-insensitive disk", f.dir, other, d)
+			}
+		}
+	}
+	f.addParents(name)
+	return nil
+}
+
+// addParents records name's directories. A write's name is real(), so its
+// directories already have their stored spelling.
 func (f *Browser) addParents(name string) {
 	for d := path.Dir(name); d != "."; d = path.Dir(d) {
-		f.dirs[d] = true
+		if !f.dirs[d] {
+			f.dirs[d] = true
+			f.note(d)
+		}
 	}
+}
+
+// exists reports whether name, spelled as stored, is any entry.
+func (f *Browser) exists(name string) bool {
+	if name == "." || f.dirs[name] {
+		return true
+	}
+	if _, ok := f.files[name]; ok {
+		return true
+	}
+	if _, ok := f.links[name]; ok {
+		return true
+	}
+	_, ok := f.skipped[name]
+	return ok
+}
+
+// real is name as the storage spells it: unchanged unless the storage
+// folds case, where each leading part that exists under another spelling
+// takes that spelling (contexts/ordering/new.yaml under a stored
+// contexts/Ordering is contexts/Ordering/new.yaml), as the disk would
+// resolve it.
+func (f *Browser) real(name string) string {
+	if !f.fold || name == "." || f.exists(name) {
+		return name
+	}
+	if s, ok := f.index[foldKey(name)]; ok {
+		return s
+	}
+	segs := strings.Split(name, "/")
+	actual := "."
+	for i, seg := range segs {
+		p := path.Join(actual, seg)
+		if s, ok := f.index[foldKey(p)]; ok {
+			p = s
+		} else if !f.exists(p) {
+			return path.Join(append([]string{actual}, segs[i:]...)...)
+		}
+		actual = p
+	}
+	return actual
+}
+
+// through refuses name when it, or (with parents only) one of its
+// directories, is a link or a skipped entry. name is spelled as stored.
+func (f *Browser) through(op, name string, parentsOnly bool) error {
+	p := name
+	if parentsOnly {
+		p = path.Dir(name)
+	}
+	for ; p != "." && p != "/" && p != ""; p = path.Dir(p) {
+		if target, ok := f.links[p]; ok {
+			return pathErr(op, name, notFollowed(p, "is a symbolic link (to "+target+"): the playground does not follow links"))
+		}
+		if s, ok := f.skipped[p]; ok {
+			return pathErr(op, name, notFollowed(p, "is not read by the playground ("+s.Why+")"))
+		}
+	}
+	return nil
 }
 
 func pathErr(op, name string, err error) error { return &fs.PathError{Op: op, Path: name, Err: err} }
@@ -157,16 +392,50 @@ func (f *Browser) check(op, name string) error {
 	return nil
 }
 
+// Skipped reports whether name is an entry the backend listed and did not
+// read (a dot entry, node_modules, an oversized or irregular file): it is
+// there, and never read. bundle's walks leave it out of what they read.
+func (f *Browser) Skipped(name string) bool {
+	if !fs.ValidPath(name) {
+		return false
+	}
+	_, ok := f.skipped[f.real(name)]
+	return ok
+}
+
+// Stat implements fs.StatFS: a skipped entry is described (it is there), a
+// link is refused (Stat follows, and nothing is followed here).
+func (f *Browser) Stat(name string) (fs.FileInfo, error) {
+	if !fs.ValidPath(name) {
+		return nil, pathErr("stat", name, fs.ErrInvalid)
+	}
+	r := f.real(name)
+	if err := f.through("stat", r, true); err != nil {
+		return nil, err
+	}
+	if s, ok := f.skipped[r]; ok {
+		return skippedInfo(path.Base(name), s), nil
+	}
+	if _, ok := f.links[r]; ok {
+		return nil, f.through("stat", r, false)
+	}
+	return f.Lstat(name)
+}
+
 // Open implements fs.FS.
 func (f *Browser) Open(name string) (fs.File, error) {
 	if !fs.ValidPath(name) {
 		return nil, pathErr("open", name, fs.ErrInvalid)
 	}
-	if data, ok := f.files[name]; ok {
+	r := f.real(name)
+	if err := f.through("open", r, false); err != nil {
+		return nil, err
+	}
+	if data, ok := f.files[r]; ok {
 		return &memFile{info: memInfo{name: path.Base(name), size: int64(len(data))}, r: bytes.NewReader(data)}, nil
 	}
-	if f.dirs[name] {
-		return &memDir{info: memInfo{name: path.Base(name), dir: true}, entries: f.entries(name)}, nil
+	if f.dirs[r] {
+		return &memDir{info: memInfo{name: path.Base(name), dir: true}, entries: f.entries(r)}, nil
 	}
 	return nil, pathErr("open", name, fs.ErrNotExist)
 }
@@ -194,28 +463,70 @@ func (f *Browser) entries(dir string) []fs.DirEntry {
 			out = append(out, fs.FileInfoToDirEntry(memInfo{name: n, dir: true}))
 		}
 	}
+	for p := range f.links {
+		if n, ok := child(p); ok {
+			out = append(out, fs.FileInfoToDirEntry(memInfo{name: n, typ: fs.ModeSymlink}))
+		}
+	}
+	for p, s := range f.skipped {
+		if n, ok := child(p); ok {
+			out = append(out, fs.FileInfoToDirEntry(skippedInfo(n, s)))
+		}
+	}
 	slices.SortFunc(out, func(a, b fs.DirEntry) int { return strings.Compare(a.Name(), b.Name()) })
 	return out
 }
 
-// Lstat implements fs.ReadLinkFS: OPFS has no links, so it is Stat.
+// skippedInfo describes a skipped entry as it is: a file with its size, a
+// directory, or something irregular.
+func skippedInfo(name string, s Skipped) memInfo {
+	switch s.Kind {
+	case SkipFile:
+		return memInfo{name: name, size: s.Size}
+	case SkipDir:
+		return memInfo{name: name, dir: true}
+	}
+	return memInfo{name: name, typ: fs.ModeIrregular}
+}
+
+// Lstat implements fs.ReadLinkFS: name itself is described, a link or a
+// skipped entry included, never followed.
 func (f *Browser) Lstat(name string) (fs.FileInfo, error) {
 	if !fs.ValidPath(name) {
 		return nil, pathErr("lstat", name, fs.ErrInvalid)
 	}
-	if data, ok := f.files[name]; ok {
-		return memInfo{name: path.Base(name), size: int64(len(data))}, nil
+	r := f.real(name)
+	if err := f.through("lstat", r, true); err != nil {
+		return nil, err
 	}
-	if f.dirs[name] {
-		return memInfo{name: path.Base(name), dir: true}, nil
+	base := path.Base(name)
+	if data, ok := f.files[r]; ok {
+		return memInfo{name: base, size: int64(len(data))}, nil
+	}
+	if f.dirs[r] {
+		return memInfo{name: base, dir: true}, nil
+	}
+	if _, ok := f.links[r]; ok {
+		return memInfo{name: base, typ: fs.ModeSymlink}, nil
+	}
+	if s, ok := f.skipped[r]; ok {
+		return skippedInfo(base, s), nil
 	}
 	return nil, pathErr("lstat", name, fs.ErrNotExist)
 }
 
-// ReadLink implements fs.ReadLinkFS: no name is a link.
+// ReadLink implements fs.ReadLinkFS: a link's target; any other name is
+// not a link.
 func (f *Browser) ReadLink(name string) (string, error) {
 	if _, err := f.Lstat(name); err != nil {
-		return "", pathErr("readlink", name, fs.ErrNotExist)
+		var pe *fs.PathError
+		if errors.As(err, &pe) && errors.Is(pe.Err, fs.ErrNotExist) {
+			return "", pathErr("readlink", name, fs.ErrNotExist)
+		}
+		return "", err
+	}
+	if target, ok := f.links[f.real(name)]; ok {
+		return target, nil
 	}
 	return "", pathErr("readlink", name, fs.ErrInvalid)
 }
@@ -225,9 +536,13 @@ func (f *Browser) ReadFile(name string) ([]byte, error) {
 	if !fs.ValidPath(name) {
 		return nil, pathErr("read", name, fs.ErrInvalid)
 	}
-	data, ok := f.files[name]
+	r := f.real(name)
+	if err := f.through("read", r, false); err != nil {
+		return nil, err
+	}
+	data, ok := f.files[r]
 	if !ok {
-		if f.dirs[name] {
+		if f.dirs[r] {
 			return nil, pathErr("read", name, errors.New("is a directory"))
 		}
 		return nil, pathErr("read", name, fs.ErrNotExist)
@@ -235,23 +550,29 @@ func (f *Browser) ReadFile(name string) ([]byte, error) {
 	return bytes.Clone(data), nil
 }
 
-// WriteFile creates or replaces name, making its parent directories.
+// WriteFile creates or replaces name, making its parent directories. On a
+// case-folding storage an existing file keeps its spelling.
 func (f *Browser) WriteFile(name string, data []byte) error {
 	if err := f.check("write", name); err != nil {
 		return err
 	}
-	if f.dirs[name] {
+	r := f.real(name)
+	if err := f.through("write", r, false); err != nil {
+		return err
+	}
+	if f.dirs[r] {
 		return pathErr("write", name, errors.New("is a directory"))
 	}
-	if err := f.parentsAreDirs("write", name); err != nil {
+	if err := f.parentsAreDirs("write", r); err != nil {
 		return err
 	}
 	f.wrote = true // even a failed write may have changed something
-	if err := f.b.Write(f.dir, name, data); err != nil {
+	if err := f.b.Write(f.dir, r, data); err != nil {
 		return fmt.Errorf("write %s: %w", name, err)
 	}
-	f.files[name] = bytes.Clone(data)
-	f.addParents(name)
+	f.files[r] = bytes.Clone(data)
+	f.note(r)
+	f.addParents(r)
 	return nil
 }
 
@@ -265,20 +586,24 @@ func (f *Browser) parentsAreDirs(op, name string) error {
 	return nil
 }
 
-// WriteNew creates name only if nothing is there. OPFS has no exclusive
-// create, so this is the snapshot's check; it holds because the tab owns
-// the project's lock and runs one command at a time.
+// WriteNew creates name only if nothing is there (under any spelling, on a
+// case-folding storage; a link or a skipped entry is something). OPFS has
+// no exclusive create, so this is the snapshot's check; it holds because
+// the tab owns the project's lock and runs one command at a time.
 func (f *Browser) WriteNew(name string, data []byte) error {
 	if err := f.check("write", name); err != nil {
 		return err
 	}
-	if _, ok := f.files[name]; ok || f.dirs[name] {
+	if f.exists(f.real(name)) {
 		return pathErr("write", name, fs.ErrExist)
 	}
 	return f.WriteFile(name, data)
 }
 
-// Rename moves the file oldname to newname, replacing newname.
+// Rename moves the file oldname to newname, replacing newname. On a
+// case-folding storage a newname that is there under another spelling is
+// replaced where it is and keeps that spelling; two spellings of one name
+// are one file, so renaming it onto itself changes nothing.
 func (f *Browser) Rename(oldname, newname string) error {
 	if err := f.check("rename", oldname); err != nil {
 		return err
@@ -286,53 +611,68 @@ func (f *Browser) Rename(oldname, newname string) error {
 	if err := f.check("rename", newname); err != nil {
 		return err
 	}
-	data, ok := f.files[oldname]
+	ro, rn := f.real(oldname), f.real(newname)
+	if err := f.through("rename", ro, false); err != nil {
+		return err
+	}
+	if err := f.through("rename", rn, false); err != nil {
+		return err
+	}
+	data, ok := f.files[ro]
 	if !ok {
-		if f.dirs[oldname] {
+		if f.dirs[ro] {
 			return pathErr("rename", oldname, errors.New("renaming a directory is not supported here"))
 		}
 		return pathErr("rename", oldname, fs.ErrNotExist)
 	}
-	if f.dirs[newname] {
+	if f.dirs[rn] {
 		return pathErr("rename", newname, errors.New("is a directory"))
 	}
-	if err := f.parentsAreDirs("rename", newname); err != nil {
+	if err := f.parentsAreDirs("rename", rn); err != nil {
 		return err
 	}
-	if oldname == newname {
+	if ro == rn {
 		return nil
 	}
 	f.wrote = true
-	if err := f.b.Rename(f.dir, oldname, newname); err != nil {
+	if err := f.b.Rename(f.dir, ro, rn); err != nil {
 		return fmt.Errorf("rename %s to %s: %w", oldname, newname, err)
 	}
-	delete(f.files, oldname)
-	f.files[newname] = data
-	f.addParents(newname)
+	delete(f.files, ro)
+	f.forget(ro)
+	f.files[rn] = data
+	f.note(rn)
+	f.addParents(rn)
 	return nil
 }
 
-// Remove deletes name, a file or an empty directory.
+// Remove deletes name, a file or an empty directory (a link or a skipped
+// entry in it makes it not empty).
 func (f *Browser) Remove(name string) error {
 	if err := f.check("remove", name); err != nil {
 		return err
 	}
-	_, isFile := f.files[name]
+	r := f.real(name)
+	if err := f.through("remove", r, false); err != nil {
+		return err
+	}
+	_, isFile := f.files[r]
 	switch {
 	case isFile:
-	case f.dirs[name]:
-		if len(f.entries(name)) > 0 {
+	case f.dirs[r]:
+		if len(f.entries(r)) > 0 {
 			return pathErr("remove", name, errors.New("directory not empty"))
 		}
 	default:
 		return pathErr("remove", name, fs.ErrNotExist)
 	}
 	f.wrote = true
-	if err := f.b.Remove(f.dir, name); err != nil {
+	if err := f.b.Remove(f.dir, r); err != nil {
 		return fmt.Errorf("remove %s: %w", name, err)
 	}
-	delete(f.files, name)
-	delete(f.dirs, name)
+	delete(f.files, r)
+	delete(f.dirs, r)
+	f.forget(r)
 	return nil
 }
 
@@ -340,15 +680,19 @@ type memInfo struct {
 	name string
 	size int64
 	dir  bool
+	typ  fs.FileMode // a link's or an irregular entry's type bits
 }
 
 func (i memInfo) Name() string { return i.name }
 func (i memInfo) Size() int64  { return i.size }
 func (i memInfo) Mode() fs.FileMode {
-	if i.dir {
+	switch {
+	case i.dir:
 		return fs.ModeDir | 0o755
+	case i.typ&fs.ModeSymlink != 0:
+		return fs.ModeSymlink | 0o777
 	}
-	return 0o644
+	return i.typ | 0o644
 }
 func (i memInfo) ModTime() time.Time { return time.Time{} }
 func (i memInfo) IsDir() bool        { return i.dir }

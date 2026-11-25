@@ -265,6 +265,8 @@ func TestCheck_SmallHandWrittenSpecsAgreeWithTLC(t *testing.T) {
 		"OpfsProjects.removefail.cfg TypeOK", "OpfsProjects.removefail.cfg NoProjectLost",
 		"OpfsProjects.before.cfg NoTornProject", "OpfsProjects.before.cfg WritableOnlyOnProjects",
 		"OpfsProjects.read.cfg Witness_Export", "SessionSwitch.cfg Witness_Switched",
+		"DiskProjects.before.cfg NoLostUpdate", "DiskProjects.before.cfg NoTornRead",
+		"DiskProjects.cachebefore.cfg LoadSeesDisk", "DiskProjects.cfg Witness_MidConflict",
 	}
 	if testing.Short() {
 		small = small[:6]

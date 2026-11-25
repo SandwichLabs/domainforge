@@ -79,12 +79,43 @@ func InLayout(name string) bool {
 
 const genDir = "gen"
 
-// files lists every regular file under fsys, sorted.
-func files(fsys fs.FS) ([]string, error) {
+// Skipper is an FS that lists entries it never reads: a disk project's dot
+// entries, node_modules, oversized and irregular files (store.Browser over
+// a disk; docs/playground.md, Disk projects). They are seen, never read.
+type Skipper interface {
+	Skipped(name string) bool
+}
+
+// seen is a skipped entry: its path, whether it is a directory, its size.
+type seen struct {
+	path string
+	dir  bool
+	size int64
+}
+
+// files lists every regular file under fsys, sorted, and (when fsys is a
+// Skipper) the skipped entries apart: never read, a skipped directory
+// never walked.
+func files(fsys fs.FS) ([]string, []seen, error) {
 	var out []string
+	var skipped []seen
+	sk, _ := fsys.(Skipper)
 	err := fs.WalkDir(fsys, ".", func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
+		}
+		if p != "." && sk != nil && sk.Skipped(p) {
+			e := seen{path: p, dir: d.IsDir()}
+			if !e.dir {
+				if info, err := d.Info(); err == nil {
+					e.size = info.Size()
+				}
+			}
+			skipped = append(skipped, e)
+			if e.dir {
+				return fs.SkipDir
+			}
+			return nil
 		}
 		if d.Type().IsRegular() {
 			out = append(out, p)
@@ -92,18 +123,28 @@ func files(fsys fs.FS) ([]string, error) {
 		return nil
 	})
 	slices.Sort(out)
-	return out, err
+	slices.SortFunc(skipped, func(a, b seen) int { return strings.Compare(a.path, b.path) })
+	return out, skipped, err
 }
 
 // Fingerprint is a hash of every file under fsys but the temporary ones
 // (path, size and bytes, in path order): the playground's stamp of what a
 // dry run saw, which the write after it must still find (gen.changed_since_dry_run).
+// A skipped entry (a Skipper's) counts by its path and size, a skipped
+// directory by its path alone, as the disk's stamp counts them: never read.
 func Fingerprint(fsys fs.FS) (string, error) {
-	names, err := files(fsys)
+	names, skipped, err := files(fsys)
 	if err != nil {
 		return "", err
 	}
 	h := sha256.New()
+	for _, e := range skipped {
+		h.Write([]byte("skipped\x00" + e.path + "\x00"))
+		if !e.dir {
+			h.Write([]byte(strconv.FormatInt(e.size, 10)))
+		}
+		h.Write([]byte{0})
+	}
 	for _, n := range names {
 		if IsTemp(n) {
 			continue

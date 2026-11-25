@@ -285,5 +285,5 @@ func TestLoad_HandWrittenSpecs(t *testing.T) {
 			assert.NotEmpty(t, sp.Variables(), name)
 		}
 	}
-	assert.Equal(t, 3, n)
+	assert.Equal(t, 4, n)
 }

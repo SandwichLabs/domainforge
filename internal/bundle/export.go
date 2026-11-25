@@ -27,10 +27,11 @@ type Exported struct {
 // zip is deterministic: entries in path order, no directory entries, the
 // project's files at the top (no wrapper folder, so an import of it into
 // any project name exports again to the same bytes), deflated, mode 0644,
-// modified at Epoch. A file an import would refuse (ProjectName, two
+// modified at Epoch. An entry a Skipper skips (a disk project's .env,
+// .github/, node_modules) is never in it. A file an import would refuse (ProjectName, two
 // spellings of one directory) fails the export (bundle.unexportable).
 func Export(fsys fs.FS, specsOnly bool) (Exported, error) {
-	names, err := files(fsys)
+	names, _, err := files(fsys) // skipped entries are never exported
 	if err != nil {
 		return Exported{}, fmt.Errorf("list the project's files: %w", err)
 	}

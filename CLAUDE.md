@@ -17,7 +17,7 @@ Read the area's doc before changing it: it holds the rules that area's reviews k
 | `internal/tlacheck`, `tools/tlacheck`, `tools/tlarun`, `internal/core/gen_check.go`, `scripts/tla-check.sh`, `scripts/tla-expect.txt` | [docs/tla-checking.md](docs/tla-checking.md), and [docs/tla.md](docs/tla.md#rules-for-changing-the-target) |
 | `scripts/` (the gates, smoke runs, the checkout build) | `scripts/gate.sh`'s header, and [Working in this repo](#working-in-this-repo-agents) below |
 | `internal/contract`, problem codes, MCP, config, the worker protocol, the schema API | [docs/contract.md](docs/contract.md) |
-| `docs/specs/` (TLA+), and any change to the OPFS project protocol (`web/worker.js`, `web/opfs.js`, `web/session.js`'s load) or the TUI's session switch (`switchTo`, epochs, held input, the executor) | [docs/specs/README.md](docs/specs/README.md): change the protocol's spec with it |
+| `docs/specs/` (TLA+), and any change to the OPFS project protocol (`web/worker.js`, `web/opfs.js`, `web/session.js`'s load), the TUI's session switch (`switchTo`, epochs, held input, the executor) or the disk projects' `/api/files` protocol (`internal/filesapi`, `store.HTTPBackend`) | [docs/specs/README.md](docs/specs/README.md): change the protocol's spec with it |
 
 ## Build commands
 
@@ -118,7 +118,7 @@ tools/tlarun/         task tla:check's runner (scripts/tla-check.sh builds and e
 tools/dbbuild/        builds dist/db/v1/{schemaorg-<v>-<sha12>.db.zst, manifest.json}
 deploy/data/          Worker serving the R2 bucket at domainforge.sandwichlabs.dev/data/
 spec/                 DomainForge modelled as a DomainForge project (dogfood); must stay valid; its TLA+ (tla off, as in the example) is generated and checked from a copy by tla:check
-docs/specs/           hand-written TLA+ of DomainForge's own protocols (OPFS projects, the TUI's and the page's session switch)
+docs/specs/           hand-written TLA+ of DomainForge's own protocols (OPFS projects, the TUI's and the page's session switch, disk projects' /api/files design)
 scripts/              gate.sh (the gates, fast and full), tla-check.sh (execs tools/tlarun) with tla-expect.txt (task tla:check), web-smoke.sh (web
                       smoke with the flake rule), wasm-smoke.mjs, checkout.sh (the checkout example built from the edit
                       commands), pele-check.mjs (task docs:diagrams), check-blobs.sh, lint-openapi.sh with redocly.yaml,

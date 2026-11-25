@@ -11,6 +11,7 @@ is, one step per `await` or message, and cites the lines it models.
 | [`OpfsProjects.tla`](OpfsProjects.tla) | The browser's OPFS projects across tabs ([playground.md](../playground.md#opfs-and-two-tabs), `web/worker.js`, `web/opfs.js`): Web Locks per name (ifAvailable, the queue), each tab's request queue and its `wait()` callback outside it, create and `claim`, import with its marker, rename (copy, commit, mark old, remove), delete, list's cleanup, open, close, write runs, export through `consistent`, BroadcastChannel records delayed or lost, a tab closing at any step | `OpfsProjects.cfg` (two tabs, two names, every request but writes and exports, one tab closing, a delete's remove failing), `.read.cfg` (one name: a writer and an exporter), `.three.cfg` (three tabs on one name: two queued on the lock; no rename, which needs two names), `.notice.cfg` (a name renamed, made again and removed, with five requests), `.removefail.cfg` (a delete's remove throwing part way); the code before V1 or its review: `.before.cfg`, `.rename.cfg`, `.readbefore.cfg`, `.noticebefore.cfg`, `.noticeid.cfg` |
 | [`SessionSwitch.tla`](SessionSwitch.tla) | The TUI's session switch ([tui.md](../tui.md), `internal/tui`): the Update loop, held input and replay, writes and reads on the executor, the poll and snapshot loads, `$EDITOR`, epochs and `stale`, `switchTo` (from an open, and from a new project's init through its `then`) cancelling reads and closing the old files under the old executor's write lock | `SessionSwitch.cfg` (four keys, one switch, one poll; `$EDITOR` on text and on a file), `.before.cfg` |
 | [`PageSwitch.tla`](PageSwitch.tla) | The browser's session switch: the page's snapshot load, the worker's FIFO with `expect`, the page's open, and the `wait()` callback closing a read-only tab's project mid-request | `PageSwitch.cfg`, `.before.cfg` |
+| [`DiskProjects.tla`](DiskProjects.tla) | Disk projects ([playground.md](../playground.md#disk-projects), REQ-053), **a design before its code**, so it cites the doc, not lines: two tabs (or two browsers: no Web Lock between them) running commands over `/api/files` (Load with the conditional tree, `begin`, temp write, rename over the target, `end`), the server's mutex per call, the write lease and its expiry, an external writer (the CLI, an editor) with no lock | `DiskProjects.cfg` (two tabs, two commands each, one external write, one expiry: the design), `.before.cfg` (the plan before Revision 1: a rename's precondition on its source only, a mutex per call and no lease), `.cachebefore.cfg` (the kept tree patched with its own writes under an old stamp) |
 
 Each spec states its abstractions in its header (what is atomic, what is
 left out); read them before trusting a result. The bounds are small (two or
@@ -33,7 +34,7 @@ cite, the Go checker and the script. A spec that starts modelling another
 file adds it there (tla-checking.md, *Jobs and scopes*).
 
 The Go checker (`internal/tlacheck`, issue #50) covers them since its phase
-2: every one of the 64 runs agrees with TLC on its verdict, its whole state
+2: every one of the 64 runs then (78 with DiskProjects') agrees with TLC on its verdict, its whole state
 space's count and its violated invariants' depth, with every core on every
 run (its counts do not depend on the workers), in about half TLC's wall
 clock on 32 cores (tla-checking.md, *How it was built, and measured*). Its small runs
@@ -209,6 +210,36 @@ lock; `database/sql`'s `Close` lets a query in flight finish), a switch
 that fails to open, and the assumptions each spec's header lists (in
 OpfsProjects: no OPFS call outlives its lock, init's write is one step, a
 lock is let go at once).
+
+## Findings (disk projects, before the code)
+
+`DiskProjects.tla` was written with the design (REQ-053, slice A0), so
+its findings changed the design, not code; each switch is kept at the
+rejected design in a `.before`-style `.cfg`:
+
+- **A lost update** (`NoLostUpdate`, `FixTarget`). With a rename checking
+  only its source (the command's temp file), a write by the CLI or another
+  tab to the target between the command's Load and its rename was replaced
+  unseen. The lease alone does not fix it (the CLI takes no lease: a write
+  after `begin` is lost the same way); a rename now names the target's hash
+  from Load, or its absence.
+- **A torn read** (`NoTornRead`, `FixLease`). With the server's mutex held
+  per call, another tab's Load (or an export) between a command's two
+  renames read one file of its write and not the other. Target
+  preconditions alone do not fix it; the lease, which `tree` and `stamp`
+  wait for, does.
+- **A stale 304** (`LoadSeesDisk`, `FixCache`). A backend that patched its
+  own writes into the tree it kept, under the stamp it had (or one `end`
+  returned), got a 304 for a tree without an outside write made during its
+  lease, or undone to the old stamp's contents. A write of its own now
+  drops the kept tree.
+
+Not modelled, so not claimed: a writer outside serve landing between a
+call's check and its syscall, a walk against the CLI's multi-file writes
+(neither is atomic natively either), Web Locks (the page's convenience
+only), links and case folding (store tests), and the page's stamp poll
+(another cause of `PageSwitch.tla`'s `Reload`; it gains a step when the
+page's code lands, in slice B).
 
 ## What the tla target could and could not express (spec/)
 

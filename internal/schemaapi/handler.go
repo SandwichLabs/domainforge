@@ -4,16 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
-	"io"
 	"log/slog"
-	"mime"
 	"net/http"
-	"net/url"
 	"strconv"
-	"strings"
 	"time"
 
+	"github.com/SandwichLabs/domainforge/internal/apiguard"
 	"github.com/SandwichLabs/domainforge/internal/contract"
 	"github.com/SandwichLabs/domainforge/internal/core"
 )
@@ -25,7 +21,7 @@ import (
 // never download a database (domainforge serve builds it with
 // db.auto_pull off).
 func Handler(d core.Deps) http.Handler {
-	h := &handler{d: d, slots: make(chan struct{}, MaxConcurrent)}
+	h := &handler{d: d}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET "+PathSearch, h.search)
 	mux.HandleFunc("GET "+PathShow, h.show)
@@ -33,50 +29,16 @@ func Handler(d core.Deps) http.Handler {
 	mux.HandleFunc("GET "+PathStatus, h.status)
 	mux.HandleFunc("POST "+PathLookup, h.lookup)
 	mux.HandleFunc("POST "+PathMatch, h.match)
-	return h.sameOrigin(h.limit(mux))
-}
-
-// sameOrigin refuses a request another site's page sent (api.forbidden,
-// 403) before it takes a slot: a Sec-Fetch-Site other than same-origin or
-// none (typed into the address bar), or an Origin other than this
-// server's own ("null" included). A request with neither header (curl, a
-// test) is not a browser's cross-site one.
-func (h *handler) sameOrigin(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if site := r.Header.Get("Sec-Fetch-Site"); site != "" && site != "same-origin" && site != "none" {
-			h.fail(w, forbidden("a request from another site ("+site+")"))
-			return
-		}
-		if origin, ok := r.Header["Origin"]; ok && !sameHost(origin, r.Host) {
-			h.fail(w, forbidden("a request from another origin"))
-			return
-		}
-		next.ServeHTTP(w, r)
-	})
-}
-
-// sameHost reports whether the one Origin names the request's own host and
-// port. The scheme is not compared: behind a TLS-terminating proxy the page
-// is https and the request reaches us as http. "null" has no host.
-func sameHost(origin []string, host string) bool {
-	if len(origin) != 1 {
-		return false
+	rf := apiguard.Refusals{
+		Fail:      h.fail,
+		Forbidden: func(what string) error { return apiguard.Forbidden("the schema API", what) },
+		Busy:      func() error { return apiguard.Busy("the schema API") },
 	}
-	u, err := url.Parse(origin[0])
-	if err != nil || u.Host == "" || u.Scheme == "" || u.Path != "" || u.User != nil {
-		return false
-	}
-	return strings.EqualFold(u.Host, host)
-}
-
-func forbidden(what string) error {
-	return contract.Fail(contract.ExitUsage, "api.forbidden",
-		"the schema API refuses "+what+": it serves the playground's own page only", "")
+	return apiguard.SameOrigin(rf, apiguard.Limit(rf, apiguard.NewSlots(MaxConcurrent), RequestTimeout, mux))
 }
 
 type handler struct {
-	d     core.Deps
-	slots chan struct{}
+	d core.Deps
 }
 
 // RequestTimeout bounds one request (a query embedding has 15 s of its
@@ -84,31 +46,9 @@ type handler struct {
 // one-at-a-time queue, for long.
 const RequestTimeout = 20 * time.Second
 
-// limit bounds the requests in flight: a slow embeddings server must not
-// pile up work.
-func (h *handler) limit(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		select {
-		case h.slots <- struct{}{}:
-			defer func() { <-h.slots }()
-			ctx, cancel := context.WithTimeout(r.Context(), RequestTimeout)
-			defer cancel()
-			next.ServeHTTP(w, r.WithContext(ctx))
-		default:
-			h.fail(w, contract.Fail(contract.ExitUnavailable, "api.busy",
-				"the schema API is busy; try again", ""))
-		}
-	})
-}
+func tooLarge(what string, limit int) error { return apiguard.TooLarge(what, limit) }
 
-func tooLarge(what string, limit int) error {
-	return contract.Fail(contract.ExitUsage, "api.too_large",
-		fmt.Sprintf("%s is over %d", what, limit), "")
-}
-
-func badRequest(msg string) error {
-	return contract.Fail(contract.ExitUsage, "api.bad_request", msg, "")
-}
+func badRequest(msg string) error { return apiguard.BadRequest(msg) }
 
 // params reads query parameters, each capped at MaxQuery bytes, keeping
 // the first error.
@@ -263,22 +203,7 @@ func (h *handler) match(w http.ResponseWriter, r *http.Request) {
 }
 
 // readJSON decodes a JSON body of at most MaxBody bytes.
-func readJSON(r *http.Request, v any) error {
-	if mt, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || mt != "application/json" {
-		return contract.Fail(contract.ExitUsage, "api.bad_request", "the body must be application/json", "")
-	}
-	b, err := io.ReadAll(io.LimitReader(r.Body, MaxBody+1))
-	if err != nil {
-		return badRequest("cannot read the body")
-	}
-	if len(b) > MaxBody {
-		return tooLarge("the body", MaxBody)
-	}
-	if err := json.Unmarshal(b, v); err != nil {
-		return badRequest("the body is not valid JSON: " + err.Error())
-	}
-	return nil
-}
+func readJSON(r *http.Request, v any) error { return apiguard.ReadJSON(r, MaxBody, v) }
 
 func writeResult[T any](w http.ResponseWriter, log *slog.Logger, res core.Result[T], err error) {
 	if err != nil {
