@@ -228,7 +228,7 @@ func TestCoerce_IntegerFromDouble(t *testing.T) {
 // elements, a long pattern and a constraint that does not compile on a long
 // pattern stay small however many issues repeat them.
 func TestCheckInstance_MessagesAreBounded(t *testing.T) {
-	p, sc, _, o := instanceProject(t)
+	p, _, _, o := instanceProject(t)
 	enum := make([]string, 3000)
 	for i := range enum {
 		enum[i] = fmt.Sprintf("%04d", i) + strings.Repeat("v", 200)
@@ -239,7 +239,7 @@ func TestCheckInstance_MessagesAreBounded(t *testing.T) {
 		// Past CEL's expression size: does not compile, the error quoting it.
 		&model.Field{Name: "lpat", Type: "list string", Pattern: strings.Repeat("q", 5000)},
 	)
-	sc = rescope(t, p)
+	sc := rescope(t, p)
 	elems := make([]any, model.MaxPayloadItems)
 	for i := range elems {
 		elems[i] = "nope"
