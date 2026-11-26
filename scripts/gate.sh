@@ -52,7 +52,7 @@
 #   eval-ts       task eval:ts: the eval target's TypeScript runtime against
 #                 the Go one (the T2 corpus, scripts/eval-ts.mjs), every
 #                 emitted eval.test.ts under node --test, and the pinned tsc
-#                 on every emitted module; skipped (a pass) without node 22+
+#                 on every emitted module; skipped (a pass) without node 22.6+
 #   scripts       scripts/scripts-test.sh (task scripts:test without its
 #                 build): the gate scripts' own tests
 #
@@ -207,9 +207,11 @@ run_gate() {
 			fi
 			;;
 		eval-ts)
+			# Type stripping (a .ts module under node) came in 22.6.
 			major=$(node --version 2>/dev/null | sed -n 's/^v\([0-9][0-9]*\)\..*/\1/p')
-			if [[ -z $major || $major -lt 22 ]]; then
-				echo "skipped: node 22 or later is not installed (found: $(node --version 2>/dev/null || echo none))"
+			minor=$(node --version 2>/dev/null | sed -n 's/^v[0-9][0-9]*\.\([0-9][0-9]*\)\..*/\1/p')
+			if [[ -z $major || $major -lt 22 || ($major -eq 22 && ${minor:-0} -lt 6) ]]; then
+				echo "skipped: node 22.6 or later is not installed (found: $(node --version 2>/dev/null || echo none))"
 				rc=skip
 			else
 				timeout -k 10 "$lim" task eval:ts || rc=$?

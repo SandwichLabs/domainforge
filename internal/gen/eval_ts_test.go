@@ -34,8 +34,8 @@ import (
 // Results must match exactly, error kinds included (never a message's
 // text). The emitted eval.test.ts runs under node --test, and with
 // DOMAINFORGE_TSC (task eval:ts) tsc --strict --erasableSyntaxOnly checks
-// every emitted module. Without node the test skips, unless
-// DOMAINFORGE_EVAL_TS=1 (the eval-ts gate) says node and tsc are required.
+// every emitted module. It runs only with DOMAINFORGE_EVAL_TS=1 (the
+// eval-ts gate, task eval:ts), which requires node 22.6 or later and tsc.
 
 // evalTSRequired reports whether the gate requires node and tsc.
 func evalTSRequired() bool { return os.Getenv("DOMAINFORGE_EVAL_TS") == "1" }
@@ -57,11 +57,13 @@ func evalTSNode(t *testing.T) []string {
 	require.NotNil(t, m, string(out))
 	major, _ := strconv.Atoi(m[1])
 	minor, _ := strconv.Atoi(m[2])
-	if major < 22 {
+	// Type stripping came in 22.6 (behind --experimental-strip-types until
+	// 22.18): before it node runs no .ts module at all.
+	if major < 22 || major == 22 && minor < 6 {
 		if evalTSRequired() {
-			t.Fatalf("node 22 or later is required, found %s", out)
+			t.Fatalf("node 22.6 or later is required, found %s", out)
 		}
-		t.Skipf("node 22 or later runs the TypeScript runtime, found %s", out)
+		t.Skipf("node 22.6 or later runs the TypeScript runtime, found %s", out)
 	}
 	cmd := []string{node, "--no-warnings"}
 	if major == 22 && minor < 18 {
@@ -398,6 +400,11 @@ func (c *tsCorpus) fixture(id string, p *model.Project) {
 }
 
 func TestEvalTS_RuntimeAgreesWithGo(t *testing.T) {
+	// The eval-ts gate's alone (task eval:ts sets DOMAINFORGE_EVAL_TS=1):
+	// task check stays hermetic and does not run it twice.
+	if !evalTSRequired() {
+		t.Skip("the eval-ts gate's: task eval:ts (DOMAINFORGE_EVAL_TS=1)")
+	}
 	node := evalTSNode(t)
 	dir := t.TempDir()
 	c := newTSCorpus(t, dir)
@@ -410,6 +417,9 @@ func TestEvalTS_RuntimeAgreesWithGo(t *testing.T) {
 		}
 	}
 	c.fixture("names", projectFrom(t, evalTSHostileNames))
+	c.fixture("full", projectFrom(t, evalTSFull))
+	c.fixture("minimal", projectFrom(t, evalTSMinimal))
+	c.minimal(t)
 	c.fuzz(t)
 	c.edges(t)
 	c.hostile(t)
@@ -560,6 +570,25 @@ func (c *tsCorpus) hostile(t *testing.T) {
 		c.typedRule("fuzz-0", "R-0-0", in)
 		c.typedObject("fuzz-0", "Fz.Thing", in)
 	}
+	// A bad value and one over the limits: too_large wins wherever the
+	// bad one is (Go counts before it reads), and a bad value alone is
+	// bad_value.
+	typedDeep := func(n int) any {
+		var v any = map[string]any{"int": "1"}
+		for range n {
+			v = map[string]any{"map": map[string]any{"x": v}}
+		}
+		return v
+	}
+	for _, in := range []any{
+		map[string]any{"map": map[string]any{"a": map[string]any{"jnum": "abc"}, "s": at("a", 1)}},
+		map[string]any{"map": map[string]any{"s": at("a", 1), "z": map[string]any{"jnum": "abc"}}},
+		map[string]any{"map": map[string]any{"a": map[string]any{"jnum": "1e99999"}, "total": typedDeep(33)}},
+		map[string]any{"map": map[string]any{"a": map[string]any{"jnum": "abc"}, "s": at("a", 0)}},
+	} {
+		c.typedRule("fuzz-0", "R-0-0", in)
+		c.typedObject("fuzz-0", "Fz.Thing", in)
+	}
 	c.checkObject("fuzz-0", "Fz.Thing", nil)
 	c.checkObject("fuzz-0", "Fz.Nope", map[string]any{})
 	c.testRule("fuzz-0", "R-nope", map[string]any{})
@@ -634,6 +663,86 @@ func (c *tsCorpus) budget(t *testing.T) {
 			for _, rl := range []string{"B-1", "B-2"} {
 				c.testRule("budget", rl, map[string]any{"s": strings.Repeat(unit, n)})
 			}
+		}
+	}
+}
+
+// evalTSFull uses every optional part of the runtime (time, decimal,
+// float): its emitted runtime is the runner's for the documents, the
+// parsers and the tables.
+const evalTSFull = `
+contexts:
+  - name: Full
+    objects:
+      - name: Thing
+        kind: aggregate
+        fields:
+          - {name: at, type: datetime}
+          - {name: day, type: date}
+          - {name: dur, type: duration, enum: [1h30m, 90s]}
+          - {name: amount, type: decimal, scale: 2, min: 0}
+          - {name: text, type: string}
+          - {name: n, type: number}
+        rules:
+          - {id: F-1, expression: "double(text) > 1.0", tests: [{name: big, expect: pass, payload: {text: "1.5"}}, {name: hex, expect: pass, payload: {text: "0x1p1"}}]}
+          - {id: F-2, expression: "amount == 1.5", tests: [{name: eq, expect: pass, payload: {amount: "1.50"}}]}
+          - {id: F-3, expression: "has(self.at) && n > 0.0"}
+        machines:
+          - name: lifecycle
+            field: text
+            states: [{name: Open, initial: true}, {name: Done, terminal: true}]
+            transitions: [{from: Open, to: Done, event: Close, guard: "n > 0.0", effects: {dur: "duration('1h')"}}]
+      - {name: Close, kind: event}
+`
+
+// evalTSMinimal uses none of the optional parts: its emitted runtime is
+// the core alone, which must still read every payload as Go does (a JSON
+// number with a fraction and an int past int64 are exact decimals in any
+// bundle).
+const evalTSMinimal = `
+contexts:
+  - name: Min
+    objects:
+      - name: Item
+        kind: aggregate
+        fields:
+          - {name: name, type: string, required: true, max_length: 8}
+          - {name: qty, type: integer, min: 0}
+          - {name: price, type: number}
+          - {name: tags, type: list string}
+        rules:
+          - {id: M-1, expression: "qty > 0 && size(name) > 0", tests: [{name: ok, expect: pass, payload: {qty: 1, name: a}}]}
+          - {id: M-2, expression: "price < 10.0", tests: [{name: cheap, expect: pass, payload: {price: 1.5}}]}
+          - {id: M-3, expression: "self.extra == 1"}
+`
+
+// minimal: the inputs a minimal module still reads as Go does: JSON
+// numbers with a fraction or past int64, decimals, date text, given to
+// fields that are none of those and to keys that are no field.
+func (c *tsCorpus) minimal(t *testing.T) {
+	ins := []any{
+		map[string]any{"map": map[string]any{"price": map[string]any{"jnum": "1.5"}, "qty": map[string]any{"jnum": "2.0"}, "name": "a"}},
+		map[string]any{"map": map[string]any{"qty": map[string]any{"jnum": "9223372036854775808"}, "name": "a"}},
+		map[string]any{"map": map[string]any{"qty": map[string]any{"jnum": "1e2"}, "name": "a"}},
+		map[string]any{"map": map[string]any{"qty": map[string]any{"dec": "2"}, "price": map[string]any{"dec": "0.1"}, "name": "a"}},
+		map[string]any{"map": map[string]any{"extra": map[string]any{"dec": "1.0"}, "name": "a"}},
+		map[string]any{"map": map[string]any{"extra": map[string]any{"jnum": "1"}, "name": "a"}},
+		map[string]any{"map": map[string]any{"extra": map[string]any{"jnum": "1.5"}, "name": "a"}},
+		map[string]any{"map": map[string]any{"extra": map[string]any{"double": json.Number("1")}, "name": "a"}},
+		map[string]any{"map": map[string]any{"extra": "2024-01-02", "name": "2024-01-02T00:00:00Z"}},
+		map[string]any{"map": map[string]any{"qty": map[string]any{"jnum": "1e99999"}, "name": "a"}},
+		map[string]any{"map": map[string]any{"price": map[string]any{"jnum": "123456789012345678901234567890123456789"}, "name": "a"}},
+		map[string]any{"map": map[string]any{"tags": []any{map[string]any{"dec": "1.5"}}, "name": "a"}},
+	}
+	for _, in := range ins {
+		for _, rl := range []string{"M-1", "M-2", "M-3"} {
+			c.typedRule("minimal", rl, in)
+		}
+		c.typedObject("minimal", "Min.Item", in)
+	}
+	for _, text := range []string{`{"price":1.5,"qty":2.0,"name":"a"}`, `{"extra":1.0}`, `{"qty":18446744073709551616}`, `{"price":1e400}`} {
+		for _, rl := range []string{"M-1", "M-2", "M-3"} {
+			c.jsonRule("minimal", rl, text)
 		}
 	}
 }
@@ -1010,7 +1119,8 @@ func (c *tsCorpus) tsc(t *testing.T, node []string) {
 	cfg := map[string]any{"compilerOptions": map[string]any{
 		"noEmit": true, "strict": true, "erasableSyntaxOnly": true, "verbatimModuleSyntax": true, "noUnusedLocals": true,
 		"noUnusedParameters": true, "target": "es2022", "lib": []string{"es2022"}, "module": "esnext", "moduleResolution": "bundler",
-		"allowImportingTsExtensions": true, "types": []string{},
+		"allowImportingTsExtensions": true, "types": []string{}, "noUncheckedIndexedAccess": true, "exactOptionalPropertyTypes": true,
+		"noPropertyAccessFromIndexSignature": true, "isolatedModules": true, "noImplicitOverride": true, "noImplicitReturns": true, "noFallthroughCasesInSwitch": true,
 	}, "files": files}
 	data, err := json.Marshal(cfg)
 	require.NoError(t, err)

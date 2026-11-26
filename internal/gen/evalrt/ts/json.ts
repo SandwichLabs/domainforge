@@ -57,7 +57,7 @@ export function readValue(s: string, i0: number): [JNode, number] {
     throw new JSONError(`invalid JSON at offset ${i}: ${what}`);
   };
   const str = (): string => {
-    // s[i] is the opening quote.
+    // s.charAt(i) is the opening quote.
     i++;
     let out = "";
     let from = i;
@@ -75,7 +75,7 @@ export function readValue(s: string, i0: number): [JNode, number] {
         continue;
       }
       out += s.slice(from, i);
-      const e = s[i + 1];
+      const e = s.charAt(i + 1);
       switch (e) {
         case '"':
         case "\\":
@@ -110,7 +110,7 @@ export function readValue(s: string, i0: number): [JNode, number] {
           if (r >= 0xd800 && r < 0xe000) {
             // A surrogate: a pair with the next escape, else U+FFFD (the
             // next escape read on its own).
-            const r2 = s[i] === "\\" && s[i + 1] === "u" ? hex4(s, i + 2) : -1;
+            const r2 = s.charAt(i) === "\\" && s.charAt(i + 1) === "u" ? hex4(s, i + 2) : -1;
             if (r < 0xdc00 && r2 >= 0xdc00 && r2 < 0xe000) {
               out += String.fromCharCode(r, r2);
               i += 6;
@@ -126,20 +126,20 @@ export function readValue(s: string, i0: number): [JNode, number] {
   };
   const num = (): string => {
     const start = i;
-    if (s[i] === "-") i++;
-    if (s[i] === "0") i++;
-    else if (s[i] >= "1" && s[i] <= "9") while (s[i] >= "0" && s[i] <= "9") i++;
+    if (s.charAt(i) === "-") i++;
+    if (s.charAt(i) === "0") i++;
+    else if (s.charAt(i) >= "1" && s.charAt(i) <= "9") while (s.charAt(i) >= "0" && s.charAt(i) <= "9") i++;
     else fail("a bad number");
-    if (s[i] === ".") {
+    if (s.charAt(i) === ".") {
       i++;
-      if (!(s[i] >= "0" && s[i] <= "9")) fail("a bad number");
-      while (s[i] >= "0" && s[i] <= "9") i++;
+      if (!(s.charAt(i) >= "0" && s.charAt(i) <= "9")) fail("a bad number");
+      while (s.charAt(i) >= "0" && s.charAt(i) <= "9") i++;
     }
-    if (s[i] === "e" || s[i] === "E") {
+    if (s.charAt(i) === "e" || s.charAt(i) === "E") {
       i++;
-      if (s[i] === "+" || s[i] === "-") i++;
-      if (!(s[i] >= "0" && s[i] <= "9")) fail("a bad number");
-      while (s[i] >= "0" && s[i] <= "9") i++;
+      if (s.charAt(i) === "+" || s.charAt(i) === "-") i++;
+      if (!(s.charAt(i) >= "0" && s.charAt(i) <= "9")) fail("a bad number");
+      while (s.charAt(i) >= "0" && s.charAt(i) <= "9") i++;
     }
     return s.slice(start, i);
   };
@@ -156,15 +156,15 @@ export function readValue(s: string, i0: number): [JNode, number] {
     if (i >= s.length) fail("unexpected end of input");
     const top = stack[stack.length - 1];
     if (top !== undefined && top.node.t === "obj") {
-      if (s[i] !== '"') fail("an object key is not a string");
+      if (s.charAt(i) !== '"') fail("an object key is not a string");
       top.key = str();
       ws();
-      if (s[i] !== ":") fail("no colon after an object key");
+      if (s.charAt(i) !== ":") fail("no colon after an object key");
       i++;
       ws();
       if (i >= s.length) fail("unexpected end of input");
     }
-    const c = s[i];
+    const c = s.charAt(i);
     const start = i;
     let opened = false;
     if (c === "{" || c === "[") {
@@ -174,7 +174,7 @@ export function readValue(s: string, i0: number): [JNode, number] {
       put(node);
       stack.push({ node, start, key: undefined });
       ws();
-      if (s[i] === (c === "{" ? "}" : "]")) {
+      if (s.charAt(i) === (c === "{" ? "}" : "]")) {
         i++;
         stack.pop();
         node.raw = s.slice(start, i);
@@ -201,12 +201,12 @@ export function readValue(s: string, i0: number): [JNode, number] {
       const f = stack[stack.length - 1];
       if (f === undefined) return [result as JNode, i];
       ws();
-      if (s[i] === ",") {
+      if (s.charAt(i) === ",") {
         i++;
         break;
       }
       const close = f.node.t === "obj" ? "}" : "]";
-      if (s[i] !== close) fail("expected , or a closing bracket");
+      if (s.charAt(i) !== close) fail("expected , or a closing bracket");
       i++;
       f.node.raw = s.slice(f.start, i);
       stack.pop();

@@ -3,22 +3,9 @@
 // from. Calls dispatch by overload ID through one table; an ID the table
 // lacks is unsupported, never guessed.
 
-import { Decimal } from "./decimal.ts";
-import { Duration, Timestamp } from "./time.ts";
-import {
-  MAX_INT64,
-  MAX_UINT64,
-  MIN_INT64,
-  clipText,
-  formatDouble,
-  parseBool,
-  parseFloat64,
-  parseInt64,
-  parseUint64,
-  runeCount,
-  sortCodePoint,
-  utf8Len,
-} from "./text.ts";
+import { isDuration, isTimestamp } from "./brand.ts";
+import type { Parts } from "./parts.ts";
+import { MAX_INT64, MAX_UINT64, MIN_INT64, clipText, formatDouble, parseBool, parseInt64, parseUint64, runeCount, sortCodePoint, utf8Len } from "./text.ts";
 import {
   CelMap,
   EvalErr,
@@ -36,7 +23,6 @@ import {
   celEqual,
   comparable,
   compare,
-  decDeepEqual,
   doubleToInt64Checked,
   doubleToUint64Checked,
   eqErr,
@@ -88,14 +74,17 @@ export type ENode =
   | { k: "map"; keys: ENode[]; args: ENode[] }
   | { k: "unsupported"; why: string };
 
+/** Args are a call's arguments, as many as its overload's arity (the first three typed as present: an implementation reads only those its arity has). */
+export type Args = readonly Value[] & { readonly 0: Value; readonly 1: Value; readonly 2: Value };
+
 /** Overload is one entry of the table: a singleton (args null: one implementation dispatching on the values) or a guarded overload taking the argument kinds args. */
 export type Overload = {
   id: string;
   arity: number;
   args: string[] | null;
-  fn: (a: Value[]) => Value;
+  fn: (a: Args) => Value;
   /** metered, when set, is the implementation instead: one that charges the steps it takes (an equality's pairs) to the run. */
-  metered: ((r: Meter, a: Value[]) => Value) | null;
+  metered: ((r: Meter, a: Args) => Value) | null;
 };
 
 /** Run is one evaluation: its variables and its steps. */
@@ -147,9 +136,9 @@ export class Run {
       case "map": {
         const m = new CelMap();
         for (let i = 0; i < n.keys.length; i++) {
-          const k = this.eval(n.keys[i]);
+          const k = this.eval(n.keys[i] as ENode);
           if (isErr(k)) return k;
-          const v = this.eval(n.args[i]);
+          const v = this.eval(n.args[i] as ENode);
           if (isErr(v)) return v;
           if (!(typeof k === "string" || typeof k === "bigint" || k instanceof Uint || typeof k === "boolean")) {
             return errorf(KindUnsupported, `a map key of type ${typeName(k)}`);
@@ -166,29 +155,32 @@ export class Run {
     }
   }
   call(n: { fn: string; ovs: Overload[]; missing: string; args: ENode[] }): Value {
+    // The loader checked each special function's arity.
+    const arg = (i: number) => n.args[i] as ENode;
     switch (n.fn) {
       case fnAnd:
       case fnOr:
         return this.logic(n, n.fn === fnAnd);
       case fnCond: {
-        const c = this.eval(n.args[0]);
+        const c = this.eval(arg(0));
         if (isErr(c)) return c;
         if (typeof c !== "boolean") return noOverload("_?_:_", c);
-        return c ? this.eval(n.args[1]) : this.eval(n.args[2]);
+        return c ? this.eval(arg(1)) : this.eval(arg(2));
       }
       case fnNotStrictly: {
-        const v = this.eval(n.args[0]);
+        const v = this.eval(arg(0));
         if (typeof v === "boolean") return v;
         if (v instanceof EvalErr && v.kind === KindUnsupported) return v;
         return true;
       }
     }
-    const args: Value[] = [];
+    const vals: Value[] = [];
     for (const a of n.args) {
       const v = this.eval(a);
       if (isErr(v)) return v;
-      args.push(v);
+      vals.push(v);
     }
+    const args = vals as unknown as Args;
     switch (n.fn) {
       case fnEq: {
         const r = celEqual(this, args[0], args[1]);
@@ -207,7 +199,7 @@ export class Run {
     }
     return noOverload(n.fn, ...args);
   }
-  apply(o: Overload, args: Value[]): Value {
+  apply(o: Overload, args: Args): Value {
     if (args.length !== o.arity) return noOverload(o.id, ...args);
     // What a call builds is charged before it is built.
     if (args.length === 2 && (o.id.startsWith("add_") || o.id === "@dec.add")) {
@@ -242,9 +234,9 @@ export class Run {
   }
 }
 
-function matches(o: Overload, args: Value[]): boolean {
+function matches(o: Overload, args: Args): boolean {
   if (o.args === null || args.length !== o.args.length) return false;
-  for (let i = 0; i < o.args.length; i++) if (typeName(args[i]) !== o.args[i]) return false;
+  for (let i = 0; i < o.args.length; i++) if (typeName(args[i] as Value) !== o.args[i]) return false;
   return true;
 }
 
@@ -289,7 +281,7 @@ function index(x: Value, i: Value): Value {
       n = i.u;
     } else return errorf(KindNoOverload, `unsupported index type '${typeName(i)}' in list`);
     if (n < 0n || n >= BigInt(x.length)) return errorf(KindIndex, `index '${n}' out of range in list size '${x.length}'`);
-    return x[Number(n)];
+    return x[Number(n)] as Value;
   }
   if (x === null) return errorf(KindAbsent, `no such key: ${display(i)} (on null)`);
   return errorf(KindNoSuchKey, `no such key: ${display(i)}`);
@@ -299,23 +291,38 @@ function index(x: Value, i: Value): Value {
 
 const table = new Map<string, Overload>();
 
-function single(arity: number, fn: (a: Value[]) => Value, ...ids: string[]): void {
-  for (const id of ids) table.set(id, { id, arity, args: null, fn, metered: null });
+/** singles are overloads of the IDs ids: one implementation each, dispatching on the values. */
+export function singles(arity: number, fn: (a: Args) => Value, ...ids: string[]): Overload[] {
+  return ids.map((id) => ({ id, arity, args: null, fn, metered: null }));
 }
 
-function metered(arity: number, fn: (r: Meter, a: Value[]) => Value, ...ids: string[]): void {
-  for (const id of ids) table.set(id, { id, arity, args: null, fn: () => null, metered: fn });
+/** metereds are overloads whose implementation charges its steps to the run. */
+export function metereds(arity: number, fn: (r: Meter, a: Args) => Value, ...ids: string[]): Overload[] {
+  return ids.map((id) => ({ id, arity, args: null, fn: () => null, metered: fn }));
 }
 
-function guarded(id: string, fn: (a: Value[]) => Value, ...kinds: string[]): void {
-  table.set(id, { id, arity: kinds.length, args: kinds, fn, metered: null });
+/** guardedOverload is an overload taking the argument kinds kinds. */
+export function guardedOverload(id: string, fn: (a: Args) => Value, ...kinds: string[]): Overload {
+  return { id, arity: kinds.length, args: kinds, fn, metered: null };
 }
 
-function isTime(v: Value): boolean {
-  return v instanceof Timestamp || v instanceof Duration;
+function single(arity: number, fn: (a: Args) => Value, ...ids: string[]): void {
+  for (const o of singles(arity, fn, ...ids)) table.set(o.id, o);
 }
 
-function timeUnsupported(): Value {
+function metered(arity: number, fn: (r: Meter, a: Args) => Value, ...ids: string[]): void {
+  for (const o of metereds(arity, fn, ...ids)) table.set(o.id, o);
+}
+
+function guarded(id: string, fn: (a: Args) => Value, ...kinds: string[]): void {
+  table.set(id, guardedOverload(id, fn, ...kinds));
+}
+
+export function isTime(v: Value): boolean {
+  return isTimestamp(v) || isDuration(v);
+}
+
+export function timeUnsupported(): Value {
   return errorf(KindUnsupported, "timestamp and duration operators");
 }
 
@@ -330,7 +337,7 @@ function uint(r: bigint): Value {
   return r < 0n || r > MAX_UINT64 ? uintOverflow() : new Uint(r);
 }
 
-function opAdd(a: Value[]): Value {
+export function opAdd(a: Args): Value {
   const [x, y] = a;
   if (typeof x === "bigint") return typeof y === "bigint" ? int(x + y) : noOverload("_+_", ...a);
   if (x instanceof Uint) return y instanceof Uint ? uint(x.u + y.u) : noOverload("_+_", ...a);
@@ -341,7 +348,7 @@ function opAdd(a: Value[]): Value {
   return noOverload("_+_", ...a);
 }
 
-function opSub(a: Value[]): Value {
+export function opSub(a: Args): Value {
   const [x, y] = a;
   if (typeof x === "bigint") return typeof y === "bigint" ? int(x - y) : noOverload("_-_", ...a);
   if (x instanceof Uint) return y instanceof Uint ? uint(x.u - y.u) : noOverload("_-_", ...a);
@@ -350,7 +357,7 @@ function opSub(a: Value[]): Value {
   return noOverload("_-_", ...a);
 }
 
-function opMul(a: Value[]): Value {
+export function opMul(a: Args): Value {
   const [x, y] = a;
   if (typeof x === "bigint") return typeof y === "bigint" ? int(x * y) : noOverload("_*_", ...a);
   if (x instanceof Uint) return y instanceof Uint ? uint(x.u * y.u) : noOverload("_*_", ...a);
@@ -358,7 +365,7 @@ function opMul(a: Value[]): Value {
   return noOverload("_*_", ...a);
 }
 
-function opDiv(a: Value[]): Value {
+export function opDiv(a: Args): Value {
   const [x, y] = a;
   if (typeof x === "bigint") {
     if (typeof y !== "bigint") return noOverload("_/_", ...a);
@@ -375,7 +382,7 @@ function opDiv(a: Value[]): Value {
   return noOverload("_/_", ...a);
 }
 
-function opMod(a: Value[]): Value {
+export function opMod(a: Args): Value {
   const [x, y] = a;
   if (typeof x === "bigint") {
     if (typeof y !== "bigint") return noOverload("_%_", ...a);
@@ -391,19 +398,19 @@ function opMod(a: Value[]): Value {
   return noOverload("_%_", ...a);
 }
 
-function opNeg(a: Value[]): Value {
+export function opNeg(a: Args): Value {
   const x = a[0];
   if (typeof x === "bigint") return x === MIN_INT64 ? intOverflow() : -x;
   if (typeof x === "number") return -x;
-  if (x instanceof Duration) return timeUnsupported();
+  if (isDuration(x)) return timeUnsupported();
   return noOverload("-_", ...a);
 }
 
-function opNot(a: Value[]): Value {
+export function opNot(a: Args): Value {
   return typeof a[0] === "boolean" ? !a[0] : noOverload("!_", ...a);
 }
 
-function ordering(holds: (c: number) => boolean): (a: Value[]) => Value {
+function ordering(holds: (c: number) => boolean): (a: Args) => Value {
   return (a) => {
     if (!comparable(a[0])) return isTime(a[0]) ? timeUnsupported() : noOverload("ordering", ...a);
     if (isNaNValue(a[0]) || isNaNValue(a[1])) return false;
@@ -412,7 +419,7 @@ function ordering(holds: (c: number) => boolean): (a: Value[]) => Value {
   };
 }
 
-function opIn(r: Meter, a: Value[]): Value {
+function opIn(r: Meter, a: Args): Value {
   const c = a[1];
   if (Array.isArray(c)) {
     for (const e of c) {
@@ -426,7 +433,7 @@ function opIn(r: Meter, a: Value[]): Value {
   return noOverload("@in", ...a);
 }
 
-function opSize(a: Value[]): Value {
+export function opSize(a: Args): Value {
   const x = a[0];
   if (typeof x === "string") return BigInt(runeCount(x));
   if (Array.isArray(x)) return BigInt(x.length);
@@ -434,47 +441,8 @@ function opSize(a: Value[]): Value {
   return noOverload("size", ...a);
 }
 
-function hasDecimal(a: Value[]): boolean {
-  return a.some((v) => v instanceof Decimal);
-}
-
-function decArith(op: (a: Value[]) => Value): (a: Value[]) => Value {
-  return (a) => (hasDecimal(a) ? errorf(KindUnsupported, "decimal arithmetic") : op(a));
-}
-
-function decOrdering(holds: (c: number) => boolean): (a: Value[]) => Value {
-  return (a) => {
-    if (hasDecimal(a)) return errorf(KindUnsupported, "decimal comparison");
-    if (!comparable(a[0])) return isTime(a[0]) ? timeUnsupported() : noOverload("ordering", ...a);
-    const c = compare(a[0], a[1]);
-    return c instanceof EvalErr ? c : holds(c);
-  };
-}
-
-function decIn(r: Meter, a: Value[]): Value {
-  const c = a[1];
-  if (Array.isArray(c)) {
-    for (const e of c) {
-      const res = decDeepEqual(r, a[0], e, 0);
-      if (res instanceof EvalErr) return res;
-      if (res === eqTrue) return true;
-    }
-    return false;
-  }
-  if (c instanceof CelMap) {
-    if (!(a[0] instanceof Decimal)) return c.find(a[0]) !== undefined;
-    for (const k of c.keys) {
-      const res = decDeepEqual(r, a[0], k, 0);
-      if (res instanceof EvalErr) return res;
-      if (res === eqTrue) return true;
-    }
-    return false;
-  }
-  return noOverload("in", ...a);
-}
-
-const strFn = (f: (s: string, sub: string) => boolean) => (a: Value[]) => f(a[0] as string, a[1] as string);
-const ident = (a: Value[]) => a[0];
+const strFn = (f: (s: string, sub: string) => boolean) => (a: Args) => f(a[0] as string, a[1] as string);
+const ident = (a: Args) => a[0];
 
 single(2, opAdd, "add_int64", "add_uint64", "add_double", "add_string", "add_list");
 single(2, opSub, "subtract_int64", "subtract_uint64", "subtract_double");
@@ -526,11 +494,6 @@ guarded(
 guarded("double_to_double", ident, "double");
 guarded("int64_to_double", (a) => Number(a[0] as bigint), "int");
 guarded("uint64_to_double", (a) => Number((a[0] as Uint).u), "uint");
-guarded(
-  "string_to_double",
-  (a) => parseFloat64(a[0] as string) ?? errorf(KindBadValue, `${JSON.stringify(clipText(a[0] as string))} is not a double`),
-  "string",
-);
 guarded("bool_to_bool", ident, "bool");
 guarded(
   "string_to_bool",
@@ -542,35 +505,9 @@ guarded("bool_to_string", (a) => String(a[0]), "bool");
 guarded("int64_to_string", (a) => (a[0] as bigint).toString(), "int");
 guarded("uint64_to_string", (a) => (a[0] as Uint).u.toString(), "uint");
 guarded("double_to_string", (a) => formatDouble(a[0] as number), "double");
-single(2, decArith(opAdd), "@dec.add");
-single(2, decArith(opSub), "@dec.sub");
-single(2, decArith(opMul), "@dec.mul");
-single(1, (a) => (a[0] instanceof Decimal ? errorf(KindUnsupported, "decimal arithmetic") : opNeg(a)), "@dec.neg");
-single(2, decOrdering((c) => c < 0), "@dec.lt");
-single(2, decOrdering((c) => c <= 0), "@dec.le");
-single(2, decOrdering((c) => c > 0), "@dec.gt");
-single(2, decOrdering((c) => c >= 0), "@dec.ge");
-metered(
-  2,
-  (r, a) => {
-    const res = decDeepEqual(r, a[0], a[1], 0);
-    return res instanceof EvalErr ? res : res === eqTrue;
-  },
-  "@dec.eq",
-);
-metered(
-  2,
-  (r, a) => {
-    const res = decDeepEqual(r, a[0], a[1], 0);
-    return res instanceof EvalErr ? res : res !== eqTrue;
-  },
-  "@dec.ne",
-);
-metered(2, decIn, "@dec.in");
-
-/** overloads lists the overload IDs this runtime implements, sorted. */
-export function overloads(): string[] {
-  return sortCodePoint([...table.keys()]);
+/** overloads lists the overload IDs this runtime implements with the parts parts, sorted. */
+export function overloads(parts?: Parts): string[] {
+  return sortCodePoint([...new Set([...table.keys(), ...(parts?.overloads.keys() ?? [])])]);
 }
 
 /** special lists the functions the interpreter evaluates itself, sorted. */
@@ -581,8 +518,8 @@ export function special(): string[] {
 /** CompileError is a node the document cannot hold. */
 export class CompileError extends Error {}
 
-export function lookupOverload(id: string): Overload | undefined {
-  return table.get(id);
+export function lookupOverload(id: string, parts: Parts): Overload | undefined {
+  return table.get(id) ?? parts.overloads.get(id);
 }
 
 export function specialArity(fn: string): number | undefined {

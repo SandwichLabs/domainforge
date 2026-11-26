@@ -7,13 +7,17 @@
 // field are evaluated again.
 
 import { Decimal } from "./decimal.ts";
-import { Duration, Timestamp } from "./time.ts";
+import { EvaluationError, isDuration, isTimestamp } from "./brand.ts";
 import type { Expression, Field, Machine, MachineExample, Obj, Rule, Transition } from "./document.ts";
 import { Run } from "./expr.ts";
-import { EvaluationError, baselineSteps, info, objectVars, type ErrorInfo, type Evaluator, type RuleResult } from "./object.ts";
+import { baselineSteps, info, objectVars, type ErrorInfo, type Evaluator, type RuleResult } from "./object.ts";
 import { checkPayload, coerce, readPayload, value, type DocType, type P, type PMap } from "./payload.ts";
 import { MAX_INT64, clipText, sortCodePoint, utf8Len } from "./text.ts";
 import { CelMap, EvalErr, KindBadValue, KindNoOverload, KindTooCostly, KindTooLarge, KindTypeError, KindUnsupported, Uint, errorf, typeName, type Value } from "./value.ts";
+import type { Part } from "./parts.ts";
+
+/** machinePart is the machine part: step and simulate (this file), which index.ts hands to load when the bundle has machines; it adds no overloads. */
+export const machinePart: Part = { name: "machine", overloads: [] };
 
 /** MAX_SIM_EVENTS is the most events one simulation takes. */
 export const MAX_SIM_EVENTS = 1000;
@@ -59,7 +63,7 @@ export type StepOutput = StepResult & { state: Record<string, unknown>; states: 
 export type SimEvent = { name: string; payload?: unknown };
 
 /** SimInput is a simulation: the object, the machine followed (default its first), its start state, other machines' states, the state and the events. */
-export type SimInput = { object: string; machine?: string; from?: string; states?: Record<string, string>; state?: unknown; events: SimEvent[] };
+export type SimInput = { object: string; machine?: string | undefined; from?: string | undefined; states?: Record<string, string> | undefined; state?: unknown; events: SimEvent[] };
 
 /** SimResult is a simulation's result (model.SimOutput's projection). */
 export type SimResult = {
@@ -76,7 +80,7 @@ export type SimResult = {
 };
 
 /** StepOptions are step's options: the machine followed and machines' states by name. */
-export type StepOptions = { machine?: string; states?: Record<string, string> };
+export type StepOptions = { machine?: string | undefined; states?: Record<string, string> | undefined };
 
 /** machineExamples lists every machine's examples, in model order. */
 export function machineExamples(ev: Evaluator): MachineExample[] {
@@ -109,7 +113,7 @@ export function simulate(ev: Evaluator, input: SimInput): SimResult {
 
 type BoundEvent = { name: string; target: string; value: Value };
 
-type Part = { m: Machine; step: MachineStep; set: Map<Field, Value> | null; listen: boolean };
+type MPart = { m: Machine; step: MachineStep; set: Map<Field, Value> | null; listen: boolean };
 
 const fail = (e: EvalErr): never => {
   throw new EvaluationError(e);
@@ -160,13 +164,13 @@ class Sim {
       const be: BoundEvent = { name: e.name, target: this.resolve(e.name), value: null };
       const pl = payloads[i] as PMap;
       if (be.target !== "" && !be.target.includes(":") && ev.d.objects.has(be.target)) {
-        const v = coerce(ev.fieldTypes, objType(be.target), pl, "event", 0);
+        const v = coerce(ev.scope, objType(be.target), pl, "event", 0);
         if (v instanceof EvalErr) fail(errorf(v.kind, `the payload of event ${i + 1} (${clipText(e.name)}): ${v.message}`));
         be.value = v as Value;
       } else be.value = value(pl);
       this.events.push(be);
     });
-    const bound = coerce(ev.fieldTypes, objType(o.name), raw, "object", 0);
+    const bound = coerce(ev.scope, objType(o.name), raw, "object", 0);
     if (bound instanceof EvalErr) fail(bound);
     this.obj = bound as CelMap;
   }
@@ -311,7 +315,7 @@ class Sim {
       if (v instanceof EvalErr) return errorf(v.kind, `the effect on ${ef.field.name}: ${v.message}`);
       const pv = native(v, 0);
       if (pv instanceof EvalErr) return errorf(pv.kind, `the effect on ${ef.field.name}: ${pv.message}`);
-      const cv = coerce(this.ev.fieldTypes, ef.field.typ, pv, ef.field.name, 0);
+      const cv = coerce(this.ev.scope, ef.field.typ, pv, ef.field.name, 0);
       if (cv instanceof EvalErr) return errorf(cv.kind, `the effect on ${ef.field.name}: its value does not fit the field: ${cv.message}`);
       if (cv === null) return errorf(KindBadValue, `the effect on ${ef.field.name} gave null; an effect sets a value`);
       if (nonFinite(cv, 0)) return errorf(KindBadValue, `the effect on ${ef.field.name}: its value is or holds a NaN or an infinity, which no field can hold`);
@@ -320,10 +324,10 @@ class Sim {
     return set;
   }
 
-  private deliver(m: Machine, e: BoundEvent, vars: Map<string, Value>): Part {
+  private deliver(m: Machine, e: BoundEvent, vars: Map<string, Value>): MPart {
     const state = this.states.get(m) as string;
     const st: MachineStep = { machine: m.name, from: state, to: state, outcome: "rejected", candidates: [], reason: "" };
-    const p: Part = { m, step: st, set: null, listen: m.transitions.some((t) => this.on(t, e)) };
+    const p: MPart = { m, step: st, set: null, listen: m.transitions.some((t) => this.on(t, e)) };
     let stopped = false;
     let reason = "";
     let fired = "";
@@ -375,7 +379,7 @@ class Sim {
 
   private event(e: BoundEvent): StepResult {
     const vars = this.vars(e);
-    const parts: Part[] = [this.deliver(this.m, e, vars)];
+    const parts: MPart[] = [this.deliver(this.m, e, vars)];
     for (const m of this.o.machines) {
       if (m === this.m || !this.states.has(m)) continue;
       const p = this.deliver(m, e, vars);
@@ -388,14 +392,14 @@ class Sim {
       anyFired = anyFired || p.step.outcome === "fired";
     });
     const out: StepResult = { event: e.name, outcome: "rejected", taken: false, machines: [], changes: [], rules: [] };
-    if (refuser >= 0 && anyFired) block(parts, "machine_refused", (parts[refuser] as Part).m.name);
+    if (refuser >= 0 && anyFired) block(parts, "machine_refused", (parts[refuser] as MPart).m.name);
     if (refuser < 0 && anyFired) out.taken = this.apply(parts, out);
     out.machines = parts.map((p) => p.step);
-    out.outcome = (parts[0] as Part).step.outcome;
+    out.outcome = (parts[0] as MPart).step.outcome;
     return out;
   }
 
-  private apply(parts: Part[], out: StepResult): boolean {
+  private apply(parts: MPart[], out: StepResult): boolean {
     const next = new CelMap();
     this.obj.keys.forEach((k, i) => next.set(k, this.obj.vals[i] as Value));
     const effectFields: Field[] = [];
@@ -463,7 +467,7 @@ function was(res: string): string {
   return res === "unchecked" ? "" : res;
 }
 
-function block(parts: Part[], reason: string, by: string): void {
+function block(parts: MPart[], reason: string, by: string): void {
   for (const p of parts) {
     const st = p.step;
     if (st.outcome !== "fired") continue;
@@ -486,7 +490,7 @@ function sortedMap(m: CelMap): CelMap {
 function native(v: Value, depth: number): P | EvalErr {
   if (depth > maxNative) return errorf(KindTooLarge, "the value nests too deeply");
   if (v === null || typeof v === "string" || typeof v === "bigint" || typeof v === "number" || typeof v === "boolean") return v;
-  if (v instanceof Decimal || v instanceof Timestamp || v instanceof Duration) return v;
+  if (v instanceof Decimal || isTimestamp(v) || isDuration(v)) return v;
   if (v instanceof Uint) {
     if (v.u > MAX_INT64) return errorf(KindBadValue, `${v.u} is too large for an integer`);
     return v.u;
@@ -570,8 +574,8 @@ function clipJSON(text: string): string | undefined {
 /** payloadValue is a value in DomainForge's PayloadValue form, as a payload: a timestamp, a duration and a decimal their text. */
 function payloadValue(v: Value | undefined): P {
   if (v === undefined || v === null) return null;
-  if (v instanceof Timestamp) return v.toString();
-  if (v instanceof Duration) return goDuration(v.ns);
+  if (isTimestamp(v)) return v.toString();
+  if (isDuration(v)) return goDuration(v.ns);
   if (v instanceof Decimal) return v.toString();
   if (v instanceof Uint) return v.u;
   if (Array.isArray(v)) return v.map(payloadValue);

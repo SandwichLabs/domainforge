@@ -2,11 +2,12 @@
 // model.CheckInstance, and its rules, as the simulator's baseline) and
 // testRule (a rule on a payload, as rule test), over a loaded bundle.
 
+import { EvaluationError, isDuration, isTimestamp } from "./brand.ts";
 import { Decimal } from "./decimal.ts";
-import { Duration, Timestamp } from "./time.ts";
 import { loadDocument, type DocCase, type Expression, type Field, type Loaded, type MachineExample, type Obj, type Rule } from "./document.ts";
 import { Run } from "./expr.ts";
-import { checkPayload, coerce, describe, readPayload, sortedKeys, type DocType, type P, type PMap } from "./payload.ts";
+import type { Part } from "./parts.ts";
+import { checkPayload, coerce, describe, readPayload, sortedKeys, type DocType, type P, type PMap, type Scope } from "./payload.ts";
 import { Double, JsonNumber } from "./payload.ts";
 import { clipText, utf8Len } from "./text.ts";
 import { CelMap, EvalErr, KindBadValue, KindNoOverload, KindTypeError, KindUnsupported, errorf, typeName, type Value } from "./value.ts";
@@ -46,27 +47,25 @@ export type ObjectCheck = { ok: boolean; fields: FieldIssue[]; truncated?: boole
 /** Case is one of a rule's test cases; its payload is an input value, JSON-safe (an int past 2^53 a JsonNumber, a decimal a Decimal, each written as its text). */
 export type Case = { rule: string; name: string; expect: "pass" | "fail"; payload: Record<string, unknown> };
 
-/** EvaluationError is a call refused: a state over the payload limits or one that is no mapping (its kind says which). */
-export class EvaluationError extends Error {
-  readonly kind: string;
-  constructor(e: EvalErr) {
-    super(e.message);
-    this.kind = e.kind;
-  }
-}
+export { EvaluationError };
 
 export function info(e: EvalErr): ErrorInfo {
   return { kind: e.kind, message: e.message };
 }
 
-/** load reads and checks a bundle document; it throws when the document is refused. */
-export function load(data: string): Evaluator {
-  return new Evaluator(loadDocument(data));
+/**
+ * load reads and checks a bundle document with the runtime parts parts
+ * (index.ts's load passes the ones its module was generated with); it
+ * throws when the document is refused, a LoadError naming the part when
+ * it needs one it was not given.
+ */
+export function load(data: string, parts: readonly Part[] = []): Evaluator {
+  return new Evaluator(loadDocument(data, parts));
 }
 
 /** toInput is a payload value as a caller gives it, JSON-safe: an int past 2^53 a JsonNumber of its digits (which reads back as the int), a whole double a Double. */
 function toInput(v: P): unknown {
-  if (v === null || typeof v === "boolean" || typeof v === "string" || v instanceof Decimal || v instanceof Timestamp || v instanceof Duration) return v;
+  if (v === null || typeof v === "boolean" || typeof v === "string" || v instanceof Decimal || isTimestamp(v) || isDuration(v)) return v;
   if (typeof v === "bigint") return v >= -9007199254740991n && v <= 9007199254740991n ? Number(v) : new JsonNumber(v.toString());
   if (typeof v === "number") return Number.isSafeInteger(v) ? new Double(v) : v;
   if (Array.isArray(v)) return v.map(toInput);
@@ -81,13 +80,13 @@ function mapInput(m: PMap): Record<string, unknown> {
 
 /** Evaluator evaluates one bundle. */
 export class Evaluator {
-  /** d is the loaded bundle (machine.ts reads it). */
+  /** d is the loaded bundle and scope its conversions' (machine.ts reads them). */
   readonly d: Loaded;
-  readonly fieldTypes: (object: string) => Map<string, DocType> | undefined;
+  readonly scope: Scope;
   constructor(d: Loaded) {
     this.d = d;
     const cache = new Map<string, Map<string, DocType>>();
-    this.fieldTypes = (name) => {
+    const fields = (name: string): Map<string, DocType> | undefined => {
       let m = cache.get(name);
       if (m === undefined) {
         const o = d.objects.get(name);
@@ -97,6 +96,7 @@ export class Evaluator {
       }
       return m;
     };
+    this.scope = { fields, parts: d.parts };
   }
   /** model is the model the bundle was generated from. */
   model(): string {
@@ -131,13 +131,13 @@ export class Evaluator {
     const o = this.d.objects.get(name);
     if (o === undefined) throw new Error(`the bundle has no object ${JSON.stringify(clipText(name))}`);
     const raw = this.read(state);
-    const ic = new InstanceCheck(this.d, this.fieldTypes);
+    const ic = new InstanceCheck(this.d, this.scope);
     ic.object(o, raw, "", "");
     const rs: PMap = new Map();
     for (const [k, v] of raw) if (!ic.bad.has(k)) rs.set(k, v);
     const e = checkPayload(rs);
     if (e !== undefined) throw new EvaluationError(e);
-    const bound = coerce(this.fieldTypes, { kind: "object", elem: null, object: o.name, scale: null, date: false }, rs, "object", 0);
+    const bound = coerce(this.scope, { kind: "object", elem: null, object: o.name, scale: null, date: false }, rs, "object", 0);
     if (bound instanceof EvalErr) throw new EvaluationError(bound);
     const rules = o.rules.map((rl) => baseline(rl, bound as CelMap));
     const ok =
@@ -184,13 +184,13 @@ export class Evaluator {
     for (const name of sortedKeys(raw)) {
       const f = o.byName.get(name);
       if (f !== undefined) {
-        const cv = coerce(this.fieldTypes, f.typ, raw.get(name) as P, name, 0);
+        const cv = coerce(this.scope, f.typ, raw.get(name) as P, name, 0);
         if (cv instanceof EvalErr) return cv;
         vars.set(name, cv);
       }
     }
     if (!o.byName.has("self")) {
-      const cv = coerce(this.fieldTypes, { kind: "object", elem: null, object: o.name, scale: null, date: false }, self, "self", 0);
+      const cv = coerce(this.scope, { kind: "object", elem: null, object: o.name, scale: null, date: false }, self, "self", 0);
       if (cv instanceof EvalErr) return cv;
       vars.set("self", cv);
     }
@@ -246,10 +246,10 @@ class InstanceCheck {
   readonly bad = new Set<string>();
   private bads = 0;
   private readonly d: Loaded;
-  private readonly fieldTypes: (object: string) => Map<string, DocType> | undefined;
-  constructor(d: Loaded, fieldTypes: (object: string) => Map<string, DocType> | undefined) {
+  private readonly scope: Scope;
+  constructor(d: Loaded, scope: Scope) {
     this.d = d;
-    this.fieldTypes = fieldTypes;
+    this.scope = scope;
   }
 
   add(path: string, kind: string, msg0: string, constraint?: string): void {
@@ -308,7 +308,7 @@ class InstanceCheck {
       this.object(this.d.objects.get(t.object) as Obj, x, path, top);
       return this.bads === before;
     }
-    const cv = coerce(this.fieldTypes, { ...t, scale: null }, x, path, 0);
+    const cv = coerce(this.scope, { ...t, scale: null }, x, path, 0);
     if (cv instanceof EvalErr) {
       this.typeIssue(t, x, path, top);
       return false;
@@ -327,7 +327,7 @@ class InstanceCheck {
 
   typeIssue(t: DocType, x: P, path: string, top: string): void {
     let msg = `${path}: the payload gives ${describe(x)}, which is not of its type`;
-    const e = coerce(this.fieldTypes, t, x, path, 0);
+    const e = coerce(this.scope, t, x, path, 0);
     if (e instanceof EvalErr) msg = e.message;
     this.add(path, "type", msg);
     this.bad.add(top);
@@ -345,7 +345,7 @@ class InstanceCheck {
         continue;
       }
       let v: Value;
-      const cv = coerce(this.fieldTypes, f.typ, x, f.name, 0);
+      const cv = coerce(this.scope, f.typ, x, f.name, 0);
       if (cv instanceof EvalErr) v = cv;
       else v = new Run(new Map([[f.name, cv]])).evaluate(c.ex.node as NonNullable<Expression["node"]>);
       if (typeof v === "boolean") {
@@ -369,8 +369,8 @@ function enumEqual(e: Value, v: Value): boolean {
   if (typeof e === "number") return typeof v === "number" && e === v;
   if (e instanceof Decimal) return v instanceof Decimal && e.cmp(v) === 0;
   if (typeof e === "boolean") return typeof v === "boolean" && e === v;
-  if (e instanceof Timestamp) return v instanceof Timestamp && e.ns === v.ns;
-  if (e instanceof Duration) return v instanceof Duration && e.ns === v.ns;
+  if (isTimestamp(e)) return isTimestamp(v) && e.ns === v.ns;
+  if (isDuration(e)) return isDuration(v) && e.ns === v.ns;
   return false;
 }
 

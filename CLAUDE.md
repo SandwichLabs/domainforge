@@ -35,7 +35,7 @@ task web:smoke    # the playground in headless Chrome (CI job web-smoke; task we
 task check        # blobs, fmt, tidy, gen:check (opgen's staleness test), vet (native + js), lint, build, wasm, test
 task docs:diagrams # the docs target's Mermaid diagrams through the pinned Pele (node 22+; gate pele)
 task eval:ts      # the eval target's TypeScript runtime against the Go one (T2 corpus, scripts/eval-ts.mjs), each emitted
-                  # eval.test.ts under node --test, the pinned tsc on every emitted module (node 22+; gate and CI job eval-ts)
+                  # eval.test.ts under node --test, the pinned tsc on every emitted module (node 22.6+; gate and CI job eval-ts)
 task lint:openapi # Redocly on examples/checkout/gen/openapi.yaml (network; CI job)
 task tla:check    # TLC (pinned tla2tools.jar) on the tla target's output (checkout, hostile, spec/) and docs/specs/*.tla, against scripts/tla-expect.txt, verdicts and distinct-state counts (java; CI job tla; TLA_CHECKER=tlc|go|both picks the checker)
 task tla:check:both # the same through TLC and the Go checker (tools/tlacheck, issue #50): any disagreement fails (CI job tla: G and H)

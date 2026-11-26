@@ -1327,8 +1327,10 @@ converted in the model*):
    is kept across the whole walk (in UTF-8 byte order of each mapping's
    keys), which stops at the first byte over, so a payload built to be
    large without its text being large is refused at once. The limits are
-   checked before any value converts or is refused as `bad_value`. The
-   whole payload is bounded, even when it has a key `self` (as
+   checked before any value converts or is refused as `bad_value` (the
+   TypeScript runtime counts and reads in one walk, each of a caller's
+   properties read once, and keeps the first bad value until the walk
+   ends, so `too_large` anywhere still wins). The whole payload is bounded, even when it has a key `self` (as
    `model.ParsePayload` bounds what `rule test --payload` reads;
    `Check.Bind` alone bounds only `self`).
 3. **Convert.** Each declared field converts to its type, recursively
