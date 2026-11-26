@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -255,7 +256,37 @@ func (e *Effect) Eval(ctx context.Context, vars map[string]any) (any, error) {
 	if cv == nil {
 		return nil, fmt.Errorf("it gave null; an effect sets a value")
 	}
+	if nonFinite(cv, 0) {
+		// A payload cannot carry one (ParsePayload: "not a finite
+		// number"), so neither can an object, and a simulation's output
+		// stays JSON.
+		return nil, fmt.Errorf("its value is or holds a NaN or an infinity, which no field can hold")
+	}
 	return cv, nil
+}
+
+// nonFinite reports whether v is or holds a NaN or an infinite double.
+func nonFinite(v any, depth int) bool {
+	if depth > 2*maxPayloadDepth+8 {
+		return false // deeper than any value Coerce gives
+	}
+	switch x := v.(type) {
+	case float64:
+		return math.IsNaN(x) || math.IsInf(x, 0)
+	case []any:
+		for _, e := range x {
+			if nonFinite(e, depth+1) {
+				return true
+			}
+		}
+	case map[string]any:
+		for _, e := range x {
+			if nonFinite(e, depth+1) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // checkWith checks an instance's with: values against its aggregate o.
