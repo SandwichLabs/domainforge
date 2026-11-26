@@ -4,9 +4,13 @@
 # set an embedded object and a long string (the 256-byte clip), rules that
 # read the status fields and fields effects set, status values that differ
 # from the states' names by case and underscores, a condo-style object
-# with a multi-guard machine, and two machines sharing a status field
-# (refused). TestEval_SimulateAgreesWithModel runs random event sequences
-# through the evaluator and model.Simulate.
+# with a multi-guard machine, two machines sharing a status field
+# (refused), a guard the evaluator refuses (Odd: unsupported), and Ledger:
+# a rule that reads no field by name but reaches below (deep), a list of
+# embedded objects and an embedded object in an embedded one set by
+# effects, two machines whose effects on one event set different fields.
+# TestEval_SimulateAgreesWithModel runs random event sequences through
+# the evaluator and model.Simulate.
 contexts:
   - name: Mx
     objects:
@@ -32,6 +36,73 @@ contexts:
       - {name: Big, kind: event}
       - {name: Advance, kind: event}
       - {name: Heavy, kind: event}
+      - {name: Odd, kind: event}
+      - name: Post
+        kind: event
+        fields:
+          - {name: k, type: integer}
+      - name: Wrap
+        kind: value_object
+        fields:
+          - {name: inner, type: Money, required: true}
+          - {name: tag, type: string}
+      # A rule that reaches below its fields and reads none by name
+      # (deep, no reads: evaluated again after every taken event), a list
+      # of embedded objects and an embedded object in an embedded one set
+      # by effects, two machines whose effects on one event set different
+      # fields, and rules on each.
+      - name: Ledger
+        kind: aggregate
+        fields:
+          - {name: id, type: uuid, identity: true}
+          - {name: status, type: string}
+          - {name: stage, type: string}
+          - {name: q, type: integer, required: true}
+          - {name: lines, type: list Money}
+          - {name: wrap, type: Wrap}
+          - {name: s, type: string}
+        rules:
+          - id: R-020
+            expression: "[self][0].q > 0"
+            tests:
+              - {expect: pass, payload: {q: 1, lines: [], wrap: {inner: {amount: 1, cur: EUR}}, s: ab}}
+              - {expect: fail, payload: {q: 0}}
+          - id: R-021
+            expression: "size(lines) < 2"
+            tests:
+              - {expect: pass, payload: {lines: [{amount: 1, cur: EUR}]}}
+              - {expect: fail, payload: {lines: [{amount: 1, cur: EUR}, {amount: 2, cur: EUR}]}}
+          - id: R-022
+            expression: "wrap.inner.amount < 4"
+            tests:
+              - {expect: pass, payload: {wrap: {inner: {amount: 1, cur: EUR}}}}
+              - {expect: fail, payload: {wrap: {inner: {amount: 9, cur: EUR}}}}
+          - id: R-023
+            severity: warning
+            expression: "size(lines) == 0 || lines[0].amount >= 0"
+            tests:
+              - {expect: pass, payload: {lines: [{amount: 1, cur: EUR}]}}
+              - {expect: fail, payload: {lines: [{amount: -1, cur: EUR}]}}
+        machines:
+          - name: main
+            field: status
+            states:
+              - {name: M0, initial: true}
+              - {name: M1}
+            transitions:
+              - {from: M0, to: M1, event: Post, effects: {q: q - 1, lines: "dyn(lines) + [{'amount': q, 'cur': 'EUR'}]"}}
+              - {from: M1, to: M0, event: Post, guard: "event.k != 0", effects: {q: q + event.k}}
+              - {from: M1, to: M1, event: Post, effects: {lines: "[]"}}
+              - {from: M0, to: M0, event: Tick, effects: {q: q * 2}}
+          - name: side
+            field: stage
+            states:
+              - {name: S0, initial: true}
+              - {name: S1}
+            transitions:
+              - {from: S0, to: S1, event: Post, effects: {wrap: "{'inner': {'amount': q + 2, 'cur': 'USD'}, 'tag': s}"}}
+              - {from: S1, to: S0, event: Post, effects: {s: s + s}}
+              - {from: S1, to: S1, event: Grow, effects: {wrap: "{'inner': {'amount': wrap.inner.amount - 3, 'cur': wrap.inner.cur}}"}}
       - name: Account
         kind: aggregate
         fields:
@@ -106,6 +177,7 @@ contexts:
               - {from: Open, to: Open, event: Big, effects: {big: big * 2}}
               - {from: OnHold, to: Open, event: Tick}
               - {from: Open, to: Open, event: Heavy, guard: "size(s + s) >= 0"}
+              - {from: Open, to: Open, event: Odd, guard: "a.matches(b)"}
           - name: phases
             field: phase
             states:

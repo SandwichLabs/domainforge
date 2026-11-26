@@ -1728,7 +1728,8 @@ object and states the one before left):
    evaluated again when a field it reads (`reads`) is one of the object's
    keys whose JSON text changed (status fields and undeclared keys
    included), or when it reaches below its fields and reads none by name
-   (`deep` with no `reads`: `self['q'] > 0`), or when it does not
+   (`deep` with no `reads`: `[self][0].q > 0`, as `self['q']` does not
+   type-check on a typed `self`), or when it does not
    type-check. Its result is `evalRule`'s ([Expressions](#expressions),
    *Rule results*), in this order: `error` when it does not type-check;
    else `unchecked` when a declared field it reads is absent (before any

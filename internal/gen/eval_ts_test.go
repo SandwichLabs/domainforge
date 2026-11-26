@@ -456,7 +456,11 @@ func TestEvalTS_RuntimeAgreesWithGo(t *testing.T) {
 		"testRule kind=absent", "testRule kind=no_overload", "testRule kind=index", "testRule kind=no_such_key", "testRule kind=divide_by_zero",
 		"testRule throw=error", "checkObject ok=true", "checkObject ok=false", "checkObject throw=too_large", "checkObject throw=bad_value",
 		"checkObject throw=error", "load ok=true", "load ok=false", "simulate throw=too_costly", "simulate throw=too_large",
-		"simulate throw=unsupported", "simulate throw=bad_value", "simulate throw=error", "step throw=bad_value"} {
+		"simulate throw=unsupported", "simulate throw=bad_value", "simulate throw=error", "step throw=bad_value",
+		"simulate outcome=fired", "simulate outcome=rejected", "simulate outcome=blocked", "simulate outcome=unknown",
+		"simulate reason=fired", "simulate reason=no_transition", "simulate reason=unknown_event", "simulate reason=no_guard_passed",
+		"simulate reason=guard_error", "simulate reason=effect_error", "simulate reason=unsupported", "simulate reason=machine_refused",
+		"simulate reason=too_large", "simulate rule changes"} {
 		assert.Positive(t, c.outcomes[o], "the corpus holds a line with %s", o)
 	}
 

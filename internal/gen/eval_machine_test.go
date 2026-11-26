@@ -39,10 +39,10 @@ type evalSimCase struct {
 }
 
 // evalEventNames are the names a random event takes: each transition's
-// event as written and as qualified, another object's name, and a name
-// that resolves to nothing.
-func evalEventNames(r *model.Resolution, c *model.Context, o *model.Object) []string {
-	names := []string{"Nope", c.Name + ".Nope", o.Name}
+// event as written and as qualified, another object's name, a name that
+// resolves to nothing, and the imported objects' names (imported).
+func evalEventNames(r *model.Resolution, c *model.Context, o *model.Object, imported []string) []string {
+	names := append([]string{"Nope", c.Name + ".Nope", o.Name}, imported...)
 	for _, m := range o.Machines {
 		for _, t := range m.Transitions {
 			names = append(names, t.Event)
@@ -55,7 +55,45 @@ func evalEventNames(r *model.Resolution, c *model.Context, o *model.Object) []st
 	return slices.Compact(names)
 }
 
-func evalRandomSim(r *model.Resolution, c *model.Context, o *model.Object, bases []map[string]any, rnd *rand.Rand) evalSimCase {
+// evalSimBases are the objects a random simulation starts from: empty,
+// each rule case's payload, every case's keys in one (the first passing
+// case's value of each) thrice; then that one with each string field an
+// effect sets at 40,000 bytes, one at a time and thrice each, so an
+// effect that doubles it passes the payload limits (too_large).
+func evalSimBases(o *model.Object) []map[string]any {
+	bases := []map[string]any{{}}
+	merged := map[string]any{}
+	for _, rl := range o.Rules {
+		for _, tc := range rl.Tests {
+			bases = append(bases, model.PayloadOrEmpty(tc.Payload))
+			for k, v := range model.PayloadOrEmpty(tc.Payload) {
+				if _, ok := merged[k]; !ok && tc.Expect == "pass" {
+					merged[k] = v
+				}
+			}
+		}
+	}
+	bases = append(bases, merged, merged, merged)
+	var grown []string
+	for _, m := range o.Machines {
+		for _, t := range m.Transitions {
+			for _, name := range t.EffectFields() {
+				if f := model.FieldNamed(o, name); f != nil && f.Type == "string" && name != m.Field {
+					grown = append(grown, name)
+				}
+			}
+		}
+	}
+	slices.Sort(grown)
+	for _, name := range slices.Compact(grown) {
+		big, _ := model.ClonePayload(merged).(map[string]any)
+		big[name] = strings.Repeat("x", 40_000)
+		bases = append(bases, big, big, big)
+	}
+	return bases
+}
+
+func evalRandomSim(r *model.Resolution, c *model.Context, o *model.Object, bases []map[string]any, imported []string, rnd *rand.Rand) evalSimCase {
 	m := o.Machines[rnd.IntN(len(o.Machines))]
 	sc := evalSimCase{machine: m.Name, states: map[string]string{}}
 	for _, mm := range o.Machines {
@@ -75,7 +113,7 @@ func evalRandomSim(r *model.Resolution, c *model.Context, o *model.Object, bases
 	if rnd.IntN(4) == 0 {
 		sc.state = base
 	}
-	names := evalEventNames(r, c, o)
+	names := evalEventNames(r, c, o, imported)
 	for range 1 + rnd.IntN(6) {
 		name := names[rnd.IntN(len(names))]
 		var payload map[string]any
@@ -227,37 +265,26 @@ func evalStepUnsure(ws model.SimStep, gs evalrt.StepResult) bool {
 // payloads (absent fields, nulls, wrong types): the same whole-call
 // failures, and the same steps, changes, rules and end, through the
 // projection of docs/project-behaviour.md, Machines outside DomainForge.
+// Across the fixtures the runs reach every outcome and reason, and rule
+// changes in several fixtures.
 func TestEval_SimulateAgreesWithModel(t *testing.T) {
+	totals := map[string]int{}
 	for _, fx := range evalFixtures(t) {
 		t.Run(fx.name, func(t *testing.T) {
 			ev, _ := evalBundle(t, fx.p)
 			or := newEvalOracle(t, fx.p)
+			imported := evalImportedNames(fx.p)
 			rnd := rand.New(rand.NewPCG(5, 7))
 			runs, failed, steps, unsure, changes, ruleChanges, evalOnly := 0, 0, 0, 0, 0, 0, 0
-			reasons := map[string]int{}
+			seen := map[string]int{}
 			for _, c := range fx.p.Contexts {
 				for _, o := range c.Objects {
 					if len(o.Machines) == 0 {
 						continue
 					}
-					// The cases, and every case's keys in one (the first
-					// passing case's value of each), so guards and effects
-					// find what they read.
-					bases := []map[string]any{{}}
-					merged := map[string]any{}
-					for _, rl := range o.Rules {
-						for _, tc := range rl.Tests {
-							bases = append(bases, model.PayloadOrEmpty(tc.Payload))
-							for k, v := range model.PayloadOrEmpty(tc.Payload) {
-								if _, ok := merged[k]; !ok && tc.Expect == "pass" {
-									merged[k] = v
-								}
-							}
-						}
-					}
-					bases = append(bases, merged, merged, merged)
+					bases := evalSimBases(o)
 					for range evalSimRuns() * len(o.Machines) {
-						sc := evalRandomSim(or.r, c, o, bases, rnd)
+						sc := evalRandomSim(or.r, c, o, bases, imported, rnd)
 						want, werr := evalOracleSim(t, or, c, o, sc)
 						in := evalrt.SimInput{Object: c.Name + "." + o.Name, Machine: sc.machine, From: sc.from, States: sc.states, State: evalWire(t, sc.state)}
 						for _, e := range sc.events {
@@ -290,14 +317,36 @@ func TestEval_SimulateAgreesWithModel(t *testing.T) {
 						}
 						evalCompareSim(t, o, sc, want, got, &steps, &unsure, &changes, &ruleChanges)
 						for _, s := range got.Steps {
-							reasons[s.Machines[0].Reason]++
+							for _, p := range s.Machines {
+								seen["outcome "+p.Outcome]++
+								seen["reason "+p.Reason]++
+							}
 						}
 					}
 				}
 			}
 			t.Logf("%s: %d runs (%d failed whole, %d refused by the evaluator only), %d steps compared, %d changes, %d rule changes, %d unsure", fx.name, runs, failed, evalOnly, steps, changes, ruleChanges, unsure)
-			t.Logf("%s: reasons %v", fx.name, reasons)
+			t.Logf("%s: %v", fx.name, seen)
+			for k, n := range seen {
+				totals[k] += n
+			}
+			totals["steps"] += steps
+			totals["rule changes"] += ruleChanges
+			if ruleChanges > 0 {
+				totals["fixtures with rule changes"]++
+			}
 		})
+	}
+	t.Logf("totals %v", totals)
+	// Minimums at the default 120 runs a machine (more under the gates).
+	for k, least := range map[string]int{
+		"steps": 5000, "rule changes": 30, "fixtures with rule changes": 3,
+		"outcome fired": 500, "outcome rejected": 500, "outcome blocked": 500, "outcome unknown": 500,
+		"reason fired": 500, "reason no_transition": 500, "reason unknown_event": 500, "reason no_guard_passed": 10,
+		"reason guard_error": 100, "reason effect_error": 100, "reason machine_refused": 50,
+		"reason unsupported": 10, "reason too_large": 5,
+	} {
+		assert.GreaterOrEqual(t, totals[k], least, "the random runs reach %s", k)
 	}
 }
 

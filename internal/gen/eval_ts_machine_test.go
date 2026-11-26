@@ -93,6 +93,17 @@ func (c *tsCorpus) simulate(id, obj string, sc evalSimCase) {
 		want = projThrow(err)
 	} else {
 		want = evalProjMachine(c.t, res)
+		// What the steps hold, so the corpus is known to cover each
+		// outcome, reason and rule changes.
+		for _, st := range res.Steps {
+			for _, p := range st.Machines {
+				c.outcomes["simulate outcome="+p.Outcome]++
+				c.outcomes["simulate reason="+p.Reason]++
+			}
+			if len(st.Rules) > 0 {
+				c.outcomes["simulate rule changes"]++
+			}
+		}
 	}
 	c.line(map[string]any{"b": id, "call": "simulate", "name": obj, "in": typedIn, "want": want})
 	if len(sc.events) == 0 {
@@ -112,19 +123,15 @@ func (c *tsCorpus) simulate(id, obj string, sc evalSimCase) {
 func (c *tsCorpus) machines(id string, p *model.Project, n int) {
 	c.t.Helper()
 	r := model.Resolve(p)
+	imported := evalImportedNames(p)
 	for _, cx := range p.Contexts {
 		for _, o := range cx.Objects {
 			if len(o.Machines) == 0 {
 				continue
 			}
-			bases := []map[string]any{{}}
-			for _, rl := range o.Rules {
-				for _, tc := range rl.Tests {
-					bases = append(bases, model.PayloadOrEmpty(tc.Payload))
-				}
-			}
+			bases := evalSimBases(o)
 			for range n * len(o.Machines) {
-				c.simulate(id, cx.Name+"."+o.Name, evalRandomSim(r, cx, o, bases, c.rnd))
+				c.simulate(id, cx.Name+"."+o.Name, evalRandomSim(r, cx, o, bases, imported, c.rnd))
 			}
 		}
 	}
