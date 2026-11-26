@@ -3,6 +3,7 @@ package model
 import (
 	"context"
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 	"time"
@@ -384,8 +385,12 @@ func coerceScalar(kind string, v any, path string) (any, error) {
 			}
 			return n, nil
 		case float64:
-			if x != float64(int64(x)) {
+			if x != math.Trunc(x) {
 				return nil, fmt.Errorf("%s: %v is not a whole number", path, x)
+			}
+			// int64(x) is implementation-defined past the range: check first.
+			if x < -(1<<63) || x >= 1<<63 {
+				return nil, fmt.Errorf("%s: %v is past the integer range", path, x)
 			}
 			return int64(x), nil
 		case int:

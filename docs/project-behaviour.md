@@ -1622,8 +1622,10 @@ and never stops at the first.
      table in [Payload values](#payload-values)) is one issue, kind
      `type`, with the conversion's message, except a decimal past its
      `scale`, which is kind `scale`. Nothing else is checked for that
-     value; its siblings are. A list or embedded value that converts is
-     checked inside, element by element and field by field.
+     value; its siblings are. A list or embedded value is checked inside,
+     element by element and field by field; its own constraints (a list's
+     `min_length` and `max_length`) are checked only when everything inside
+     it converts (a null inside converts).
    - **`enum`**: a value that converts is compared, by value in its
      field's type, with each enum value read as that type, by the parsers
      `EnumValueFits` uses: text exactly (code point for code point, no case

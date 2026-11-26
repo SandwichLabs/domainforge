@@ -1,0 +1,93 @@
+{
+  "ok": true,
+  "data": {
+    "object": "Ordering.Order",
+    "ok": false,
+    "fields": [
+      {
+        "path": "id",
+        "kind": "required",
+        "message": "id is an identity field and absent"
+      },
+      {
+        "path": "customer",
+        "kind": "null",
+        "message": "customer is null: null is no value; leave the field out"
+      },
+      {
+        "path": "lines[0].quantity",
+        "kind": "min",
+        "message": "lines[0].quantity: it is below its min 1"
+      },
+      {
+        "path": "lines[0].price.amount",
+        "kind": "scale",
+        "message": "lines[0].price.amount: 10.005 has 3 decimal places; the field's scale is 2 (round it: decimals.round(x, 2))"
+      },
+      {
+        "path": "lines[1].id",
+        "kind": "required",
+        "message": "lines[1].id is an identity field and absent"
+      },
+      {
+        "path": "lines[1].sku",
+        "kind": "required",
+        "message": "lines[1].sku is required and absent"
+      },
+      {
+        "path": "lines[1].quantity",
+        "kind": "type",
+        "message": "lines[1].quantity: 1.5 is not a whole number"
+      },
+      {
+        "path": "lines[1].price",
+        "kind": "required",
+        "message": "lines[1].price is required and absent"
+      },
+      {
+        "path": "lines[2]",
+        "kind": "null",
+        "message": "lines[2] is null: null is no value; leave the field out"
+      },
+      {
+        "path": "status",
+        "kind": "enum",
+        "message": "status is the string \"Placed\", which is not one of its values (draft, placed, paid, shipped, delivered, cancelled, refunded)"
+      }
+    ],
+    "rules": [
+      {
+        "id": "R-001",
+        "severity": "error",
+        "message": "The order total equals the sum of its lines.",
+        "requirements": [
+          "REQ-001"
+        ],
+        "result": "unchecked",
+        "missing": [
+          "lines"
+        ]
+      },
+      {
+        "id": "R-002",
+        "severity": "warning",
+        "message": "Every line is priced in the order's currency.",
+        "requirements": [],
+        "result": "unchecked",
+        "missing": [
+          "lines"
+        ]
+      }
+    ]
+  },
+  "problems": [
+    {
+      "code": "model.unknown_payload_key",
+      "severity": "warning",
+      "message": "the payload sets payload.extra, which the model does not declare (a typo?); expressions cannot read them"
+    }
+  ],
+  "next": [
+    "domainforge object show Ordering.Order"
+  ]
+}

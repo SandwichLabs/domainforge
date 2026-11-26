@@ -138,12 +138,7 @@ func (s *scope) Compile(vars []model.ExprVar, src string) (model.Expression, []m
 // CompileValue type-checks src as a value assignable to a field of type
 // want (a transition's effect).
 func (s *scope) CompileValue(vars []model.ExprVar, src string, want model.ExprType) (model.ValueExpression, []model.ExprIssue) {
-	c, issues := s.compile(vars, src, func(out *types.Type) string {
-		if !assignable(want, out) {
-			return fmt.Sprintf("the expression gives %s; the field holds %s", typeName(out), typeName(celType(want)))
-		}
-		return ""
-	}, "an effect", celType(want))
+	c, issues := s.compile(vars, src, valueCheck(want), "an effect", celType(want))
 	if c == nil {
 		return nil, issues
 	}
@@ -167,11 +162,21 @@ func compileSrc(env *cel.Env, src string, rootWant *types.Type) (*cel.Ast, []mod
 	return checked, nil
 }
 
-func (s *scope) compile(vars []model.ExprVar, src string, check func(*types.Type) string, what string, rootWant *types.Type) (*compiled, []model.ExprIssue) {
-	env, err := s.env(vars)
-	if err != nil {
-		return nil, []model.ExprIssue{{Message: err.Error()}}
+// valueCheck is CompileValue's check of an effect's type: assignable to
+// a field of type want.
+func valueCheck(want model.ExprType) func(*types.Type) string {
+	return func(out *types.Type) string {
+		if !assignable(want, out) {
+			return fmt.Sprintf("the expression gives %s; the field holds %s", typeName(out), typeName(celType(want)))
+		}
+		return ""
 	}
+}
+
+// checkSrc type-checks src in env as compile does, without building a
+// program: the decimal rules with rootWant, the result type's check, and
+// the growth functions refused.
+func checkSrc(env *cel.Env, src string, check func(*types.Type) string, what string, rootWant *types.Type) (*cel.Ast, []model.ExprIssue) {
 	checked, issues := compileSrc(env, src, rootWant)
 	if issues != nil {
 		return nil, issues
@@ -183,6 +188,18 @@ func (s *scope) compile(vars []model.ExprVar, src string, check func(*types.Type
 		return nil, []model.ExprIssue{{Line: 1, Column: 1, Message: fmt.Sprintf(
 			"%s cannot be used in %s: it can build values far larger than its input, so evaluation could exhaust memory",
 			strings.Join(bad, ", "), what)}}
+	}
+	return checked, nil
+}
+
+func (s *scope) compile(vars []model.ExprVar, src string, check func(*types.Type) string, what string, rootWant *types.Type) (*compiled, []model.ExprIssue) {
+	env, err := s.env(vars)
+	if err != nil {
+		return nil, []model.ExprIssue{{Message: err.Error()}}
+	}
+	checked, issues := checkSrc(env, src, check, what, rootWant)
+	if issues != nil {
+		return nil, issues
 	}
 	prg, err := env.Program(checked,
 		cel.CostLimit(CostLimit),
