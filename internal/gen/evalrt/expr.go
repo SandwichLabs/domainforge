@@ -1,0 +1,965 @@
+package evalrt
+
+// The expression interpreter: a lowered expression's nodes, evaluated as
+// cel-go evaluates the checked expression they come from. Calls dispatch
+// by overload ID through one table (overloads); an ID the table lacks is
+// unsupported, never guessed.
+
+import (
+	"fmt"
+	"math"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+	"unicode/utf8"
+)
+
+// StepBudget is the most steps one evaluation takes: one per node, plus
+// the length of every string or list it builds. Past it the evaluation
+// errs too_costly (docs/project-behaviour.md, Limits and errors).
+const StepBudget = 1_000_000
+
+type nodeKind uint8
+
+const (
+	nLit nodeKind = iota
+	nVar
+	nSel
+	nCall
+	nList
+	nMap
+	nUnsupported
+)
+
+// Special functions: evaluated by the interpreter itself, as cel-go's
+// planner special-cases them.
+const (
+	fnAnd         = "_&&_"
+	fnOr          = "_||_"
+	fnCond        = "_?_:_"
+	fnEq          = "_==_"
+	fnNe          = "_!=_"
+	fnIndex       = "_[_]"
+	fnNotStrictly = "@not_strictly_false"
+)
+
+var specialArgs = map[string]int{fnAnd: 2, fnOr: 2, fnCond: 3, fnEq: 2, fnNe: 2, fnIndex: 2, fnNotStrictly: 1}
+
+type enode struct {
+	k       nodeKind
+	lit     Value
+	name    string
+	x       *enode
+	test    bool
+	fn      string
+	ovs     []*overload
+	missing string // an overload ID the table lacks: evaluating the call is unsupported
+	args    []*enode
+	keys    []*enode
+	why     string
+}
+
+func compileNode(n *Node, depth int, count *int) (*enode, error) {
+	if n == nil {
+		return nil, fmt.Errorf("a node is missing")
+	}
+	if depth > MaxDepth {
+		return nil, fmt.Errorf("the expression nests more than %d levels", MaxDepth)
+	}
+	if *count++; *count > MaxNodes {
+		return nil, fmt.Errorf("the expression has more than %d nodes", MaxNodes)
+	}
+	kids := func(ns []*Node) ([]*enode, error) {
+		out := make([]*enode, 0, len(ns))
+		for _, c := range ns {
+			e, err := compileNode(c, depth+1, count)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, e)
+		}
+		return out, nil
+	}
+	switch n.K {
+	case "lit":
+		v, err := lit{T: n.T, V: n.V}.value(false)
+		if err != nil {
+			return nil, err
+		}
+		return &enode{k: nLit, lit: v}, nil
+	case "var":
+		if err := checkName("a variable", n.Name); err != nil {
+			return nil, err
+		}
+		return &enode{k: nVar, name: n.Name}, nil
+	case "sel":
+		if err := checkName("a field", n.Name); err != nil {
+			return nil, err
+		}
+		x, err := compileNode(n.X, depth+1, count)
+		if err != nil {
+			return nil, err
+		}
+		return &enode{k: nSel, name: n.Name, x: x, test: n.Test}, nil
+	case "call":
+		if err := checkName("a function", n.Fn); err != nil {
+			return nil, err
+		}
+		if len(n.Args) > maxArgs || len(n.Ov) > maxArgs {
+			return nil, fmt.Errorf("a call has more than %d arguments or overloads", maxArgs)
+		}
+		args, err := kids(n.Args)
+		if err != nil {
+			return nil, err
+		}
+		e := &enode{k: nCall, fn: n.Fn, args: args}
+		if want, special := specialArgs[n.Fn]; special {
+			if len(args) != want {
+				return nil, fmt.Errorf("%s takes %d arguments, not %d", n.Fn, want, len(args))
+			}
+			return e, nil
+		}
+		if len(n.Ov) == 0 {
+			return nil, fmt.Errorf("a call of %s names no overload", clip(n.Fn))
+		}
+		for _, id := range n.Ov {
+			o, ok := overloads[id]
+			if !ok {
+				if e.missing == "" {
+					e.missing = id
+				}
+				continue
+			}
+			e.ovs = append(e.ovs, o)
+		}
+		return e, nil
+	case "list":
+		args, err := kids(n.Args)
+		if err != nil {
+			return nil, err
+		}
+		return &enode{k: nList, args: args}, nil
+	case "map":
+		if len(n.Keys) != len(n.Args) {
+			return nil, fmt.Errorf("a map with %d keys and %d values", len(n.Keys), len(n.Args))
+		}
+		keys, err := kids(n.Keys)
+		if err != nil {
+			return nil, err
+		}
+		vals, err := kids(n.Args)
+		if err != nil {
+			return nil, err
+		}
+		return &enode{k: nMap, keys: keys, args: vals}, nil
+	case "unsupported":
+		if n.Why == "" || len(n.Why) > maxText {
+			return nil, fmt.Errorf("an unsupported node must say why")
+		}
+		return &enode{k: nUnsupported, why: n.Why}, nil
+	}
+	return nil, fmt.Errorf("node kind %q", clip(n.K))
+}
+
+// run is one evaluation: its variables and its steps.
+type run struct {
+	vars  map[string]Value
+	steps int
+	over  bool
+}
+
+var errCostly = errorf(KindTooCostly, "it is too costly to evaluate (more than %d steps)", StepBudget)
+
+func (r *run) charge(n int) bool {
+	r.steps += n
+	if r.steps > StepBudget {
+		r.over = true
+	}
+	return r.over
+}
+
+// evaluate evaluates an expression's root: its value, or an *Error.
+func (r *run) evaluate(n *enode) Value {
+	v := r.eval(n)
+	if r.over {
+		return errCostly
+	}
+	return v
+}
+
+func (r *run) eval(n *enode) Value {
+	if r.charge(1) {
+		return errCostly
+	}
+	switch n.k {
+	case nLit:
+		return n.lit
+	case nVar:
+		v, ok := r.vars[n.name]
+		if !ok {
+			return errorf(KindAbsent, "no such attribute: %s", n.name)
+		}
+		return v
+	case nSel:
+		x := r.eval(n.x)
+		if isErr(x) {
+			return x
+		}
+		return selectField(x, n.name, n.test)
+	case nList:
+		out := make([]Value, 0, len(n.args))
+		for _, a := range n.args {
+			v := r.eval(a)
+			if isErr(v) {
+				return v
+			}
+			out = append(out, v)
+		}
+		if r.charge(len(out)) {
+			return errCostly
+		}
+		return out
+	case nMap:
+		m := newMap(len(n.keys))
+		for i := range n.keys {
+			k := r.eval(n.keys[i])
+			if isErr(k) {
+				return k
+			}
+			v := r.eval(n.args[i])
+			if isErr(v) {
+				return v
+			}
+			switch k.(type) {
+			case string, int64, Uint, bool:
+			default:
+				return errorf(KindUnsupported, "a map key of type %s", typeName(k))
+			}
+			m.set(k, v)
+		}
+		if r.charge(m.Len()) {
+			return errCostly
+		}
+		return m
+	case nUnsupported:
+		return errorf(KindUnsupported, "%s", n.why)
+	}
+	return r.call(n)
+}
+
+func isErr(v Value) bool {
+	_, ok := v.(*Error)
+	return ok
+}
+
+func (r *run) call(n *enode) Value {
+	switch n.fn {
+	case fnAnd, fnOr:
+		return r.logic(n, n.fn == fnAnd)
+	case fnCond:
+		c := r.eval(n.args[0])
+		if isErr(c) {
+			return c
+		}
+		b, ok := c.(bool)
+		if !ok {
+			return noOverload("_?_:_", c)
+		}
+		if b {
+			return r.eval(n.args[1])
+		}
+		return r.eval(n.args[2])
+	case fnNotStrictly:
+		v := r.eval(n.args[0])
+		if b, ok := v.(bool); ok {
+			return b
+		}
+		if e, ok := v.(*Error); ok && e.Kind == KindUnsupported {
+			return v // not known to be a bool or not
+		}
+		return true
+	}
+	args := make([]Value, len(n.args))
+	for i, a := range n.args {
+		v := r.eval(a)
+		if isErr(v) {
+			return v
+		}
+		args[i] = v
+	}
+	switch n.fn {
+	case fnEq:
+		switch celEqual(args[0], args[1]) {
+		case eqTrue:
+			return true
+		case eqErr:
+			return errorf(KindNoOverload, "a decimal compares only with a decimal, not a double")
+		}
+		return false
+	case fnNe:
+		// cel-go: Bool(Equal(l, r) != True), so an erring equality is true.
+		return celEqual(args[0], args[1]) != eqTrue
+	case fnIndex:
+		return index(args[0], args[1])
+	}
+	if n.missing != "" {
+		return errorf(KindUnsupported, "the overload %s is not implemented by this runtime", n.missing)
+	}
+	// A singleton function (an operator) is one implementation whatever
+	// the overload; a guarded one takes the first overload whose
+	// argument types the values have, as cel-go's dispatcher does.
+	for _, o := range n.ovs {
+		if o.args == nil {
+			return r.apply(o, args)
+		}
+		if o.matches(args) {
+			return r.apply(o, args)
+		}
+	}
+	return noOverload(n.fn, args...)
+}
+
+func (r *run) apply(o *overload, args []Value) Value {
+	if len(args) != o.arity {
+		return noOverload(o.id, args...)
+	}
+	v := o.fn(args)
+	switch x := v.(type) {
+	case string:
+		if r.charge(len(x)) {
+			return errCostly
+		}
+	case []Value:
+		if r.charge(len(x)) {
+			return errCostly
+		}
+	}
+	return v
+}
+
+// logic is && (and true) or ||: a term that settles the result wins,
+// whatever the other did; else an unsupported term makes it unsupported
+// (what it would give is not known), else the first error, else a
+// non-bool is no overload.
+func (r *run) logic(n *enode, and bool) Value {
+	var firstErr, unsup Value
+	for _, a := range n.args {
+		v := r.eval(a)
+		if b, ok := v.(bool); ok {
+			if b != and {
+				return b
+			}
+			continue
+		}
+		if e, ok := v.(*Error); ok {
+			if e.Kind == KindUnsupported || e.Kind == KindTooCostly {
+				if unsup == nil {
+					unsup = e
+				}
+			} else if firstErr == nil {
+				firstErr = e
+			}
+			continue
+		}
+		if firstErr == nil {
+			firstErr = noOverload(n.fn, v)
+		}
+	}
+	if unsup != nil {
+		return unsup
+	}
+	if firstErr != nil {
+		return firstErr
+	}
+	return and
+}
+
+// selectField is x.f, or has(x.f) with test.
+func selectField(x Value, f string, test bool) Value {
+	switch o := x.(type) {
+	case *Map:
+		v, found := o.find(f)
+		if found {
+			if test {
+				return true
+			}
+			return v
+		}
+		if test {
+			return false
+		}
+		return errorf(KindNoSuchKey, "no such key: %s", f)
+	case []Value:
+		return errorf(KindNoOverload, "unsupported index type 'string' in list")
+	case Null:
+		if test {
+			return false
+		}
+		return errorf(KindAbsent, "no such key: %s (on null)", f)
+	}
+	if test {
+		return false
+	}
+	return errorf(KindNoSuchKey, "no such key: %s", f)
+}
+
+// index is x[i].
+func index(x, i Value) Value {
+	switch o := x.(type) {
+	case *Map:
+		if v, found := o.find(i); found {
+			return v
+		}
+		return errorf(KindNoSuchKey, "no such key: %v", display(i))
+	case []Value:
+		var n int64
+		switch iv := i.(type) {
+		case int64:
+			n = iv
+		case float64:
+			k, ok := doubleToInt64Lossless(iv)
+			if !ok {
+				return errorf(KindIndex, "unsupported index value %v in list", iv)
+			}
+			n = k
+		case Uint:
+			if uint64(iv) > math.MaxInt64 {
+				return errorf(KindIndex, "unsupported index value %v in list", iv)
+			}
+			n = int64(iv)
+		default:
+			return errorf(KindNoOverload, "unsupported index type '%s' in list", typeName(i))
+		}
+		if n < 0 || n >= int64(len(o)) {
+			return errorf(KindIndex, "index '%d' out of range in list size '%d'", n, len(o))
+		}
+		return o[n]
+	case Null:
+		return errorf(KindAbsent, "no such key: %v (on null)", display(i))
+	}
+	return errorf(KindNoSuchKey, "no such key: %v", display(i))
+}
+
+func display(v Value) string {
+	switch x := v.(type) {
+	case string:
+		return clip(x)
+	case int64, Uint, float64, bool:
+		return fmt.Sprint(x)
+	}
+	return typeName(v)
+}
+
+// overload is one entry of the table: a singleton (args nil: one
+// implementation dispatching on the values, as cel-go's operators) or a
+// guarded overload taking the argument kinds args.
+type overload struct {
+	id    string
+	arity int
+	args  []string
+	fn    func(args []Value) Value
+}
+
+func (o *overload) matches(args []Value) bool {
+	if len(args) != len(o.args) {
+		return false
+	}
+	for i, k := range o.args {
+		if typeName(args[i]) != k {
+			return false
+		}
+	}
+	return true
+}
+
+// Overloads lists the overload IDs this runtime implements, sorted: an
+// expression calling any other is unsupported.
+func Overloads() []string {
+	out := make([]string, 0, len(overloads))
+	for id := range overloads {
+		out = append(out, id)
+	}
+	slices.Sort(out)
+	return out
+}
+
+// Special lists the functions the interpreter evaluates itself.
+func Special() []string {
+	out := make([]string, 0, len(specialArgs))
+	for fn := range specialArgs {
+		out = append(out, fn)
+	}
+	slices.Sort(out)
+	return out
+}
+
+var overloads = buildOverloads()
+
+func buildOverloads() map[string]*overload {
+	t := map[string]*overload{}
+	single := func(arity int, fn func([]Value) Value, ids ...string) {
+		for _, id := range ids {
+			t[id] = &overload{id: id, arity: arity, fn: fn}
+		}
+	}
+	guarded := func(id string, fn func([]Value) Value, kinds ...string) {
+		t[id] = &overload{id: id, arity: len(kinds), args: kinds, fn: fn}
+	}
+	single(2, opAdd, "add_int64", "add_uint64", "add_double", "add_string", "add_list")
+	single(2, opSub, "subtract_int64", "subtract_uint64", "subtract_double")
+	single(2, opMul, "multiply_int64", "multiply_uint64", "multiply_double")
+	single(2, opDiv, "divide_int64", "divide_uint64", "divide_double")
+	single(2, opMod, "modulo_int64", "modulo_uint64")
+	single(1, opNeg, "negate_int64", "negate_double")
+	single(1, opNot, "logical_not")
+	cmpIDs := func(op string) []string {
+		var ids []string
+		for _, s := range []string{"bool", "int64", "int64_double", "int64_uint64", "uint64", "uint64_double", "uint64_int64",
+			"double", "double_int64", "double_uint64", "string"} {
+			ids = append(ids, op+"_"+s)
+		}
+		return ids
+	}
+	single(2, ordering(func(c int) bool { return c < 0 }), cmpIDs("less")...)
+	single(2, ordering(func(c int) bool { return c <= 0 }), cmpIDs("less_equals")...)
+	single(2, ordering(func(c int) bool { return c > 0 }), cmpIDs("greater")...)
+	single(2, ordering(func(c int) bool { return c >= 0 }), cmpIDs("greater_equals")...)
+	single(2, opIn, "in_list", "in_map")
+	single(1, opSize, "size_string", "size_list", "size_map", "string_size", "list_size", "map_size")
+	single(1, func(a []Value) Value { return a[0] }, "to_dyn")
+	guarded("contains_string", strFn(strings.Contains), "string", "string")
+	guarded("starts_with_string", strFn(strings.HasPrefix), "string", "string")
+	guarded("ends_with_string", strFn(strings.HasSuffix), "string", "string")
+	// Conversions (cel-go's ConvertToType of each type).
+	ident := func(a []Value) Value { return a[0] }
+	guarded("int64_to_int64", ident, "int")
+	guarded("uint64_to_int64", func(a []Value) Value {
+		u := uint64(a[0].(Uint))
+		if u > math.MaxInt64 {
+			return errorf(KindOverflow, "%d is past the int range", u)
+		}
+		return int64(u)
+	}, "uint")
+	guarded("double_to_int64", func(a []Value) Value {
+		i, err := doubleToInt64Checked(a[0].(float64))
+		if err != nil {
+			return err
+		}
+		return i
+	}, "double")
+	guarded("string_to_int64", func(a []Value) Value {
+		n, err := strconv.ParseInt(a[0].(string), 10, 64)
+		if err != nil {
+			return errorf(KindBadValue, "%q is not an int", clip(a[0].(string)))
+		}
+		return n
+	}, "string")
+	guarded("uint64_to_uint64", ident, "uint")
+	guarded("int64_to_uint64", func(a []Value) Value {
+		i := a[0].(int64)
+		if i < 0 {
+			return errorf(KindOverflow, "%d is below the uint range", i)
+		}
+		return Uint(uint64(i))
+	}, "int")
+	guarded("double_to_uint64", func(a []Value) Value {
+		u, err := doubleToUint64Checked(a[0].(float64))
+		if err != nil {
+			return err
+		}
+		return Uint(u)
+	}, "double")
+	guarded("string_to_uint64", func(a []Value) Value {
+		n, err := strconv.ParseUint(a[0].(string), 10, 64)
+		if err != nil {
+			return errorf(KindBadValue, "%q is not a uint", clip(a[0].(string)))
+		}
+		return Uint(n)
+	}, "string")
+	guarded("double_to_double", ident, "double")
+	guarded("int64_to_double", func(a []Value) Value { return float64(a[0].(int64)) }, "int")
+	guarded("uint64_to_double", func(a []Value) Value { return float64(uint64(a[0].(Uint))) }, "uint")
+	guarded("string_to_double", func(a []Value) Value {
+		f, err := strconv.ParseFloat(a[0].(string), 64)
+		if err != nil {
+			return errorf(KindBadValue, "%q is not a double", clip(a[0].(string)))
+		}
+		return f
+	}, "string")
+	guarded("bool_to_bool", ident, "bool")
+	guarded("string_to_bool", func(a []Value) Value {
+		b, err := strconv.ParseBool(a[0].(string))
+		if err != nil {
+			return errorf(KindBadValue, "%q is not a bool", clip(a[0].(string)))
+		}
+		return b
+	}, "string")
+	guarded("string_to_string", ident, "string")
+	guarded("bool_to_string", func(a []Value) Value { return strconv.FormatBool(a[0].(bool)) }, "bool")
+	guarded("int64_to_string", func(a []Value) Value { return strconv.FormatInt(a[0].(int64), 10) }, "int")
+	guarded("uint64_to_string", func(a []Value) Value { return strconv.FormatUint(uint64(a[0].(Uint)), 10) }, "uint")
+	guarded("double_to_string", func(a []Value) Value { return fmt.Sprintf("%g", a[0].(float64)) }, "double")
+	// DomainForge's private operators (the decimal rewrite), for operands
+	// that are not decimals; a decimal operand is unsupported until the
+	// decimal arithmetic lands.
+	single(2, decArith(opAdd), "@dec.add")
+	single(2, decArith(opSub), "@dec.sub")
+	single(2, decArith(opMul), "@dec.mul")
+	single(1, func(a []Value) Value {
+		if _, ok := a[0].(Decimal); ok {
+			return errorf(KindUnsupported, "decimal arithmetic")
+		}
+		return opNeg(a)
+	}, "@dec.neg")
+	single(2, decOrdering(func(c int) bool { return c < 0 }), "@dec.lt")
+	single(2, decOrdering(func(c int) bool { return c <= 0 }), "@dec.le")
+	single(2, decOrdering(func(c int) bool { return c > 0 }), "@dec.gt")
+	single(2, decOrdering(func(c int) bool { return c >= 0 }), "@dec.ge")
+	single(2, func(a []Value) Value {
+		r, err := decDeepEqual(a[0], a[1], 0)
+		if err != nil {
+			return err
+		}
+		return r == eqTrue
+	}, "@dec.eq")
+	single(2, func(a []Value) Value {
+		r, err := decDeepEqual(a[0], a[1], 0)
+		if err != nil {
+			return err
+		}
+		return r != eqTrue
+	}, "@dec.ne")
+	single(2, decIn, "@dec.in")
+	return t
+}
+
+func strFn(f func(s, sub string) bool) func([]Value) Value {
+	return func(a []Value) Value { return f(a[0].(string), a[1].(string)) }
+}
+
+func isTime(v Value) bool {
+	switch v.(type) {
+	case time.Time, time.Duration:
+		return true
+	}
+	return false
+}
+
+func timeUnsupported() Value {
+	return errorf(KindUnsupported, "timestamp and duration operators")
+}
+
+func opAdd(a []Value) Value {
+	switch x := a[0].(type) {
+	case int64:
+		y, ok := a[1].(int64)
+		if !ok {
+			return noOverload("_+_", a...)
+		}
+		if (y > 0 && x > math.MaxInt64-y) || (y < 0 && x < math.MinInt64-y) {
+			return errorf(KindOverflow, "int overflow")
+		}
+		return x + y
+	case Uint:
+		y, ok := a[1].(Uint)
+		if !ok {
+			return noOverload("_+_", a...)
+		}
+		if y > 0 && x > math.MaxUint64-y {
+			return errorf(KindOverflow, "uint overflow")
+		}
+		return x + y
+	case float64:
+		y, ok := a[1].(float64)
+		if !ok {
+			return noOverload("_+_", a...)
+		}
+		return x + y
+	case string:
+		y, ok := a[1].(string)
+		if !ok {
+			return noOverload("_+_", a...)
+		}
+		return x + y
+	case []Value:
+		y, ok := a[1].([]Value)
+		if !ok {
+			return noOverload("_+_", a...)
+		}
+		out := make([]Value, 0, len(x)+len(y))
+		return append(append(out, x...), y...)
+	}
+	if isTime(a[0]) {
+		return timeUnsupported()
+	}
+	return noOverload("_+_", a...)
+}
+
+func opSub(a []Value) Value {
+	switch x := a[0].(type) {
+	case int64:
+		y, ok := a[1].(int64)
+		if !ok {
+			return noOverload("_-_", a...)
+		}
+		if (y < 0 && x > math.MaxInt64+y) || (y > 0 && x < math.MinInt64+y) {
+			return errorf(KindOverflow, "int overflow")
+		}
+		return x - y
+	case Uint:
+		y, ok := a[1].(Uint)
+		if !ok {
+			return noOverload("_-_", a...)
+		}
+		if y > x {
+			return errorf(KindOverflow, "uint overflow")
+		}
+		return x - y
+	case float64:
+		y, ok := a[1].(float64)
+		if !ok {
+			return noOverload("_-_", a...)
+		}
+		return x - y
+	}
+	if isTime(a[0]) {
+		return timeUnsupported()
+	}
+	return noOverload("_-_", a...)
+}
+
+func opMul(a []Value) Value {
+	switch x := a[0].(type) {
+	case int64:
+		y, ok := a[1].(int64)
+		if !ok {
+			return noOverload("_*_", a...)
+		}
+		if (x == -1 && y == math.MinInt64) || (y == -1 && x == math.MinInt64) ||
+			(x > 0 && y > 0 && x > math.MaxInt64/y) ||
+			(x > 0 && y < 0 && y < math.MinInt64/x) ||
+			(x < 0 && y > 0 && x < math.MinInt64/y) ||
+			(x < 0 && y < 0 && y < math.MaxInt64/x) {
+			return errorf(KindOverflow, "int overflow")
+		}
+		return x * y
+	case Uint:
+		y, ok := a[1].(Uint)
+		if !ok {
+			return noOverload("_*_", a...)
+		}
+		if y != 0 && x > math.MaxUint64/y {
+			return errorf(KindOverflow, "uint overflow")
+		}
+		return x * y
+	case float64:
+		y, ok := a[1].(float64)
+		if !ok {
+			return noOverload("_*_", a...)
+		}
+		return x * y
+	}
+	return noOverload("_*_", a...)
+}
+
+func opDiv(a []Value) Value {
+	switch x := a[0].(type) {
+	case int64:
+		y, ok := a[1].(int64)
+		if !ok {
+			return noOverload("_/_", a...)
+		}
+		if y == 0 {
+			return errorf(KindDivideByZero, "divide by zero")
+		}
+		if x == math.MinInt64 && y == -1 {
+			return errorf(KindOverflow, "int overflow")
+		}
+		return x / y
+	case Uint:
+		y, ok := a[1].(Uint)
+		if !ok {
+			return noOverload("_/_", a...)
+		}
+		if y == 0 {
+			return errorf(KindDivideByZero, "divide by zero")
+		}
+		return x / y
+	case float64:
+		y, ok := a[1].(float64)
+		if !ok {
+			return noOverload("_/_", a...)
+		}
+		return x / y
+	}
+	return noOverload("_/_", a...)
+}
+
+func opMod(a []Value) Value {
+	switch x := a[0].(type) {
+	case int64:
+		y, ok := a[1].(int64)
+		if !ok {
+			return noOverload("_%_", a...)
+		}
+		if y == 0 {
+			return errorf(KindDivideByZero, "modulus by zero")
+		}
+		if x == math.MinInt64 && y == -1 {
+			return errorf(KindOverflow, "int overflow")
+		}
+		return x % y
+	case Uint:
+		y, ok := a[1].(Uint)
+		if !ok {
+			return noOverload("_%_", a...)
+		}
+		if y == 0 {
+			return errorf(KindDivideByZero, "modulus by zero")
+		}
+		return x % y
+	}
+	return noOverload("_%_", a...)
+}
+
+func opNeg(a []Value) Value {
+	switch x := a[0].(type) {
+	case int64:
+		if x == math.MinInt64 {
+			return errorf(KindOverflow, "int overflow")
+		}
+		return -x
+	case float64:
+		return -x
+	case time.Duration:
+		return timeUnsupported()
+	}
+	return noOverload("-_", a...)
+}
+
+func opNot(a []Value) Value {
+	if b, ok := a[0].(bool); ok {
+		return !b
+	}
+	return noOverload("!_", a...)
+}
+
+// ordering is <, <=, > or >=: false beside a NaN, else the left value's
+// comparison (an error when it has none).
+func ordering(holds func(int) bool) func([]Value) Value {
+	return func(a []Value) Value {
+		if !comparable(a[0]) {
+			if isTime(a[0]) {
+				return timeUnsupported()
+			}
+			return noOverload("ordering", a...)
+		}
+		if isNaN(a[0]) || isNaN(a[1]) {
+			return false
+		}
+		c, err := compare(a[0], a[1])
+		if err != nil {
+			return err
+		}
+		return holds(c)
+	}
+}
+
+func opIn(a []Value) Value {
+	switch c := a[1].(type) {
+	case []Value:
+		for _, e := range c {
+			if valEqual(a[0], e) == eqTrue {
+				return true
+			}
+		}
+		return false
+	case *Map:
+		_, found := c.find(a[0])
+		return found
+	}
+	return noOverload("@in", a...)
+}
+
+func opSize(a []Value) Value {
+	switch x := a[0].(type) {
+	case string:
+		return int64(utf8.RuneCountInString(x))
+	case []Value:
+		return int64(len(x))
+	case *Map:
+		return int64(x.Len())
+	}
+	return noOverload("size", a...)
+}
+
+func hasDecimal(a []Value) bool {
+	return slices.ContainsFunc(a, func(v Value) bool { _, ok := v.(Decimal); return ok })
+}
+
+// decArith is a private arithmetic operator: CEL's own on operands that
+// are not decimals.
+func decArith(op func([]Value) Value) func([]Value) Value {
+	return func(a []Value) Value {
+		if hasDecimal(a) {
+			return errorf(KindUnsupported, "decimal arithmetic")
+		}
+		return op(a)
+	}
+}
+
+// decOrdering is a private ordering operator: the left value's
+// comparison on operands that are not decimals (a NaN errs, unlike the
+// public operators).
+func decOrdering(holds func(int) bool) func([]Value) Value {
+	return func(a []Value) Value {
+		if hasDecimal(a) {
+			return errorf(KindUnsupported, "decimal comparison")
+		}
+		if !comparable(a[0]) {
+			if isTime(a[0]) {
+				return timeUnsupported()
+			}
+			return noOverload("ordering", a...)
+		}
+		c, err := compare(a[0], a[1])
+		if err != nil {
+			return err
+		}
+		return holds(c)
+	}
+}
+
+// decIn is @dec.in: a list's elements by decimal equality, a map's keys.
+func decIn(a []Value) Value {
+	switch c := a[1].(type) {
+	case []Value:
+		for _, e := range c {
+			r, err := decDeepEqual(a[0], e, 0)
+			if err != nil {
+				return err
+			}
+			if r == eqTrue {
+				return true
+			}
+		}
+		return false
+	case *Map:
+		if _, ok := a[0].(Decimal); !ok {
+			_, found := c.find(a[0])
+			return found
+		}
+		for _, k := range c.keys {
+			r, err := decDeepEqual(a[0], k, 0)
+			if err != nil {
+				return err
+			}
+			if r == eqTrue {
+				return true
+			}
+		}
+		return false
+	}
+	return noOverload("in", a...)
+}

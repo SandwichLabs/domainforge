@@ -278,7 +278,19 @@ func writesTo(cfgs []*Config, e ManifestEntry) bool {
 			continue
 		}
 		if c.Target.Dir {
-			return path.Dir(e.Path) == c.Output && slices.Contains(c.Target.Extensions(), path.Ext(e.Path))
+			if !slices.Contains(c.Target.Extensions(), path.Ext(e.Path)) {
+				return false
+			}
+			dir := path.Dir(e.Path)
+			if dir == c.Output {
+				return true
+			}
+			for _, sub := range c.Target.Subdirs {
+				if dir == c.Output+"/"+sub {
+					return true
+				}
+			}
+			return false
 		}
 		return e.Path == c.Output
 	}
@@ -336,6 +348,12 @@ func entryPathOK(t *Target, p string) bool {
 	// as its output (checkOutput for a directory): whatever gen set takes
 	// round-trips through the manifest.
 	dir, base := path.Dir(p), path.Base(p)
+	for _, sub := range t.Subdirs {
+		if d, ok := strings.CutSuffix(dir, "/"+sub); ok && d != "" && checkOutput(d, true) == "" {
+			dir = d
+			break
+		}
+	}
 	return dir != "." && checkOutput(dir, true) == "" && slices.Contains(t.Extensions(), path.Ext(base)) &&
 		len(base) <= MaxSegment && !strings.HasPrefix(base, ".") && strings.TrimSpace(base) == base &&
 		!strings.ContainsAny(base, "\\:") && model.CleanRelPath(base, false).OK()

@@ -1,0 +1,369 @@
+package evalrt
+
+// Payloads: reading a caller's values, the payload limits, and converting
+// each declared field to its type, as DomainForge's model.Check.Bind does
+// (docs/project-behaviour.md, Payload values).
+
+import (
+	"encoding/json"
+	"fmt"
+	"math"
+	"reflect"
+	"slices"
+	"time"
+)
+
+// The payload limits.
+const (
+	MaxPayloadBytes = 64 << 10
+	MaxPayloadItems = 1024
+	maxPayloadDepth = 32
+)
+
+// readPayload reads a caller's value as a payload value: nil, bool,
+// string, int64, Decimal, float64, time.Time, time.Duration, []any and
+// map[string]any. Go ints are ints (a uint past int64 is a decimal);
+// float32 and float64 are doubles; a json.Number reads as a JSON payload
+// number does: an int when it is whole and fits int64, else an exact
+// decimal, and refused past the decimal's 38 digits or places.
+func readPayload(v any, depth int) (any, *Error) {
+	if depth > maxPayloadDepth+1 {
+		return nil, errorf(KindTooLarge, "the payload nests more than %d levels deep", maxPayloadDepth)
+	}
+	switch x := v.(type) {
+	case nil, bool, string, int64, Decimal, float64, time.Time, time.Duration:
+		return x, nil
+	case int:
+		return int64(x), nil
+	case int8:
+		return int64(x), nil
+	case int16:
+		return int64(x), nil
+	case int32:
+		return int64(x), nil
+	case uint:
+		return readUint(uint64(x)), nil
+	case uint8:
+		return int64(x), nil
+	case uint16:
+		return int64(x), nil
+	case uint32:
+		return int64(x), nil
+	case uint64:
+		return readUint(x), nil
+	case float32:
+		return float64(x), nil
+	case json.Number:
+		d, err := ParseDecimal(x.String())
+		if err != nil {
+			return nil, errorf(KindBadValue, "the number %s cannot be kept exactly", clip(x.String()))
+		}
+		return wholeDecimal(d), nil
+	case []any:
+		if len(x) > MaxPayloadItems {
+			return nil, errorf(KindTooLarge, "a list has %d items, at most %d", len(x), MaxPayloadItems)
+		}
+		out := make([]any, len(x))
+		for i, e := range x {
+			r, err := readPayload(e, depth+1)
+			if err != nil {
+				return nil, err
+			}
+			out[i] = r
+		}
+		return out, nil
+	case map[string]any:
+		if len(x) > MaxPayloadItems {
+			return nil, errorf(KindTooLarge, "a mapping has %d keys, at most %d", len(x), MaxPayloadItems)
+		}
+		out := make(map[string]any, len(x))
+		for k, e := range x {
+			r, err := readPayload(e, depth+1)
+			if err != nil {
+				return nil, err
+			}
+			out[k] = r
+		}
+		return out, nil
+	}
+	return nil, errorf(KindBadValue, "a payload cannot hold a %s", reflect.TypeOf(v))
+}
+
+func readUint(u uint64) any {
+	if u <= math.MaxInt64 {
+		return int64(u)
+	}
+	return decFromUint(u)
+}
+
+// wholeDecimal is d as an int64 when it is whole and fits.
+func wholeDecimal(d Decimal) any {
+	if d.isInt() {
+		if n, err := d.int64(); err == nil {
+			return n
+		}
+	}
+	return d
+}
+
+// checkPayload is the payload limits: at most 64 KiB (strings and keys in
+// UTF-8 bytes, 8 bytes per other value), 1024 items in a list or keys in a
+// mapping, and 32 levels of nesting.
+func checkPayload(v any) *Error {
+	n, err := payloadSize(v, 0)
+	if err != nil {
+		return err
+	}
+	if n > MaxPayloadBytes {
+		return errorf(KindTooLarge, "the payload is about %d bytes, at most %d", n, MaxPayloadBytes)
+	}
+	return nil
+}
+
+func payloadSize(v any, depth int) (int, *Error) {
+	if depth > maxPayloadDepth {
+		return 0, errorf(KindTooLarge, "the payload nests more than %d levels deep", maxPayloadDepth)
+	}
+	switch x := v.(type) {
+	case string:
+		return len(x), nil
+	case []any:
+		if len(x) > MaxPayloadItems {
+			return 0, errorf(KindTooLarge, "a list has %d items, at most %d", len(x), MaxPayloadItems)
+		}
+		total := 8
+		for _, e := range x {
+			n, err := payloadSize(e, depth+1)
+			if err != nil {
+				return 0, err
+			}
+			if total += n; total > MaxPayloadBytes {
+				return total, nil
+			}
+		}
+		return total, nil
+	case map[string]any:
+		if len(x) > MaxPayloadItems {
+			return 0, errorf(KindTooLarge, "a mapping has %d keys, at most %d", len(x), MaxPayloadItems)
+		}
+		total := 8
+		// Sorted, so an over-size payload says the same whatever the order.
+		for _, k := range sortedKeys(x) {
+			n, err := payloadSize(x[k], depth+1)
+			if err != nil {
+				return 0, err
+			}
+			if total += len(k) + n; total > MaxPayloadBytes {
+				return total, nil
+			}
+		}
+		return total, nil
+	}
+	return 8, nil
+}
+
+func sortedKeys(m map[string]any) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	return keys
+}
+
+// value is a payload value as a run-time value, unconverted.
+func value(v any) Value {
+	switch x := v.(type) {
+	case nil:
+		return Null{}
+	case []any:
+		out := make([]Value, len(x))
+		for i, e := range x {
+			out[i] = value(e)
+		}
+		return out
+	case map[string]any:
+		m := newMap(len(x))
+		for _, k := range sortedKeys(x) {
+			m.set(k, value(x[k]))
+		}
+		return m
+	}
+	return v
+}
+
+// coerce converts a payload value to the declared type t (Scope.Coerce):
+// an int where a double is declared is a double, a string where a
+// timestamp is declared is parsed; a value of another shape is a
+// bad_value error naming where it is; null stays null.
+func (e *Evaluator) coerce(t *docType, v any, path string, depth int) (Value, *Error) {
+	if v == nil || depth > maxPayloadDepth {
+		return value(v), nil
+	}
+	switch t.Kind {
+	case "list":
+		xs, ok := v.([]any)
+		if !ok {
+			return nil, mismatch(path, v, "a list")
+		}
+		out := make([]Value, len(xs))
+		for i, x := range xs {
+			cx, err := e.coerce(t.Elem, x, fmt.Sprintf("%s[%d]", path, i), depth+1)
+			if err != nil {
+				return nil, err
+			}
+			out[i] = cx
+		}
+		return out, nil
+	case "object":
+		m, ok := v.(map[string]any)
+		if !ok {
+			return nil, mismatch(path, v, "an object (a mapping)")
+		}
+		o := e.objects[t.Object]
+		out := newMap(len(m))
+		for _, k := range sortedKeys(m) {
+			f := o.byName[k]
+			if f == nil {
+				out.set(k, value(m[k]))
+				continue
+			}
+			cx, err := e.coerce(f.typ, m[k], path+"."+k, depth+1)
+			if err != nil {
+				return nil, err
+			}
+			out.set(k, cx)
+		}
+		return out, nil
+	case "decimal":
+		return coerceDecimal(t, v, path)
+	}
+	cv, err := coerceScalar(t.Kind, v, path)
+	if err != nil {
+		return nil, err
+	}
+	if t.Date {
+		if ts, ok := cv.(time.Time); ok && !ts.Equal(ts.UTC().Truncate(24*time.Hour)) {
+			return nil, errorf(KindBadValue, "%s: %s is not a date (a UTC midnight)", path, ts.UTC().Format(time.RFC3339))
+		}
+	}
+	return cv, nil
+}
+
+func coerceDecimal(t *docType, v any, path string) (Value, *Error) {
+	var d Decimal
+	switch x := v.(type) {
+	case Decimal:
+		d = x
+	case int64:
+		d = decFromInt(x)
+	case float64:
+		var err error
+		if d, err = decFromFloat(x); err != nil {
+			return nil, errorf(KindBadValue, "%s: %v", path, err)
+		}
+	case string:
+		var err error
+		if d, err = ParseDecimal(x); err != nil {
+			return nil, mismatch(path, v, "a decimal")
+		}
+	default:
+		return nil, mismatch(path, v, "a decimal")
+	}
+	if t.Scale != nil && d.Places() > *t.Scale {
+		return nil, errorf(KindScale, "%s: %s has %d decimal places; the field's scale is %d", path, d, d.Places(), *t.Scale)
+	}
+	return d, nil
+}
+
+func coerceScalar(kind string, v any, path string) (Value, *Error) {
+	switch kind {
+	case "string":
+		if _, ok := v.(string); !ok {
+			return nil, mismatch(path, v, "a string")
+		}
+	case "bool":
+		if _, ok := v.(bool); !ok {
+			return nil, mismatch(path, v, "true or false")
+		}
+	case "double":
+		switch x := v.(type) {
+		case int64:
+			return float64(x), nil
+		case Decimal:
+			return x.float64(), nil
+		case float64:
+		default:
+			return nil, mismatch(path, v, "a number")
+		}
+	case "int":
+		switch x := v.(type) {
+		case Decimal:
+			if !x.isInt() {
+				return nil, errorf(KindBadValue, "%s: %v is not a whole number", path, x)
+			}
+			n, err := x.int64()
+			if err != nil {
+				return nil, errorf(KindBadValue, "%s: %v", path, err)
+			}
+			return n, nil
+		case float64:
+			if x != math.Trunc(x) {
+				return nil, errorf(KindBadValue, "%s: %v is not a whole number", path, x)
+			}
+			if x < -(1<<63) || x >= 1<<63 {
+				return nil, errorf(KindBadValue, "%s: %v is past the integer range", path, x)
+			}
+			return int64(x), nil
+		case int64:
+		default:
+			return nil, mismatch(path, v, "a whole number")
+		}
+	case "timestamp":
+		switch x := v.(type) {
+		case time.Time:
+			return x, nil
+		case string:
+			for _, layout := range []string{time.RFC3339Nano, "2006-01-02T15:04:05", time.DateOnly} {
+				if ts, err := time.Parse(layout, x); err == nil {
+					return ts, nil
+				}
+			}
+			return nil, errorf(KindBadValue, "%s: %q is not a date or an RFC 3339 date-time", path, clip(x))
+		}
+		return nil, mismatch(path, v, "a date or date-time")
+	case "duration":
+		switch x := v.(type) {
+		case time.Duration:
+			return x, nil
+		case string:
+			d, err := time.ParseDuration(x)
+			if err != nil {
+				return nil, errorf(KindBadValue, "%s: %q is not a duration like 1h30m", path, clip(x))
+			}
+			return d, nil
+		}
+		return nil, mismatch(path, v, "a duration")
+	}
+	return value(v), nil
+}
+
+func mismatch(path string, v any, want string) *Error {
+	return errorf(KindBadValue, "%s: the payload gives %s, where %s is declared", path, describe(v), want)
+}
+
+func describe(v any) string {
+	switch x := v.(type) {
+	case string:
+		return fmt.Sprintf("the string %q", clip(x))
+	case int64, float64, Decimal:
+		return fmt.Sprintf("the number %v", x)
+	case []any:
+		return "a list"
+	case map[string]any:
+		return "a mapping"
+	case nil:
+		return "null"
+	}
+	return fmt.Sprintf("%v", v)
+}

@@ -21,6 +21,7 @@ const (
 	TargetJSONSchema = "jsonschema"
 	TargetTLA        = "tla"
 	TargetDocs       = "docs"
+	TargetEval       = "eval"
 )
 
 // ManifestFile records every file the generators wrote, with its hash, so a
@@ -92,6 +93,9 @@ type Target struct {
 	// in its output directory (default .json): what a manifest entry of
 	// it may name, and what a run may remove there.
 	Exts []string
+	// Subdirs are the subdirectories of its output a Dir target also
+	// writes files in (eval's go/), each with the same extensions.
+	Subdirs []string
 	// Off is set for a target gen all skips unless domainforge.yaml
 	// enables it (gen enable): enabled is false by default.
 	Off      bool
@@ -167,7 +171,7 @@ func (t *Target) Check(key, v string) string {
 		return what + " has control characters, a byte order mark or bidirectional controls, or is not UTF-8"
 	}
 	if s.path {
-		if msg := checkConfiguredOutput(v, t.Dir); msg != "" {
+		if msg := t.checkOutput(v); msg != "" {
 			return fmt.Sprintf("%s %s %s", what, Quoted(v), msg)
 		}
 		return ""
@@ -229,6 +233,7 @@ func Targets() []*Target {
 		},
 		tlaTarget(),
 		docsTarget(),
+		evalTarget(),
 	}
 }
 
@@ -377,7 +382,7 @@ func (r *resolver) target(t *Target, pt *model.GenTarget, ov Override) *Config {
 	if ov.Output != "" {
 		cfg.Output, cfg.OutputSource = ov.Output, FromFlag
 	}
-	if msg := checkConfiguredOutput(cfg.Output, t.Dir); msg != "" {
+	if msg := t.checkOutput(cfg.Output); msg != "" {
 		r.bad(CodeBadConfig, locFor(cfg.OutputSource, loc), fmt.Sprintf("%s output %s %s", t.Name, Quoted(cfg.Output), msg))
 	}
 	for _, s := range t.Settings {
@@ -470,6 +475,23 @@ func checkSetting(s Setting, v string) string {
 		if err := s.check(v); err != nil {
 			return fmt.Sprintf("is %s: %v", Quoted(v), err)
 		}
+	}
+	return ""
+}
+
+// checkOutput is checkConfiguredOutput for t's output: a target that
+// writes into subdirectories keeps room for the longest of them, so every
+// file's path fits MaxPath.
+func (t *Target) checkOutput(p string) string {
+	if msg := checkConfiguredOutput(p, t.Dir); msg != "" {
+		return msg
+	}
+	longest := 0
+	for _, d := range t.Subdirs {
+		longest = max(longest, len(d)+1)
+	}
+	if longest > 0 && len(p)+longest > MaxPath-MaxSegment-1 {
+		return fmt.Sprintf("is longer than %d bytes (a directory with subdirectories: the files in them must fit %d)", MaxPath-MaxSegment-1-longest, MaxPath)
 	}
 	return ""
 }
@@ -665,7 +687,7 @@ func Inspect(p *model.Project) (views []TargetView, problems []contract.Problem)
 				kv.Value, kv.Source = set, FromProject
 			}
 			if s.path {
-				kv.Problem = checkConfiguredOutput(kv.Value, t.Dir)
+				kv.Problem = t.checkOutput(kv.Value)
 			} else {
 				kv.Problem = checkSetting(s, kv.Value)
 			}
