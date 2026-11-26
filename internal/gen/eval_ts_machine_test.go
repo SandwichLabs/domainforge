@@ -145,7 +145,9 @@ func (c *tsCorpus) machineEdges(id string) {
 		}
 		return out
 	}
-	pay := func(n int64) evalrt.SimEvent { return evalrt.SimEvent{Name: "Pay", Payload: map[string]any{"amount": n}} }
+	pay := func(n int64) evalrt.SimEvent {
+		return evalrt.SimEvent{Name: "Pay", Payload: map[string]any{"amount": n}}
+	}
 	for _, sc := range []evalSimCase{
 		{machine: "lifecycle", state: full, events: []evalrt.SimEvent{pay(10), pay(3), pay(-1), pay(0)}},
 		{machine: "phases", state: full, events: ev("Tick", "Swap", "Swap")},
