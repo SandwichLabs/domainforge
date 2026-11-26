@@ -192,6 +192,16 @@ func checkSrc(env *cel.Env, src string, check func(*types.Type) string, what str
 	return checked, nil
 }
 
+// program builds the program compile evaluates (the cost limit and
+// trackers); Checker.CheckValue builds it too, so the two refuse alike.
+func program(env *cel.Env, checked *cel.Ast) (cel.Program, error) {
+	return env.Program(checked,
+		cel.CostLimit(CostLimit),
+		cel.CostTrackerOptions(decimalCostTrackers()...),
+		cel.InterruptCheckFrequency(100),
+	)
+}
+
 func (s *scope) compile(vars []model.ExprVar, src string, check func(*types.Type) string, what string, rootWant *types.Type) (*compiled, []model.ExprIssue) {
 	env, err := s.env(vars)
 	if err != nil {
@@ -201,11 +211,7 @@ func (s *scope) compile(vars []model.ExprVar, src string, check func(*types.Type
 	if issues != nil {
 		return nil, issues
 	}
-	prg, err := env.Program(checked,
-		cel.CostLimit(CostLimit),
-		cel.CostTrackerOptions(decimalCostTrackers()...),
-		cel.InterruptCheckFrequency(100),
-	)
+	prg, err := program(env, checked)
 	if err != nil {
 		return nil, []model.ExprIssue{{Message: err.Error()}}
 	}

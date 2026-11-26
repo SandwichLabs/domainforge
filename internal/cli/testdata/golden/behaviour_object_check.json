@@ -52,7 +52,7 @@
       {
         "path": "status",
         "kind": "enum",
-        "message": "status is the string \"Placed\", which is not one of its values (draft, placed, paid, shipped, delivered, cancelled, refunded)"
+        "message": "status is the string \"Placed\", which is not one of its values (\"draft\", \"placed\", \"paid\", \"shipped\", \"delivered\", and 2 more)"
       }
     ],
     "rules": [

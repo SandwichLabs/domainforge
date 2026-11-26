@@ -23,16 +23,27 @@ const (
 	IssueScale      = "scale"
 	IssueEnum       = "enum"
 	IssueConstraint = "constraint" // a constraint whose CEL does not type-check
+	// IssueConstraintError is a constraint whose evaluation erred on the
+	// value (too costly): neither held nor broken.
+	IssueConstraintError = "constraint_error"
 	// min, max, min_length, max_length and pattern are the Constraint* kinds.
 )
 
 // MaxInstanceIssues is the most issues CheckInstance lists.
 const MaxInstanceIssues = 1000
 
+// maxIssueMessage bounds one issue's message, and maxIssueQuote the model
+// text (a compile error, an evaluation error) a message quotes: with up to
+// MaxInstanceIssues issues, model text must not be repeated whole.
+const (
+	maxIssueMessage = 1024
+	maxIssueQuote   = 256
+)
+
 // InstanceIssue is one way a state is not a valid instance.
 type InstanceIssue struct {
 	Path    string `json:"path" jsonschema:"where: a field (quantity), a field of an embedded object (total.amount), a list element (lines[0].price)"`
-	Kind    string `json:"kind" jsonschema:"required, null, type, scale, enum, min, max, min_length, max_length, pattern or constraint (a constraint that does not type-check)"`
+	Kind    string `json:"kind" jsonschema:"required, null, type, scale, enum, min, max, min_length, max_length, pattern, constraint (a constraint that does not type-check) or constraint_error (its evaluation erred on the value: neither held nor broken)"`
 	Message string `json:"message" jsonschema:"what is wrong, for people"`
 }
 
@@ -50,7 +61,7 @@ type InstanceFields struct {
 // and identity fields, null, conversion to the declared types, enum and
 // the constraints (as rule test's CEL), at every level. The payload must be
 // within the payload limits (a *LimitError otherwise).
-func CheckInstance(ctx context.Context, p *Project, sc *Scope, c *Context, o *Object, payload map[string]any) (InstanceFields, error) {
+func CheckInstance(ctx context.Context, p *Project, sc *Scope, o *Object, payload map[string]any) (InstanceFields, error) {
 	if err := CheckPayload(PayloadOrEmpty(payload), "the payload"); err != nil {
 		return InstanceFields{}, &LimitError{err.Error()}
 	}
@@ -91,7 +102,7 @@ func (ic *instanceChecker) add(path, kind, format string, args ...any) {
 		ic.truncated = true
 		return
 	}
-	ic.issues = append(ic.issues, InstanceIssue{Path: path, Kind: kind, Message: fmt.Sprintf(format, args...)})
+	ic.issues = append(ic.issues, InstanceIssue{Path: path, Kind: kind, Message: ClipAt(fmt.Sprintf(format, args...), maxIssueMessage)})
 }
 
 // object checks m's fields as o's; top is the top-level field m is inside
@@ -179,7 +190,7 @@ func (ic *instanceChecker) value(o *Object, f *Field, t ExprType, x any, path, t
 	}
 	cv, ok := ic.scalar(t, x, path, top)
 	if ok && len(f.Enum) > 0 && !enumHas(t, f.Enum, cv) {
-		ic.add(path, IssueEnum, "%s is %s, which is not one of its values (%s)", path, describeValue(PayloadValue(cv)), strings.Join(f.Enum, ", "))
+		ic.add(path, IssueEnum, "%s is %s, which is not one of its values (%s)", path, describeConverted(f, cv), enumList(f.Enum))
 	}
 	return ok
 }
@@ -228,23 +239,24 @@ func (ic *instanceChecker) typeIssue(t ExprType, x any, path, top string) {
 	ic.unconverted++
 }
 
-// constraints evaluates f's constraints, one at a time, on {f: x} as an
-// instance of o: the CEL rule test runs (ConstraintCheck).
+// constraints evaluates f's constraints, one at a time, on {f: x}: the
+// CEL rule test runs, less its !has(self.f) guard (x is present).
 func (ic *instanceChecker) constraints(o *Object, f *Field, x any, path string) {
 	parts := ic.compiled(o, f)
 	if len(parts) == 0 {
 		return
 	}
-	vars := ObjectVars(map[string]any{f.Name: x})
+	vars := map[string]any{f.Name: x}
 	for _, part := range parts {
 		if part.check == nil {
-			ic.add(path, IssueConstraint, "%s: its %s constraint cannot be checked: %s", path, part.kind, part.why)
+			ic.add(path, IssueConstraint, "%s: its %s constraint cannot be checked: %s", path, part.kind, ClipAt(part.why, maxIssueQuote))
 			continue
 		}
 		ok, err := part.check.Eval(ic.ctx, vars)
 		switch {
 		case err != nil:
-			ic.add(path, part.kind, "%s: its %s constraint could not be evaluated: %v", path, part.kind, err)
+			ic.add(path, IssueConstraintError, "%s: its %s constraint could not be evaluated, so it is neither held nor broken: %s",
+				path, part.kind, ClipAt(err.Error(), maxIssueQuote))
 		case !ok:
 			ic.add(path, part.kind, "%s: %s", path, constraintBroken(f, part.kind))
 		}
@@ -262,13 +274,14 @@ func constraintBroken(f *Field, kind string) string {
 	case ConstraintMaxLength:
 		return "it is longer than its max_length " + strconv.Itoa(*f.MaxLength)
 	}
-	return "it does not match its pattern " + strconv.Quote(f.Pattern)
+	return "it does not match its pattern " + strconv.Quote(Clip(f.Pattern))
 }
 
 func formatBound(v float64) string { return strconv.FormatFloat(v, 'g', -1, 64) }
 
-// compiled compiles f's constraints once, each as ConstraintCheck over o's
-// fields and self.
+// compiled compiles f's constraints once, each over o's fields. Not as
+// ConstraintCheck: its !has(self.f) holds for an absent field, which is
+// never evaluated here, and a field named self would break it.
 func (ic *instanceChecker) compiled(o *Object, f *Field) []compiledPart {
 	if parts, ok := ic.checks[f]; ok {
 		return parts
@@ -279,7 +292,7 @@ func (ic *instanceChecker) compiled(o *Object, f *Field) []compiledPart {
 		cp := compiledPart{kind: part.Kind}
 		if ic.sc == nil {
 			cp.why = "constraints cannot be evaluated here"
-		} else if e, iss := ic.sc.Compile(vars, ConstraintCheck(f, part.Expr)); len(iss) > 0 {
+		} else if e, iss := ic.sc.Compile(vars, part.Expr); len(iss) > 0 {
 			cp.why = iss[0].Message
 		} else {
 			cp.check = e
@@ -291,13 +304,52 @@ func (ic *instanceChecker) compiled(o *Object, f *Field) []compiledPart {
 }
 
 // instanceVars are the variables a constraint of o's fields sees: the
-// fields and self (RuleVars, with o's expression name for self).
+// fields (a field's constraint reads only its own).
 func instanceVars(r *Resolution, o *Object) []ExprVar {
-	vars := make([]ExprVar, 0, len(o.Fields)+1)
+	vars := make([]ExprVar, 0, len(o.Fields))
 	for _, f := range o.Fields {
 		vars = append(vars, ExprVar{Name: f.Name, Type: FieldExpr(r, o, f)})
 	}
-	return addVar(vars, VarSelf, ExprType{Kind: ExprObject, Object: r.ExprName(o)})
+	return vars
+}
+
+// enumList writes an enum for a message: its first five values, each
+// clipped and quoted, and how many more.
+func enumList(enum []string) string {
+	var out []string
+	for i, e := range enum {
+		if i == 5 {
+			out = append(out, fmt.Sprintf("and %d more", len(enum)-i))
+			break
+		}
+		out = append(out, strconv.Quote(Clip(e)))
+	}
+	return strings.Join(out, ", ")
+}
+
+// describeConverted says a converted value for a message, by f's type:
+// the decimal 0.05, the date 2024-03-01, the duration 1h30m0s.
+func describeConverted(f *Field, v any) string {
+	switch x := v.(type) {
+	case string:
+		return describeValue(x)
+	case int64:
+		return "the integer " + strconv.FormatInt(x, 10)
+	case float64:
+		return "the number " + strconv.FormatFloat(x, 'g', -1, 64)
+	case decimal.Decimal:
+		return "the decimal " + ClipAt(x.String(), 40)
+	case bool:
+		return "the boolean " + strconv.FormatBool(x)
+	case time.Time:
+		if strings.HasSuffix(f.Type, "date") {
+			return "the date " + x.UTC().Format(time.DateOnly)
+		}
+		return "the datetime " + x.UTC().Format(time.RFC3339Nano)
+	case time.Duration:
+		return "the duration " + x.String()
+	}
+	return describeValue(v)
 }
 
 // enumHas reports whether the converted value v equals one of enum's
@@ -318,10 +370,16 @@ func enumEqual(t ExprType, e string, v any) bool {
 		s, ok := v.(string)
 		return ok && s == e
 	case ExprInt:
+		if !EnumValueFits("integer", e) {
+			return false
+		}
 		n, err := strconv.ParseInt(e, 10, 64)
 		x, ok := v.(int64)
 		return err == nil && ok && x == n
 	case ExprDouble:
+		if !EnumValueFits("number", e) {
+			return false
+		}
 		f, err := strconv.ParseFloat(e, 64)
 		x, ok := v.(float64)
 		return err == nil && ok && x == f
