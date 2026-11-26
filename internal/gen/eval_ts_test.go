@@ -34,8 +34,8 @@ import (
 // Results must match exactly, error kinds included (never a message's
 // text). The emitted eval.test.ts runs under node --test, and with
 // DOMAINFORGE_TSC (task eval:ts) tsc --strict --erasableSyntaxOnly checks
-// every emitted module. Without node the test skips, unless
-// DOMAINFORGE_EVAL_TS=1 (the eval-ts gate) says node and tsc are required.
+// every emitted module. It runs only with DOMAINFORGE_EVAL_TS=1 (the
+// eval-ts gate, task eval:ts), which requires node 22.6 or later and tsc.
 
 // evalTSRequired reports whether the gate requires node and tsc.
 func evalTSRequired() bool { return os.Getenv("DOMAINFORGE_EVAL_TS") == "1" }
@@ -57,11 +57,13 @@ func evalTSNode(t *testing.T) []string {
 	require.NotNil(t, m, string(out))
 	major, _ := strconv.Atoi(m[1])
 	minor, _ := strconv.Atoi(m[2])
-	if major < 22 {
+	// Type stripping came in 22.6 (behind --experimental-strip-types until
+	// 22.18): before it node runs no .ts module at all.
+	if major < 22 || major == 22 && minor < 6 {
 		if evalTSRequired() {
-			t.Fatalf("node 22 or later is required, found %s", out)
+			t.Fatalf("node 22.6 or later is required, found %s", out)
 		}
-		t.Skipf("node 22 or later runs the TypeScript runtime, found %s", out)
+		t.Skipf("node 22.6 or later runs the TypeScript runtime, found %s", out)
 	}
 	cmd := []string{node, "--no-warnings"}
 	if major == 22 && minor < 18 {
@@ -398,6 +400,11 @@ func (c *tsCorpus) fixture(id string, p *model.Project) {
 }
 
 func TestEvalTS_RuntimeAgreesWithGo(t *testing.T) {
+	// The eval-ts gate's alone (task eval:ts sets DOMAINFORGE_EVAL_TS=1):
+	// task check stays hermetic and does not run it twice.
+	if !evalTSRequired() {
+		t.Skip("the eval-ts gate's: task eval:ts (DOMAINFORGE_EVAL_TS=1)")
+	}
 	node := evalTSNode(t)
 	dir := t.TempDir()
 	c := newTSCorpus(t, dir)

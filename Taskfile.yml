@@ -151,13 +151,23 @@ tasks:
         rm -rf "$dl"
 
   eval:ts:
-    desc: "The eval target's TypeScript runtime against the Go one (the T2 corpus through scripts/eval-ts.mjs), every emitted eval.test.ts under node --test, and tsc --strict --erasableSyntaxOnly on every emitted module (node 22+, the pinned TypeScript)"
+    desc: "The eval target's TypeScript runtime against the Go one (the T2 corpus through scripts/eval-ts.mjs), every emitted eval.test.ts under node --test, and tsc --strict --erasableSyntaxOnly on every emitted module (node 22.6+, the pinned TypeScript); fails unless the corpus test ran and passed"
     deps: [eval:typescript]
     env:
       DOMAINFORGE_TSC: "{{.ROOT_DIR}}/{{.TYPESCRIPT_DIR}}/{{.TYPESCRIPT_VERSION}}/package/lib/tsc.js"
       DOMAINFORGE_EVAL_TS: "1"
     cmds:
-      - go test -run '^TestEvalTS' -count=1 ./internal/gen/ {{.CLI_ARGS}}
+      # -v, and the corpus test must have passed by name: a -run that
+      # matches nothing, or a test that skipped, fails the task.
+      - |
+        set -eu
+        log=$(mktemp)
+        trap 'rm -f "$log"' EXIT
+        rc=0
+        go test -run '^TestEvalTS' -count=1 -v ./internal/gen/ {{.CLI_ARGS}} >"$log" 2>&1 || rc=$?
+        grep -v '^=== \(RUN\|PAUSE\|CONT\)' "$log" | tail -n 40
+        [ "$rc" -eq 0 ] || exit "$rc"
+        grep -q '^--- PASS: TestEvalTS_RuntimeAgreesWithGo ' "$log" || { echo "task eval:ts: TestEvalTS_RuntimeAgreesWithGo did not run and pass"; exit 1; }
 
   docs:diagrams:
     desc: "Render every Mermaid diagram the docs target writes (checkout, spec/, the hostile fixture) with the pinned Pele under node 22+; fails on any parse or render error"

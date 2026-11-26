@@ -9,8 +9,9 @@
 // is printed; the last line is a JSON summary, {compared: {call: n},
 // diffs}. Exits 1 on any difference or when nothing was compared.
 //
-// Run under node 22.18 or later (type stripping); the Go test
-// TestEvalTS_RuntimeAgreesWithGo writes the corpus and runs this.
+// Run under node 22.18 or later (from 22.6 with --experimental-strip-types);
+// the Go test TestEvalTS_RuntimeAgreesWithGo writes the corpus and runs
+// this (task eval:ts).
 
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
