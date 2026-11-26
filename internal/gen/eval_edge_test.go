@@ -19,7 +19,34 @@ import (
 // double) formatting, code points, nulls, absent fields, indexes and
 // keys. Every one must lower (none unsupported) and agree.
 func TestEval_EdgeCasesAgreeWithCEL(t *testing.T) {
-	exprs := []string{
+	exprs, payloads := evalEdgeExprs(), evalEdgePayloads()
+	p := projectFrom(t, evalFuzzObject)
+	c, o := p.Contexts[0], p.Contexts[0].Objects[1]
+	for i, src := range exprs {
+		o.Rules = append(o.Rules, &model.Rule{ID: fmt.Sprintf("E-%d", i), Expression: src})
+	}
+	ev, _ := evalBundle(t, p)
+	or := newEvalOracle(t, p)
+	vars := model.RuleVars(or.r, c, o)
+	compared := 0
+	for i, src := range exprs {
+		chk, iss := or.sc.Compile(vars, src)
+		require.Empty(t, iss, src)
+		for _, pl := range payloads {
+			got, err := ev.TestRule(fmt.Sprintf("E-%d", i), evalWire(t, pl))
+			require.NoError(t, err)
+			require.NotEqual(t, evalrt.ResultUnsupported, got.Result, "%s: %v", src, got.Error)
+			want := model.Evaluate(context.Background(), chk, model.ObjectVars(evalWireModel(t, pl)))
+			compared++
+			assert.Equal(t, want.Result, got.Result, "%s\npayload %v\nDomainForge: %s\nevaluator: %v", src, pl, want.Error, got.Error)
+		}
+	}
+	assert.Equal(t, len(exprs)*len(payloads), compared)
+}
+
+// evalEdgeExprs are the edges the semantics doc names.
+func evalEdgeExprs() []string {
+	return []string{
 		"q / -1 == 0", "q % -1 == 0", "-q < 0", "q + 1 > q", "q - 1 < q", "q * 2 != 0", "q * -1 != 0",
 		"uint(q) > 0u", "1u - 2u == 0u", "18446744073709551615u + 1u > 0u", "18446744073709551615u * 2u > 0u", "1u / 0u == 0u", "1u % 0u == 0u",
 		"q / 0 == 0", "q % 0 == 0", "q % 3 == -1", "q / 2 == -1",
@@ -43,7 +70,11 @@ func TestEval_EdgeCasesAgreeWithCEL(t *testing.T) {
 		"(q > 0 ? s : 'x') == 'a'", "dyn(n) in {1: 'x'}", "dyn(1u) in {1: 'x'}", "dyn(q) in {1u: 'x'}", "dyn({1: 'a'}) == dyn({1u: 'a'})",
 		"{1: 'a'} == {1: 'a'}", "dyn({'a': 1}) == dyn({'a': 1u})", "(b ? dyn(q) : dyn(n)) > 0",
 	}
-	payloads := []map[string]any{
+}
+
+// evalEdgePayloads are the payloads each edge runs on.
+func evalEdgePayloads() []map[string]any {
+	return []map[string]any{
 		{}, {"q": int64(-9223372036854775808)}, {"q": int64(9223372036854775807)}, {"q": int64(-1), "n": decimal.MustParse("1e6")},
 		{"q": int64(1), "n": int64(100000), "s": "héllo", "xs": []any{int64(1)}, "total": map[string]any{"amount": int64(3)}},
 		{"n": decimal.MustParse("0.00001")}, {"n": decimal.MustParse("0.0001"), "s": "1"}, {"n": int64(1234567), "s": "-0"},
@@ -54,26 +85,4 @@ func TestEval_EdgeCasesAgreeWithCEL(t *testing.T) {
 		{"s": "t", "q": int64(2), "xs": []any{int64(0), int64(2)}}, {"s": "1e400", "n": int64(0)}, {"s": " 1"}, {"s": "+1"}, {"s": "a"},
 		{"q": int64(-7)}, {"q": int64(0), "n": int64(0)},
 	}
-	p := projectFrom(t, evalFuzzObject)
-	c, o := p.Contexts[0], p.Contexts[0].Objects[1]
-	for i, src := range exprs {
-		o.Rules = append(o.Rules, &model.Rule{ID: fmt.Sprintf("E-%d", i), Expression: src})
-	}
-	ev, _ := evalBundle(t, p)
-	or := newEvalOracle(t, p)
-	vars := model.RuleVars(or.r, c, o)
-	compared := 0
-	for i, src := range exprs {
-		chk, iss := or.sc.Compile(vars, src)
-		require.Empty(t, iss, src)
-		for _, pl := range payloads {
-			got, err := ev.TestRule(fmt.Sprintf("E-%d", i), evalWire(t, pl))
-			require.NoError(t, err)
-			require.NotEqual(t, evalrt.ResultUnsupported, got.Result, "%s: %v", src, got.Error)
-			want := model.Evaluate(context.Background(), chk, model.ObjectVars(evalWireModel(t, pl)))
-			compared++
-			assert.Equal(t, want.Result, got.Result, "%s\npayload %v\nDomainForge: %s\nevaluator: %v", src, pl, want.Error, got.Error)
-		}
-	}
-	assert.Equal(t, len(exprs)*len(payloads), compared)
 }

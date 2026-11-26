@@ -38,7 +38,7 @@ func TestEval_CheckoutGolden(t *testing.T) {
 	evalOn(p, nil)
 	out := generate(t, p, nil)
 	files := evalFiles(out)
-	for _, name := range []string{"bundle.json", "go/bundle.go", "go/eval_test.go"} {
+	for _, name := range []string{"bundle.json", "go/bundle.go", "go/eval_test.go", "ts/index.ts", "ts/eval.test.ts"} {
 		data, ok := files["gen/eval/"+name]
 		require.True(t, ok, name)
 		goldentest.File(t, filepath.Join("testdata", "eval", "checkout", strings.ReplaceAll(name, "/", "_")+".golden"), string(data), "go test ./internal/gen -update")
@@ -57,7 +57,19 @@ func TestEval_CheckoutGolden(t *testing.T) {
 	}
 	assert.Equal(t, 7, n, "eval, document, expr, value, payload, object, decimal")
 	assert.Equal(t, files["gen/eval/bundle.json"], files["gen/eval/go/bundle.json"], "one document for every language")
-	assert.Len(t, files, 3+n+1, "bundle.json, go/bundle.json, the runtime, bundle.go, eval_test.go")
+	m := 0
+	for _, rf := range evalTSRuntimeFiles() {
+		data := files["gen/eval/ts/runtime/"+rf.name]
+		require.NotNil(t, data, rf.name)
+		head, body, ok := strings.Cut(string(data), "\n\n")
+		require.True(t, ok)
+		assert.Contains(t, head, "DO NOT EDIT.")
+		assert.Equal(t, rf.src, body, rf.name)
+		m++
+	}
+	assert.Equal(t, 9, m, "decimal, document, expr, json, object, payload, text, time, value")
+	assert.Equal(t, string(files["gen/eval/bundle.json"]), evalTSBundleText(t, files["gen/eval/ts/bundle.ts"]), "bundle.ts exports bundle.json's text")
+	assert.Len(t, files, 3+n+1+3+m, "bundle.json, go/bundle.json, the Go runtime, bundle.go, eval_test.go, bundle.ts, index.ts, the TS runtime, eval.test.ts")
 	for _, f := range out.Files {
 		if f.Target != TargetEval {
 			continue
@@ -230,16 +242,18 @@ func TestEval_ManifestSubdirectories(t *testing.T) {
 	assert.Equal(t, StatusRemoved, status["gen/eval/go/eval_test.go"])
 	assert.Equal(t, StatusUnchanged, status["gen/eval/go/bundle.go"])
 
-	// Only ts: the bundle alone (the TypeScript runtime is to come).
+	// Only ts: the bundle and the TypeScript module, no Go.
 	evalOn(p, map[string]string{"languages": "ts"})
 	files := evalFiles(generate(t, p, nil))
-	assert.Equal(t, []string{"gen/eval/bundle.json"}, slices.Sorted(func(yield func(string) bool) {
-		for k := range files {
-			if !yield(k) {
-				return
-			}
-		}
-	}))
+	for k := range files {
+		assert.True(t, k == "gen/eval/bundle.json" || strings.HasPrefix(k, "gen/eval/ts/"), k)
+	}
+	assert.Len(t, files, 1+3+len(evalTSRuntimeFiles()))
+	// tests false: no eval.test.ts.
+	evalOn(p, map[string]string{"languages": "ts", "tests": "false"})
+	files = evalFiles(generate(t, p, nil))
+	assert.NotContains(t, files, "gen/eval/ts/eval.test.ts")
+	assert.Contains(t, files, "gen/eval/ts/index.ts")
 }
 
 // Settings are checked: languages, go_package, the booleans, and an
@@ -288,4 +302,24 @@ contexts:
 		return f.Code == CodeEvalUnsupported && strings.Contains(f.Message, "named self")
 	}))
 	_ = model.VarSelf
+}
+
+// evalTSBundleText is the text bundle.ts exports: its string literals,
+// joined (each a JSON string, as it is written).
+func evalTSBundleText(t *testing.T, data []byte) string {
+	t.Helper()
+	var sb strings.Builder
+	n := 0
+	for _, l := range strings.Split(string(data), "\n") {
+		l = strings.TrimSpace(l)
+		if !strings.HasPrefix(l, `"`) {
+			continue
+		}
+		var s string
+		require.NoError(t, json.Unmarshal([]byte(strings.TrimSuffix(l, ",")), &s), l)
+		sb.WriteString(s)
+		n++
+	}
+	require.Positive(t, n)
+	return sb.String()
 }
