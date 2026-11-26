@@ -2,6 +2,7 @@ package expr
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"math"
 	"strings"
@@ -57,7 +58,7 @@ const validOrder = `{"id": "o1", "customer": "c1", "total": {"amount": 10, "curr
   "lines": [{"id": "l1", "sku": "S", "quantity": 1, "price": {"amount": 10, "currency": "EUR"}}]}`
 
 func TestCheckInstance(t *testing.T) {
-	p, sc, c, o := instanceProject(t)
+	p, sc, _, o := instanceProject(t)
 	ctx := context.Background()
 	cases := []struct {
 		name  string
@@ -87,11 +88,11 @@ func TestCheckInstance(t *testing.T) {
 			for k, v := range payload(t, "{"+cs.extra+"}") {
 				m[k] = v
 			}
-			got, err := model.CheckInstance(ctx, p, sc, c, o, m)
+			got, err := model.CheckInstance(ctx, p, sc, o, m)
 			require.NoError(t, err)
 			assert.Equal(t, cs.want, issueKinds(got))
 			assert.Equal(t, cs.bad, got.Unconverted)
-			again, err := model.CheckInstance(ctx, p, sc, c, o, m)
+			again, err := model.CheckInstance(ctx, p, sc, o, m)
 			require.NoError(t, err)
 			assert.Equal(t, got, again, "deterministic")
 		})
@@ -108,7 +109,7 @@ func TestCheckInstance_ConstraintsAreRuleTest(t *testing.T) {
 		require.Empty(t, iss)
 		for _, v := range []string{`"A"`, `"AB"`, `"ABCDE"`, `"ab"`, `"ÄB"`, `0`, `1`, `5`, `6`, `-1`} {
 			m := payload(t, fmt.Sprintf(`{%q: %s}`, name, v))
-			got, err := model.CheckInstance(ctx, p, sc, c, o, m)
+			got, err := model.CheckInstance(ctx, p, sc, o, m)
 			require.NoError(t, err)
 			typeIssue, constraintIssue := false, false
 			for _, is := range got.Issues {
@@ -131,10 +132,10 @@ func TestCheckInstance_ConstraintsAreRuleTest(t *testing.T) {
 }
 
 func TestCheckInstance_Limits(t *testing.T) {
-	p, sc, c, o := instanceProject(t)
+	p, sc, _, o := instanceProject(t)
 	ctx := context.Background()
 	big := map[string]any{"code": strings.Repeat("x", model.MaxPayloadBytes+1)}
-	_, err := model.CheckInstance(ctx, p, sc, c, o, big)
+	_, err := model.CheckInstance(ctx, p, sc, o, big)
 	var limit *model.LimitError
 	require.ErrorAs(t, err, &limit)
 
@@ -143,7 +144,7 @@ func TestCheckInstance_Limits(t *testing.T) {
 	for i := range lines {
 		lines[i] = map[string]any{"quantity": "x"}
 	}
-	got, err := model.CheckInstance(ctx, p, sc, c, o, map[string]any{"lines": lines})
+	got, err := model.CheckInstance(ctx, p, sc, o, map[string]any{"lines": lines})
 	require.NoError(t, err)
 	assert.Len(t, got.Issues, model.MaxInstanceIssues)
 	assert.True(t, got.Truncated)
@@ -221,4 +222,162 @@ func TestCoerce_IntegerFromDouble(t *testing.T) {
 		_, err := sc.Coerce(it, x, "n")
 		assert.Error(t, err, "%v", x)
 	}
+}
+
+// Messages quote the model's text clipped: a 3000-value enum on 1024
+// elements, a long pattern and a constraint that does not compile on a long
+// pattern stay small however many issues repeat them.
+func TestCheckInstance_MessagesAreBounded(t *testing.T) {
+	p, _, _, o := instanceProject(t)
+	enum := make([]string, 3000)
+	for i := range enum {
+		enum[i] = fmt.Sprintf("%04d", i) + strings.Repeat("v", 200)
+	}
+	o.Fields = append(o.Fields,
+		&model.Field{Name: "big", Type: "list string", Enum: enum},
+		&model.Field{Name: "pat", Type: "string", Pattern: strings.Repeat("q", 3000)},
+		// Past CEL's expression size: does not compile, the error quoting it.
+		&model.Field{Name: "lpat", Type: "list string", Pattern: strings.Repeat("q", 5000)},
+	)
+	sc := rescope(t, p)
+	elems := make([]any, model.MaxPayloadItems)
+	for i := range elems {
+		elems[i] = "nope"
+	}
+	m := payload(t, validOrder)
+	m["big"], m["pat"], m["lpat"] = elems[:990], "x", []any{"x"}
+	got, err := model.CheckInstance(context.Background(), p, sc, o, m)
+	require.NoError(t, err)
+	assert.Len(t, got.Issues, 992)
+	assert.Equal(t, []string{"pat:pattern", "lpat:constraint"}, issueKinds(model.InstanceFields{Issues: got.Issues[990:]}))
+	assert.Contains(t, got.Issues[0].Message, "and 2995 more")
+	for _, is := range got.Issues {
+		assert.LessOrEqual(t, len(is.Message), 400, is.Message)
+	}
+	m["big"] = elems
+	got, err = model.CheckInstance(context.Background(), p, sc, o, m)
+	require.NoError(t, err)
+	require.True(t, got.Truncated)
+	out, err := json.Marshal(got)
+	require.NoError(t, err)
+	assert.Less(t, len(out), 400*model.MaxInstanceIssues, "at most 400 bytes an issue")
+}
+
+// A constraint whose evaluation errs on a value that converted (too
+// costly) is a constraint_error, not a breach; rule test errs on it too.
+func TestCheckInstance_ConstraintError(t *testing.T) {
+	p, _, c, o := instanceProject(t)
+	f := &model.Field{Name: "costly", Type: "string", Pattern: strings.Repeat("a", 1000)}
+	o.Fields = append(o.Fields, f)
+	sc := rescope(t, p)
+	m := map[string]any{"costly": strings.Repeat("a", 60000)}
+	got, err := model.CheckInstance(context.Background(), p, sc, o, m)
+	require.NoError(t, err)
+	require.Equal(t, []string{"costly:constraint_error"}, withoutRequired(got))
+	assert.Contains(t, got.Issues[len(got.Issues)-1].Message, "neither held nor broken")
+	e, iss := model.FieldCheck(p, sc, c, o, f)
+	require.Empty(t, iss)
+	assert.Equal(t, model.ResultError, model.Evaluate(context.Background(), e, model.ObjectVars(m)).Result)
+	// A short one is checked.
+	got, err = model.CheckInstance(context.Background(), p, sc, o, map[string]any{"costly": "b"})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"costly:pattern"}, withoutRequired(got))
+}
+
+// A field named self does not break its siblings' constraints, nor its own.
+func TestCheckInstance_FieldNamedSelf(t *testing.T) {
+	p, _, _, o := instanceProject(t)
+	o.Fields = append(o.Fields, &model.Field{Name: "self", Type: "string", MaxLength: new(3)})
+	sc := rescope(t, p)
+	for _, cs := range []struct {
+		extra string
+		want  []string
+	}{
+		{`{"self": "abc", "level": 2, "code": "AB"}`, []string{}},
+		{`{"self": "abcd", "level": 0, "code": "a"}`, []string{"code:min_length", "code:pattern", "level:min", "self:max_length"}},
+	} {
+		got, err := model.CheckInstance(context.Background(), p, sc, o, payload(t, cs.extra))
+		require.NoError(t, err)
+		assert.Equal(t, cs.want, withoutRequired(got), cs.extra)
+	}
+}
+
+// One element that does not convert, however deep, hides the list's own
+// length constraints; past the issue cap it still counts.
+func TestCheckInstance_UnconvertedElementHidesListConstraints(t *testing.T) {
+	p, sc, _, o := instanceProject(t)
+	model.FieldNamed(o, "lines").MaxLength = new(1)
+	line := `{"id": "l%d", "sku": "S", "quantity": 1, "price": {"amount": %s, "currency": "EUR"}}`
+	two := func(amount string) map[string]any {
+		m := payload(t, validOrder)
+		m["lines"] = payload(t, `{"l": [`+fmt.Sprintf(line, 0, "10")+`, `+fmt.Sprintf(line, 1, amount)+`]}`)["l"]
+		return m
+	}
+	got, err := model.CheckInstance(context.Background(), p, sc, o, two("10"))
+	require.NoError(t, err)
+	assert.Equal(t, []string{"lines:max_length"}, issueKinds(got))
+	got, err = model.CheckInstance(context.Background(), p, sc, o, two("10.005"))
+	require.NoError(t, err)
+	assert.Equal(t, []string{"lines[1].price.amount:scale"}, issueKinds(got), "max_length hidden")
+	assert.Equal(t, []string{"lines"}, got.Unconverted)
+
+	// The cap is full of required issues (which convert) before the one
+	// element with a scale issue: lines is still unconverted.
+	lines := make([]any, model.MaxPayloadItems)
+	for i := range lines {
+		lines[i] = map[string]any{}
+	}
+	lines[len(lines)-1] = map[string]any{"price": map[string]any{"amount": "10.005", "currency": "EUR"}}
+	got, err = model.CheckInstance(context.Background(), p, sc, o, map[string]any{"lines": lines})
+	require.NoError(t, err)
+	require.True(t, got.Truncated)
+	for _, is := range got.Issues {
+		require.Equal(t, model.IssueRequired, is.Kind)
+	}
+	assert.Equal(t, []string{"lines"}, got.Unconverted)
+}
+
+// An enum miss names the value by its type.
+func TestCheckInstance_EnumMessages(t *testing.T) {
+	p, _, _, o := instanceProject(t)
+	o.Fields = append(o.Fields, &model.Field{Name: "inf", Type: "number", Enum: []string{"+Inf", "1"}})
+	sc := rescope(t, p)
+	m := payload(t, `{"ratio": 1.4, "amt": "0.05", "flag": false, "when": "2024-03-01", "level": 3}`)
+	// A payload never reads as an infinity; a Go caller's map can hold one,
+	// and an enum value that is no finite number matches nothing.
+	m["inf"] = math.Inf(1)
+	got, err := model.CheckInstance(context.Background(), p, sc, o, m)
+	require.NoError(t, err)
+	msgs := map[string]string{}
+	for _, is := range got.Issues {
+		if is.Kind == model.IssueEnum {
+			msgs[is.Path] = is.Message
+		}
+	}
+	assert.Equal(t, map[string]string{
+		"ratio": `ratio is the number 1.4, which is not one of its values ("1.5", "2")`,
+		"amt":   `amt is the decimal 0.05, which is not one of its values ("1.50")`,
+		"flag":  `flag is the boolean false, which is not one of its values ("T")`,
+		"when":  `when is the date 2024-03-01, which is not one of its values ("2024-02-29")`,
+		"inf":   `inf is the number +Inf, which is not one of its values ("+Inf", "1")`,
+	}, msgs)
+}
+
+// rescope builds p's scope again, after a test added fields.
+func rescope(t *testing.T, p *model.Project) *model.Scope {
+	t.Helper()
+	sc, err := model.NewScope(New(), p, model.Resolve(p))
+	require.NoError(t, err)
+	return sc
+}
+
+// withoutRequired are fs's issues as issueKinds, less the required ones.
+func withoutRequired(fs model.InstanceFields) []string {
+	out := []string{}
+	for _, k := range issueKinds(fs) {
+		if !strings.HasSuffix(k, ":required") {
+			out = append(out, k)
+		}
+	}
+	return out
 }

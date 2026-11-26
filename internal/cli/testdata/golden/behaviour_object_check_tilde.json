@@ -1,0 +1,12 @@
+{
+  "ok": false,
+  "data": null,
+  "problems": [
+    {
+      "code": "model.bad_payload",
+      "severity": "error",
+      "message": "payload must be a mapping of field names to values, like {\"total\": 1}; null is no state ({} is an empty one)"
+    }
+  ],
+  "next": []
+}

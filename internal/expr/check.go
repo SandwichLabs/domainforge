@@ -52,7 +52,7 @@ func (c *Checker) Check(vars []model.ExprVar, src string) (*ast.AST, []model.Exp
 // CheckValue type-checks src as a value assignable to a field of type
 // want, exactly as CompileValue checks an effect (the decimal rules with
 // want as the root's expected type, assignability, the growth functions
-// refused), and returns its checked AST.
+// refused, the program built), and returns its checked AST.
 func (c *Checker) CheckValue(vars []model.ExprVar, src string, want model.ExprType) (*ast.AST, []model.ExprIssue) {
 	env, err := c.s.env(vars)
 	if err != nil {
@@ -61,6 +61,11 @@ func (c *Checker) CheckValue(vars []model.ExprVar, src string, want model.ExprTy
 	checked, issues := checkSrc(env, src, valueCheck(want), "an effect", celType(want))
 	if issues != nil {
 		return nil, issues
+	}
+	// As compile: what CompileValue cannot build a program for, CheckValue
+	// refuses too.
+	if _, err := program(env, checked); err != nil {
+		return nil, []model.ExprIssue{{Message: err.Error()}}
 	}
 	return checked.NativeRep(), nil
 }

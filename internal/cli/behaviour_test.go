@@ -200,6 +200,8 @@ func TestBehaviour_Golden(t *testing.T) {
 			`{"id": "o1", "customer": "c1", "lines": [{"id": "l1", "sku": "S", "quantity": 2, "price": {"amount": 10, "currency": "USD"}}], "total": {"amount": 10, "currency": "EUR"}}`}, contract.ExitOK},
 		{"object_check_no_payload.json", example, []string{"object", "check", "Ordering.Order", "--json"}, contract.ExitUsage},
 		{"object_check_not_a_mapping.json", example, []string{"object", "check", "Ordering.Order", "--payload", "[1]", "--json"}, contract.ExitUsage},
+		{"object_check_null.json", example, []string{"object", "check", "Ordering.Order", "--payload", "null", "--json"}, contract.ExitUsage},
+		{"object_check_tilde.json", example, []string{"object", "check", "Ordering.Order", "--payload", "~", "--json"}, contract.ExitUsage},
 		{"object_check_too_large.json", example, []string{"object", "check", "Ordering.Order", "--payload", `{"customer": "` + strings.Repeat("x", 70000) + `"}`, "--json"}, contract.ExitUsage},
 		{"object_check_not_found.json", example, []string{"object", "check", "Ordering.Nope", "--payload", "{}", "--json"}, contract.ExitNotFound},
 		// constraints, and the generic rm and rename on the new kinds

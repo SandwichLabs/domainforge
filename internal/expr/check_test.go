@@ -48,6 +48,7 @@ func TestChecker_CheckValue(t *testing.T) {
 		{"a string is no int", model.ExprType{Kind: model.ExprInt}, "s", false, nil},
 		{"growth refused", model.ExprType{Kind: model.ExprString}, "s.replace('a', 'b')", false, nil},
 		{"does not parse", dbl, "1 +", false, nil},
+		{"a bad regex literal checks in both (it errs when run)", model.ExprType{Kind: model.ExprString}, "s.matches('[') ? 'a' : 'b'", true, nil},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

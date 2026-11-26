@@ -1600,7 +1600,8 @@ and never stops at the first.
 
 1. **The limits first.** A payload over the payload limits is
    `model.too_large` (exit 2), and one that is not a mapping
-   `model.bad_payload` (exit 2): no issues are listed.
+   `model.bad_payload` (exit 2), `null` (or YAML's `~`) included: it is no
+   state (`{}` is the empty one). No issues are listed.
 2. **Each declared field** of the object, in declaration order, then (for
    an embedded value) each embedded object's fields in its own order, and
    a list's elements by index. A path is the field name, `.` and the field
@@ -1625,12 +1626,20 @@ and never stops at the first.
      value; its siblings are. A list or embedded value is checked inside,
      element by element and field by field; its own constraints (a list's
      `min_length` and `max_length`) are checked only when everything inside
-     it converts (a null inside converts).
+     it converts (a null inside converts). So one element that does not
+     convert, however deep (a `scale` issue at `lines[1].price.amount`),
+     hides a breach of the list's `min_length` or `max_length`: the
+     result lists the element's issue and not the length's, and a fixed
+     element can uncover a length issue. This holds past the 1000-issue
+     cap too: a value that does not convert counts even when its issue is
+     not listed.
    - **`enum`**: a value that converts is compared, by value in its
      field's type, with each enum value read as that type, by the parsers
      `EnumValueFits` uses: text exactly (code point for code point, no case
      folding, no trimming); an integer by `strconv.ParseInt(v, 10, 64)`; a
-     number by `strconv.ParseFloat(v, 64)`, compared as doubles; a decimal
+     number by `strconv.ParseFloat(v, 64)`, compared as doubles (a value
+     that is no finite number, `NaN` or `+Inf`, does not fit and matches
+     nothing, as `EnumValueFits` says); a decimal
      by `ParseFloat` too (so its enum value must also read as a decimal,
      `decimal.Parse`), compared as decimals (`1.50` is the enum value
      `1.5`); a boolean by `strconv.ParseBool` (`"1"`, `"t"`, `"T"`,
@@ -1638,7 +1647,9 @@ and never stops at the first.
      a `date` or `datetime` as an instant (read as a payload string is), a
      `duration` as a duration. An enum value that does not read as the
      type matches nothing (validate warns of it, `rule.bad_constraint`).
-     A value equal to none is one issue, kind `enum`. On a list field the
+     A value equal to none is one issue, kind `enum`; its message names the
+     value by its type (`the decimal 0.05`, `the date 2024-03-01`) and at
+     most the enum's first five values, each clipped, then how many more. On a list field the
      enum applies to each element (as the JSON Schema target writes it).
      A status field's enum is compared so too: the ignoring of case, `_`
      and `-` that relates states to enum values is the machine's, not a
@@ -1646,11 +1657,15 @@ and never stops at the first.
      included (the JSON Schema target gives such a status field its states'
      names as an enum; CheckInstance does not).
    - **`min`, `max`, `min_length`, `max_length`, `pattern`**: each is
-     the CEL that `rule list` shows for the field and `rule test` runs,
-     one constraint at a time, `!has(self.f) || (CONSTRAINT)` with the
-     field's own object as `self` (the embedded value for an embedded
-     object's field, each element for a list of objects), evaluated on the
-     converted value: `f >= MIN`, `f <= MAX` (a bound is a float64 in the
+     the CEL that `rule list` shows for the field, one constraint at a
+     time, over the variables of the field's own object (the embedded
+     value's object for an embedded object's field, each element's for a
+     list of objects), evaluated on the present, converted value. `rule
+     test` runs the same CEL as `!has(self.f) || (CONSTRAINT)`; the guard
+     only makes an absent field hold, and no absent field is evaluated
+     here, so CheckInstance compiles the bare constraint (a field named
+     `self` would otherwise shadow `self` and break every constraint of
+     the object). The constraints: `f >= MIN`, `f <= MAX` (a bound is a float64 in the
      model, written into the CEL by `ConstraintExpression`: an integer
      field's whole bound as an int literal, any other with `formatFloat`'s
      shortest text, which for a decimal field the decimal rules then read
@@ -1658,13 +1673,23 @@ and never stops at the first.
      float64's shortest text, not of what the file says), `size(f) >= MIN_LENGTH`
      and `size(f) <= MAX_LENGTH` (code points for text, elements for a
      list), and `f.matches(PATTERN)` (RE2, unanchored). Each that is
-     `false` is one issue of its kind, in that order; on a value that
-     converted, none can err. A field's constraints hold exactly when
-     `rule test` on the field passes. A constraint whose CEL does not
-     type-check (the field has a `rule.bad_constraint` error: `min` on
-     text, `pattern` on a list, a pattern that does not compile) is not
-     evaluated: it is one issue of kind `constraint` per such constraint,
-     on each value it would apply to, naming it. `format` is not checked:
+     `false` is one issue of its kind, in that order. An evaluation can
+     still err on a value that converted: past the cost limit (a long
+     literal `pattern` on a long string is "too costly"). Such a
+     constraint is neither held nor broken: it is one issue of kind
+     `constraint_error`, with the error, and like `too_costly` it is not
+     an authoritative answer (the field may or may not be within it; `ok`
+     is false, as for an error-severity rule that errs). A field's
+     constraints hold exactly when `rule test` on the field passes, and
+     `rule test` errs exactly where there is a `constraint_error`; on an
+     object with a field named `self`, `rule test` cannot compile the
+     field's check, and CheckInstance is the definition. A constraint
+     whose CEL does not compile (`min` on text, `pattern` on a list, a
+     pattern that is not RE2: validate's `rule.bad_constraint` errors; a
+     pattern past its length cap, `model.invalid`, can be past CEL's
+     expression size too) is not evaluated: it is one issue of kind
+     `constraint` per such constraint, on each value it would apply to,
+     naming it, with the compile error clipped. `format` is not checked:
      nothing in DomainForge checks it at run time.
    - `with:` values in flows are still checked by `WithValueProblem`,
      which differs (bounds as doubles, enum by text, no pattern, no
@@ -1674,7 +1699,9 @@ and never stops at the first.
      warns of them, `model.unknown_payload_key`).
 3. **At most 1000 issues** are listed; past that the result says
    `truncated` (a payload within the limits holds fewer than 8192 values,
-   so the cap bounds the output, not the work).
+   so the cap bounds the output, not the work). Each message is at most
+   1024 bytes, and the model text it quotes (an enum, a pattern, an error)
+   is clipped, so the output is bounded too.
 
 `object check` also reports the object's rules, as `checkObject` does:
 each rule of the object, in order, with its `id`, `severity`, `message`,

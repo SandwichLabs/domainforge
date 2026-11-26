@@ -13,7 +13,7 @@ import (
 
 // A payload nested past the limits is refused before anything is checked.
 func TestCheckInstance_DeepPayload(t *testing.T) {
-	p, sc, c, o := instanceProject(t)
+	p, sc, _, o := instanceProject(t)
 	text := `{"lines": ` + strings.Repeat("[", 40) + strings.Repeat("]", 40) + `}`
 	_, err := model.ParsePayload(text, "payload")
 	require.Error(t, err, "the reader refuses it first")
@@ -21,7 +21,7 @@ func TestCheckInstance_DeepPayload(t *testing.T) {
 	for range 40 {
 		v = map[string]any{"price": v}
 	}
-	_, err = model.CheckInstance(context.Background(), p, sc, c, o, map[string]any{"lines": []any{v}})
+	_, err = model.CheckInstance(context.Background(), p, sc, o, map[string]any{"lines": []any{v}})
 	var limit *model.LimitError
 	require.ErrorAs(t, err, &limit)
 }
@@ -41,12 +41,12 @@ func FuzzCheckInstance(f *testing.F) {
 			return
 		}
 		ctx := context.Background()
-		a, err := model.CheckInstance(ctx, p, sc, c, o, m)
+		a, err := model.CheckInstance(ctx, p, sc, o, m)
 		if err != nil {
 			return
 		}
 		assert.LessOrEqual(t, len(a.Issues), model.MaxInstanceIssues)
-		b, err := model.CheckInstance(ctx, p, sc, c, o, m)
+		b, err := model.CheckInstance(ctx, p, sc, o, m)
 		require.NoError(t, err)
 		assert.Equal(t, a, b)
 		_, err = model.InstanceRules(ctx, p, sc, c, o, m, a.Unconverted)
