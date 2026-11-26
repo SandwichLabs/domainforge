@@ -475,7 +475,7 @@ func TestBrowser_GenerateRunsSetting(t *testing.T) {
 	one := s.tab(t, nil)
 	one.checkout("gen-runs")
 	one.generateWS()
-	one.gkeys("1", ">", "k") // tla: the one before docs
+	one.gkeys("1", ">", "k", "k") // tla: two before the last (docs, eval)
 	one.click("#g-tab-4")
 	one.genSettled()
 	st := one.gen()

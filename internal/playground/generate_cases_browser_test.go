@@ -310,8 +310,8 @@ func TestBrowser_GenerateReadOnlyTab(t *testing.T) {
 	two.generateWS()
 	st := two.gen()
 	assert.Equal(t, 0, st.Runs, "no dry run in a read-only tab")
-	require.Len(t, st.Targets, 4) // openapi, jsonschema, tla and docs (off)
-	assert.Equal(t, "docs", st.Targets[3].Name, "a new target is listed with no change to the page")
+	require.Len(t, st.Targets, 5) // openapi, jsonschema, tla, docs and eval (off)
+	assert.Equal(t, "eval", st.Targets[4].Name, "a new target is listed with no change to the page")
 	assert.Contains(t, eval[string](two, `document.getElementById("g-runmsg").textContent`), "Read-only")
 	files := two.files()
 	two.do(chromedp.KeyEvent("1"))
@@ -539,8 +539,8 @@ func TestBrowser_GenerateCheck(t *testing.T) {
 	assert.Equal(t, "Check", st.Tab)
 	assert.Contains(t, st.Check.Error, "gen enable tla")
 
-	// Enable tla in [1]: the one before the last (docs), space.
-	one.gkeys("1", ">", "k", " ")
+	// Enable tla in [1]: two before the last (docs, eval), space.
+	one.gkeys("1", ">", "k", "k", " ")
 	require.True(t, one.gen().Targets[2].Enabled)
 	writes := one.actions()
 	started := one.gen().Check.Checks
