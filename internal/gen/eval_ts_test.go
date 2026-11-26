@@ -16,6 +16,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -168,8 +169,8 @@ func (c *tsCorpus) enc(v any) any {
 		return out
 	case map[string]any:
 		out := map[string]any{}
-		for k, e := range x {
-			out[k] = c.enc(e)
+		for _, k := range sortedKeysOf(x) { // in order: the corpus is the same every run
+			out[k] = c.enc(x[k])
 		}
 		return map[string]any{"map": out}
 	}
@@ -308,6 +309,24 @@ func (c *tsCorpus) testRule(id, rule string, payload any) {
 	c.line(map[string]any{"b": id, "call": "testRule", "name": rule, "in": typed, "want": want})
 }
 
+// jsonRule is testRule on JSON text: Go reads it with UseNumber, the TS
+// side with readJSON.
+func (c *tsCorpus) jsonRule(id, rule, text string) {
+	c.t.Helper()
+	dec := json.NewDecoder(strings.NewReader(text))
+	dec.UseNumber()
+	var in map[string]any
+	require.NoError(c.t, dec.Decode(&in), text)
+	res, err := c.evs[id].TestRule(rule, in)
+	want := map[string]any{}
+	if err != nil {
+		want = projThrow(err)
+	} else {
+		want = projRule(res)
+	}
+	c.line(map[string]any{"b": id, "call": "testRule", "name": rule, "json": text, "want": want})
+}
+
 func (c *tsCorpus) checkObject(id, obj string, payload any) {
 	c.t.Helper()
 	typed := roundTrip(c.t, c.enc(payload))
@@ -387,6 +406,8 @@ func TestEvalTS_RuntimeAgreesWithGo(t *testing.T) {
 	}
 	require.NoError(t, json.Unmarshal([]byte(lines[len(lines)-1]), &sum), log)
 	assert.Zero(t, sum.Diffs, log)
+	assert.Positive(t, sum.Compared["ts"], "the runner's own checks ran")
+	delete(sum.Compared, "ts")
 	assert.Equal(t, c.written, sum.Compared, "every line compared")
 	t.Logf("compared %v", sum.Compared)
 	t.Logf("outcomes %v", c.outcomes)
@@ -480,6 +501,25 @@ func (c *tsCorpus) hostile(t *testing.T) {
 			c.testRule("fuzz-0", rl, pl)
 		}
 	}
+	deepJSON := func(n int) string { return strings.Repeat(`{"x":`, n) + "1" + strings.Repeat("}", n) }
+	for _, text := range []string{
+		`{"q":1,"q":2}`, `{"q":2,"q":"x"}`, `{"s":"\ud800"}`, `{"s":"\udc00\ud800\udc00"}`, `{"s":"a\ud83d\ude00b"}`, `{"q":-0}`, `{"n":-0}`,
+		`{"n":1e400}`, `{"q":1e2}`, `{"q":1.0}`, `{"q":9223372036854775808}`, `{"n":0.1}`, `{"xs":[1,2.5]}`, `{"total":` + deepJSON(31) + `}`,
+		`{"total":` + deepJSON(32) + `}`, `{"total":` + deepJSON(60) + `}`, `{"self":{"q":1},"q":2}`, `{"\u0071":3}`,
+	} {
+		for _, rl := range []string{"R-0-0", "R-0-1", "R-0-2", "R-0-3"} {
+			c.jsonRule("fuzz-0", rl, text)
+		}
+	}
+	// Which field's error binding reports first: code point order (U+FFFD
+	// before an astral code point), not UTF-16's.
+	r0, err := c.evs["names"].TestRule("O-1", map[string]any{"\ufffd": "1.55", "😀": "x"})
+	require.NoError(t, err)
+	require.Equal(t, evalrt.KindScale, r0.Error.Kind, "U+FFFD binds before 😀")
+	for _, pl := range []map[string]any{{"\ufffd": "1.55", "😀": "x"}, {"\ufffd": "1.5", "😀": "x"}, {"\ufffd": "x", "😀": "y"}} {
+		c.testRule("names", "O-1", pl)
+		c.checkObject("names", "Ev.Order", pl)
+	}
 	c.checkObject("fuzz-0", "Fz.Thing", nil)
 	c.checkObject("fuzz-0", "Fz.Nope", map[string]any{})
 	c.testRule("fuzz-0", "R-nope", map[string]any{})
@@ -539,6 +579,13 @@ contexts:
           - {id: "R \"1\"", expression: "constructor == 'x'"}
           - {id: résumé, expression: "has(self.toString)"}
           - {id: "1", expression: "toString", tests: [{name: one, expect: pass, payload: {toString: true, é: [1]}}]}
+      - name: Order
+        kind: aggregate
+        fields:
+          - {name: "�", type: decimal, scale: 1}
+          - {name: "😀", type: integer}
+        rules:
+          - {id: O-1, expression: "true"}
   - name: E
     objects:
       - name: "x y"
@@ -706,6 +753,13 @@ func (c *tsCorpus) prims() {
 			c.prim("duration", s, strconv.FormatInt(int64(d), 10))
 		} else {
 			c.prim("duration", s, nil)
+		}
+	}
+	strs := []string{"", "a", "b", "ab", "é", "\ufffd", "\uffff", "\ue000", "\ud7ff", "😀", "😀a", "a😀", "\U0010ffff", "𐀀", "aé😀\ufffd"}
+	for _, a := range strs {
+		c.prim("len", a, map[string]any{"bytes": len(a), "runes": utf8.RuneCountInString(a)})
+		for _, b := range strs {
+			c.prim("cmp", a+"\x00"+b, strings.Compare(a, b))
 		}
 	}
 	floats := []float64{0, math.Copysign(0, -1), 1, -1, 0.1, 1e6, 1e-5, 1e-4, 123456, 1234567, 100000, 999999.5, 1e21, 1e-7, 5e-324, math.MaxFloat64,

@@ -7,7 +7,7 @@ import { Duration, Timestamp } from "./time.ts";
 import { loadDocument, type DocCase, type Expression, type Field, type Loaded, type Obj, type Rule } from "./document.ts";
 import { Run } from "./expr.ts";
 import { checkPayload, coerce, describe, readPayload, sortedKeys, type DocType, type P, type PMap } from "./payload.ts";
-import { Double } from "./payload.ts";
+import { Double, JsonNumber } from "./payload.ts";
 import { clipText, utf8Len } from "./text.ts";
 import { CelMap, EvalErr, KindBadValue, KindNoOverload, KindTypeError, KindUnsupported, errorf, typeName, type Value } from "./value.ts";
 
@@ -43,7 +43,7 @@ export type RuleResult = {
 /** ObjectCheck is checkObject's result: ok when no field has an issue and no rule of severity error fails, errs or is unsupported. */
 export type ObjectCheck = { ok: boolean; fields: FieldIssue[]; truncated?: boolean; rules: RuleResult[] };
 
-/** Case is one of a rule's test cases; its payload is an input value (an int past 2^53 a bigint, a decimal a Decimal). */
+/** Case is one of a rule's test cases; its payload is an input value, JSON-safe (an int past 2^53 a JsonNumber, a decimal a Decimal, each written as its text). */
 export type Case = { rule: string; name: string; expect: "pass" | "fail"; payload: Record<string, unknown> };
 
 /** EvaluationError is a call refused: a state over the payload limits or one that is no mapping (its kind says which). */
@@ -64,10 +64,10 @@ export function load(data: string): Evaluator {
   return new Evaluator(loadDocument(data));
 }
 
-/** toInput is a payload value as a caller gives it. */
+/** toInput is a payload value as a caller gives it, JSON-safe: an int past 2^53 a JsonNumber of its digits (which reads back as the int), a whole double a Double. */
 function toInput(v: P): unknown {
   if (v === null || typeof v === "boolean" || typeof v === "string" || v instanceof Decimal || v instanceof Timestamp || v instanceof Duration) return v;
-  if (typeof v === "bigint") return v >= -9007199254740991n && v <= 9007199254740991n ? Number(v) : v;
+  if (typeof v === "bigint") return v >= -9007199254740991n && v <= 9007199254740991n ? Number(v) : new JsonNumber(v.toString());
   if (typeof v === "number") return Number.isSafeInteger(v) ? new Double(v) : v;
   if (Array.isArray(v)) return v.map(toInput);
   return mapInput(v);

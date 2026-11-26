@@ -803,9 +803,12 @@ an int when whole and within int64, else an exact decimal); a string's
 lone surrogates read as U+FFFD; a key whose value is `undefined` is
 absent; a plain object (or a `Map` with string keys) is a mapping; any
 other value (a `Date`, a function, `undefined` in a list) is `bad_value`.
-Results are plain JSON-safe objects (`JSON.stringify` never throws); a
-case's payload is an input (a `Decimal`, whose `toJSON` is its text, or a
-`bigint` for an int past 2^53). Ints are `bigint` inside, strings compare
+Results are plain JSON-safe objects (`JSON.stringify` never throws), and
+so is a case's payload, an input that reads back as itself (a decimal a
+`Decimal`, an int past 2^53 a `JsonNumber`, each written as its text; a
+whole double a `Double`). The classes are each module's own: a `Decimal`
+made by one emitted module is not a decimal to another (it is `bad_value`
+there), so build inputs with the functions of the module that checks them. Ints are `bigint` inside, strings compare
 and size by code point, and the step budget counts as Go's does (UTF-8
 bytes for what a string builds), so `too_costly` agrees.
 

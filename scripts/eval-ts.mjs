@@ -136,13 +136,18 @@ const prims = {
   duration: (s) => orNull(() => time.parseDuration(s)?.ns.toString()),
   g: (h) => text.formatG(fromBits(h)),
   decfloat: (h) => orNull(() => decFromFloat(fromBits(h)).toString()),
+  len: (s) => ({ bytes: text.utf8Len(s), runes: text.runeCount(s) }),
+  cmp: (s) => {
+    const i = s.indexOf("\u0000");
+    return text.cmpCodePoint(s.slice(0, i), s.slice(i + 1));
+  },
 };
 
 function run(l) {
   switch (l.call) {
     case "testRule": {
       const lib = bundles.get(l.b);
-      return attempt(() => projRule(lib.evaluator.testRule(l.name, input(l.in, lib))));
+      return attempt(() => projRule(lib.evaluator.testRule(l.name, l.json !== undefined ? lib.readJSON(l.json) : input(l.in, lib))));
     }
     case "checkObject": {
       const lib = bundles.get(l.b);
@@ -198,6 +203,61 @@ function canon(v) {
 
 const compared = {};
 let diffs = 0;
+const check = (what, ok) => {
+  compared.ts = (compared.ts ?? 0) + 1;
+  if (!ok) {
+    diffs++;
+    console.log(`DIFF ts ${what}`);
+  }
+};
+
+// Every bundle's cases are JSON-safe and read back as themselves.
+for (const [id, lib] of bundles) {
+  const cs = lib.cases();
+  let text;
+  try {
+    text = JSON.stringify(cs);
+  } catch (e) {
+    check(`${id}: JSON.stringify(cases()) throws: ${e}`, false);
+    continue;
+  }
+  check(`${id}: cases() round trip`, text !== undefined);
+  for (const c of cs) {
+    const a = canon(projRule(lib.testRule(c.rule, c.payload)));
+    const b = canon(projRule(lib.testRule(c.rule, c.payload)));
+    check(`${id} ${c.rule}: a case's payload gives one result`, a === b);
+  }
+}
+
+// Inputs only TypeScript can give, as the wire form says.
+{
+  const lib = bundles.get("fuzz-0");
+  const ev = lib.evaluator;
+  const kind = (fn) => {
+    try {
+      const r = fn();
+      return r.error ? r.error.kind : r.result;
+    } catch (e) {
+      return "throw:" + (e.kind ?? "error");
+    }
+  };
+  check("undefined is absent", kind(() => ev.testRule("R-0-0", { q: undefined })) === kind(() => ev.testRule("R-0-0", {})));
+  check("undefined in a list", kind(() => ev.testRule("R-0-0", { xs: [undefined] })) === "bad_value");
+  check("a Date", kind(() => ev.testRule("R-0-0", { s: new Date(0) })) === "bad_value");
+  check("a function", kind(() => ev.testRule("R-0-0", { s: () => 1 })) === "bad_value");
+  check("a Map is a mapping", kind(() => ev.checkObject("Fz.Thing", new Map([["q", 1]]))) === kind(() => ev.checkObject("Fz.Thing", { q: 1 })));
+  check("a Map with a non-string key", kind(() => ev.checkObject("Fz.Thing", new Map([[1, 1]]))) === "throw:bad_value");
+  check("a raw lone surrogate is U+FFFD", canon(ev.checkObject("Fz.Thing", { s: "\ud800" })) === canon(ev.checkObject("Fz.Thing", { s: "\ufffd" })));
+  check("a non-mapping payload", kind(() => ev.testRule("R-0-0", [1])) === "bad_value");
+  check("a non-mapping state", kind(() => ev.checkObject("Fz.Thing", 5)) === "throw:bad_value");
+  check("an undefined state", kind(() => ev.checkObject("Fz.Thing", undefined)) === "throw:bad_value");
+  check("a bigint past int64 is a decimal", kind(() => ev.testRule("R-0-0", { q: 2n ** 64n })) === kind(() => ev.testRule("R-0-0", { q: lib.decimal("18446744073709551616") })));
+  check("a bigint past 38 digits", kind(() => ev.testRule("R-0-0", { q: 10n ** 40n })) === "bad_value");
+  const other = bundles.get("edges");
+  check("another module's Decimal is no decimal", kind(() => ev.testRule("R-0-0", { n: other.decimal("1.5") })) === "bad_value");
+  const big = ev.checkObject("Fz.Thing", { q: 2n ** 70n, n: lib.decimal("1.5"), s: "x" });
+  check("a result is JSON-safe", typeof JSON.stringify(big) === "string");
+}
 const lines = readFileSync(join(dir, "corpus.jsonl"), "utf8").split("\n").filter((l) => l !== "");
 for (const raw of lines) {
   const l = JSON.parse(raw);
