@@ -225,7 +225,7 @@ func goInput(t *testing.T, v any) any {
 				return d
 			case "rep":
 				// k references to one child (Go: one value, TS: one object).
-				pair := e.([]any) //nolint:errcheck,forcetypeassert // the corpus's own form
+				pair := e.([]any)                                      //nolint:errcheck,forcetypeassert // the corpus's own form
 				k, err := strconv.Atoi(pair[0].(json.Number).String()) //nolint:errcheck,forcetypeassert // the corpus's own form
 				require.NoError(t, err)
 				child := goInput(t, pair[1])
