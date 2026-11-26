@@ -1314,33 +1314,63 @@ converted in the model*):
    |---|---|---|
    | text (`string`, `text`, `uuid`, `uri`, `email`), `ref X` | a string | anything else (a number is not text) |
    | `boolean` | `true`, `false` | anything else (`"true"` too) |
-   | `integer` | an int; a decimal or double that is whole and fits int64 | a fraction, a whole number past int64, a string |
+   | `integer` | an int; a decimal or double that is whole and fits int64 (a double when −2^63 ≤ x < 2^63, checked before converting) | a fraction, a whole number past int64, a string |
    | `number` | an int or a double; a decimal as its nearest double | a string |
    | `decimal` | an int; a decimal; a double by its shortest text; a string of decimal text (`"10.50"`) | more places than the field's `scale` (never rounded); text that is no decimal |
    | `datetime` | a string in RFC 3339 (with fractions), or `2006-01-02T15:04:05` (read as UTC), or `2006-01-02` (UTC midnight) | any other string or value |
    | `date` | the same, when it is a UTC midnight | a time of day |
    | `duration` | a string in Go's `time.ParseDuration` syntax (`1h30m`, `-2.5s`, `300ms`) | any other |
+
+   The text grammars are Go's, exactly:
+
+   - **datetime** (`time.Parse` with `time.RFC3339Nano`, then
+     `2006-01-02T15:04:05`, then `2006-01-02`, the first that reads):
+     accepts a fraction after `,` as well as `.`, more than 9 fraction
+     digits (truncated to nanoseconds), a fraction on the zoneless layout,
+     year `0000`, and the offset `-00:00`; refuses a lowercase `t` or `z`,
+     second `60`, hour `24:00`, an offset without its colon (`+0530`) and a
+     time without seconds.
+   - **decimal** (`decimal.Parse`): an optional sign (`+1`, `-1`), digits
+     with an optional point and optional digits on either side (`.5`, `5.`),
+     an optional exponent (`1e-2`); no spaces, no `_`, at most 38
+     significant digits and 38 places. The value is normalised (trailing
+     zeros dropped) before its places are counted against `scale`, so
+     `"10.500"` fits scale 2.
+   - **duration** (`time.ParseDuration`): `0`, an optional sign (`+1h`),
+     fractions (`.5s`), the units `ns`, `us`, `µs`, `ms`, `s`, `m`, `h`;
+     a value past int64 nanoseconds is refused.
    | an embedded object | a mapping: each key the object declares converts by its field's type; other keys are kept as they are | anything else |
    | `list T` | a list: each element converts as `T` | anything else |
    | a type that does not resolve (`dyn`) | anything, unconverted | |
 
    A value that does not convert fails the whole call: `model.bad_value`
    (exit 2) for a simulated object or an event payload, the result `error`
-   for a rule case or `rule test`. **Top-level keys the object does not
+   for a rule case or `rule test`; except in `checkObject` and `object
+   check`, where it is an issue at its path and the rules that read its
+   field are `unchecked` ([Checking an instance](#checking-an-instance)). **Top-level keys the object does not
    declare are dropped** before evaluation (a rule cannot read them, except
    through `self`, which keeps them); keys inside an embedded object, and
    `self`'s, are kept unconverted. Neither is an error
    (`model.unknown_payload_key` is a warning).
 4. **Null.** A null converts to null, at any depth and whatever the
    declared type. It is a value that is present: `has(self.f)` is true
-   for `f: null`, a rule reading `f` is evaluated (not `unchecked`), and
-   what it does with it is CEL's: any operator or function on it but `==`
-   and `!=` errs (`quantity > 0` with `quantity: null` is "no such
-   overload"); `dyn(f) == null` is true; selecting a field of a null
-   (`total.amount` with `total: null`) errs as an absent field does, and
-   `has(self.total.amount)` is false. (`f == null` on a typed field does
-   not type-check.) A null is never a field's value for an instance check
-   ([Checking an instance](#checking-an-instance)) nor an effect's result.
+   for `f: null`, and a rule reading `f` is evaluated (not `unchecked`).
+   What CEL then does with it (`s` a string, `q` an int, `b` a bool, `d`
+   a decimal, `tags` a list, each null):
+   - **gives a result**: `s in ['a']` is `false`; `[s].size()` is 1;
+     `q == q` is `true` (null equals only null); `d == decimal('1')` is
+     `false`; `dyn(q) == null` is `true`; `has(self.total.amount)` with
+     `total: null` is `false`;
+   - **errs**: `!b`; `b ? x : y`; arithmetic (`q + 1`); an ordering
+     (`q > 0`, "no such overload"); `size(s)`; every conversion
+     (`string(s)`, `int(q)`); a comprehension over it (`tags.all(…)`);
+     indexing it (`tags[0]`, "no such key: 0"); null as an index
+     (`xs[q]`); selecting a field of it (`total.amount`, as an absent
+     field errs).
+
+   (`f == null` on a typed field does not type-check.) A null is never a
+   field's value for an instance check ([Checking an
+   instance](#checking-an-instance)) nor an effect's result.
 
 ### Expressions
 
@@ -1349,11 +1379,13 @@ Rules, guards and effects are CEL, checked as [CEL](#cel) and
 
 - **Variables.** A rule reads its object's fields by name and the bound
   payload as `self`; a guard and an effect read `event` too ([CEL](#cel)).
-  An absent top-level field is no variable: reading it errs ("no such
-  attribute"). `self.f` with `f` absent errs ("no such key"), as does a
-  missing key of any mapping and a field of an embedded object the
-  payload leaves out. `has(x.f)` tests a key's presence and never errs on
-  a mapping (or a null: false).
+  A field called `self` or `event` shadows the variable (the field wins;
+  the `eval` target refuses such a model, from E0b). An absent top-level
+  field is no variable: reading it errs ("no such attribute"). `self.f`
+  with `f` absent errs ("no such key"), as does a missing key of any
+  mapping and a field of an embedded object the payload leaves out.
+  `has(x.f)` tests a key's presence: `false` on a mapping without it or
+  on a null, and an error when `x` itself is absent.
 - **Errors are values** until something decides the result:
   - `a && b && …` evaluates its terms left to right and is `false` at the
     first `false`, without evaluating the rest; else the first term that
@@ -1377,16 +1409,22 @@ Rules, guards and effects are CEL, checked as [CEL](#cel) and
   and the conversions err on overflow (`-(-9223372036854775808)` too, and
   `uint` below zero); `/` and `%` by zero err, `/` truncates toward zero,
   and `%` takes the dividend's sign. `int(x)` of a double truncates toward
-  zero and errs for NaN, ±Inf and anything outside int64; of a string it
-  reads base 10.
+  zero and errs unless −2^63 < x < 2^63 (so exactly −2^63 errs, as do NaN
+  and ±Inf); `uint(x)` of a double errs for any x < 0 (−0.5 too) and from
+  2^64; `int(s)` of a string reads base 10 with an optional sign and no
+  spaces.
 - **Doubles** are IEEE 754 binary64: `/` by zero is ±Inf or NaN (no
   error), and NaN equals nothing (itself included). An ordering (`<`,
   `<=`, `>`, `>=`) with a NaN operand is `false`, except through the
   decimal operators (under `dyn`, below), where it errs ("NaN values
   cannot be ordered").
-  `string(x)` of a double is Go's `%g` (`strconv.FormatFloat(x, 'g', -1,
-  64)`): `string(100000.0)` is `"100000"`, `string(1000000.0)` is
-  `"1e+06"`, `string(0.1)` is `"0.1"`.
+  `string(x)` of a double is Go's `%g` (`fmt.Sprintf("%g", x)`, cel-go's
+  `double.go`), the shortest digits that read back: in exponent form when
+  the decimal exponent is below −4 or at least 6 (whatever the number of
+  digits), with a sign and at least two exponent digits; else plain. With
+  `x` a `number` field: 100000 gives `"100000"`, 1e6 `"1e+06"`, 1234567
+  `"1.234567e+06"`, 0.0001 `"0.0001"`, 1e-5 `"1e-05"`. (A literal such as
+  `string(1000000.0)` that meets no double is a decimal: `"1000000"`.)
 - **Mixed numbers** (CEL's cross-type numeric comparisons, cel-go's
   `compareDoubleInt` and its kin). An int and a uint compare exactly. An
   int or a uint beside a double: a double below the int's range (or below
@@ -1440,8 +1478,8 @@ Rules, guards and effects are CEL, checked as [CEL](#cel) and
   it (`map` or `filter` over a mapping, a list built from its keys) is
   refused by the evaluator (`unsupported`), never given a second order.
 - **`<list>.sum()`** of ints, doubles or decimals adds from the first
-  element with the type's `+` (an int sum errs on overflow; an empty list
-  is 0).
+  element with the type's `+` (an int sum errs on overflow); an empty list
+  is `0`, `0.0` or the decimal 0, by its element type.
 - **Rule results.** A rule's expression is `pass` when it gives `true`,
   `fail` when `false`, and `error` when it errs or gives anything else.
   Through `rule test` and `testRule` that is all: a rule that reads an
@@ -1450,10 +1488,15 @@ Rules, guards and effects are CEL, checked as [CEL](#cel) and
   first checked for what it reads (`evalRule`): when a **declared**
   top-level field it reads, by name or as `self.f`, is absent from the
   state, the rule is `unchecked`, not evaluated, and lists those fields
-  (sorted by name) as `missing`. This holds even when the rule guards
-  itself: `!has(self.x) || x > 0` is `unchecked` without `x`. A rule that
-  does not type-check is `error`; a rule with no expression is prose and
-  is never evaluated.
+  (sorted by name) as `missing`. What a rule reads is `Fields()`
+  (`internal/expr`'s `analyse`), syntactic: every identifier that names a
+  declared field and every `self.f`, `has(self.f)` included, so
+  `!has(self.x) || x > 0` is `unchecked` without `x`; an identifier is
+  counted by name even when it is a comprehension's variable (`qs.all(q,
+  q > 0)` reads `q` and `qs` when the object declares both); `self` as a
+  whole (`self == self`) reads nothing. A rule that does not type-check
+  is `error`; a rule with no expression is prose and is never
+  evaluated.
 
 ### Effects outside DomainForge
 
@@ -1478,9 +1521,10 @@ event. Its value then goes through `Effect.Eval`'s tail, in this order:
 4. **The object after the event**: every fired transition's values are set
    at once, then each moved machine's status field (`StateValue`: the
    enum value naming the state, else its name), and the result (in its
-   `PayloadValue` form: timestamps RFC 3339, durations `1h30m`, decimals
-   their text) is checked against the payload limits; over them, the
-   event is blocked.
+   `PayloadValue` form: timestamps in UTC RFC 3339 with nanoseconds as
+   needed, `time.RFC3339Nano`; durations Go's `Duration.String`,
+   `1h30m0s`; decimals their text) is checked against the payload limits;
+   over them, the event is blocked.
 
 An effect that errs at any step blocks the event, as [Effects in a
 simulation](#effects-in-a-simulation) says. A field counts as changed when
@@ -1511,13 +1555,14 @@ step, the 256-byte clip of a change) is the simulator's
 
   | Kind | When |
   |---|---|
-  | `absent` | a variable, key or field the payload does not set |
+  | `absent` | a variable, key or field the payload does not set; a field selected, a key indexed or a range iterated on a null (`tags[0]` on a null is "no such key: 0") |
   | `no_overload` | an operator or function given a value of a type it does not take at run time (a null, a decimal beside a double under `dyn`, a non-bool in `&&`) |
   | `overflow` | int or uint arithmetic or conversion out of range |
   | `divide_by_zero` | int or uint `/` or `%` by zero; `decimals.divide` by zero |
   | `index` | a list index out of range |
   | `no_such_key` | a mapping read with a key it lacks, inside an expression (not a payload's field) |
-  | `bad_value` | a payload value that does not convert (the whole call), a conversion function given text it cannot read (`int("x")`, `decimal("x")`, `timestamp("x")`) |
+  | `bad_value` | a payload value that does not convert (the whole call), a conversion function given text it cannot read (`int("x")`, `decimal("x")`, `timestamp("x")`); an effect's value that does not fit its field (a type, a bytes value, a non-string map key, a `uint` past int64, a `date` with a time of day) or is null |
+  | `too_large` | a payload over the payload limits (the whole call, before anything runs); an effect's value nested past 64 levels; the object after an event's effects over the payload limits (the event is blocked) |
   | `range` | a timestamp or duration out of its range |
   | `scale` | a decimal past 38 digits or places, or past a field's `scale` |
   | `too_costly` | the step budget |
@@ -1529,7 +1574,8 @@ step, the 256-byte clip of a change) is the simulator's
   decimal digits; a double as a number; a decimal as a string of decimal
   text, or a number where a decimal is declared. Outputs are JSON-safe:
   every decimal is its text, an int outside the safe range is a string of
-  its digits, a timestamp RFC 3339, a duration Go's `1h30m` form. (Core's
+  its digits, a timestamp UTC RFC 3339 (`time.RFC3339Nano`), a duration
+  Go's `Duration.String` (`1h30m0s`). (Core's
   `PayloadValue` writes decimals, timestamps and durations so; it writes
   large ints as JSON numbers, which Go reads exactly. The string form of
   a large int is the evaluator's, so `JSON.stringify` never throws.)
@@ -1562,10 +1608,13 @@ and never stops at the first.
    `lines[0].price.amount`.
    - **`required`**: a field with `required: true` or `identity: true`
      must be present (a key of the mapping), at every level: the
-     instance's own fields and those of each embedded object, in a list
-     too. Absent, it is one issue, kind `required`. A status field is
-     required only when it says so (the machine sets it). A field that is
-     not required may be absent: nothing else is checked for it.
+     instance's own fields and those of each embedded object (an embedded
+     entity's identity too), in a list too. Absent, it is one issue, kind
+     `required`. This is the tla target's rule (`tla_expr.go`, `required`),
+     not the JSON Schema read shape's, which requires identity and status
+     fields only at an aggregate's root. A status field is required only
+     when it says so (the machine sets it). A field that is not required
+     may be absent: nothing else is checked for it.
    - **`null`**: a field present with the value null is one issue, kind
      `null` ("null is no value; leave the field out"), required or not; so
      is a null element of a list. Nothing else is checked for it.
@@ -1576,34 +1625,49 @@ and never stops at the first.
      value; its siblings are. A list or embedded value that converts is
      checked inside, element by element and field by field.
    - **`enum`**: a value that converts is compared, by value in its
-     field's type, with each enum value read as that type: text exactly
-     (code point for code point, no case folding, no trimming), an
-     integer as an int64, a number as a double, a decimal as a decimal
-     (`1.50` is the enum value `1.5`), a boolean as `true` or `false`, a
-     `date` or `datetime` as an instant (read as a payload string is), a
+     field's type, with each enum value read as that type, by the parsers
+     `EnumValueFits` uses: text exactly (code point for code point, no case
+     folding, no trimming); an integer by `strconv.ParseInt(v, 10, 64)`; a
+     number by `strconv.ParseFloat(v, 64)`, compared as doubles; a decimal
+     by `ParseFloat` too (so its enum value must also read as a decimal,
+     `decimal.Parse`), compared as decimals (`1.50` is the enum value
+     `1.5`); a boolean by `strconv.ParseBool` (`"1"`, `"t"`, `"T"`,
+     `"TRUE"`, `"true"`, `"True"` are true, and their counterparts false);
+     a `date` or `datetime` as an instant (read as a payload string is), a
      `duration` as a duration. An enum value that does not read as the
      type matches nothing (validate warns of it, `rule.bad_constraint`).
      A value equal to none is one issue, kind `enum`. On a list field the
      enum applies to each element (as the JSON Schema target writes it).
      A status field's enum is compared so too: the ignoring of case, `_`
      and `-` that relates states to enum values is the machine's, not a
-     field check.
+     field check. A field with no enum has no enum check, a status field
+     included (the JSON Schema target gives such a status field its states'
+     names as an enum; CheckInstance does not).
    - **`min`, `max`, `min_length`, `max_length`, `pattern`**: each is
      the CEL that `rule list` shows for the field and `rule test` runs,
      one constraint at a time, `!has(self.f) || (CONSTRAINT)` with the
      field's own object as `self` (the embedded value for an embedded
      object's field, each element for a list of objects), evaluated on the
-     converted value: `f >= MIN`, `f <= MAX` (the bound as a literal of
-     the field's type: an integer field's whole bound as an int, a decimal
-     field's as an exact decimal from its text), `size(f) >= MIN_LENGTH`
+     converted value: `f >= MIN`, `f <= MAX` (a bound is a float64 in the
+     model, written into the CEL by `ConstraintExpression`: an integer
+     field's whole bound as an int literal, any other with `formatFloat`'s
+     shortest text, which for a decimal field the decimal rules then read
+     as an exact decimal; so a decimal bound is the decimal of the
+     float64's shortest text, not of what the file says), `size(f) >= MIN_LENGTH`
      and `size(f) <= MAX_LENGTH` (code points for text, elements for a
      list), and `f.matches(PATTERN)` (RE2, unanchored). Each that is
      `false` is one issue of its kind, in that order; on a value that
      converted, none can err. A field's constraints hold exactly when
-     `rule test` on the field passes. (`with:` values in flows are checked
-     by `WithValueProblem`, which compares bounds as doubles; where the
-     two differ, this is the definition.) `format` is not checked:
+     `rule test` on the field passes. A constraint whose CEL does not
+     type-check (the field has a `rule.bad_constraint` error: `min` on
+     text, `pattern` on a list, a pattern that does not compile) is not
+     evaluated: it is one issue of kind `constraint` per such constraint,
+     on each value it would apply to, naming it. `format` is not checked:
      nothing in DomainForge checks it at run time.
+   - `with:` values in flows are still checked by `WithValueProblem`,
+     which differs (bounds as doubles, enum by text, no pattern, no
+     per-element enum); this section is the definition for instances, and
+     the two are to be brought together later.
    - Keys the object does not declare are not issues (`object check`
      warns of them, `model.unknown_payload_key`).
 3. **At most 1000 issues** are listed; past that the result says
