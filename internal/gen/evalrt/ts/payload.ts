@@ -2,7 +2,7 @@
 // each declared field to its type, as DomainForge's model.Check.Bind does
 // (evalrt's payload.go; docs/project-behaviour.md, Payload values).
 
-import { BRAND, brandOf, isDuration, isTimestamp, type DurationValue, type TimestampValue } from "./brand.ts";
+import { BRAND, badValue, brandOf, isDuration, isTimestamp, type DurationValue, type TimestampValue } from "./brand.ts";
 import { Decimal, decFromInt, parseDecimal } from "./decimal.ts";
 import type { Parts } from "./parts.ts";
 import { MAX_INT64, MIN_INT64, clipText, cmpCodePoint, sortCodePoint, utf8Len, wellFormed } from "./text.ts";
@@ -12,11 +12,11 @@ export const MAX_PAYLOAD_BYTES = 64 << 10;
 export const MAX_PAYLOAD_ITEMS = 1024;
 export const MAX_PAYLOAD_DEPTH = 32;
 
-/** Double marks a number as a double even when it is whole (a plain number that is a safe integer is an int); it throws a TypeError when given no number. */
+/** Double marks a number as a double even when it is whole (a plain number that is a safe integer is an int); it throws an EvaluationError (bad_value) when given no number. */
 export class Double {
   readonly value: number;
   constructor(value: number) {
-    if (typeof value !== "number") throw new TypeError("a Double holds a number");
+    if (typeof value !== "number") throw badValue("a Double holds a number");
     this.value = value;
   }
   get [BRAND](): "Double" {
@@ -32,11 +32,11 @@ export function double(x: number): Double {
   return new Double(x);
 }
 
-/** JsonNumber is a JSON number's text, read as Go reads a json.Number: an int when it is whole and fits int64, else an exact decimal (text that is no number is bad_value when it is read); it throws a TypeError when given no string. */
+/** JsonNumber is a JSON number's text, read as Go reads a json.Number: an int when it is whole and fits int64, else an exact decimal (text that is no number is bad_value when it is read); it throws an EvaluationError (bad_value) when given no string. */
 export class JsonNumber {
   readonly text: string;
   constructor(text: string) {
-    if (typeof text !== "string") throw new TypeError("a JsonNumber holds a number's text (a string)");
+    if (typeof text !== "string") throw badValue("a JsonNumber holds a number's text (a string)");
     this.text = text;
   }
   get [BRAND](): "JsonNumber" {

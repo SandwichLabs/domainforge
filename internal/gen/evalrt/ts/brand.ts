@@ -38,3 +38,22 @@ export function isTimestamp(v: unknown): v is TimestampValue {
 export function isDuration(v: unknown): v is DurationValue {
   return typeof v === "object" && v !== null && brandOf(v) === "Duration";
 }
+
+/**
+ * EvaluationError is a call or a value refused, with its kind: a state
+ * over the payload limits or one that is no mapping (checkObject), or a
+ * value class given what it cannot hold (new Decimal, new Double, new
+ * JsonNumber, decimal: bad_value).
+ */
+export class EvaluationError extends Error {
+  readonly kind: string;
+  constructor(e: { readonly kind: string; readonly message: string }) {
+    super(e.message);
+    this.kind = e.kind;
+  }
+}
+
+/** badValue is an EvaluationError of kind bad_value. */
+export function badValue(message: string): EvaluationError {
+  return new EvaluationError({ kind: "bad_value", message });
+}

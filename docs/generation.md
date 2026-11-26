@@ -809,9 +809,10 @@ Results are plain JSON-safe objects (`JSON.stringify` never throws), and
 so is a case's payload, an input that reads back as itself (a decimal a
 `Decimal`, an int past 2^53 a `JsonNumber`, each written as its text; a
 whole double a `Double`). The value classes check what they are given: `new
-Decimal(text)` is `decimal(text)` (canonical, and it throws on text that
-is no decimal or past 38 digits or places), `new Double(x)` and `new
-JsonNumber(text)` throw a `TypeError` given no number or no string. Each
+Decimal(text)` is `decimal(text)` (canonical, and it throws an
+`EvaluationError` of kind `bad_value` on text that is no decimal or past
+38 digits or places), and `new Double(x)` and `new JsonNumber(text)`
+throw one given no number or no string. Each
 carries a brand (a property keyed by `Symbol.for`), so a `Decimal`,
 `Double` or `JsonNumber` of another emitted module, or of another copy of
 this one, is read too; whatever its class, a branded value is read by its
@@ -846,12 +847,12 @@ and an overload a missing part would add is one this runtime does not
 implement (`unsupported`), as any other: regenerate from the model to
 evaluate such a hand-edited bundle. For checkout, minified with esbuild
 and gzipped, the module is about 19 KB; a model of rules over strings and
-numbers alone, about 15.5 KB (17.8 KB before the parts were split).
+numbers alone, about 16 KB.
 
 From a browser, a bundler that understands TypeScript takes `ts/` as
 it is: `import { checkObject } from "./gen/eval/ts/index.ts"` (esbuild
 and Vite need no settings). With `tsc`, set `moduleResolution: "bundler"`
-(or `nodenext`) and either `allowImportingTsExtensions` with `noEmit`
+(or `nodenext`, in a package of `"type": "module"`) and either `allowImportingTsExtensions` with `noEmit`
 (tsc only checks; TS5096 refuses it otherwise), for a project a bundler
 builds, or `rewriteRelativeImportExtensions` (TypeScript 5.7 or later),
 for one tsc emits, which rewrites each `./x.ts` import to `./x.js`. The

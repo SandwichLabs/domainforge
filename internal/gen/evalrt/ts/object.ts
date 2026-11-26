@@ -2,7 +2,7 @@
 // model.CheckInstance, and its rules, as the simulator's baseline) and
 // testRule (a rule on a payload, as rule test), over a loaded bundle.
 
-import { isDuration, isTimestamp } from "./brand.ts";
+import { EvaluationError, isDuration, isTimestamp } from "./brand.ts";
 import { Decimal } from "./decimal.ts";
 import { loadDocument, type DocCase, type Expression, type Field, type Loaded, type Obj, type Rule } from "./document.ts";
 import { Run } from "./expr.ts";
@@ -47,14 +47,7 @@ export type ObjectCheck = { ok: boolean; fields: FieldIssue[]; truncated?: boole
 /** Case is one of a rule's test cases; its payload is an input value, JSON-safe (an int past 2^53 a JsonNumber, a decimal a Decimal, each written as its text). */
 export type Case = { rule: string; name: string; expect: "pass" | "fail"; payload: Record<string, unknown> };
 
-/** EvaluationError is a call refused: a state over the payload limits or one that is no mapping (its kind says which). */
-export class EvaluationError extends Error {
-  readonly kind: string;
-  constructor(e: EvalErr) {
-    super(e.message);
-    this.kind = e.kind;
-  }
-}
+export { EvaluationError };
 
 function info(e: EvalErr): ErrorInfo {
   return { kind: e.kind, message: e.message };

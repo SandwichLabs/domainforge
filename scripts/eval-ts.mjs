@@ -299,12 +299,14 @@ for (const [id, lib] of bundles) {
   // value that bears a brand is read as its text or number, never
   // trusted (a forged one, or one built around the constructor).
   const brand = Symbol.for("domainforge.eval.brand");
+  // A refused value is an EvaluationError of kind bad_value (the
+  // module's own class), never a raw TypeError or RangeError.
   const throws = (fn) => {
     try {
       fn();
       return false;
     } catch (e) {
-      return e instanceof Error && !(e instanceof EvaluationError);
+      return e instanceof lib.EvaluationError && e.kind === "bad_value";
     }
   };
   check("new Decimal of no decimal throws", throws(() => new lib.Decimal("abc")));
@@ -346,6 +348,22 @@ for (const [id, lib] of bundles) {
   for (let i = 0; i < 200000; i++) wide["k" + i] = i;
   check("200000 keys are too_large", kind(() => ev.testRule("R-0-0", wide)) === "too_large");
   check("200000 keys in a state", kind(obj(wide)) === "throw:too_large");
+  let wideReads = 0;
+  const counted = {};
+  for (let i = 0; i < 100000; i++) Object.defineProperty(counted, "k" + i, { enumerable: true, get() { wideReads++; return 1; } });
+  check("too_large", kind(() => ev.testRule("R-0-0", counted)) === "too_large");
+  check("a wide mapping is read only to its cap", wideReads <= 1025);
+  const toString = BigInt.prototype.toString;
+  let printed = 0;
+  BigInt.prototype.toString = function (...a) {
+    printed++;
+    return toString.apply(this, a);
+  };
+  try {
+    check("a huge bigint is refused unprinted", kind(() => ev.testRule("R-0-0", { q: 1n << 300000n })) === "bad_value" && printed === 0);
+  } finally {
+    BigInt.prototype.toString = toString;
+  }
   const holes = {};
   for (let i = 0; i < 5000; i++) holes["k" + i] = undefined;
   check("undefined keys are absent, not counted", kind(() => ev.testRule("R-0-0", holes)) === kind(() => ev.testRule("R-0-0", {})));
@@ -354,6 +372,7 @@ for (const [id, lib] of bundles) {
   check("a 64 MiB key is too_large", kind(() => ev.testRule("R-0-0", { [huge]: 1 })) === "too_large");
   check("a 64 MiB JsonNumber is bad_value", kind(() => ev.testRule("R-0-0", { q: new lib.JsonNumber(huge) })) === "bad_value");
   check("a 64 MiB decimal() throws", throws(() => lib.decimal(huge)));
+  check("decimal() of no decimal throws", throws(() => lib.decimal("abc")));
   check("a huge list is too_large", kind(() => ev.testRule("R-0-0", { xs: new Array(1e7) })) === "too_large");
   const cyc = {};
   cyc.self = cyc;

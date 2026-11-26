@@ -1,7 +1,7 @@
 // The exact decimal of a decimal field (evalrt's decimal.go): what a
 // payload's decimal converts to and what an instance check compares.
 
-import { BRAND } from "./brand.ts";
+import { BRAND, badValue } from "./brand.ts";
 import { MAX_INT64, MIN_INT64, utf8Len } from "./text.ts";
 
 export const DEC_MAX_DIGITS = 38;
@@ -11,14 +11,14 @@ const DEC_MAX_TEXT = 256;
 /**
  * Decimal is an exact decimal in canonical text: no exponent, no trailing
  * zeros, no "-0"; "" is 0. new Decimal(text) is decimal(text): it reads
- * the text and throws a DecimalError when it is no decimal (or past 38
- * digits or places), so every Decimal holds a valid one.
+ * the text and throws an EvaluationError (bad_value) when it is no
+ * decimal (or past 38 digits or places), so every Decimal holds a valid
+ * one.
  */
 export class Decimal {
   readonly s: string;
   constructor(text: string) {
-    if (typeof text !== "string") throw new DecimalError("a Decimal is made from its text (a string)");
-    this.s = parseDecimal(text).s;
+    this.s = decimal(text).s;
   }
   get [BRAND](): "Decimal" {
     return "Decimal";
@@ -157,7 +157,13 @@ export function decFromInt(i: bigint): Decimal {
   return decFromParts(i, 0);
 }
 
-/** decimal reads decimal text as an exact decimal input value (a payload's decimal). */
+/** decimal reads decimal text as an exact decimal input value (a payload's decimal); it throws an EvaluationError (bad_value) when the text is no decimal. */
 export function decimal(text: string): Decimal {
-  return parseDecimal(text);
+  if (typeof text !== "string") throw badValue("a Decimal is made from its text (a string)");
+  try {
+    return parseDecimal(text);
+  } catch (e) {
+    if (e instanceof DecimalError) throw badValue(e.message);
+    throw e;
+  }
 }
