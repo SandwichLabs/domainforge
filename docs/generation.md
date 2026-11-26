@@ -753,12 +753,15 @@ gen/eval/
   go/bundle.json     the same bytes, embedded by bundle.go
   go/bundle.go       //go:embed bundle.json, New(), a constant per object and rule
   go/eval.go …       the runtime: internal/gen/evalrt's files, the package clause replaced
-  go/eval_test.go    every rule case through TestRule (tests: true)
+  go/eval_test.go    every rule case through TestRule, every machine example through
+                     Simulate (tests: true)
   ts/bundle.ts       export const bundle: the same text as bundle.json, one string a line
   ts/index.ts        the typed API: States (each object's state type), ObjectName, RuleId,
-                     checkObject, testRule, cases, over the bundle loaded at import
+                     checkObject, testRule, cases, over the bundle loaded at import; with
+                     machines, Machines, Events, step, simulate, machineExamples
   ts/runtime/*.ts    the runtime: internal/gen/evalrt/ts's files, each under a header
-  ts/eval.test.ts    every rule case through testRule, under node:test (tests: true)
+  ts/eval.test.ts    every rule case through testRule and machine example through
+                     simulate, under node:test (tests: true)
 ```
 
 | Setting | Default | |
@@ -780,7 +783,21 @@ with `UseNumber`. A rule's result is `pass`, `fail`, `error` (with an
 `unsupported`; a field issue's kinds are `object check`'s, plus
 `unsupported` for a constraint the evaluator refuses. `ok` is false on
 any issue, and on a rule of severity error that fails, errs or is
-unsupported.
+unsupported. `Simulate(SimInput{Object, Machine, From, States, State,
+Events})` and `Step(object, state, event, payload, StepOptions{Machine,
+States})` are `machine simulate` ([project-behaviour.md, Machines outside
+DomainForge](project-behaviour.md#machines-outside-domainforge) is their
+contract): each step's `outcome` (the followed machine's), `taken`, every
+taking machine's part (`from`, `to`, `outcome`, `fired`, the candidates
+with their results, a `reason` code), the `changes` (full values and
+DomainForge's clipped text past 256 bytes) and the rules whose result
+changed; a simulation's `start_rules`, `unchecked`, `final`, `terminal`,
+`completed`, the `state` at the end (the wire form) and `states`. A call
+that cannot run is an `*Error` (`too_large`, `bad_value`, `scale`,
+`unsupported`, `too_costly` past 10,000,000 steps in all), an unknown
+object a plain error; neither changes its inputs. `MachineExamples()`
+lists the examples generation recorded: for each transition's state and
+event, the step `model.Simulate` takes on an empty state and payload.
 
 **The TypeScript API** (`internal/gen/evalrt/ts`, a port of the Go
 runtime file for file, reading the same document): ES modules, erasable
@@ -794,7 +811,14 @@ input type, other keys allowed); `load(text)` and `Evaluator` take any
 bundle. `checkObject` throws an `Error` for an unknown object and an
 `EvaluationError` (with `kind`: `too_large`, `bad_value`) for a state over
 the payload limits or one that is no mapping (`null` included);
-`testRule` throws for an unknown rule. Inputs ([project-behaviour.md,
+`testRule` throws for an unknown rule. With machines, `index.ts` also
+exports `step(object, state, event, payload?, {machine?, states?})`,
+`simulate({object, machine?, from?, states?, state?, events})` and
+`machineExamples()`, typed by `Machines` (each object's machine names)
+and `Events` (the events its machines take, as written and qualified; any
+other name is accepted, and is `unknown` or `rejected`); they throw an
+`EvaluationError` where Go returns an `*Error`; `simulateWith(ev, input)`
+and `stepWith(ev, …)` take any `Evaluator`. Inputs ([project-behaviour.md,
 Limits and errors](project-behaviour.md#limits-and-errors), the wire
 form): a `number` that is a safe integer is an int, any other a double;
 a `bigint` is an int (past int64 an exact decimal); `decimal("1.50")` is
@@ -825,10 +849,23 @@ the version, `model`, `fingerprint`: `ImportFingerprint`), then one object
 a line: its qualified name, kind, fields (the expression type, required,
 identity, enum as written and as typed values read by `CheckInstance`'s
 parsers, the constraints) and rules (severity, message, requirements, the
-expression, the cases). An expression is `{src, reads, node}`, or
+expression, the cases), and, for an object with machines, `names` (each
+name it writes, `{name, target}`: what `Resolution.Object` resolves it
+to) and `machines` (name, field, states with the value `StateValue`
+gives each, initial and terminal, transitions with `from`, `to`, the
+event as written and its `target`, command, guard and effects in field
+order, lowered as `CompileValue` checks them with the field's type, and
+the examples). The header then holds `imported`, every object of a
+loaded import as `Import:Context.Name`. An expression is `{src, reads, node}`, or
 `{src, unsupported}` with why, or `{src, type_error}`; `reads` are the
 declared fields it reads (`Check.Fields`), so a rule is `unchecked`
-before anything evaluates. A node is `lit` (int and uint as decimal
+before anything evaluates, and `deep` (`Check.Deep`) says whether it
+reaches below its fields (a rule `deep` with no `reads` is evaluated
+again after every taken event). A guard or effect of an object with a
+field named `self` or `event` is refused, as its rules are. Load also
+checks the machines (states, transitions' states and targets, effects'
+fields, at most 64 a transition, names listed once and resolving into
+the bundle). A node is `lit` (int and uint as decimal
 strings, a double as its shortest JSON number or `"NaN"`, `"+Inf"`,
 `"-Inf"`), `var`, `sel` (`test` for `has()`), `call` (the function, its
 overload IDs, its arguments, a member call's target first), `list`,
@@ -881,8 +918,19 @@ through `TestRule` and `model.RunTest`; `CheckObject` against
 fuzz of random typed expressions over random payloads with nulls, absent
 fields and wrong types, compared on the result or that it erred
 (`too costly` and `took too long` are skipped); and a table of the edges
-the semantics doc names. The emitted package builds and its test passes
-in a module of its own; output is deterministic.
+the semantics doc names. `Simulate` against `model.Simulate` (after the
+op's payload checks, the states given as `From` and `Starts`) on every
+machine of every fixture, `testdata/eval/machines.yaml` among them
+(several machines on one event, erring guards and effects, a swap, a
+NaN, an overflow, growth past the payload limits, the clip, status values
+by `StateValue`, a condo-style multi-guard machine, a shared status
+field), over random states, start states and event sequences with random
+payloads (`TestEval_SimulateAgreesWithModel`: 120 runs a machine, 1500
+under `DOMAINFORGE_EVAL_TS=1` or `DF_PROPERTY=full`), and the edges one
+by one. The emitted package builds and its tests pass in a module of its
+own; output is deterministic. The TypeScript runtime is compared with the
+Go one on the same corpus (`task eval:ts`), `simulate` and `step` lines
+included, exact but for error messages.
 
 ## Imports
 
