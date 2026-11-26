@@ -421,33 +421,9 @@ func (e *Evaluator) newSim(o *object, in SimInput) (*sim, *Error) {
 	if len(in.Events) > MaxSimEvents {
 		return nil, errorf(KindTooLarge, "a simulation takes at most %d events; this one has %d", MaxSimEvents, len(in.Events))
 	}
-	raw := map[string]any{}
-	if in.State != nil {
-		v, err := readPayload(in.State)
-		if err != nil {
-			return nil, err
-		}
-		if !finitePayload(v) {
-			return nil, errorf(KindBadValue, "the state holds a NaN or an infinity: not a finite number")
-		}
-		raw, _ = v.(map[string]any)
-	}
-	payloads := make([]map[string]any, len(in.Events))
-	for i, ev := range in.Events {
-		if ev.Name == "" {
-			return nil, errorf(KindBadValue, "event %d has no name", i+1)
-		}
-		payloads[i] = map[string]any{}
-		if ev.Payload != nil {
-			v, err := readPayload(ev.Payload)
-			if err != nil {
-				return nil, err
-			}
-			if !finitePayload(v) {
-				return nil, errorf(KindBadValue, "the payload of event %d (%s) holds a NaN or an infinity: not a finite number", i+1, clip(ev.Name))
-			}
-			payloads[i], _ = v.(map[string]any)
-		}
+	raw, payloads, err := readSim(in)
+	if err != nil {
+		return nil, err
 	}
 	s := &sim{e: e, o: o, states: map[*machine]string{}, ruleWas: map[*rule]string{}, unchecked: map[*rule][]string{}}
 	if err := s.starts(in, raw); err != nil {
@@ -472,6 +448,41 @@ func (e *Evaluator) newSim(o *object, in SimInput) (*sim, *Error) {
 	}
 	s.obj, _ = bound.(*Map)
 	return s, nil
+}
+
+// readSim reads a simulation's state and then each event's payload in
+// order (an empty name refused first): within the limits, holding values
+// a payload holds and no NaN or infinity.
+func readSim(in SimInput) (map[string]any, []map[string]any, *Error) {
+	raw := map[string]any{}
+	if in.State != nil {
+		v, err := readPayload(in.State)
+		if err != nil {
+			return nil, nil, err
+		}
+		if !finitePayload(v) {
+			return nil, nil, errorf(KindBadValue, "the state holds a NaN or an infinity: not a finite number")
+		}
+		raw, _ = v.(map[string]any)
+	}
+	payloads := make([]map[string]any, len(in.Events))
+	for i, ev := range in.Events {
+		if ev.Name == "" {
+			return nil, nil, errorf(KindBadValue, "event %d has no name", i+1)
+		}
+		payloads[i] = map[string]any{}
+		if ev.Payload != nil {
+			v, err := readPayload(ev.Payload)
+			if err != nil {
+				return nil, nil, err
+			}
+			if !finitePayload(v) {
+				return nil, nil, errorf(KindBadValue, "the payload of event %d (%s) holds a NaN or an infinity: not a finite number", i+1, clip(ev.Name))
+			}
+			payloads[i], _ = v.(map[string]any)
+		}
+	}
+	return raw, payloads, nil
 }
 
 // starts sets every machine's state: the followed one's from from or
