@@ -25,14 +25,18 @@ type Null struct{}
 type Uint uint64
 
 // Map is a mapping: a payload's (string keys) or a map literal's (string,
-// int, uint or bool keys), in the order its keys were first set.
+// int, uint or bool keys), in the order its keys were first set, indexed
+// by key (a lookup is one hash, whatever the size).
 type Map struct {
 	keys []Value
 	vals []Value
+	idx  map[Value]int // key to its place: a key equals only one of its own type
 }
 
 // newMap returns an empty map with room for n entries.
-func newMap(n int) *Map { return &Map{keys: make([]Value, 0, n), vals: make([]Value, 0, n)} }
+func newMap(n int) *Map {
+	return &Map{keys: make([]Value, 0, n), vals: make([]Value, 0, n), idx: make(map[Value]int, n)}
+}
 
 // Len is the number of entries.
 func (m *Map) Len() int { return len(m.keys) }
@@ -44,36 +48,34 @@ func (m *Map) set(k, v Value) {
 		m.vals[i] = v
 		return
 	}
+	if !keyKind(k) {
+		return // not a key type: the caller refuses it first
+	}
+	m.idx[k] = len(m.keys)
 	m.keys = append(m.keys, k)
 	m.vals = append(m.vals, v)
 }
 
-// exact is the index of the key equal to k with the same type, or -1.
-func (m *Map) exact(k Value) int {
-	for i, have := range m.keys {
-		if sameKey(have, k) {
-			return i
-		}
-	}
-	return -1
-}
-
-func sameKey(a, b Value) bool {
-	switch x := a.(type) {
-	case string:
-		y, ok := b.(string)
-		return ok && x == y
-	case int64:
-		y, ok := b.(int64)
-		return ok && x == y
-	case Uint:
-		y, ok := b.(Uint)
-		return ok && x == y
-	case bool:
-		y, ok := b.(bool)
-		return ok && x == y
+// keyKind reports whether k is of a map key type: string, int, uint or
+// bool (each hashable, and equal as a Go interface exactly when of one
+// type and value).
+func keyKind(k Value) bool {
+	switch k.(type) {
+	case string, int64, Uint, bool:
+		return true
 	}
 	return false
+}
+
+// exact is the index of the key equal to k with the same type, or -1.
+func (m *Map) exact(k Value) int {
+	if !keyKind(k) {
+		return -1
+	}
+	if i, ok := m.idx[k]; ok {
+		return i
+	}
+	return -1
 }
 
 // Get returns the value of a string key.
@@ -200,22 +202,35 @@ func eqOf(b bool) eq {
 }
 
 // celEqual is cel-go's types.Equal: null equals only null; otherwise the
-// left value's Equal.
-func celEqual(a, b Value) eq {
+// left value's Equal. It charges r one step for the pair, and one for each
+// pair of elements it compares (valEqual); over the budget it is eqErr,
+// and the evaluation errs too_costly whatever is made of it.
+func celEqual(r *run, a, b Value) eq {
+	if r.charge(1) {
+		return eqErr
+	}
+	return celEqualPair(r, a, b)
+}
+
+// celEqualPair is celEqual of a pair already charged.
+func celEqualPair(r *run, a, b Value) eq {
 	_, an := a.(Null)
 	_, bn := b.(Null)
 	if an || bn {
 		return eqOf(an == bn)
 	}
-	return valEqual(a, b)
+	return valEqual(r, a, b)
 }
 
 // valEqual is a's Equal method, per type (cel-go common/types): numbers
 // compare across int, uint and double by exact value (NaN equals
 // nothing); a decimal equals a decimal or an int or uint of its value and
 // errs beside a double; lists and maps compare by size then element by
-// element, where an element's error does not make them unequal.
-func valEqual(a, b Value) eq { //nolint:gocognit // one flat case per value type, as cel-go's Equal methods
+// element (a list in order, a map in its key order, each key looked up in
+// the other), stopping at the first pair that is unequal, where an
+// element's error does not make them unequal. Each element pair is
+// charged to r (celEqual).
+func valEqual(r *run, a, b Value) eq { //nolint:gocognit // one flat case per value type, as cel-go's Equal methods
 	switch x := a.(type) {
 	case Null:
 		_, ok := b.(Null)
@@ -282,8 +297,13 @@ func valEqual(a, b Value) eq { //nolint:gocognit // one flat case per value type
 			return eqFalse
 		}
 		for i := range x {
-			if celEqual(x[i], y[i]) == eqFalse {
+			switch celEqual(r, x[i], y[i]) {
+			case eqFalse:
 				return eqFalse
+			case eqErr:
+				if r.over {
+					return eqErr
+				}
 			}
 		}
 		return eqTrue
@@ -297,8 +317,13 @@ func valEqual(a, b Value) eq { //nolint:gocognit // one flat case per value type
 			if !found {
 				return eqFalse
 			}
-			if celEqual(x.vals[i], ov) == eqFalse {
+			switch celEqual(r, x.vals[i], ov) {
+			case eqFalse:
 				return eqFalse
+			case eqErr:
+				if r.over {
+					return eqErr
+				}
 			}
 		}
 		return eqTrue
@@ -326,8 +351,13 @@ const maxEqualDepth = 64
 
 // decDeepEqual is DomainForge's decimal equality (@dec.eq): symmetric, a
 // decimal beside a double errs at any depth, and in a list or map an
-// element's error is the result while a false does not stop the walk.
-func decDeepEqual(a, b Value, depth int) (eq, *Error) { //nolint:gocognit // expr's decDeepEqual, listEqual and mapEqual in one
+// element's error is the result while a false does not stop the walk. It
+// charges r one step per pair it compares, this one included; over the
+// budget it errs too_costly.
+func decDeepEqual(r *run, a, b Value, depth int) (eq, *Error) { //nolint:gocognit // expr's decDeepEqual, listEqual and mapEqual in one
+	if r.charge(1) {
+		return eqErr, errCostly()
+	}
 	if depth > maxEqualDepth {
 		return eqErr, errorf(KindTooLarge, "values nest more than %d levels deep", maxEqualDepth)
 	}
@@ -337,11 +367,11 @@ func decDeepEqual(a, b Value, depth int) (eq, *Error) { //nolint:gocognit // exp
 		}
 	}
 	if d, ok := a.(Decimal); ok {
-		r := decValEqual(d, b)
-		if r == eqErr {
+		res := decValEqual(d, b)
+		if res == eqErr {
 			return eqErr, errorf(KindNoOverload, "a decimal compares only with a decimal, not a double")
 		}
-		return r, nil
+		return res, nil
 	}
 	la, aList := a.([]Value)
 	lb, bList := b.([]Value)
@@ -351,11 +381,11 @@ func decDeepEqual(a, b Value, depth int) (eq, *Error) { //nolint:gocognit // exp
 		}
 		out := eqTrue
 		for i := range la {
-			r, err := decDeepEqual(la[i], lb[i], depth+1)
+			res, err := decDeepEqual(r, la[i], lb[i], depth+1)
 			if err != nil {
 				return eqErr, err
 			}
-			if r != eqTrue {
+			if res != eqTrue {
 				out = eqFalse
 			}
 		}
@@ -374,21 +404,21 @@ func decDeepEqual(a, b Value, depth int) (eq, *Error) { //nolint:gocognit // exp
 				out = eqFalse
 				continue
 			}
-			r, err := decDeepEqual(ma.vals[i], vb, depth+1)
+			res, err := decDeepEqual(r, ma.vals[i], vb, depth+1)
 			if err != nil {
 				return eqErr, err
 			}
-			if r != eqTrue {
+			if res != eqTrue {
 				out = eqFalse
 			}
 		}
 		return out, nil
 	}
-	r := celEqual(a, b)
-	if r == eqErr {
+	res := celEqualPair(r, a, b)
+	if res == eqErr {
 		return eqErr, errorf(KindNoOverload, "a decimal compares only with a decimal, not a double")
 	}
-	return r, nil
+	return res, nil
 }
 
 func compareDoubleInt(d float64, i int64) int {

@@ -26,10 +26,20 @@ const (
 // float32 and float64 are doubles; a json.Number reads as a JSON payload
 // number does: an int when it is whole and fits int64, else an exact
 // decimal, and refused past the decimal's 38 digits or places.
-func readPayload(v any, depth int) (any, *Error) {
-	if depth > maxPayloadDepth+1 {
-		return nil, errorf(KindTooLarge, "the payload nests more than %d levels deep", maxPayloadDepth)
+//
+// The value is held to the payload limits first, as given and counted as
+// model.CheckPayload counts it, so a value over them is too_large before
+// anything is read or copied: a list whose items all share one child is
+// counted once per item, and the count stops at the first byte over.
+func readPayload(v any) (any, *Error) {
+	if err := checkPayload(v); err != nil {
+		return nil, err
 	}
+	return readValue(v, 0)
+}
+
+// readValue is readPayload of a value within the limits.
+func readValue(v any, depth int) (any, *Error) {
 	switch x := v.(type) {
 	case nil, bool, string, int64, Decimal, float64, time.Time, time.Duration:
 		return x, nil
@@ -65,7 +75,7 @@ func readPayload(v any, depth int) (any, *Error) {
 		}
 		out := make([]any, len(x))
 		for i, e := range x {
-			r, err := readPayload(e, depth+1)
+			r, err := readValue(e, depth+1)
 			if err != nil {
 				return nil, err
 			}
@@ -77,8 +87,10 @@ func readPayload(v any, depth int) (any, *Error) {
 			return nil, errorf(KindTooLarge, "a mapping has %d keys, at most %d", len(x), MaxPayloadItems)
 		}
 		out := make(map[string]any, len(x))
-		for k, e := range x {
-			r, err := readPayload(e, depth+1)
+		// Sorted, so a payload with two bad values says the same whatever
+		// the order.
+		for _, k := range sortedKeys(x) {
+			r, err := readValue(x[k], depth+1)
 			if err != nil {
 				return nil, err
 			}
@@ -108,7 +120,10 @@ func wholeDecimal(d Decimal) any {
 
 // checkPayload is the payload limits: at most 64 KiB (strings and keys in
 // UTF-8 bytes, 8 bytes per other value), 1024 items in a list or keys in a
-// mapping, and 32 levels of nesting.
+// mapping, and 32 levels of nesting. Its count is model.payloadSize's: a
+// string is its length, a list 8 plus its items, a mapping 8 plus each key's
+// length and value, any other value 8 (a json.Number too); it stops once
+// past 64 KiB, so it visits at most 8 Ki lists and mappings (and 1024 items of each).
 func checkPayload(v any) *Error {
 	n, err := payloadSize(v, 0)
 	if err != nil {
