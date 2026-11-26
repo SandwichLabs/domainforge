@@ -22,6 +22,17 @@ export const KindTooCostly = "too_costly";
 export const KindUnsupported = "unsupported";
 export const KindTypeError = "type_error";
 
+/** STEP_BUDGET is the most steps one evaluation takes (docs/project-behaviour.md, Limits and errors). */
+export const STEP_BUDGET = 1_000_000;
+
+/** Meter is what an equality charges its steps to (the run). */
+export type Meter = { charge(n: number): boolean; readonly over: boolean };
+
+/** costly is the error past the step budget: a new value each time. */
+export function costly(): EvalErr {
+  return errorf(KindTooCostly, `it is too costly to evaluate (more than ${STEP_BUDGET} steps)`);
+}
+
 /** EvalErr is an evaluation's error, a value until something decides the result: a kind and a message in this runtime's own words. */
 export class EvalErr {
   readonly kind: string;
@@ -189,14 +200,20 @@ function eqOf(b: boolean): Eq {
   return b ? eqTrue : eqFalse;
 }
 
-/** celEqual is cel-go's types.Equal: null equals only null; otherwise the left value's Equal. */
-export function celEqual(a: Value, b: Value): Eq {
+/** celEqual is cel-go's types.Equal: null equals only null; otherwise the left value's Equal. It charges r one step for the pair, and one for each pair of elements it compares; over the budget it is eqErr. */
+export function celEqual(r: Meter, a: Value, b: Value): Eq {
+  if (r.charge(1)) return eqErr;
+  return celEqualPair(r, a, b);
+}
+
+/** celEqualPair is celEqual of a pair already charged. */
+function celEqualPair(r: Meter, a: Value, b: Value): Eq {
   if (a === null || b === null) return eqOf(a === null && b === null);
-  return valEqual(a, b);
+  return valEqual(r, a, b);
 }
 
 /** valEqual is a's Equal method, per type (cel-go common/types). */
-export function valEqual(a: Value, b: Value): Eq {
+export function valEqual(r: Meter, a: Value, b: Value): Eq {
   if (a === null) return eqOf(b === null);
   if (typeof a === "boolean") return eqOf(typeof b === "boolean" && a === b);
   if (typeof a === "string") return eqOf(typeof b === "string" && a === b);
@@ -224,7 +241,11 @@ export function valEqual(a: Value, b: Value): Eq {
   if (a instanceof Duration) return eqOf(b instanceof Duration && a.ns === b.ns);
   if (Array.isArray(a)) {
     if (!Array.isArray(b) || a.length !== b.length) return eqFalse;
-    for (let i = 0; i < a.length; i++) if (celEqual(a[i], b[i]) === eqFalse) return eqFalse;
+    for (let i = 0; i < a.length; i++) {
+      const e = celEqual(r, a[i], b[i]);
+      if (e === eqFalse) return eqFalse;
+      if (e === eqErr && r.over) return eqErr;
+    }
     return eqTrue;
   }
   if (a instanceof CelMap) {
@@ -232,7 +253,9 @@ export function valEqual(a: Value, b: Value): Eq {
     for (let i = 0; i < a.keys.length; i++) {
       const ov = b.find(a.keys[i]);
       if (ov === undefined) return eqFalse;
-      if (celEqual(a.vals[i], ov) === eqFalse) return eqFalse;
+      const e = celEqual(r, a.vals[i], ov);
+      if (e === eqFalse) return eqFalse;
+      if (e === eqErr && r.over) return eqErr;
     }
     return eqTrue;
   }
@@ -253,22 +276,23 @@ const maxEqualDepth = 64;
 const decDoubleErr = () => errorf(KindNoOverload, "a decimal compares only with a decimal, not a double");
 
 /** decDeepEqual is DomainForge's decimal equality (@dec.eq). */
-export function decDeepEqual(a0: Value, b0: Value, depth: number): Eq | EvalErr {
+export function decDeepEqual(r: Meter, a0: Value, b0: Value, depth: number): Eq | EvalErr {
+  if (r.charge(1)) return costly();
   if (depth > maxEqualDepth) return errorf(KindTooLarge, `values nest more than ${maxEqualDepth} levels deep`);
   let a = a0;
   let b = b0;
   if (b instanceof Decimal && !(a instanceof Decimal)) [a, b] = [b, a];
   if (a instanceof Decimal) {
-    const r = decValEqual(a, b);
-    return r === eqErr ? decDoubleErr() : r;
+    const e = decValEqual(a, b);
+    return e === eqErr ? decDoubleErr() : e;
   }
   if (Array.isArray(a) && Array.isArray(b)) {
     if (a.length !== b.length) return eqFalse;
     let out: Eq = eqTrue;
     for (let i = 0; i < a.length; i++) {
-      const r = decDeepEqual(a[i], b[i], depth + 1);
-      if (r instanceof EvalErr) return r;
-      if (r !== eqTrue) out = eqFalse;
+      const e = decDeepEqual(r, a[i], b[i], depth + 1);
+      if (e instanceof EvalErr) return e;
+      if (e !== eqTrue) out = eqFalse;
     }
     return out;
   }
@@ -281,14 +305,14 @@ export function decDeepEqual(a0: Value, b0: Value, depth: number): Eq | EvalErr 
         out = eqFalse;
         continue;
       }
-      const r = decDeepEqual(a.vals[i], vb, depth + 1);
-      if (r instanceof EvalErr) return r;
-      if (r !== eqTrue) out = eqFalse;
+      const e = decDeepEqual(r, a.vals[i], vb, depth + 1);
+      if (e instanceof EvalErr) return e;
+      if (e !== eqTrue) out = eqFalse;
     }
     return out;
   }
-  const r = celEqual(a, b);
-  return r === eqErr ? decDoubleErr() : r;
+  const e = celEqualPair(r, a, b);
+  return e === eqErr ? decDoubleErr() : e;
 }
 
 function compareNum(a: number, b: number): number {

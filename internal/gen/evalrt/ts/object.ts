@@ -145,11 +145,9 @@ export class Evaluator {
     if (state === null || state === undefined) {
       throw new EvaluationError(errorf(KindBadValue, "the state is null: give a mapping of field names to values ({} is an empty one)"));
     }
-    const v = readPayload(state, 0);
+    const v = readPayload(state);
     if (v instanceof EvalErr) throw new EvaluationError(v);
     if (!(v instanceof Map)) throw new EvaluationError(errorf(KindBadValue, "the state is not a mapping of field names to values"));
-    const e = checkPayload(v);
-    if (e !== undefined) throw new EvaluationError(e);
     return v;
   }
 
@@ -170,7 +168,7 @@ export class Evaluator {
   }
 
   private bind(o: Obj, payload: unknown): Map<string, Value> | EvalErr {
-    const v = readPayload(payload === null || payload === undefined ? {} : payload, 0);
+    const v = readPayload(payload === null || payload === undefined ? {} : payload);
     if (v instanceof EvalErr) return v;
     if (!(v instanceof Map)) return errorf(KindBadValue, "the payload is not a mapping of field names to values");
     const raw = v;

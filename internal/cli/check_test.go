@@ -293,6 +293,10 @@ func TestCheck_RoundTrips(t *testing.T) {
 	}
 }
 
+// evalStrict is the example with the eval target on under strict, whose
+// unsupported rules make generating it fail.
+var evalStrict = with([]string{"gen", "enable", "eval"}, []string{"gen", "set", "eval", "strict", "true"})
+
 // TestParity_Checks runs each check through the CLI (--json) and MCP,
 // passing and failing, each against its own copy.
 func TestParity_Checks(t *testing.T) {
@@ -310,6 +314,10 @@ func TestParity_Checks(t *testing.T) {
 		{"gen dry run carries up_to_date", stale, []string{"gen", "diff", "--target", "openapi"}, "", "generate", map[string]any{"targets": []string{"openapi"}}},
 		{"gen docs dry run, off by default", example, []string{"gen", "diff", "--target", "docs"}, "", "generate", map[string]any{"targets": []string{"docs"}}},
 		{"gen docs check fails while never generated", example, []string{"gen", "diff", "--target", "docs", "--check"}, "", "generate", map[string]any{"targets": []string{"docs"}, "check": true}},
+		{"gen eval strict check fails", evalStrict, []string{"gen", "diff", "--target", "eval", "--check"}, "", "generate",
+			map[string]any{"targets": []string{"eval"}, "check": true}},
+		{"gen eval strict run fails", evalStrict, []string{"gen", "diff", "--target", "eval", "--dry-run=false"}, "", "generate",
+			map[string]any{"targets": []string{"eval"}, "dry_run": false}},
 		{"apply check passes", example, []string{"apply", "-f", "-", "--check-unchanged"}, "contexts:\n  - name: Payments\n",
 			"model_apply", map[string]any{"document": "contexts:\n  - name: Payments\n", "check_unchanged": true}},
 		{"apply check fails", example, []string{"apply", "-f", "-", "--check-unchanged"}, refundYAML,

@@ -71,8 +71,54 @@ function wholeDecimal(d: Decimal): P {
  * say; a string with lone surrogates reads them as U+FFFD; a key whose
  * value is undefined is absent. Anything else is bad_value.
  */
-export function readPayload(v: unknown, depth: number): P | EvalErr {
-  if (depth > MAX_PAYLOAD_DEPTH + 1) return errorf(KindTooLarge, `the payload nests more than ${MAX_PAYLOAD_DEPTH} levels deep`);
+export function readPayload(v: unknown): P | EvalErr {
+  // Held to the limits first, as given, counted as model.CheckPayload
+  // counts: a value over them is too_large before anything is read or
+  // copied (a list whose items share one child counts it once per item).
+  const n = inputSize(v, 0);
+  if (n instanceof EvalErr) return n;
+  if (n > MAX_PAYLOAD_BYTES) return errorf(KindTooLarge, `the payload is about ${n} bytes, at most ${MAX_PAYLOAD_BYTES}`);
+  return readValue(v, 0);
+}
+
+/** inputSize is payloadSize of a caller's value: a string its UTF-8 length, a list 8 plus its items, a mapping 8 plus each key's length and value (a key whose value is undefined is absent), any other value 8; it stops once past 64 KiB. */
+function inputSize(v: unknown, depth: number): number | EvalErr {
+  if (depth > MAX_PAYLOAD_DEPTH) return errorf(KindTooLarge, `the payload nests more than ${MAX_PAYLOAD_DEPTH} levels deep`);
+  if (typeof v === "string") return utf8Len(v);
+  if (typeof v !== "object" || v === null) return 8;
+  if (Array.isArray(v)) {
+    if (v.length > MAX_PAYLOAD_ITEMS) return errorf(KindTooLarge, `a list has ${v.length} items, at most ${MAX_PAYLOAD_ITEMS}`);
+    let total = 8;
+    for (let i = 0; i < v.length; i++) {
+      const n = inputSize(v[i], depth + 1);
+      if (n instanceof EvalErr) return n;
+      total += n;
+      if (total > MAX_PAYLOAD_BYTES) return total;
+    }
+    return total;
+  }
+  let entries: [string, unknown][];
+  if (v instanceof Map) {
+    entries = [];
+    for (const [k, e] of v) if (e !== undefined) entries.push([String(k), e]);
+  } else if (isPlainObject(v)) {
+    const rec = v as Record<string, unknown>;
+    entries = [];
+    for (const k of Object.keys(rec)) if (rec[k] !== undefined) entries.push([k, rec[k]]);
+  } else return 8;
+  if (entries.length > MAX_PAYLOAD_ITEMS) return errorf(KindTooLarge, `a mapping has ${entries.length} keys, at most ${MAX_PAYLOAD_ITEMS}`);
+  let total = 8;
+  for (const [k, e] of entries) {
+    const n = inputSize(e, depth + 1);
+    if (n instanceof EvalErr) return n;
+    total += utf8Len(k) + n;
+    if (total > MAX_PAYLOAD_BYTES) return total;
+  }
+  return total;
+}
+
+/** readValue is readPayload of a value within the limits. */
+function readValue(v: unknown, depth: number): P | EvalErr {
   if (v === null) return null;
   switch (typeof v) {
     case "boolean":
@@ -104,7 +150,7 @@ export function readPayload(v: unknown, depth: number): P | EvalErr {
     for (let i = 0; i < v.length; i++) {
       const e: unknown = v[i];
       if (e === undefined) return errorf(KindBadValue, "a payload cannot hold undefined in a list");
-      const r = readPayload(e, depth + 1);
+      const r = readValue(e, depth + 1);
       if (r instanceof EvalErr) return r;
       out.push(r);
     }
@@ -119,7 +165,7 @@ export function readPayload(v: unknown, depth: number): P | EvalErr {
   for (const k of keys) {
     const e = rec[k];
     if (e === undefined) continue;
-    const r = readPayload(e, depth + 1);
+    const r = readValue(e, depth + 1);
     if (r instanceof EvalErr) return r;
     out.set(wellFormed(k), r);
   }
@@ -132,7 +178,7 @@ function readEntries(m: Map<unknown, unknown>, depth: number): P | EvalErr {
   for (const [k, e] of m) {
     if (typeof k !== "string") return errorf(KindBadValue, "a mapping's keys are strings");
     if (e === undefined) continue;
-    const r = readPayload(e, depth + 1);
+    const r = readValue(e, depth + 1);
     if (r instanceof EvalErr) return r;
     out.set(wellFormed(k), r);
   }

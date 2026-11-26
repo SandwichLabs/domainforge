@@ -365,16 +365,16 @@ func genChangeProblems(d Deps, p *model.Project, files Files, before error, was 
 // planTargets is what gen targets does with p: resolve, generate and plan
 // every target against the files; nil when it works.
 func planTargets(d Deps, p *model.Project, files Files) error {
-	_, _, err := targetPlans(d, p, files)
+	_, _, _, err := targetPlans(d, p, files)
 	return err
 }
 
 // targetPlans resolves, generates and plans every target alone, as gen
-// targets reports them.
-func targetPlans(d Deps, p *model.Project, files Files) ([]*gen.Config, []*gen.Plan, error) {
+// targets reports them, and the targets whose run fails.
+func targetPlans(d Deps, p *model.Project, files Files) ([]*gen.Config, []*gen.Plan, []string, error) {
 	cfgs, err := gen.Resolve(p, nil)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	if d.generations != nil {
 		d.generations.Add(1)
@@ -387,7 +387,7 @@ func targetPlans(d Deps, p *model.Project, files Files) ([]*gen.Config, []*gen.P
 	skip := func(c *gen.Config) bool { return c.Idle() && man.Hash(c.Target.Name) == "" }
 	out, err := d.generate(p, slices.DeleteFunc(slices.Clone(cfgs), skip))
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	var pls []*gen.Plan
 	for _, c := range cfgs {
@@ -397,11 +397,11 @@ func targetPlans(d Deps, p *model.Project, files Files) ([]*gen.Config, []*gen.P
 		}
 		pl, err := gen.PlanRun(files, p, out, []string{c.Target.Name})
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 		pls = append(pls, pl)
 	}
-	return cfgs, pls, nil
+	return cfgs, pls, out.Failed, nil
 }
 
 // newGenProblems are the problems of after (a gen.Resolve error) that

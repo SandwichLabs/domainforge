@@ -109,7 +109,7 @@ gen openapi              -                 Generate OpenAPI 3.1: schemas, and pa
 gen jsonschema           -                 Generate JSON Schema 2020-12: one file per object (default gen/schemas)
 gen tla                  -                 Generate TLA+: a module and TLC config per machine and flow, and per object with rules (bounded model checking; off unless enabled) (default gen/tla)
 gen docs                 -                 Generate Markdown docs: an index, a page per context, the glossary and the requirements, with Mermaid diagrams (off unless enabled) (default gen/docs)
-gen eval                 -                 Generate Evaluator: the rules and field constraints as one expression document and a Go runtime that checks a state as DomainForge does (off unless enabled) (default gen/eval)
+gen eval                 -                 Generate Evaluator: the rules and field constraints as one expression document and a TypeScript and a Go runtime that check a state as DomainForge does (off unless enabled) (default gen/eval)
 gen all                  -                 Generate every enabled target (openapi, jsonschema; tla, docs and eval when enabled) into gen/
 gen diff                 generate          Generate OpenAPI, JSON Schema, TLA+ and docs from the model: a dry run with each file's diff unless dry_run is false
 gen trace                trace             Trace a line of a generated file back to the model element it comes from

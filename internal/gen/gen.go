@@ -106,6 +106,11 @@ type Output struct {
 	// TLARefused are the tla modules the target does not write (gen check
 	// reports each as not checked).
 	TLARefused []TLARefusal
+	// Failed are the targets whose run failed, each with an error finding
+	// saying why: such a target writes nothing (its files are removed),
+	// the run exits 1 after writing the rest, and it is never up to date
+	// (the eval target under strict, with an expression it refuses).
+	Failed []string
 }
 
 // Generate runs each configured target on p (all of them, enabled or not:
@@ -167,6 +172,7 @@ func generateWith(p *model.Project, cfgs []*Config, opts rulesOpts) (out *Output
 	}
 	out.Findings = g.findings
 	out.TLARefused = g.tlaRefused
+	out.Failed = g.failed
 	return out, nil
 }
 
@@ -195,6 +201,8 @@ type generator struct {
 	rules   rulesOpts // the rules modules' test switches
 	// tlaRefused are the tla modules not written, by name.
 	tlaRefused []TLARefusal
+	// failed are the targets whose run failed (Output.Failed).
+	failed []string
 }
 
 // TLARefusal is a tla module the target does not write: its name, the

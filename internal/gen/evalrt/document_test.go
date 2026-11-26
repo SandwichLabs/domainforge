@@ -49,6 +49,9 @@ func TestLoad_RefusesMalformed(t *testing.T) {
 		"another generator":   []byte(strings.Replace(head, `domainforge","domainforge"`, `x","domainforge"`, 1) + "]}"),
 		"unknown key":         []byte(strings.Replace(head, `"model"`, `"zz":1,"model"`, 1) + "]}"),
 		"trailing text":       append(doc(""), []byte(" {}")...),
+		"a trailing brace":    append(doc(""), '}'),
+		"a trailing bracket":  append(doc(""), []byte(" ]]]}}")...),
+		"a trailing word":     append(doc(""), 'x'),
 		"an object twice":     doc(obj("") + "," + obj("")),
 		"a field twice":       doc(`{"name":"C.O","kind":"x","fields":[{"name":"a","type":{"kind":"int"}},{"name":"a","type":{"kind":"int"}}],"rules":[]}`),
 		"a type kind":         doc(`{"name":"C.O","kind":"x","fields":[{"name":"a","type":{"kind":"bytes"}}],"rules":[]}`),
@@ -154,4 +157,28 @@ func FuzzLoad(f *testing.F) {
 			_, _ = ev.TestRule(c.Rule, c.Payload)
 		}
 	})
+}
+
+// A document may end with white space only.
+func TestLoad_TrailingWhiteSpace(t *testing.T) {
+	_, err := Load(append(doc(""), []byte(" \n\t\r\n")...))
+	require.NoError(t, err)
+}
+
+// Cases returns copies: changing one changes neither the evaluator nor
+// the next call's.
+func TestCases_AreCopies(t *testing.T) {
+	ev, err := Load(golden(t))
+	require.NoError(t, err)
+	a := ev.Cases()
+	require.NotEmpty(t, a)
+	want := ev.Cases()
+	for i := range a {
+		a[i].Expect = "changed"
+		for k := range a[i].Payload {
+			a[i].Payload[k] = "changed"
+		}
+		a[i].Payload["zz"] = []any{"added"}
+	}
+	assert.Equal(t, want, ev.Cases())
 }

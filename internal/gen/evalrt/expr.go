@@ -169,9 +169,18 @@ type run struct {
 	over  bool
 }
 
-var errCostly = errorf(KindTooCostly, "it is too costly to evaluate (more than %d steps)", StepBudget)
+// errCostly is the error past the step budget: a new value each time, so
+// no caller shares (or can change) another's.
+func errCostly() *Error {
+	return errorf(KindTooCostly, "it is too costly to evaluate (more than %d steps)", StepBudget)
+}
 
+// charge adds n steps, and reports whether the run is past the budget
+// (once past, no more are counted).
 func (r *run) charge(n int) bool {
+	if r.over {
+		return true
+	}
 	r.steps += n
 	if r.steps > StepBudget {
 		r.over = true
@@ -183,14 +192,14 @@ func (r *run) charge(n int) bool {
 func (r *run) evaluate(n *enode) Value {
 	v := r.eval(n)
 	if r.over {
-		return errCostly
+		return errCostly()
 	}
 	return v
 }
 
 func (r *run) eval(n *enode) Value {
 	if r.charge(1) {
-		return errCostly
+		return errCostly()
 	}
 	switch n.k {
 	case nLit:
@@ -217,7 +226,7 @@ func (r *run) eval(n *enode) Value {
 			out = append(out, v)
 		}
 		if r.charge(len(out)) {
-			return errCostly
+			return errCostly()
 		}
 		return out
 	case nMap:
@@ -239,7 +248,7 @@ func (r *run) eval(n *enode) Value {
 			m.set(k, v)
 		}
 		if r.charge(m.Len()) {
-			return errCostly
+			return errCostly()
 		}
 		return m
 	case nUnsupported:
@@ -290,7 +299,7 @@ func (r *run) call(n *enode) Value {
 	}
 	switch n.fn {
 	case fnEq:
-		switch celEqual(args[0], args[1]) {
+		switch celEqual(r, args[0], args[1]) {
 		case eqTrue:
 			return true
 		case eqErr:
@@ -299,7 +308,7 @@ func (r *run) call(n *enode) Value {
 		return false
 	case fnNe:
 		// cel-go: Bool(Equal(l, r) != True), so an erring equality is true.
-		return celEqual(args[0], args[1]) != eqTrue
+		return celEqual(r, args[0], args[1]) != eqTrue
 	case fnIndex:
 		return index(args[0], args[1])
 	}
@@ -330,17 +339,22 @@ func (r *run) apply(o *overload, args []Value) Value {
 		switch x := args[0].(type) {
 		case string:
 			if y, ok := args[1].(string); ok && r.charge(len(x)+len(y)) {
-				return errCostly
+				return errCostly()
 			}
 		case []Value:
 			if y, ok := args[1].([]Value); ok && r.charge(len(x)+len(y)) {
-				return errCostly
+				return errCostly()
 			}
 		}
 	}
-	v := o.fn(args)
+	var v Value
+	if o.metered != nil {
+		v = o.metered(r, args)
+	} else {
+		v = o.fn(args)
+	}
 	if s, ok := v.(string); ok && len(args) == 1 && r.charge(len(s)) {
-		return errCostly
+		return errCostly()
 	}
 	return v
 }
@@ -466,6 +480,9 @@ type overload struct {
 	arity int
 	args  []string
 	fn    func(args []Value) Value
+	// metered, when set, is the implementation instead: one that
+	// charges the steps it takes (an equality's pairs) to the run.
+	metered func(r *run, args []Value) Value
 }
 
 func (o *overload) matches(args []Value) bool {
@@ -510,6 +527,11 @@ func buildOverloads() map[string]*overload {
 			t[id] = &overload{id: id, arity: arity, fn: fn}
 		}
 	}
+	metered := func(arity int, fn func(*run, []Value) Value, ids ...string) {
+		for _, id := range ids {
+			t[id] = &overload{id: id, arity: arity, metered: fn}
+		}
+	}
 	guarded := func(id string, fn func([]Value) Value, kinds ...string) {
 		t[id] = &overload{id: id, arity: len(kinds), args: kinds, fn: fn}
 	}
@@ -532,7 +554,7 @@ func buildOverloads() map[string]*overload {
 	single(2, ordering(func(c int) bool { return c <= 0 }), cmpIDs("less_equals")...)
 	single(2, ordering(func(c int) bool { return c > 0 }), cmpIDs("greater")...)
 	single(2, ordering(func(c int) bool { return c >= 0 }), cmpIDs("greater_equals")...)
-	single(2, opIn, "in_list", "in_map")
+	metered(2, opIn, "in_list", "in_map")
 	single(1, opSize, "size_string", "size_list", "size_map", "string_size", "list_size", "map_size")
 	single(1, func(a []Value) Value { return a[0] }, "to_dyn")
 	guarded("contains_string", strFn(strings.Contains), "string", "string")
@@ -623,21 +645,21 @@ func buildOverloads() map[string]*overload {
 	single(2, decOrdering(func(c int) bool { return c <= 0 }), "@dec.le")
 	single(2, decOrdering(func(c int) bool { return c > 0 }), "@dec.gt")
 	single(2, decOrdering(func(c int) bool { return c >= 0 }), "@dec.ge")
-	single(2, func(a []Value) Value {
-		r, err := decDeepEqual(a[0], a[1], 0)
+	metered(2, func(r *run, a []Value) Value {
+		res, err := decDeepEqual(r, a[0], a[1], 0)
 		if err != nil {
 			return err
 		}
-		return r == eqTrue
+		return res == eqTrue
 	}, "@dec.eq")
-	single(2, func(a []Value) Value {
-		r, err := decDeepEqual(a[0], a[1], 0)
+	metered(2, func(r *run, a []Value) Value {
+		res, err := decDeepEqual(r, a[0], a[1], 0)
 		if err != nil {
 			return err
 		}
-		return r != eqTrue
+		return res != eqTrue
 	}, "@dec.ne")
-	single(2, decIn, "@dec.in")
+	metered(2, decIn, "@dec.in")
 	return t
 }
 
@@ -873,12 +895,21 @@ func ordering(holds func(int) bool) func([]Value) Value {
 	}
 }
 
-func opIn(a []Value) Value {
+// opIn is in: a list's elements by equality, each pair charged (celEqual
+// less its null rule, which valEqual's own gives the same), until one is
+// equal; a map's keys by one lookup.
+func opIn(r *run, a []Value) Value {
 	switch c := a[1].(type) {
 	case []Value:
 		for _, e := range c {
-			if valEqual(a[0], e) == eqTrue {
+			if r.charge(1) {
+				return errCostly()
+			}
+			if valEqual(r, a[0], e) == eqTrue {
 				return true
+			}
+			if r.over {
+				return errCostly()
 			}
 		}
 		return false
@@ -938,16 +969,17 @@ func decOrdering(holds func(int) bool) func([]Value) Value {
 	}
 }
 
-// decIn is @dec.in: a list's elements by decimal equality, a map's keys.
-func decIn(a []Value) Value {
+// decIn is @dec.in: a list's elements by decimal equality, a map's keys
+// (by one lookup, or a decimal by decimal equality with each key).
+func decIn(r *run, a []Value) Value {
 	switch c := a[1].(type) {
 	case []Value:
 		for _, e := range c {
-			r, err := decDeepEqual(a[0], e, 0)
+			res, err := decDeepEqual(r, a[0], e, 0)
 			if err != nil {
 				return err
 			}
-			if r == eqTrue {
+			if res == eqTrue {
 				return true
 			}
 		}
@@ -958,11 +990,11 @@ func decIn(a []Value) Value {
 			return found
 		}
 		for _, k := range c.keys {
-			r, err := decDeepEqual(a[0], k, 0)
+			res, err := decDeepEqual(r, a[0], k, 0)
 			if err != nil {
 				return err
 			}
-			if r == eqTrue {
+			if res == eqTrue {
 				return true
 			}
 		}

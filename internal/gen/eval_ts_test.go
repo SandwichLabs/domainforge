@@ -223,6 +223,17 @@ func goInput(t *testing.T, v any) any {
 				d, err := evalrt.ParseDecimal(e.(string)) //nolint:errcheck,forcetypeassert // the corpus's own form
 				require.NoError(t, err)
 				return d
+			case "rep":
+				// k references to one child (Go: one value, TS: one object).
+				pair := e.([]any) //nolint:errcheck,forcetypeassert // the corpus's own form
+				k, err := strconv.Atoi(pair[0].(json.Number).String()) //nolint:errcheck,forcetypeassert // the corpus's own form
+				require.NoError(t, err)
+				child := goInput(t, pair[1])
+				out := make([]any, k)
+				for i := range out {
+					out[i] = child
+				}
+				return out
 			case "num", "double":
 				f := evalFloatOf(t, e)
 				if k == "num" && f == math.Trunc(f) && math.Abs(f) <= 1<<53-1 {
@@ -297,10 +308,16 @@ func projThrow(err error) map[string]any {
 
 func (c *tsCorpus) testRule(id, rule string, payload any) {
 	c.t.Helper()
-	typed := roundTrip(c.t, c.enc(payload))
+	c.typedRule(id, rule, c.enc(payload))
+}
+
+// typedRule is testRule of a payload already in the typed form.
+func (c *tsCorpus) typedRule(id, rule string, typedIn any) {
+	c.t.Helper()
+	typed := roundTrip(c.t, typedIn)
 	in := asMap(goInput(c.t, typed))
 	res, err := c.evs[id].TestRule(rule, in)
-	want := map[string]any{}
+	var want map[string]any
 	if err != nil {
 		want = projThrow(err)
 	} else {
@@ -318,7 +335,7 @@ func (c *tsCorpus) jsonRule(id, rule, text string) {
 	var in map[string]any
 	require.NoError(c.t, dec.Decode(&in), text)
 	res, err := c.evs[id].TestRule(rule, in)
-	want := map[string]any{}
+	var want map[string]any
 	if err != nil {
 		want = projThrow(err)
 	} else {
@@ -329,7 +346,13 @@ func (c *tsCorpus) jsonRule(id, rule, text string) {
 
 func (c *tsCorpus) checkObject(id, obj string, payload any) {
 	c.t.Helper()
-	typed := roundTrip(c.t, c.enc(payload))
+	c.typedObject(id, obj, c.enc(payload))
+}
+
+// typedObject is checkObject of a state already in the typed form.
+func (c *tsCorpus) typedObject(id, obj string, typedIn any) {
+	c.t.Helper()
+	typed := roundTrip(c.t, typedIn)
 	in := asMap(goInput(c.t, typed))
 	res, err := c.evs[id].CheckObject(obj, in)
 	var want map[string]any
@@ -520,6 +543,15 @@ func (c *tsCorpus) hostile(t *testing.T) {
 		c.testRule("names", "O-1", pl)
 		c.checkObject("names", "Ev.Order", pl)
 	}
+	// Payloads whose lists share one child: counted once per item, and
+	// refused before they are copied.
+	repOf := func(k int, child any) any { return map[string]any{"rep": []any{k, child}} }
+	for _, zz := range []any{repOf(1024, ""), repOf(1024, "x"), repOf(1024, repOf(1024, "")), repOf(1024, repOf(1024, "x")),
+		repOf(8, repOf(8, repOf(8, repOf(8, repOf(8, "xx"))))), repOf(2, repOf(2, repOf(2, repOf(2, repOf(2, repOf(2, map[string]any{"int": "1"}))))))} {
+		in := map[string]any{"map": map[string]any{"zz": zz, "q": map[string]any{"int": "1"}}}
+		c.typedRule("fuzz-0", "R-0-0", in)
+		c.typedObject("fuzz-0", "Fz.Thing", in)
+	}
 	c.checkObject("fuzz-0", "Fz.Thing", nil)
 	c.checkObject("fuzz-0", "Fz.Nope", map[string]any{})
 	c.testRule("fuzz-0", "R-nope", map[string]any{})
@@ -536,7 +568,43 @@ func (c *tsCorpus) budget(t *testing.T) {
 	o := p.Contexts[0].Objects[1]
 	cat := "((s + s) + (s + s)) + ((s + s) + (s + s))"
 	o.Rules = append(o.Rules, &model.Rule{ID: "B-1", Expression: cat + " == ''"}, &model.Rule{ID: "B-2", Expression: "(" + cat + " == '') || true"})
+	chain := func(term string, n int) string { return strings.TrimSuffix(strings.Repeat(term+" && ", n), " && ") }
+	// Equalities and in, charged per pair: self is the payload, its zz k
+	// lists of 8 ints.
+	o.Rules = append(o.Rules, &model.Rule{ID: "B-3", Expression: chain("self == self", 150)},
+		&model.Rule{ID: "B-4", Expression: chain("self in [self]", 150)},
+		&model.Rule{ID: "B-5", Expression: chain("dyn(self) == dyn(self)", 140)},
+		&model.Rule{ID: "B-6", Expression: chain("!(self != self)", 140)})
 	ev := c.bundle("budget", p)
+	zz := func(k int) map[string]any {
+		lists := make([]any, k)
+		for i := range lists {
+			lists[i] = []any{int64(1), int64(2), int64(3), int64(4), int64(5), int64(6), int64(7), int64(i)}
+		}
+		return map[string]any{"zz": lists, "q": int64(1)}
+	}
+	for _, rl := range []string{"B-3", "B-4", "B-5", "B-6"} {
+		costly := func(k int) bool {
+			r, err := ev.TestRule(rl, zz(k))
+			require.NoError(t, err)
+			require.True(t, r.Result != evalrt.ResultUnsupported, "%s: %v", rl, r.Error)
+			return r.Error != nil && r.Error.Kind == evalrt.KindTooCostly
+		}
+		lo, hi := 1, 900
+		require.False(t, costly(lo), rl)
+		require.True(t, costly(hi), rl)
+		for hi-lo > 1 {
+			mid := (lo + hi) / 2
+			if costly(mid) {
+				hi = mid
+			} else {
+				lo = mid
+			}
+		}
+		for _, k := range []int{lo - 1, lo, hi, hi + 1} {
+			c.testRule("budget", rl, zz(k))
+		}
+	}
 	for _, unit := range []string{"a", "é", "😀"} {
 		costly := func(n int) bool {
 			r, err := ev.TestRule("B-1", map[string]any{"s": strings.Repeat(unit, n)})
@@ -717,7 +785,7 @@ func (c *tsCorpus) prims() {
 	texts := []string{
 		"", "0", "-0", "+0", "1", "+1", "-1", " 1", "1 ", "01", "1_000", "1__0", "_1", "1_", "0x10", "0x1p-2", "0x1", "0X1P+3", "0x.8p1", "0x1.8p1",
 		"0x_1p0", "0x1_p0", "1e", "1e+", "1e5", "1E5", "1e-5", "1.e1", ".5", "5.", ".", "-.5e-3", "1e400", "-1e400", "1e-400", "4.9e-324", "2.4e-324",
-		"2.5e-324", "1.7976931348623157e308", "1.7976931348623159e308", "inf", "+inf", "-Inf", "INFINITY", "infinity", "infinit", "infx", "nan", "NaN",
+		"2.5e-324", "1.7976931348623157e308", "1.7976931348623159e308", "inf", "+inf", "-Inf", "INFINITY", "infinity", "infini", "infx", "nan", "NaN",
 		"+nan", "-nan", "9223372036854775807", "9223372036854775808", "-9223372036854775808", "-9223372036854775809", "18446744073709551615",
 		"18446744073709551616", "t", "T", "TRUE", "True", "tRUE", "yes", "f", "F", "false", "FALSE", "False", "1.50", "10.500", "1e-2", "1e+21", "1e-39",
 		"0.00000000000000000000000000000000000001", "123456789012345678901234567890123456789", "12345678901234567890123456789012345678",

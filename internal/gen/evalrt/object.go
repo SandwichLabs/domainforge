@@ -113,14 +113,11 @@ func (e *Evaluator) read(state map[string]any) (map[string]any, *Error) {
 	if state == nil {
 		return nil, errorf(KindBadValue, "the state is null: give a mapping of field names to values ({} is an empty one)")
 	}
-	v, err := readPayload(state, 0)
+	v, err := readPayload(state)
 	if err != nil {
 		return nil, err
 	}
 	raw, _ := v.(map[string]any)
-	if err := checkPayload(raw); err != nil {
-		return nil, err
-	}
 	return raw, nil
 }
 
@@ -219,7 +216,7 @@ func (e *Evaluator) bind(o *object, payload map[string]any) (map[string]Value, *
 	if payload == nil {
 		payload = map[string]any{}
 	}
-	v, err := readPayload(payload, 0)
+	v, err := readPayload(payload)
 	if err != nil {
 		return nil, err
 	}

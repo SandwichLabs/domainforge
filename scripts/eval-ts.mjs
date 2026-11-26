@@ -70,6 +70,11 @@ function input(v, lib) {
       return new lib.JsonNumber(e);
     case "dec":
       return lib.decimal(e);
+    case "rep": {
+      // k references to one child.
+      const child = input(e[1], lib);
+      return Array.from({ length: e[0] }, () => child);
+    }
     case "num":
       return floatOf(e);
     case "double":

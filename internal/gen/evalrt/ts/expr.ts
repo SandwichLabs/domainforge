@@ -31,6 +31,7 @@ import {
   KindOverflow,
   KindTooCostly,
   KindUnsupported,
+  costly,
   Uint,
   celEqual,
   comparable,
@@ -46,11 +47,12 @@ import {
   noOverload,
   typeName,
   valEqual,
+  type Meter,
   type Value,
 } from "./value.ts";
 
-/** STEP_BUDGET is the most steps one evaluation takes (docs/project-behaviour.md, Limits and errors). */
-export const STEP_BUDGET = 1_000_000;
+import { STEP_BUDGET } from "./value.ts";
+export { STEP_BUDGET };
 
 export const MAX_DEPTH = 256;
 export const MAX_NODES = 8192;
@@ -87,7 +89,14 @@ export type ENode =
   | { k: "unsupported"; why: string };
 
 /** Overload is one entry of the table: a singleton (args null: one implementation dispatching on the values) or a guarded overload taking the argument kinds args. */
-export type Overload = { id: string; arity: number; args: string[] | null; fn: (a: Value[]) => Value };
+export type Overload = {
+  id: string;
+  arity: number;
+  args: string[] | null;
+  fn: (a: Value[]) => Value;
+  /** metered, when set, is the implementation instead: one that charges the steps it takes (an equality's pairs) to the run. */
+  metered: ((r: Meter, a: Value[]) => Value) | null;
+};
 
 /** Run is one evaluation: its variables and its steps. */
 export class Run {
@@ -99,6 +108,7 @@ export class Run {
   }
   /** charge adds n steps: true once past the budget (and from then on). */
   charge(n: number): boolean {
+    if (this.over) return true;
     this.steps += n;
     if (this.steps > STEP_BUDGET) this.over = true;
     return this.over;
@@ -181,13 +191,13 @@ export class Run {
     }
     switch (n.fn) {
       case fnEq: {
-        const r = celEqual(args[0], args[1]);
+        const r = celEqual(this, args[0], args[1]);
         if (r === eqTrue) return true;
         if (r === eqErr) return errorf(KindNoOverload, "a decimal compares only with a decimal, not a double");
         return false;
       }
       case fnNe:
-        return celEqual(args[0], args[1]) !== eqTrue;
+        return celEqual(this, args[0], args[1]) !== eqTrue;
       case fnIndex:
         return index(args[0], args[1]);
     }
@@ -205,7 +215,7 @@ export class Run {
       if (typeof x === "string" && typeof y === "string" && this.charge(utf8Len(x) + utf8Len(y))) return costly();
       if (Array.isArray(x) && Array.isArray(y) && this.charge(x.length + y.length)) return costly();
     }
-    const v = o.fn(args);
+    const v = o.metered !== null ? o.metered(this, args) : o.fn(args);
     if (typeof v === "string" && args.length === 1 && this.charge(utf8Len(v))) return costly();
     return v;
   }
@@ -230,10 +240,6 @@ export class Run {
     if (firstErr !== undefined) return firstErr;
     return and;
   }
-}
-
-function costly(): EvalErr {
-  return errorf(KindTooCostly, `it is too costly to evaluate (more than ${STEP_BUDGET} steps)`);
 }
 
 function matches(o: Overload, args: Value[]): boolean {
@@ -294,11 +300,15 @@ function index(x: Value, i: Value): Value {
 const table = new Map<string, Overload>();
 
 function single(arity: number, fn: (a: Value[]) => Value, ...ids: string[]): void {
-  for (const id of ids) table.set(id, { id, arity, args: null, fn });
+  for (const id of ids) table.set(id, { id, arity, args: null, fn, metered: null });
+}
+
+function metered(arity: number, fn: (r: Meter, a: Value[]) => Value, ...ids: string[]): void {
+  for (const id of ids) table.set(id, { id, arity, args: null, fn: () => null, metered: fn });
 }
 
 function guarded(id: string, fn: (a: Value[]) => Value, ...kinds: string[]): void {
-  table.set(id, { id, arity: kinds.length, args: kinds, fn });
+  table.set(id, { id, arity: kinds.length, args: kinds, fn, metered: null });
 }
 
 function isTime(v: Value): boolean {
@@ -402,10 +412,14 @@ function ordering(holds: (c: number) => boolean): (a: Value[]) => Value {
   };
 }
 
-function opIn(a: Value[]): Value {
+function opIn(r: Meter, a: Value[]): Value {
   const c = a[1];
   if (Array.isArray(c)) {
-    for (const e of c) if (valEqual(a[0], e) === eqTrue) return true;
+    for (const e of c) {
+      if (r.charge(1)) return costly();
+      if (valEqual(r, a[0], e) === eqTrue) return true;
+      if (r.over) return costly();
+    }
     return false;
   }
   if (c instanceof CelMap) return c.find(a[0]) !== undefined;
@@ -437,22 +451,22 @@ function decOrdering(holds: (c: number) => boolean): (a: Value[]) => Value {
   };
 }
 
-function decIn(a: Value[]): Value {
+function decIn(r: Meter, a: Value[]): Value {
   const c = a[1];
   if (Array.isArray(c)) {
     for (const e of c) {
-      const r = decDeepEqual(a[0], e, 0);
-      if (r instanceof EvalErr) return r;
-      if (r === eqTrue) return true;
+      const res = decDeepEqual(r, a[0], e, 0);
+      if (res instanceof EvalErr) return res;
+      if (res === eqTrue) return true;
     }
     return false;
   }
   if (c instanceof CelMap) {
     if (!(a[0] instanceof Decimal)) return c.find(a[0]) !== undefined;
     for (const k of c.keys) {
-      const r = decDeepEqual(a[0], k, 0);
-      if (r instanceof EvalErr) return r;
-      if (r === eqTrue) return true;
+      const res = decDeepEqual(r, a[0], k, 0);
+      if (res instanceof EvalErr) return res;
+      if (res === eqTrue) return true;
     }
     return false;
   }
@@ -477,7 +491,7 @@ single(2, ordering((c) => c < 0), ...cmpIDs("less"));
 single(2, ordering((c) => c <= 0), ...cmpIDs("less_equals"));
 single(2, ordering((c) => c > 0), ...cmpIDs("greater"));
 single(2, ordering((c) => c >= 0), ...cmpIDs("greater_equals"));
-single(2, opIn, "in_list", "in_map");
+metered(2, opIn, "in_list", "in_map");
 single(1, opSize, "size_string", "size_list", "size_map", "string_size", "list_size", "map_size");
 single(1, ident, "to_dyn");
 guarded("contains_string", strFn((s, sub) => s.includes(sub)), "string", "string");
@@ -536,23 +550,23 @@ single(2, decOrdering((c) => c < 0), "@dec.lt");
 single(2, decOrdering((c) => c <= 0), "@dec.le");
 single(2, decOrdering((c) => c > 0), "@dec.gt");
 single(2, decOrdering((c) => c >= 0), "@dec.ge");
-single(
+metered(
   2,
-  (a) => {
-    const r = decDeepEqual(a[0], a[1], 0);
-    return r instanceof EvalErr ? r : r === eqTrue;
+  (r, a) => {
+    const res = decDeepEqual(r, a[0], a[1], 0);
+    return res instanceof EvalErr ? res : res === eqTrue;
   },
   "@dec.eq",
 );
-single(
+metered(
   2,
-  (a) => {
-    const r = decDeepEqual(a[0], a[1], 0);
-    return r instanceof EvalErr ? r : r !== eqTrue;
+  (r, a) => {
+    const res = decDeepEqual(r, a[0], a[1], 0);
+    return res instanceof EvalErr ? res : res !== eqTrue;
   },
   "@dec.ne",
 );
-single(2, decIn, "@dec.in");
+metered(2, decIn, "@dec.in");
 
 /** overloads lists the overload IDs this runtime implements, sorted. */
 export function overloads(): string[] {

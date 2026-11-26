@@ -106,6 +106,7 @@ var Codes = []Code{
 	{Code: "gen.docs_diagram_omitted", Area: "gen", Severities: []Severity{SeverityInfo}, Doc: "contract.md#problems"},
 	{Code: "gen.docs_too_large", Area: "gen", Severities: []Severity{SeverityWarning}, Doc: "contract.md#problems"},
 	{Code: "gen.eval_too_large", Area: "gen", Severities: []Severity{SeverityWarning}, Doc: "contract.md#problems"},
+	{Code: "gen.eval_unloadable", Area: "gen", Severities: []Severity{SeverityWarning}, Doc: "contract.md#problems"},
 	{Code: "gen.eval_unsupported", Area: "gen", Severities: []Severity{SeverityWarning, SeverityError}, Doc: "contract.md#problems"},
 	{Code: "gen.lifecycle_unbound", Area: "gen", Severities: []Severity{SeverityWarning}, Doc: "contract.md#problems"},
 	{Code: "gen.no_identity", Area: "gen", Severities: []Severity{SeverityWarning}, Doc: "contract.md#problems"},
