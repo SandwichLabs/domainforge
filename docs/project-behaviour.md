@@ -1286,7 +1286,7 @@ The calls and their oracles:
 | `checkObject(object, state)`'s `rules` | the simulator's rule baseline (`evalRule`): [Rules in a simulation](#rules-in-a-simulation) |
 | `checkObject(object, state)`'s `fields` | `model.CheckInstance`, and `object check OBJECT --payload P` ([Checking an instance](#checking-an-instance)) |
 | `step`, `simulate` | `model.Simulate` ([Analysis and simulation](#analysis-and-simulation)) |
-| `runFlow` (from E2) | `model.RunFlow` ([Running a flow](#running-a-flow)) |
+| `runFlow` | `model.RunFlow` ([Running a flow](#running-a-flow); [Flows outside DomainForge](#flows-outside-domainforge)) |
 
 What is compared with DomainForge is a value, or the fact that the call
 erred; never an error's text. Error kinds (below) are compared between the
@@ -1767,6 +1767,206 @@ machines' parts), `changes_cut` and the 64 KiB cut of a run's changes
 (the evaluator never cuts; the tests stay below it), and anything past a
 `too_costly` or DomainForge's time limit.
 
+### Flows outside DomainForge
+
+`runFlow` is `flow simulate`: `model.RunFlow` ([What a flow
+means](#what-a-flow-means), [Running a flow](#running-a-flow), [Locks:
+`holds:` and `releases:`](#locks-holds-and-releases)) after the op's
+input checks, each instance's event taken by the machinery of [Machines
+outside DomainForge](#machines-outside-domainforge), written out here.
+
+```
+runFlow({flow, objects?, payloads?, failures?, failurePayloads?, interrupt?: {when, at, payload?}, held?})
+```
+
+**Inputs.** Every name is exact (the typed names make that easy): the
+CLI's trimming, its step and failure numbers and its object spellings
+stay in the CLI.
+
+- `flow` is the flow's qualified name (`Ordering.PlaceOrder`); one the
+  bundle lacks is a plain error, as an unknown object is to `step`.
+- `objects` maps an instance's name to its starting object: a declared
+  instance's name, or for an implicit instance its object's qualified
+  name (`Ordering.Order`, the name the run reports it by; how a step
+  spells the aggregate is not accepted). `payloads` maps a step's command
+  to its event's payload; `failures` a step's command to the `when` of
+  the failure path it takes when blocked (default its first);
+  `failurePayloads` a step's command to the payload of that failure
+  path's event. `interrupt` is the interruption whose `when` it names,
+  in place of the step whose command `at` names (the first step's: before
+  any step), with its event's `payload`. `held` lists held instances
+  whose lock another run holds throughout (`--held`).
+- A payload or object that is null or left out is `{}`; any other
+  non-mapping is `bad_value`. Each is `bad_value` (the whole call):
+  a key of `objects` that names no instance of the run; a key of
+  `payloads`, `failures` or `failurePayloads` that names no step; a
+  payload for a step with no event; a `when` that names none of the
+  step's failure paths, or several; a failure payload for a step whose
+  failure path (the one `failures` picks, else its first) has no event,
+  or that has none; an interruption's `when` that names none of the
+  flow's, or several; an `interrupt` without `at`, or whose `at` names no
+  step; a `payload` (not null) for an interruption with no event; a
+  `held` name that is no declared instance, or one without a lock (no
+  step holds it, or it is not `shared`), or a name given twice.
+- **Checks before anything runs**, each failing the whole call, in the
+  evaluator's own order: a flow of more than 1000 steps or 1000 declared
+  instances, or more than 1000 entries in any of `objects`, `payloads`,
+  `failures`, `failurePayloads` and `held` (`too_large`); the names above
+  (`bad_value`); each payload over the payload limits, and each
+  instance's starting object (its `with:` values under the object given)
+  over them (`too_large`); each payload given converted to the fields of
+  the event the flow names for it (the step's, the failure path's, the
+  interruption's, resolved in the flow: `bad_value`, `scale`; an event
+  that resolves to nothing converts nothing), and each instance's
+  starting object to its object's fields (`bad_value`, `scale`); an
+  instance whose object's machines share a status field (`unsupported`,
+  as for `step`). DomainForge checks the payloads in the op and some
+  limits only when the run reaches them; a payload that does not fit
+  fails the call in both.
+
+**Instances.** The declared ones in order, then one implicit instance
+per object a step names as `aggregate`, in the order of the first step
+that names each (`model.FlowRunInstances`; the bundle lists them with
+each step's targets, a failure path's and an interruption's worked out
+at generation, so a runtime never resolves a flow's names). Each starts:
+
+- each machine in the state the instance's `start` names for it, else
+  its initial state; a machine with no initial state takes no part in
+  the run (it is never listed, and never moves);
+- with its object: the `with:` values, the object given over them key
+  by key at the top level, converted to the object's fields; then each
+  status field set to its machine's state as `StateValue` writes it. A
+  status value given is replaced, never read: an instance starts where
+  the flow starts it (unlike `step`);
+- with its rules evaluated on that object: `start_rules`, as
+  `simulate`'s.
+
+A flow names no imported object (`import.not_importable` is an error,
+so no bundle is written for one), so every instance's object and every
+event a flow names is a local object of the bundle, or nothing; the
+loader refuses any other.
+
+**Steps**, in order, each on the objects and states the one before
+left. Before step *i*, the interruption whose `at` names it happens
+instead (below). Otherwise:
+
+1. **The lock test.** When a held instance the step names (as a target,
+   in `holds` or in `releases`, in that order) is in `held`, the step is
+   `blocked`, reason `locked`, `locked` naming the first such instance;
+   nothing is delivered (its `instance` is still its first target's).
+2. **What it drives.** A step with no target `completed`s (reason
+   `no_target`). Each target **drives nothing** when its object has no
+   machine (`no_machine`), the step has no event (`no_event`) or the
+   step's event resolves to nothing (`unknown_event`). A step whose one
+   target, or every one of whose targets, drives nothing `completed`s
+   with that reason (the first target's).
+3. **One target.** The step's event, spelt as the instance's object
+   names it (`Ordering.PaymentReceived` to `Payments.Payment`: the bare
+   name in the object's own context, else `Context.Name`), goes to the
+   instance's machines with a transition on it (from any state), in
+   model order: there is no followed machine, so a machine with no
+   transition on it takes no part. Each machine's part, together or not
+   at all, applied at once, the payload limits after the effects, the
+   changes and the rules are steps 1 to 5 of [Machines outside
+   DomainForge](#machines-outside-domainforge). Taken: `fired` (reason
+   `fired`). Not taken: `blocked`, reason `no_listener` when no machine
+   of the instance has a transition on the event, else the reason of the
+   first machine listed that did not fire (`no_transition`,
+   `no_guard_passed`, `guard_error`, `effect_error`, `unsupported`,
+   `machine_refused`, `too_large`).
+4. **Several targets** (`instances:`): one payload, each instance's part
+   worked out by 3 on the objects before the step, applying nothing; a
+   target that drives nothing is left out. When every one driven takes
+   it (within its payload limits), all are applied: `fired`. Otherwise
+   none moves: `blocked`, reason `instance_refused`, `refused_by` naming
+   the first instance that did not take it; each other driven instance
+   whose machines would have fired has them `blocked` with reason
+   `instance_refused` and `refused_by` that instance. The step's
+   `instances` lists each target's part `{instance, event, reason, note,
+   machines, changes, rules}` in the step's order (`reason` is 2's or 3's
+   for the instance, or `instance_refused` for one that would have taken
+   it); the step's own `instance`, `machines`, `changes` and `rules` are
+   the first target's. A step with one target has no `instances`.
+5. **Locks.** After a step that is not blocked (`fired` or `completed`),
+   its `holds` take each held instance the run does not hold yet (in
+   that order), then its `releases` let go; `holding` lists what the run
+   holds after it, when it holds any.
+6. **Blocked.** The step takes its failure path and the run ends
+   `failed`, or with none it ends `stuck`, at that step. A failure path
+   with an event delivers it as **compensation** to each of its targets
+   in order (the instances it names, else the step's targets), with the
+   failure payload (`{}` when none is given), each delivery `{instance,
+   event, reason, note, machines, changes, rules, skipped?}`: an instance
+   in `held` is skipped (reason `locked`, `skipped: "locked"`, no
+   machines); otherwise each machine of the instance with a transition
+   on the event takes it **on its own** (one that cannot stays where it
+   is; a machine's part as in 3, no "together"), and those that fire
+   apply at once, within the payload limits (past them none moves: each
+   that fired is `blocked`, reason `too_large`, the delivery's reason
+   `too_large`). The delivery's reason is `taken` (some machine moved),
+   `no_listener` or `not_taken` (none could take it). An instance
+   whose object has no machine is listed too (`no_listener`), as
+   DomainForge lists it. An event that resolves to nothing delivers
+   nothing.
+
+**The interruption** in place of step *i* (before anything of that
+step, the lock test included): with no event it delivers nothing;
+otherwise its event goes as compensation (6) to its targets (the
+instances it names, else every instance of the run, in run order), with
+its payload, but a delivery is listed only when some machine of the
+instance (with a state) has a transition on the event, a skipped one
+included. The run ends `interrupted` at step *i*. A run that ends
+`failed` or `stuck` before step *i* never reaches it, and says so
+(reason `interruption_not_reached`); one that ends `done` never has an
+interruption (`at` names a step, never the end).
+
+**Results.** `runFlow` returns `{flow, status, at?, at_step?, reason?,
+note?, instances, steps, interruption?, final}`:
+
+- `status` is `done`, `failed`, `stuck` or `interrupted` (DomainForge's
+  `end`); `at` the step it ended at, 1 the first, and `at_step` its
+  command (both absent when `done`);
+- `instances`: each `{instance, object, implicit, reason?, machines:
+  [{machine, state, terminal}], start_rules}` as it starts, `reason`
+  `no_machine` for an object with none;
+- `steps`: each step run, `{step, command, instance?, event?, outcome,
+  reason, note, machines, changes, rules, locked?, holding?, refused_by?,
+  instances?, failure?}`, `outcome` `fired`, `completed` or `blocked`,
+  `event` as the flow writes it, `machines` each `{machine, from, to,
+  outcome, fired?, candidates, reason, refused_by?}` as `step`'s;
+  `failure` is `{when, number, event?, deliveries}`;
+- `interruption`: `{when, number, event?, deliveries}`;
+- `final`: each instance at the end, `{instance, machines, states,
+  state, unchecked}`: its machines' states (as a list and by name), its
+  object in the wire form (status fields set) and its rules not checked,
+  so a final `state` and `states` can be given back to `step`.
+
+A `reason` is a stable code; a `note` is the same in words (the
+evaluator's, the same in both runtimes, never DomainForge's). Neither
+call changes its inputs. **Budget**: one call, one budget: the
+10,000,000 steps of [Machines outside
+DomainForge](#machines-outside-domainforge) across every instance's
+guards, effects and rules, compensations included (`too_costly`, the
+whole call).
+
+**What the tests compare** with DomainForge (the run given the same
+inputs as `model.FlowRunInput`, after the op's payload conversions):
+which inputs fail the whole call (the evaluator's name checks aside,
+which DomainForge's op makes in its own way); `status`, `at`, `at_step`;
+each instance's start states and `start_rules`; each step's command,
+instance, event, outcome, `locked`, `holding`, its machines and changes
+and rules (as for `simulate`), its `instances`' parts, its failure
+path's `when`, number, event and deliveries (DomainForge's `delivery`
+and `deliveries` are one list here: instance, event, machines, changes,
+rules, `skipped`); the interruption's `when`, number, event and
+deliveries; and each instance's final states, object and unchecked
+rules. Not compared: notes, reasons and error messages (DomainForge's
+notes are prose), the instances' `aggregate` as the flow spells it (the
+evaluator gives the object's qualified name), compensation prose,
+`changes_cut`, the 64 KiB cuts of a run's changes and of its final
+objects (the evaluator never cuts; the tests stay below them), and
+anything past a `too_costly` or DomainForge's time limit.
+
 ### Limits and errors
 
 - **Step budget, not CEL cost.** DomainForge stops an evaluation past a
@@ -1821,12 +2021,12 @@ machines' parts), `changes_cut` and the 64 KiB cut of a run's changes
   | `divide_by_zero` | int or uint `/` or `%` by zero; `decimals.divide` by zero |
   | `index` | a list index out of range |
   | `no_such_key` | a mapping read with a key it lacks, inside an expression (not a payload's field) |
-  | `bad_value` | a payload value that does not convert (the whole call), a conversion function given text it cannot read (`int("x")`, `decimal("x")`, `timestamp("x")`); an effect's value that does not fit its field (a type, a bytes value, a non-string map key, a `uint` past int64, a `date` with a time of day), is null, or is or holds a NaN or an infinity; a status value or state name that names no state, a machine `states` names that the object lacks |
-  | `too_large` | a payload over the payload limits (the whole call, before anything runs); an effect's value nested past 64 levels; the object after an event's effects over the payload limits (the event is blocked); more than 1000 events in a call |
+  | `bad_value` | a payload value that does not convert (the whole call), a conversion function given text it cannot read (`int("x")`, `decimal("x")`, `timestamp("x")`); an effect's value that does not fit its field (a type, a bytes value, a non-string map key, a `uint` past int64, a `date` with a time of day), is null, or is or holds a NaN or an infinity; a status value or state name that names no state, a machine `states` names that the object lacks; a name `runFlow` is given that names no instance, step, failure path, interruption or lock of the flow, and its other input refusals ([Flows outside DomainForge](#flows-outside-domainforge)) |
+  | `too_large` | a payload over the payload limits (the whole call, before anything runs); an effect's value nested past 64 levels; the object after an event's effects over the payload limits (the event is blocked); more than 1000 events in a call; a flow of more than 1000 steps or declared instances, or more than 1000 entries in one of `runFlow`'s inputs |
   | `range` | a timestamp or duration out of its range |
   | `scale` | a decimal past 38 digits or places, or past a field's `scale` |
   | `too_costly` | the step budget of one evaluation; a call's 10,000,000 steps across its evaluations (the whole call) |
-  | `unsupported` | a construct the evaluator refuses (below); `step` and `simulate` on an object whose machines share a status field (the whole call) |
+  | `unsupported` | a construct the evaluator refuses (below); `step` and `simulate` on an object whose machines share a status field, and `runFlow` on a flow with an instance of one (the whole call) |
   | `type_error` | an expression that does not type-check in the model (`rule.type_error`, `machine.effect_type`) |
 
 - **The wire form.** Inputs take an int as a JSON number when it is a safe
@@ -1903,6 +2103,12 @@ eval](generation.md#eval)):
   `unsupported` and blocks the event, never passes; a rule is
   `unsupported`, listed in `start_rules` as a failure is); and the
   refusal of an object whose machines share a status field.
+- **Flows** ([Flows outside DomainForge](#flows-outside-domainforge)):
+  a reason code beside each step's, instance part's and delivery's note;
+  `refused_by` on a step whose instances do not take its event together;
+  every failure path's deliveries as one list; each instance's final
+  `states` by name; and what `step` adds, for every machine of every
+  delivery.
 
 ### Checking an instance
 
