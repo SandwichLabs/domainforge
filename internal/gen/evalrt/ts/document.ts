@@ -518,3 +518,16 @@ function decodeTagged(n: { entries: [string, JNode][] }, depth: number): P {
   return fail(`a tagged value ${JSON.stringify(clipText(k))}`);
 }
 
+
+/** compileNodeText reads and compiles one node's JSON, as a document's expression is (the step vectors' hook); it throws a LoadError when it is refused. */
+export function compileNodeText(text: string): ENode {
+  let n: unknown;
+  try {
+    const [node] = readValue(text, 0);
+    n = decode(sNodePtr, node, null, 0);
+  } catch (e) {
+    if (e instanceof JSONError) fail(`the node does not read: ${e.message}`);
+    throw e;
+  }
+  return compileNode(n as GoStruct | null, 0, { n: 0 });
+}

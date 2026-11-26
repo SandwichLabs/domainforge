@@ -177,6 +177,16 @@ function run(l) {
     }
     case "prim":
       return prims[l.fn](l.in);
+    case "steps": {
+      const r = new expr.Run(new Map());
+      const v = r.evaluate(doc.compileNodeText(l.node));
+      let shown;
+      if (v !== null && typeof v === "object" && "kind" in v && "message" in v) shown = "error:" + v.kind;
+      else if (typeof v === "boolean") shown = String(v);
+      else if (typeof v === "bigint") shown = "int:" + v;
+      else shown = String(v);
+      return { steps: r.steps, value: shown };
+    }
     case "meta":
       return {
         overloads: expr.overloads(),

@@ -411,6 +411,7 @@ func TestEvalTS_RuntimeAgreesWithGo(t *testing.T) {
 	c.budget(t)
 	c.loads(t)
 	c.prims()
+	c.steps(t)
 	c.meta()
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "corpus.jsonl"), c.buf.Bytes(), 0o644))
 
@@ -896,6 +897,25 @@ func evalTSTime(s string, layouts ...string) any {
 		}
 	}
 	return nil
+}
+
+// steps: evalrt's step vectors (testdata/steps.golden, its
+// TestSteps_VectorsGolden): each node's exact step count and result.
+func (c *tsCorpus) steps(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("evalrt", "testdata", "steps.golden"))
+	require.NoError(t, err)
+	n := 0
+	for _, l := range strings.Split(strings.TrimSpace(string(data)), "\n") {
+		var v struct {
+			Node  json.RawMessage `json:"node"`
+			Steps int             `json:"steps"`
+			Value string          `json:"value"`
+		}
+		require.NoError(t, json.Unmarshal([]byte(l), &v))
+		c.line(map[string]any{"call": "steps", "node": string(v.Node), "want": map[string]any{"steps": v.Steps, "value": v.Value}})
+		n++
+	}
+	require.Positive(t, n)
 }
 
 // meta: the overload table and the caps, which must be the same.

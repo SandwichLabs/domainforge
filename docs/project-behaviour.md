@@ -1306,7 +1306,11 @@ converted in the model*):
    is not UTF-8 is kept as it is, as `model.Check.Bind` keeps it: `size`
    counts each invalid byte as one code point and orderings compare bytes
    (`TestEval_InvalidUTF8AgreesWithBind`); JavaScript strings cannot hold
-   one.
+   one. What a JavaScript string can hold that is not Unicode text is a
+   lone surrogate: the TypeScript runtime reads each as U+FFFD (in a
+   value and in a key, before the limits count it: 3 bytes, as U+FFFD is),
+   the same result as Go's for the JSON escape of one, so the text a
+   TypeScript caller gives never meets the invalid-UTF-8 case.
 2. **Bound.** The whole payload (`self`) is checked against the payload
    limits before anything converts: at most 64 KiB (each string and key
    counted in UTF-8 bytes, 8 bytes per list, mapping and other value), at
