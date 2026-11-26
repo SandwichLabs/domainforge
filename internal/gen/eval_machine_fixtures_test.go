@@ -91,8 +91,8 @@ func evalStaleRefsProject(t *testing.T) *model.Project {
 	t.Helper()
 	const settled = "df://com.example.stale/sx/Paid#01JDZK4N8P5Q6R7S8T9V0W1X2Y"
 	return evalLoad(t, map[string]string{
-		"domainforge.yaml":          "project: {name: Stale, namespace: com.example.stale}\n",
-		"contexts/sx/context.yaml":  "name: Sx\n",
+		"domainforge.yaml":         "project: {name: Stale, namespace: com.example.stale}\n",
+		"contexts/sx/context.yaml": "name: Sx\n",
 		"contexts/sx/objects/paid.yaml": "name: Settled\nkind: event\nfields:\n  - {name: amount, type: integer, required: true}\n" +
 			"meta:\n  uri: " + settled + "\n",
 		"contexts/sx/objects/thing.yaml": `name: Thing

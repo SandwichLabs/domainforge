@@ -799,7 +799,10 @@ that cannot run is an `*Error` (`too_large`, `bad_value`, `scale`,
 `unsupported`, `too_costly` past 10,000,000 steps in all), an unknown
 object a plain error; neither changes its inputs. `MachineExamples()`
 lists the examples generation recorded: for each transition's state and
-event, the step `model.Simulate` takes on an empty state and payload.
+event, the step `model.Simulate` takes on an empty state and payload
+(left out when DomainForge decided it past its cost or time limit, in a
+candidate of the machine's or of another machine taking part in the
+event).
 
 **The TypeScript API** (`internal/gen/evalrt/ts`, a port of the Go
 runtime, reading the same document): ES modules, erasable
@@ -819,7 +822,10 @@ exports `step(object, state, event, payload?, {machine?, states?})`,
 `machineExamples()`, typed by `Machines` (each object's machine names)
 and `Events` (the events its machines take, as written and qualified; any
 other name is accepted, and is `unknown` or `rejected`); they throw an
-`EvaluationError` where Go returns an `*Error`; `simulateWith(ev, input)`
+`EvaluationError` where Go returns an `*Error` (and, `bad_value`, for an
+input that is no object or `events` that is no list); a machine's
+`reason` is the literal union `Reason` and a rule change's `result`
+`RuleNow`; `simulateWith(ev, input)`
 and `stepWith(ev, …)` take any `Evaluator`. Inputs ([project-behaviour.md,
 Limits and errors](project-behaviour.md#limits-and-errors), the wire
 form): a `number` that is a safe integer is an int, any other a double;
