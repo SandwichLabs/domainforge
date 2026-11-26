@@ -1264,8 +1264,8 @@ domainforge flow simulate PlaceOrder --object "$O" --object 'payment={"amount": 
 
 ## Evaluating outside DomainForge
 
-The `eval` generation target (REQ-054; generation.md once it lands, in
-slice E0b) writes an evaluator, in TypeScript and in Go, that checks a
+The `eval` generation target (REQ-054; [generation.md,
+eval](generation.md#eval)) writes an evaluator, in TypeScript and in Go, that checks a
 state against the model with no CEL, DomainForge or wasm. Its results are
 defined as projections of what DomainForge itself says for the same input,
 so DomainForge is the oracle its tests compare with. This section is the
@@ -1577,7 +1577,18 @@ step, the 256-byte clip of a change) is the simulator's
   `json.Number` (JSON read with `UseNumber`, a whole number that fits
   int64 an int, any other an exact decimal, as a payload number reads); a
   double as a number; a decimal as a string of decimal
-  text, or a number where a decimal is declared. Outputs are JSON-safe:
+  text, or a number where a decimal is declared. In TypeScript, one
+  `number` is both: a `number` that is a safe integer (`-0` and `2.0`
+  too) is an int, any other (a fraction, NaN, ±Infinity, a whole number
+  past 2^53) a double, as Go's `int64` and `float64` are; `double(x)`
+  marks a double even when it is whole, `decimal(text)` is an exact
+  decimal (Go's `Decimal`), a `bigint` past int64 is an exact decimal
+  (refused past 38 digits, as a `json.Number` is), and `readJSON(text)`
+  reads JSON as Go's `UseNumber` does (each number a `JsonNumber`, read as
+  a `json.Number`). A key whose value is `undefined` is absent; a plain
+  object or a `Map` with string keys is a mapping; `undefined` in a list,
+  a `Date`, a function or any other object is `bad_value`, as a Go value
+  no payload holds is. Outputs are JSON-safe:
   every decimal is its text, an int outside the safe range is a string of
   its digits, a timestamp UTC RFC 3339 (`time.RFC3339Nano`), a duration
   Go's `Duration.String` (`1h30m0s`). (Core's

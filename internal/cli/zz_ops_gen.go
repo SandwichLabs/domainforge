@@ -2243,7 +2243,7 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 		var in core.GenTargetIn
 		cmd := &cobra.Command{
 			Use:         "eval",
-			Short:       "Generate Evaluator: the rules and field constraints as one expression document and a Go runtime that checks a state as DomainForge does (off unless enabled) (default gen/eval)",
+			Short:       "Generate Evaluator: the rules and field constraints as one expression document and a TypeScript and a Go runtime that check a state as DomainForge does (off unless enabled) (default gen/eval)",
 			Args:        usageArgs(cobra.ExactArgs(0)),
 			Annotations: map[string]string{"operation": "gen.eval", "read_only": "false"},
 			RunE: func(cmd *cobra.Command, args []string) error {

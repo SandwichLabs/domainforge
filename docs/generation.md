@@ -753,13 +753,18 @@ gen/eval/
   go/bundle.go       //go:embed bundle.json, New(), a constant per object and rule
   go/eval.go …       the runtime: internal/gen/evalrt's files, the package clause replaced
   go/eval_test.go    every rule case through TestRule (tests: true)
+  ts/bundle.ts       export const bundle: the same text as bundle.json, one string a line
+  ts/index.ts        the typed API: States (each object's state type), ObjectName, RuleId,
+                     checkObject, testRule, cases, over the bundle loaded at import
+  ts/runtime/*.ts    the runtime: internal/gen/evalrt/ts's files, each under a header
+  ts/eval.test.ts    every rule case through testRule, under node:test (tests: true)
 ```
 
 | Setting | Default | |
 |---|---|---|
-| `languages` | `ts,go` | the runtimes, comma-separated. The TypeScript runtime is not written yet (slice E0c): with `ts` alone only `bundle.json` is written |
+| `languages` | `ts,go` | the runtimes, comma-separated: `ts` writes `ts/`, `go` writes `go/` (`bundle.json` is always written) |
 | `go_package` | `domaineval` | the Go package's name, an ASCII Go identifier, not a keyword |
-| `tests` | `true` | write `go/eval_test.go` |
+| `tests` | `true` | write `go/eval_test.go` and `ts/eval.test.ts` |
 | `strict` | `false` | an expression the evaluator refuses is an error (`gen.eval_unsupported`) and the target writes nothing |
 
 **The Go API** (`internal/gen/evalrt`, standard library only):
@@ -775,6 +780,41 @@ with `UseNumber`. A rule's result is `pass`, `fail`, `error` (with an
 `unsupported` for a constraint the evaluator refuses. `ok` is false on
 any issue, and on a rule of severity error that fails, errs or is
 unsupported.
+
+**The TypeScript API** (`internal/gen/evalrt/ts`, a port of the Go
+runtime file for file, reading the same document): ES modules, erasable
+syntax only (no enums, namespaces or parameter properties), no
+dependencies and no `package.json`; every import names its `.ts` file.
+`index.ts` loads the bundle when it is imported (a malformed one throws)
+and exports `checkObject(name, state)`, `testRule(id, payload)` and
+`cases()`, typed by the model: `ObjectName` and `RuleId` are unions of
+its names, `States[name]` an object's state (every field optional, of its
+input type, other keys allowed); `load(text)` and `Evaluator` take any
+bundle. `checkObject` throws an `Error` for an unknown object and an
+`EvaluationError` (with `kind`: `too_large`, `bad_value`) for a state over
+the payload limits or one that is no mapping (`null` included);
+`testRule` throws for an unknown rule. Inputs ([project-behaviour.md,
+Limits and errors](project-behaviour.md#limits-and-errors), the wire
+form): a `number` that is a safe integer is an int, any other a double;
+a `bigint` is an int (past int64 an exact decimal); `decimal("1.50")` is
+an exact decimal, `double(2)` a double even when whole, and `readJSON(text)`
+reads JSON as Go reads it with `UseNumber` (each number a `JsonNumber`:
+an int when whole and within int64, else an exact decimal); a string's
+lone surrogates read as U+FFFD; a key whose value is `undefined` is
+absent; a plain object (or a `Map` with string keys) is a mapping; any
+other value (a `Date`, a function, `undefined` in a list) is `bad_value`.
+Results are plain JSON-safe objects (`JSON.stringify` never throws); a
+case's payload is an input (a `Decimal`, whose `toJSON` is its text, or a
+`bigint` for an int past 2^53). Ints are `bigint` inside, strings compare
+and size by code point, and the step budget counts as Go's does (UTF-8
+bytes for what a string builds), so `too_costly` agrees.
+
+From a browser, a bundler that understands TypeScript takes `ts/` as
+it is: `import { checkObject } from "./gen/eval/ts/index.ts"` (esbuild,
+Vite, Bun and Deno need no settings; with `tsc`, set
+`allowImportingTsExtensions` and `moduleResolution: "bundler"`). Node 22.18
+or later runs it directly (`node --test gen/eval/ts/eval.test.ts`; before
+22.18, `--experimental-strip-types`); `bun test` runs the test too.
 
 **The document.** One header line (`format`, `generator`, `domainforge`:
 the version, `model`, `fingerprint`: `ImportFingerprint`), then one object

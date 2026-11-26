@@ -6,7 +6,7 @@
 #   scripts/gate.sh full                 the lead's, once, on the final tree:
 #                                        check, tla-g, tla-h, property,
 #                                        tui-smoke, web-smoke, wasm-smoke,
-#                                        checkout, pele, scripts
+#                                        checkout, pele, eval-ts, scripts
 #   scripts/gate.sh fast|full --only GATE[,GATE]   only those gates, added
 #                                        to the tree's table (each fits a
 #                                        9-minute tool call)
@@ -49,13 +49,17 @@
 #   pele          task docs:diagrams: every Mermaid diagram the docs target
 #                 writes (checkout, spec/, the hostile fixture) through the
 #                 pinned Pele under node; skipped (a pass) without node 22+
+#   eval-ts       task eval:ts: the eval target's TypeScript runtime against
+#                 the Go one (the T2 corpus, scripts/eval-ts.mjs), every
+#                 emitted eval.test.ts under node --test, and the pinned tsc
+#                 on every emitted module; skipped (a pass) without node 22+
 #   scripts       scripts/scripts-test.sh (task scripts:test without its
 #                 build): the gate scripts' own tests
 #
 # The binary is built once (task build) before the gates; the TLA+ and
 # checkout gates use it, never a task with build as a dependency. Without
 # --only, gates that do not contend run together (wasm-smoke, checkout,
-# pele and scripts beside tla-g; tla-g-go and scripts beside test-touched,
+# pele, eval-ts and scripts beside tla-g; tla-g-go and scripts beside test-touched,
 # which follows check: it reads check's log); check, tla-h, property,
 # tui-smoke and web-smoke each run alone.
 set -euo pipefail
@@ -64,7 +68,7 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 cd "$ROOT"
 
 FAST="check tla-g-go test-touched scripts"
-FULL="check tla-g tla-h property tui-smoke web-smoke wasm-smoke checkout pele scripts"
+FULL="check tla-g tla-h property tui-smoke web-smoke wasm-smoke checkout pele eval-ts scripts"
 BASE=${GATE_BASE:-origin/main}
 
 usage() {
@@ -75,7 +79,7 @@ usage() {
 # limit GATE prints its time limit in seconds.
 limit() {
 	case $1 in
-	tla-g-go | wasm-smoke | checkout | pele | scripts) echo 300 ;;
+	tla-g-go | wasm-smoke | checkout | pele | eval-ts | scripts) echo 300 ;;
 	tui-smoke) echo 360 ;;
 	*) echo 540 ;;
 	esac
@@ -202,6 +206,15 @@ run_gate() {
 				timeout -k 10 "$lim" task docs:diagrams || rc=$?
 			fi
 			;;
+		eval-ts)
+			major=$(node --version 2>/dev/null | sed -n 's/^v\([0-9][0-9]*\)\..*/\1/p')
+			if [[ -z $major || $major -lt 22 ]]; then
+				echo "skipped: node 22 or later is not installed (found: $(node --version 2>/dev/null || echo none))"
+				rc=skip
+			else
+				timeout -k 10 "$lim" task eval:ts || rc=$?
+			fi
+			;;
 		*)
 			echo "unknown gate $g"
 			rc=2
@@ -322,7 +335,7 @@ if [[ $cmd == fast ]]; then
 	step tla-g-go test-touched scripts
 else
 	step check
-	step tla-g wasm-smoke checkout pele scripts
+	step tla-g wasm-smoke checkout pele eval-ts scripts
 	step tla-h
 	step property
 	step tui-smoke

@@ -32,6 +32,13 @@ vars:
   PELE_VERSION: 1.13.0
   PELE_SHA256: 00f879d86c5a6ece897ef70e18fd228a9952bba338a0cb1293b373900d7414bd
   PELE_DIR: dist/pele
+  # TypeScript (github.com/microsoft/TypeScript, Apache-2.0, no
+  # dependencies), the tsc task eval:ts checks the eval target's emitted
+  # modules with: the npm tarball, checked by sha256 before it is unpacked
+  # into dist/ (never committed). 5.9.3 was published in 2025.
+  TYPESCRIPT_VERSION: 5.9.3
+  TYPESCRIPT_SHA256: 10e108c9cf7d5f2879053dff18515fb405abf2ccef63eaaf017d9c571687a1d3
+  TYPESCRIPT_DIR: dist/typescript
   # The browser web:smoke runs: DOMAINFORGE_CHROME, else the pinned build
   # (linux64 only; elsewhere the precondition asks for DOMAINFORGE_CHROME).
   CHROME_BIN:
@@ -127,6 +134,30 @@ tasks:
         echo "{{.PELE_SHA256}}  $dl/pele.tgz" | sha256sum -c -
         tar -xzf "$dl/pele.tgz" -C "$out"
         rm -rf "$dl"
+
+  eval:typescript:
+    desc: "Download the pinned TypeScript (tsc) for task eval:ts into dist/typescript"
+    status:
+      - test -f "{{.TYPESCRIPT_DIR}}/{{.TYPESCRIPT_VERSION}}/package/lib/tsc.js"
+    cmds:
+      - |
+        set -eu
+        dl="{{.TYPESCRIPT_DIR}}/dl-{{.TYPESCRIPT_VERSION}}"
+        out="{{.TYPESCRIPT_DIR}}/{{.TYPESCRIPT_VERSION}}"
+        rm -rf "$dl" "$out" && mkdir -p "$dl" "$out"
+        curl -fsSLo "$dl/typescript.tgz" "https://registry.npmjs.org/typescript/-/typescript-{{.TYPESCRIPT_VERSION}}.tgz"
+        echo "{{.TYPESCRIPT_SHA256}}  $dl/typescript.tgz" | sha256sum -c -
+        tar -xzf "$dl/typescript.tgz" -C "$out"
+        rm -rf "$dl"
+
+  eval:ts:
+    desc: "The eval target's TypeScript runtime against the Go one (the T2 corpus through scripts/eval-ts.mjs), every emitted eval.test.ts under node --test, and tsc --strict --erasableSyntaxOnly on every emitted module (node 22+, the pinned TypeScript)"
+    deps: [eval:typescript]
+    env:
+      DOMAINFORGE_TSC: "{{.ROOT_DIR}}/{{.TYPESCRIPT_DIR}}/{{.TYPESCRIPT_VERSION}}/package/lib/tsc.js"
+      DOMAINFORGE_EVAL_TS: "1"
+    cmds:
+      - go test -run '^TestEvalTS' -count=1 ./internal/gen/ {{.CLI_ARGS}}
 
   docs:diagrams:
     desc: "Render every Mermaid diagram the docs target writes (checkout, spec/, the hostile fixture) with the pinned Pele under node 22+; fails on any parse or render error"
