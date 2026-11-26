@@ -118,6 +118,21 @@ contexts:
             tests:
               - {expect: pass, payload: {lines: [{qty: 1, price: {amount: 5, cur: EUR}}]}}
               - {expect: fail, payload: {lines: [{qty: 0, price: {amount: 5, cur: EUR}}]}}
+          - id: R-117
+            expression: "true > false && true >= false && false <= true && n > 1u && n >= 1u && n <= 9u && n < 3 && n <= 3 && 3 >= n && 3 > n && q > 1u && q >= 2u && q <= 2u && 2u > 1u && 1u <= 1u && 3u >= n && 2u <= n && 2u < n && 2u >= q && 2u <= q && 1u < q"
+            tests:
+              - {expect: pass, payload: {q: 2, n: 2.5}}
+              - {expect: fail, payload: {q: 3, n: 2.5}}
+          - id: R-118
+            expression: "int(q) == q && uint(2u) == 2u && double(n) == n && bool(b) && string(s) == s && {'a': 1}.size() == 1"
+            tests:
+              - {expect: pass, payload: {q: 2, n: 2.5, b: true, s: x}}
+              - {expect: fail, payload: {q: 2, n: 2.5, b: false, s: x}}
+          - id: R-119
+            expression: "dyn(q) >= 1 && dyn(q) > 1 && dyn(q) <= 2 && dyn(q) * 2 == 4 && -dyn(q) < 0 && dyn(q) - 1 == 1"
+            tests:
+              - {expect: pass, payload: {q: 2}}
+              - {expect: fail, payload: {q: 1}}
           # Refused: comprehensions, decimals, timestamps, durations, matches.
           - id: R-150
             expression: "xs.all(x, x > 0)"
