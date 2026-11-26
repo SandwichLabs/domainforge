@@ -231,3 +231,30 @@ func TestCheckPayload_Counts(t *testing.T) {
 	assert.Nil(t, checkPayload(inner))
 	assert.NotNil(t, checkPayload([]any{inner}))
 }
+
+// One running count across the walk: a value that fills each level to
+// just under the limit and nests the next level last (64-byte items of
+// 7 × 1024 empty strings, 1000 of them a level, 30 levels) is refused
+// after one level's worth of visits, not 30.
+func TestCheckPayload_OneRunningCount(t *testing.T) {
+	empties := make([]any, 1024)
+	for i := range empties {
+		empties[i] = ""
+	}
+	item := []any{empties, empties, empties, empties, empties, empties, empties} // 8 + 7 × 8 = 64 bytes
+	var v any = "x"
+	for range 30 {
+		level := make([]any, 1001)
+		for i := range 1000 {
+			level[i] = item
+		}
+		level[1000] = v
+		v = level
+	}
+	var c payloadCount
+	e := c.check(v)
+	require.NotNil(t, e)
+	assert.Equal(t, KindTooLarge, e.Kind)
+	// 64 KiB of 64-byte items is 1024 of them, 7,176 visits each.
+	assert.Less(t, c.visits, 1100*7176)
+}

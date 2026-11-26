@@ -121,60 +121,74 @@ func wholeDecimal(d Decimal) any {
 // checkPayload is the payload limits: at most 64 KiB (strings and keys in
 // UTF-8 bytes, 8 bytes per other value), 1024 items in a list or keys in a
 // mapping, and 32 levels of nesting. Its count is model.payloadSize's: a
-// string is its length, a list 8 plus its items, a mapping 8 plus each key's
-// length and value, any other value 8 (a json.Number too); it stops once
-// past 64 KiB, so it visits at most 8 Ki lists and mappings (and 1024 items of each).
+// string is its length, a list 8 plus its items, a mapping 8 plus each
+// key's length and value, any other value 8 (a json.Number too). One
+// running count is kept across the whole walk, which stops at the first
+// byte over, so it visits at most 8 Ki lists and mappings (and 1024 items
+// of each), however the value nests. (model.payloadSize keeps a count per
+// level; the verdict is the same, as every part's count is the whole's.)
 func checkPayload(v any) *Error {
-	n, err := payloadSize(v, 0)
-	if err != nil {
+	var c payloadCount
+	return c.check(v)
+}
+
+// payloadCount is one walk's running count: bytes, and values visited
+// (the tests' measure of the walk).
+type payloadCount struct{ total, visits int }
+
+func (c *payloadCount) check(v any) *Error {
+	if err := c.size(v, 0); err != nil {
 		return err
 	}
-	if n > MaxPayloadBytes {
-		return errorf(KindTooLarge, "the payload is about %d bytes, at most %d", n, MaxPayloadBytes)
+	if c.total > MaxPayloadBytes {
+		return errorf(KindTooLarge, "the payload is more than %d bytes", MaxPayloadBytes)
 	}
 	return nil
 }
 
-func payloadSize(v any, depth int) (int, *Error) {
+// size adds v's count to the total; it stops once the total is past the
+// limit (check then refuses it).
+func (c *payloadCount) size(v any, depth int) *Error {
+	c.visits++
+	total := &c.total
 	if depth > maxPayloadDepth {
-		return 0, errorf(KindTooLarge, "the payload nests more than %d levels deep", maxPayloadDepth)
+		return errorf(KindTooLarge, "the payload nests more than %d levels deep", maxPayloadDepth)
 	}
 	switch x := v.(type) {
 	case string:
-		return len(x), nil
+		*total += len(x)
 	case []any:
 		if len(x) > MaxPayloadItems {
-			return 0, errorf(KindTooLarge, "a list has %d items, at most %d", len(x), MaxPayloadItems)
+			return errorf(KindTooLarge, "a list has %d items, at most %d", len(x), MaxPayloadItems)
 		}
-		total := 8
+		*total += 8
 		for _, e := range x {
-			n, err := payloadSize(e, depth+1)
-			if err != nil {
-				return 0, err
+			if *total > MaxPayloadBytes {
+				return nil
 			}
-			if total += n; total > MaxPayloadBytes {
-				return total, nil
+			if err := c.size(e, depth+1); err != nil {
+				return err
 			}
 		}
-		return total, nil
 	case map[string]any:
 		if len(x) > MaxPayloadItems {
-			return 0, errorf(KindTooLarge, "a mapping has %d keys, at most %d", len(x), MaxPayloadItems)
+			return errorf(KindTooLarge, "a mapping has %d keys, at most %d", len(x), MaxPayloadItems)
 		}
-		total := 8
+		*total += 8
 		// Sorted, so an over-size payload says the same whatever the order.
 		for _, k := range sortedKeys(x) {
-			n, err := payloadSize(x[k], depth+1)
-			if err != nil {
-				return 0, err
+			if *total > MaxPayloadBytes {
+				return nil
 			}
-			if total += len(k) + n; total > MaxPayloadBytes {
-				return total, nil
+			*total += len(k)
+			if err := c.size(x[k], depth+1); err != nil {
+				return err
 			}
 		}
-		return total, nil
+	default:
+		*total += 8
 	}
-	return 8, nil
+	return nil
 }
 
 func sortedKeys(m map[string]any) []string {

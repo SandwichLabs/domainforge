@@ -938,6 +938,14 @@ func (m *Model) genWriteRun(yes bool) tea.Cmd {
 				}
 				m.gw.runSnap = -1 // the dry run did not show it: run it again
 				return true, m.confirmOverwrite(paths)
+			case slices.ContainsFunc(ps, func(p contract.Problem) bool {
+				return p.Code == gen.CodeEvalUnsupported && p.Severity == contract.SeverityError
+			}):
+				// eval under strict: the run wrote (the other targets, eval's
+				// files removed) and then failed, so what is shown is stale.
+				m.gw.targetsSnap, m.gw.runSnap = -1, -1
+				m.fail(ps)
+				return true, m.say("Wrote the other targets; eval refuses an expression under strict (! shows which)")
 			}
 			return false, nil
 		},

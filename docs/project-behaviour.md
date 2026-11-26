@@ -1316,9 +1316,14 @@ converted in the model*):
    reads or copies any of it, as `model.CheckPayload` counts: a string is
    its length, a list 8 plus its items, a mapping 8 plus each key's length
    and its value, anything else 8; a value that appears in several places
-   (a Go slice shared by many items) counts at each, and the count stops
-   at the first byte over, so a payload built to be large without its
-   text being large is refused at once.
+   (a Go slice shared by many items) counts at each, and one running count
+   is kept across the whole walk (in UTF-8 byte order of each mapping's
+   keys), which stops at the first byte over, so a payload built to be
+   large without its text being large is refused at once. The limits are
+   checked before any value converts or is refused as `bad_value`. The
+   whole payload is bounded, even when it has a key `self` (as
+   `model.ParsePayload` bounds what `rule test --payload` reads;
+   `Check.Bind` alone bounds only `self`).
 3. **Convert.** Each declared field converts to its type, recursively
    through embedded objects and lists:
 

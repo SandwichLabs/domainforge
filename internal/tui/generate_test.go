@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -18,6 +19,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/SandwichLabs/domainforge/internal/contract"
 	"github.com/SandwichLabs/domainforge/internal/core"
 	"github.com/SandwichLabs/domainforge/internal/gen"
 )
@@ -373,4 +375,22 @@ func TestGenOp_EveryTarget(t *testing.T) {
 		assert.Equal(t, "gen."+name, genOp(name).Meta.Name, name)
 	}
 	assert.Contains(t, gen.TargetNames(), gen.TargetDocs)
+}
+
+// eval under strict: w writes the other targets and fails; the failure is
+// shown (!), and the targets and the dry run are read again, not left as
+// they were before the write.
+func TestGenerate_StrictEvalFailsAfterWriting(t *testing.T) {
+	h := newHarness(t, "checkout", 120, 36)
+	h.write("domainforge.yaml", h.read("domainforge.yaml")+"gen:\n  eval:\n    enabled: true\n    settings:\n      strict: \"true\"\n")
+	genDiff(h)
+	require.NotNil(t, h.m.gw.run)
+	h.press("w")
+	assert.Contains(t, h.read("gen/openapi.yaml"), "notes:", "the other targets are written")
+	assert.True(t, h.m.opFailed)
+	assert.True(t, slices.ContainsFunc(h.m.opProbs, func(p contract.Problem) bool { return p.Code == gen.CodeEvalUnsupported }),
+		"the failure is kept for !")
+	assert.Contains(t, h.m.toast, "eval refuses an expression under strict")
+	require.NotNil(t, h.m.gw.run, "the dry run ran again")
+	assert.Equal(t, gen.StatusUnchanged, statuses(h.m.gw.run.Files)["gen/openapi.yaml"])
 }
