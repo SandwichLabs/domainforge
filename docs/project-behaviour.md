@@ -1575,7 +1575,8 @@ simulate({object, machine?, from?, states?, state, events: [{name, payload}]})
 ```
 
 **Inputs.** `object` is the object's qualified name; `state` its payload
-(the instance; `{}` when left out; null or any other non-mapping is
+(the instance; `{}` when left out or null, as `machine simulate --object
+null` reads it, unlike `checkObject`; any other non-mapping is
 `bad_value`); `machine` the machine the result follows, by its name in
 the object (default the object's first machine; an object with no
 machine is an error, as an unknown object is); `event` and each
@@ -1588,9 +1589,11 @@ out or null; any other non-mapping is `bad_value`).
   sets it, the state that value names; else its initial state. A state
   given by name must be one of the machine's, exactly (`StateNamed`); a
   name in `states` that is no machine of the object is `bad_value`. A
-  status value names the state it equals ignoring case, `_` and `-` (as
-  an enum value names a state: `placed` is `Placed`); it must be a string
-  and name exactly one state, else `bad_value`. A machine with no initial
+  status value names the state whose `StateValue` it is, exactly (the
+  enum value `placed` names `Placed` when the enum has it; with no enum
+  value for a state, its name): it must be a string equal to the
+  `StateValue` of exactly one state, else `bad_value` (two states one
+  value, `machine.state_mismatch`, are told apart only by `states`). A machine with no initial
   state and nothing naming its state does not move and takes no event
   (`model.Simulate` skips it), unless it is the machine followed, which is
   `bad_value`. (`machine simulate` never reads the status field: it
@@ -1618,11 +1621,23 @@ out or null; any other non-mapping is `bad_value`).
 **Event names.** A name resolves as the object resolves it
 (`Resolution.Object`): a name the object writes (a transition's event, a
 field's type, its aggregate) to what it refers to (through `meta.refs`,
-so after a rename too); else `Context.Name`, or a bare name in the
-object's context; else to nothing. A transition is **on** the event when
-its event as written is the name, or resolves to the object the name
-resolves to. The bundle lists each object's written names with what they
-resolve to, and every object's qualified name.
+so after a rename too); else `Import:Context.Name` in a loaded import,
+`Context.Name`, or a bare name in the object's context; else to
+nothing. A transition is **on** the event when its event as written is
+the name, or resolves to the object the name resolves to. The bundle
+lists each object's written names with what they resolve to, and the
+name of every object a name can resolve to (imported ones as
+`Import:Context.Name`).
+
+A model with errors never reaches a bundle ([generation.md, Errors block
+writing](generation.md#errors-block-writing)), so effect conflicts,
+unknown states and events, and guards or effects that do not type-check
+do not occur; what warnings allow (`machine.not_an_event`,
+`machine.state_mismatch`, `machine.overlapping_guards`,
+`machine.field_type`) is covered above, `machine.shared_field` is
+refused, and every machine has one initial state (`machine.no_initial`
+is an error), so the rule for a machine without one is DomainForge's,
+for completeness.
 
 **One event** (a `step`, and each event of `simulate` in turn, on the
 object and states the one before left):
@@ -1781,12 +1796,12 @@ machines' parts), `changes_cut` and the 64 KiB cut of a run's changes
   | `divide_by_zero` | int or uint `/` or `%` by zero; `decimals.divide` by zero |
   | `index` | a list index out of range |
   | `no_such_key` | a mapping read with a key it lacks, inside an expression (not a payload's field) |
-  | `bad_value` | a payload value that does not convert (the whole call), a conversion function given text it cannot read (`int("x")`, `decimal("x")`, `timestamp("x")`); an effect's value that does not fit its field (a type, a bytes value, a non-string map key, a `uint` past int64, a `date` with a time of day) or is null |
-  | `too_large` | a payload over the payload limits (the whole call, before anything runs); an effect's value nested past 64 levels; the object after an event's effects over the payload limits (the event is blocked) |
+  | `bad_value` | a payload value that does not convert (the whole call), a conversion function given text it cannot read (`int("x")`, `decimal("x")`, `timestamp("x")`); an effect's value that does not fit its field (a type, a bytes value, a non-string map key, a `uint` past int64, a `date` with a time of day), is null, or is or holds a NaN or an infinity; a status value or state name that names no state, a machine `states` names that the object lacks |
+  | `too_large` | a payload over the payload limits (the whole call, before anything runs); an effect's value nested past 64 levels; the object after an event's effects over the payload limits (the event is blocked); more than 1000 events in a call |
   | `range` | a timestamp or duration out of its range |
   | `scale` | a decimal past 38 digits or places, or past a field's `scale` |
-  | `too_costly` | the step budget |
-  | `unsupported` | a construct the evaluator refuses (below) |
+  | `too_costly` | the step budget of one evaluation; a call's 10,000,000 steps across its evaluations (the whole call) |
+  | `unsupported` | a construct the evaluator refuses (below); `step` and `simulate` on an object whose machines share a status field (the whole call) |
   | `type_error` | an expression that does not type-check in the model (`rule.type_error`, `machine.effect_type`) |
 
 - **The wire form.** Inputs take an int as a JSON number when it is a safe
