@@ -69,8 +69,31 @@ func (b *evalBuild) machines(eo *evalObject, c *model.Context, o *model.Object) 
 	if len(o.Machines) == 0 {
 		return
 	}
+	eo.Names = b.evalNames(o)
+	shadow := ""
+	for _, name := range []string{model.VarSelf, model.VarEvent} {
+		if model.FieldNamed(o, name) != nil {
+			shadow = "the object has a field named " + name + ", which shadows the variable"
+		}
+	}
+	for _, m := range o.Machines {
+		em := evalMachine{Name: m.Name, Field: m.Field, States: []evalState{}, Transitions: []evalTransition{}}
+		for _, s := range m.States {
+			em.States = append(em.States, evalState{Name: s.Name, Value: model.StateValue(o, m, s.Name), Initial: s.Initial, Terminal: s.Terminal})
+		}
+		for _, t := range m.Transitions {
+			em.Transitions = append(em.Transitions, b.transition(eo, c, o, m, t, shadow))
+		}
+		em.Examples = b.examples(c, o, m)
+		eo.Machines = append(eo.Machines, em)
+	}
+}
+
+// evalNames are the names o writes (its aggregate, its fields' types,
+// its transitions' events) with what each resolves to.
+func (b *evalBuild) evalNames(o *model.Object) []evalName {
 	r := b.g.r
-	eo.Names = []evalName{}
+	out := []evalName{}
 	written := []string{o.Aggregate}
 	for _, f := range o.Fields {
 		if t, err := model.ParseType(f.Type); err == nil && t.Primitive == "" {
@@ -91,59 +114,47 @@ func (b *evalBuild) machines(eo *evalObject, c *model.Context, o *model.Object) 
 		if t := r.Object(o, n); t != nil {
 			en.Target = r.ExprName(t)
 		}
-		eo.Names = append(eo.Names, en)
+		out = append(out, en)
 	}
-	shadow := ""
-	for _, name := range []string{model.VarSelf, model.VarEvent} {
-		if model.FieldNamed(o, name) != nil {
-			shadow = "the object has a field named " + name + ", which shadows the variable"
+	return out
+}
+
+// transition lowers t's guard and effects (shadow: why the object's
+// fields refuse them all, or "").
+func (b *evalBuild) transition(eo *evalObject, c *model.Context, o *model.Object, m *model.Machine, t *model.Transition, shadow string) evalTransition {
+	r := b.g.r
+	et := evalTransition{From: t.From, To: t.To, Event: t.Event, Command: t.Command}
+	if t.Event != "" {
+		if tg := r.Object(o, t.Event); tg != nil {
+			et.Target = r.ExprName(tg)
 		}
 	}
-	for _, m := range o.Machines {
-		em := evalMachine{Name: m.Name, Field: m.Field, States: []evalState{}, Transitions: []evalTransition{}}
-		for _, s := range m.States {
-			em.States = append(em.States, evalState{Name: s.Name, Value: model.StateValue(o, m, s.Name), Initial: s.Initial, Terminal: s.Terminal})
+	src := b.g.src.transition(c, o, m, t)
+	what := "the transition " + eo.Name + "#" + m.Name + "/" + t.Key()
+	vars := model.GuardVars(r, c, o, t)
+	lower := func(part, text string, want *model.ExprType) evalExpr {
+		ex := b.lower(vars, text, want, false, o)
+		if shadow != "" && ex.Node != nil {
+			ex.Node, ex.Unsupported = nil, shadow
 		}
-		for _, t := range m.Transitions {
-			et := evalTransition{From: t.From, To: t.To, Event: t.Event, Command: t.Command}
-			if t.Event != "" {
-				if tg := r.Object(o, t.Event); tg != nil {
-					et.Target = r.ExprName(tg)
-				}
-			}
-			src := b.g.src.transition(c, o, m, t)
-			what := "the transition " + eo.Name + "#" + m.Name + "/" + t.Key()
-			vars := model.GuardVars(r, c, o, t)
-			if t.Guard != "" {
-				ex := b.lower(vars, t.Guard, nil, false, o)
-				if shadow != "" && ex.Node != nil {
-					ex.Node, ex.Unsupported = nil, shadow
-				}
-				if ex.Unsupported != "" {
-					b.refused(src, "the guard of "+what, ex.Unsupported)
-				}
-				et.Guard = &ex
-			}
-			for _, name := range t.EffectFields() {
-				f := model.FieldNamed(o, name)
-				if f == nil {
-					continue // validate's error: no bundle is written
-				}
-				want := model.FieldExpr(r, o, f)
-				ex := b.lower(vars, t.Effects[name], &want, false, o)
-				if shadow != "" && ex.Node != nil {
-					ex.Node, ex.Unsupported = nil, shadow
-				}
-				if ex.Unsupported != "" {
-					b.refused(src, "the effect on "+name+" of "+what, ex.Unsupported)
-				}
-				et.Effects = append(et.Effects, evalEffect{Field: name, Expr: ex})
-			}
-			em.Transitions = append(em.Transitions, et)
+		if ex.Unsupported != "" {
+			b.refused(src, part+" of "+what, ex.Unsupported)
 		}
-		em.Examples = b.examples(c, o, m)
-		eo.Machines = append(eo.Machines, em)
+		return ex
 	}
+	if t.Guard != "" {
+		ex := lower("the guard", t.Guard, nil)
+		et.Guard = &ex
+	}
+	for _, name := range t.EffectFields() {
+		f := model.FieldNamed(o, name)
+		if f == nil {
+			continue // validate's error: no bundle is written
+		}
+		want := model.FieldExpr(r, o, f)
+		et.Effects = append(et.Effects, evalEffect{Field: name, Expr: lower("the effect on "+name, t.Effects[name], &want)})
+	}
+	return et
 }
 
 // examples steps m once from each state a transition leaves, on that

@@ -27,7 +27,7 @@ func TestGenEval_EnableRoundTrip(t *testing.T) {
 	require.NoError(t, err)
 	run, err := GenAll().Run(ctx, d, GenAllIn{})
 	require.NoError(t, err)
-	assert.Equal(t, 23, run.Data.Totals.New, "bundle.json, go/: bundle.json, bundle.go, eval_test.go and 7 runtime files, ts/: bundle.ts, index.ts, eval.test.ts and 9 runtime files")
+	assert.Equal(t, 25, run.Data.Totals.New, "bundle.json, go/: bundle.json, bundle.go, eval_test.go and 8 runtime files, ts/: bundle.ts, index.ts, eval.test.ts and 10 runtime files")
 	assert.True(t, slices.ContainsFunc(run.Problems, func(p contract.Problem) bool { return p.Code == gen.CodeEvalUnsupported }))
 	_, err = os.Stat(filepath.Join(dir, "gen", "eval", "go", "eval_test.go"))
 	require.NoError(t, err)
@@ -50,7 +50,7 @@ func TestGenEval_EnableRoundTrip(t *testing.T) {
 
 	_, err = GenSet().Run(ctx, d, GenSetIn{Target: gen.TargetEval, Key: "strict", Value: "true"})
 	require.NoError(t, err)
-	strictFails(t, func() error { _, err := GenAll().Run(ctx, d, GenAllIn{}); return err }, 21)
+	strictFails(t, func() error { _, err := GenAll().Run(ctx, d, GenAllIn{}); return err }, 23)
 	_, err = os.Stat(filepath.Join(dir, "gen", "eval"))
 	if err == nil {
 		for _, sub := range []string{"go", "ts", "ts/runtime"} {

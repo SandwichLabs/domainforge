@@ -185,34 +185,10 @@ func (e *Evaluator) loadMachine(o *object, d *docMachine) (*machine, error) {
 		m.states = append(m.states, s)
 		m.byName[s.name] = s
 	}
-	for k, dt := range d.Transitions {
-		if m.byName[dt.From] == nil || m.byName[dt.To] == nil {
-			return nil, fmt.Errorf("machine %s transition %d: a state it names is not the machine's", d.Name, k+1)
-		}
-		if dt.Target != "" && (e.objects[dt.Target] == nil || strings.Contains(dt.Target, ":")) {
-			return nil, fmt.Errorf("machine %s transition %d: its event resolves to %q, which is no local object of the bundle", d.Name, k+1, clip(dt.Target))
-		}
-		if len(dt.Effects) > maxEffects {
-			return nil, fmt.Errorf("machine %s transition %d: more than %d effects", d.Name, k+1, maxEffects)
-		}
-		t := &transition{key: dt.From + ":" + dt.Event + ":" + dt.To, from: dt.From, to: dt.To, event: dt.Event, target: dt.Target}
-		if dt.Guard != nil {
-			ex, err := loadExpr(dt.Guard)
-			if err != nil {
-				return nil, fmt.Errorf("machine %s transition %s guard: %w", d.Name, t.key, err)
-			}
-			t.guard = ex
-		}
-		for _, de := range dt.Effects {
-			f := o.byName[de.Field]
-			if f == nil || slices.ContainsFunc(t.effects, func(x *effect) bool { return x.field == f }) {
-				return nil, fmt.Errorf("machine %s transition %s: an effect on %q, no field of the object or set twice", d.Name, t.key, clip(de.Field))
-			}
-			ex, err := loadExpr(&de.Expr)
-			if err != nil {
-				return nil, fmt.Errorf("machine %s transition %s effect %s: %w", d.Name, t.key, f.name, err)
-			}
-			t.effects = append(t.effects, &effect{field: f, ex: ex})
+	for k := range d.Transitions {
+		t, err := e.loadTransition(o, m, &d.Transitions[k], k)
+		if err != nil {
+			return nil, fmt.Errorf("machine %s %w", d.Name, err)
 		}
 		m.transitions = append(m.transitions, t)
 	}
@@ -228,6 +204,39 @@ func (e *Evaluator) loadMachine(o *object, d *docMachine) (*machine, error) {
 		e.examples = append(e.examples, MachineExample{Object: o.name, Machine: m.name, From: dx.From, Event: dx.Event, Outcome: dx.Outcome, To: dx.To})
 	}
 	return m, nil
+}
+
+// loadTransition reads and checks machine m's transition k.
+func (e *Evaluator) loadTransition(o *object, m *machine, dt *docTransition, k int) (*transition, error) {
+	if m.byName[dt.From] == nil || m.byName[dt.To] == nil {
+		return nil, fmt.Errorf("transition %d: a state it names is not the machine's", k+1)
+	}
+	if dt.Target != "" && (e.objects[dt.Target] == nil || strings.Contains(dt.Target, ":")) {
+		return nil, fmt.Errorf("transition %d: its event resolves to %q, which is no local object of the bundle", k+1, clip(dt.Target))
+	}
+	if len(dt.Effects) > maxEffects {
+		return nil, fmt.Errorf("transition %d: more than %d effects", k+1, maxEffects)
+	}
+	t := &transition{key: dt.From + ":" + dt.Event + ":" + dt.To, from: dt.From, to: dt.To, event: dt.Event, target: dt.Target}
+	if dt.Guard != nil {
+		ex, err := loadExpr(dt.Guard)
+		if err != nil {
+			return nil, fmt.Errorf("transition %s guard: %w", t.key, err)
+		}
+		t.guard = ex
+	}
+	for _, de := range dt.Effects {
+		f := o.byName[de.Field]
+		if f == nil || slices.ContainsFunc(t.effects, func(x *effect) bool { return x.field == f }) {
+			return nil, fmt.Errorf("transition %s: an effect on %q, no field of the object or set twice", t.key, clip(de.Field))
+		}
+		ex, err := loadExpr(&de.Expr)
+		if err != nil {
+			return nil, fmt.Errorf("transition %s effect %s: %w", t.key, f.name, err)
+		}
+		t.effects = append(t.effects, &effect{field: f, ex: ex})
+	}
+	return t, nil
 }
 
 // MachineExamples lists every machine's examples, in model order.
@@ -482,22 +491,10 @@ func (s *sim) starts(in SimInput, raw map[string]any) *Error {
 		if m == s.m && in.From != "" {
 			st = in.From
 		}
-		if st == "" && m.field != "" {
-			if v, ok := raw[m.field]; ok {
-				text, isStr := v.(string)
-				if !isStr {
-					return errorf(KindBadValue, "%s: the status value of %s is not a string", m.field, m.name)
-				}
-				var named []*mstate
-				for _, ms := range m.states {
-					if ms.value == text {
-						named = append(named, ms)
-					}
-				}
-				if len(named) != 1 {
-					return errorf(KindBadValue, "%s: %q names %d states of %s; give its state in states", m.field, clip(text), len(named), m.name)
-				}
-				st = named[0].name
+		if st == "" {
+			var err *Error
+			if st, err = statusState(m, raw); err != nil {
+				return err
 			}
 		}
 		if st == "" {
@@ -516,6 +513,29 @@ func (s *sim) starts(in SimInput, raw map[string]any) *Error {
 		s.states[m] = st
 	}
 	return nil
+}
+
+// statusState is the state m's status value in raw names (its StateValue,
+// exactly one state's), "" when raw does not set it.
+func statusState(m *machine, raw map[string]any) (string, *Error) {
+	v, ok := raw[m.field]
+	if m.field == "" || !ok {
+		return "", nil
+	}
+	text, isStr := v.(string)
+	if !isStr {
+		return "", errorf(KindBadValue, "%s: the status value of %s is not a string", m.field, m.name)
+	}
+	var named []*mstate
+	for _, ms := range m.states {
+		if ms.value == text {
+			named = append(named, ms)
+		}
+	}
+	if len(named) != 1 {
+		return "", errorf(KindBadValue, "%s: %q names %d states of %s; give its state in states", m.field, clip(text), len(named), m.name)
+	}
+	return named[0].name, nil
 }
 
 func sortedStrings[V any](m map[string]V) []string {
@@ -802,51 +822,62 @@ func (s *sim) deliver(m *machine, ev boundEvent, vars map[string]Value) part {
 		if stopped {
 			break
 		}
-		cand := Candidate{Transition: t.key, To: t.to, Result: ResultPass}
-		if t.guard != nil {
-			cand.Result, cand.Error = s.guard(t, vars)
+		cand, set, effectErr := s.candidate(t, vars, st.Fired == "")
+		if set != nil {
+			p.set = set
 		}
-		effectErr := false
-		if cand.Result == ResultPass && st.Fired == "" && len(t.effects) > 0 {
-			set, err := s.effects(t, vars)
-			if err != nil {
-				cand.Result, cand.Error, effectErr = ResultError, err, true
-			} else {
-				p.set = set
+		switch {
+		case cand.Result == ResultPass && st.Fired == "":
+			st.Fired, st.To = t.key, t.to
+		case cand.Result == ResultError && st.Fired == "":
+			stopped = true
+			reason = ReasonGuardError
+			if effectErr {
+				reason = ReasonEffectError
 			}
-		}
-		switch cand.Result {
-		case ResultPass:
-			if st.Fired == "" {
-				st.Fired, st.To = t.key, t.to
-			}
-		case ResultError:
-			if st.Fired == "" {
-				stopped = true
-				reason = ReasonGuardError
-				if effectErr {
-					reason = ReasonEffectError
-				}
-				if cand.Error != nil && cand.Error.Kind == KindUnsupported {
-					reason = ReasonUnsupported
-				}
+			if cand.Error != nil && cand.Error.Kind == KindUnsupported {
+				reason = ReasonUnsupported
 			}
 		}
 		st.Candidates = append(st.Candidates, cand)
 	}
+	setOutcome(st, stopped, reason, ev.target == "" && !p.listen)
+	return p
+}
+
+// candidate evaluates t's guard and, when it passes and t would fire
+// (first), its effects: the values they set, or an error (effectErr) that
+// stops the event like an erring guard.
+func (s *sim) candidate(t *transition, vars map[string]Value, first bool) (cand Candidate, set map[*field]Value, effectErr bool) {
+	cand = Candidate{Transition: t.key, To: t.to, Result: ResultPass}
+	if t.guard != nil {
+		cand.Result, cand.Error = s.guard(t, vars)
+	}
+	if cand.Result != ResultPass || !first || len(t.effects) == 0 {
+		return cand, nil, false
+	}
+	set, err := s.effects(t, vars)
+	if err != nil {
+		cand.Result, cand.Error = ResultError, err
+		return cand, nil, true
+	}
+	return cand, set, false
+}
+
+// setOutcome sets a machine's outcome and reason from its candidates.
+func setOutcome(st *MachineStep, stopped bool, reason string, unknown bool) {
 	switch {
 	case st.Fired != "":
 		st.Outcome, st.Reason = OutcomeFired, ReasonFired
 	case stopped:
 		st.Outcome, st.Reason = OutcomeBlocked, reason
-	case ev.target == "" && !p.listen:
+	case unknown:
 		st.Outcome, st.Reason = OutcomeUnknown, ReasonUnknownEvent
 	case len(st.Candidates) == 0:
 		st.Outcome, st.Reason = OutcomeRejected, ReasonNoTransition
 	default:
 		st.Outcome, st.Reason = OutcomeBlocked, ReasonNoGuardPassed
 	}
-	return p
 }
 
 // block marks every machine of parts that fired as blocked.

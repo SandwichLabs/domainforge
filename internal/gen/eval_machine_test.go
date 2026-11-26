@@ -300,6 +300,67 @@ func TestEval_SimulateAgreesWithModel(t *testing.T) {
 	}
 }
 
+// evalRuleRow is a rule result as the comparison sees it.
+type evalRuleRow struct{ id, result, was string }
+
+func evalWantRules(rs []model.SimRuleResult, unsup map[string]bool) []evalRuleRow {
+	var out []evalRuleRow
+	for _, r := range rs {
+		if !unsup[r.Rule] {
+			out = append(out, evalRuleRow{r.Rule, r.Result, r.Was})
+		}
+	}
+	return out
+}
+
+func evalGotRules(rs []evalrt.RuleChange, unsup map[string]bool) []evalRuleRow {
+	var out []evalRuleRow
+	for _, r := range rs {
+		was := r.Was
+		if was == evalrt.ResultUnchecked {
+			was = "" // machine simulate leaves was out
+		}
+		if !unsup[r.ID] {
+			out = append(out, evalRuleRow{r.ID, r.Result, was})
+		}
+	}
+	return out
+}
+
+// evalCompareStep compares one step's machines and changes.
+func evalCompareStep(t *testing.T, sc evalSimCase, w model.SimStep, g evalrt.StepResult, msg []any) {
+	t.Helper()
+	require.NotEmpty(t, g.Machines)
+	f := g.Machines[0]
+	require.Equal(t, sc.machine, f.Machine)
+	require.Equal(t, []string{w.Outcome, w.From, w.To, w.Fired}, []string{g.Outcome, f.From, f.To, f.Fired}, msg...)
+	require.Len(t, f.Candidates, len(w.Candidates), msg...)
+	for j, wc := range w.Candidates {
+		gc := f.Candidates[j]
+		require.Equal(t, []string{wc.Transition, wc.To, wc.Result}, []string{gc.Transition, gc.To, gc.Result}, msg...)
+	}
+	require.Len(t, g.Machines[1:], len(w.Others), msg...)
+	for j, wo := range w.Others {
+		gm := g.Machines[j+1]
+		require.Equal(t, []string{wo.Machine, wo.From, wo.To, wo.Outcome, wo.Fired},
+			[]string{strings.SplitN(wo.Machine, "#", 2)[0] + "#" + gm.Machine, gm.From, gm.To, gm.Outcome, gm.Fired}, msg...)
+	}
+	taken := w.Outcome == model.SimFired || slices.ContainsFunc(w.Others, func(x model.SimOther) bool { return x.Outcome == model.SimFired })
+	require.Equal(t, taken, g.Taken, msg...)
+	require.Len(t, g.Changes, len(w.Changes), msg...)
+	for j, wc := range w.Changes {
+		gc := g.Changes[j]
+		before, after := evalJSONOf(t, gc.Before), evalJSONOf(t, gc.After)
+		if gc.Clipped != nil && gc.Clipped.Before != nil {
+			before = evalJSONOf(t, *gc.Clipped.Before)
+		}
+		if gc.Clipped != nil && gc.Clipped.After != nil {
+			after = evalJSONOf(t, *gc.Clipped.After)
+		}
+		require.Equal(t, []any{wc.Path, evalWireOf(t, wc.Before), evalWireOf(t, wc.After), wc.Truncated}, []any{gc.Path, before, after, gc.Truncated}, msg...)
+	}
+}
+
 func evalCompareSim(t *testing.T, o *model.Object, sc evalSimCase, want model.SimOutput, got evalrt.SimResult, steps, unsure, nChanges, nRules *int) {
 	t.Helper()
 	msg := func(i int) []any { return []any{"%s %+v step %d", o.Name, sc, i} }
@@ -311,19 +372,7 @@ func evalCompareSim(t *testing.T, o *model.Object, sc evalSimCase, want model.Si
 			unsup[r.ID] = true
 		}
 	}
-	type rr struct{ id, result, was string }
-	var ws, gs []rr
-	for _, r := range want.StartRules {
-		if !unsup[r.Rule] {
-			ws = append(ws, rr{r.Rule, r.Result, ""})
-		}
-	}
-	for _, r := range got.StartRules {
-		if !unsup[r.ID] {
-			gs = append(gs, rr{r.ID, r.Result, ""})
-		}
-	}
-	require.Equal(t, ws, gs, msg(-1)...)
+	require.Equal(t, evalWantRules(want.StartRules, unsup), evalGotRules(got.StartRules, unsup), msg(-1)...)
 	for i, w := range want.Steps {
 		g := got.Steps[i]
 		if evalStepUnsure(w, g) {
@@ -331,53 +380,11 @@ func evalCompareSim(t *testing.T, o *model.Object, sc evalSimCase, want model.Si
 			return // what follows may build on a refused value
 		}
 		*steps++
-		require.NotEmpty(t, g.Machines)
-		f := g.Machines[0]
-		require.Equal(t, sc.machine, f.Machine)
-		require.Equal(t, []string{w.Outcome, w.From, w.To, w.Fired}, []string{g.Outcome, f.From, f.To, f.Fired}, msg(i)...)
-		require.Len(t, f.Candidates, len(w.Candidates), msg(i)...)
-		for j, wc := range w.Candidates {
-			gc := f.Candidates[j]
-			require.Equal(t, []string{wc.Transition, wc.To, wc.Result}, []string{gc.Transition, gc.To, gc.Result}, msg(i)...)
-		}
-		require.Len(t, g.Machines[1:], len(w.Others), msg(i)...)
-		for j, wo := range w.Others {
-			gm := g.Machines[j+1]
-			require.Equal(t, []string{wo.Machine, wo.From, wo.To, wo.Outcome, wo.Fired},
-				[]string{strings.SplitN(wo.Machine, "#", 2)[0] + "#" + gm.Machine, gm.From, gm.To, gm.Outcome, gm.Fired}, msg(i)...)
-		}
-		taken := w.Outcome == model.SimFired || slices.ContainsFunc(w.Others, func(x model.SimOther) bool { return x.Outcome == model.SimFired })
-		require.Equal(t, taken, g.Taken, msg(i)...)
-		require.Len(t, g.Changes, len(w.Changes), msg(i)...)
-		for j, wc := range w.Changes {
-			gc := g.Changes[j]
-			*nChanges++
-			before, after := evalJSONOf(t, gc.Before), evalJSONOf(t, gc.After)
-			if gc.Clipped != nil && gc.Clipped.Before != nil {
-				before = evalJSONOf(t, *gc.Clipped.Before)
-			}
-			if gc.Clipped != nil && gc.Clipped.After != nil {
-				after = evalJSONOf(t, *gc.Clipped.After)
-			}
-			require.Equal(t, []any{wc.Path, evalWireOf(t, wc.Before), evalWireOf(t, wc.After), wc.Truncated}, []any{gc.Path, before, after, gc.Truncated}, msg(i)...)
-		}
-		var wr, gr []rr
-		for _, r := range w.Rules {
-			if !unsup[r.Rule] {
-				wr = append(wr, rr{r.Rule, r.Result, r.Was})
-			}
-		}
-		for _, r := range g.Rules {
-			was := r.Was
-			if was == evalrt.ResultUnchecked {
-				was = ""
-			}
-			if !unsup[r.ID] {
-				gr = append(gr, rr{r.ID, r.Result, was})
-			}
-		}
+		*nChanges += len(w.Changes)
+		evalCompareStep(t, sc, w, g, msg(i))
+		wr := evalWantRules(w.Rules, unsup)
 		*nRules += len(wr)
-		require.Equal(t, wr, gr, msg(i)...)
+		require.Equal(t, wr, evalGotRules(g.Rules, unsup), msg(i)...)
 	}
 	assert.Equal(t, []any{want.Final, want.Terminal, want.Completed}, []any{got.Final, got.Terminal, got.Completed}, msg(-1)...)
 	require.Equal(t, evalWireOf(t, want.Object), evalJSONOf(t, got.State), msg(-1)...)
