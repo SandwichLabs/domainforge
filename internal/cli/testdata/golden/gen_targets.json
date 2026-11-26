@@ -190,7 +190,7 @@
       },
       {
         "name": "eval",
-        "summary": "evaluators: the rules and field constraints as one expression document and a Go runtime that checks a state as DomainForge does (off unless enabled)",
+        "summary": "Evaluator: the rules and field constraints as one expression document and a Go runtime that checks a state as DomainForge does (off unless enabled)",
         "enabled": false,
         "output": "gen/eval",
         "output_source": "default",

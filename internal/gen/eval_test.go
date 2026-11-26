@@ -132,7 +132,8 @@ var _ = slices.Contains[[]string]
 // UseNumber, so numbers keep their digits.
 func evalWire(t *testing.T, v any) map[string]any {
 	t.Helper()
-	data, err := json.Marshal(model.PayloadOrEmpty(v.(map[string]any)))
+	m, _ := v.(map[string]any)
+	data, err := json.Marshal(model.PayloadOrEmpty(m))
 	require.NoError(t, err)
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.UseNumber()

@@ -276,7 +276,7 @@ func coerceDecimal(t *docType, v any, path string) (Value, *Error) {
 	return d, nil
 }
 
-func coerceScalar(kind string, v any, path string) (Value, *Error) {
+func coerceScalar(kind string, v any, path string) (Value, *Error) { //nolint:gocognit // one flat case per field type, as model.coerceScalar
 	switch kind {
 	case "string":
 		if _, ok := v.(string); !ok {

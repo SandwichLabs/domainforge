@@ -265,91 +265,107 @@ func (e *Evaluator) loadObject(d *docObject) (*object, error) {
 	}
 	o := &object{name: d.Name, kind: d.Kind, byName: map[string]*field{}}
 	for i := range d.Fields {
-		df := &d.Fields[i]
-		if err := checkName("a field's name", df.Name); err != nil {
-			return nil, fmt.Errorf("object %s: %w", d.Name, err)
+		f, err := loadField(d.Name, &d.Fields[i])
+		if err != nil {
+			return nil, err
 		}
-		if _, dup := o.byName[df.Name]; dup {
-			return nil, fmt.Errorf("object %s has field %s twice", d.Name, df.Name)
-		}
-		if err := checkType(&df.Type, 0); err != nil {
-			return nil, fmt.Errorf("object %s field %s: %w", d.Name, df.Name, err)
-		}
-		f := &field{name: df.Name, typ: &df.Type, required: df.Required, identity: df.Identity, enum: df.Enum}
-		if len(df.Enum) > maxEnum || len(df.EnumValues) > maxEnum || len(df.Constraints) > maxConstraints {
-			return nil, fmt.Errorf("object %s field %s: too many enum values or constraints", d.Name, df.Name)
-		}
-		for _, s := range df.Enum {
-			if len(s) > maxText {
-				return nil, fmt.Errorf("object %s field %s: an enum value is longer than %d bytes", d.Name, df.Name, maxText)
-			}
-		}
-		for _, l := range df.EnumValues {
-			v, err := l.value(true)
-			if err != nil {
-				return nil, fmt.Errorf("object %s field %s: enum value: %w", d.Name, df.Name, err)
-			}
-			f.enumValues = append(f.enumValues, v)
-		}
-		for _, dc := range df.Constraints {
-			switch dc.Kind {
-			case "min", "max", "min_length", "max_length", "pattern":
-			default:
-				return nil, fmt.Errorf("object %s field %s: constraint kind %q", d.Name, df.Name, clip(dc.Kind))
-			}
-			ex, err := loadExpr(&dc.Expr)
-			if err != nil {
-				return nil, fmt.Errorf("object %s field %s %s: %w", d.Name, df.Name, dc.Kind, err)
-			}
-			f.constraints = append(f.constraints, &constraint{kind: dc.Kind, ex: ex})
+		if _, dup := o.byName[f.name]; dup {
+			return nil, fmt.Errorf("object %s has field %s twice", d.Name, f.name)
 		}
 		o.fields = append(o.fields, f)
 		o.byName[f.name] = f
 	}
 	for i := range d.Rules {
-		dr := &d.Rules[i]
-		if err := checkName("a rule's ID", dr.ID); err != nil {
-			return nil, fmt.Errorf("object %s: %w", d.Name, err)
+		r, cases, err := loadRule(o, &d.Rules[i])
+		if err != nil {
+			return nil, err
 		}
-		switch dr.Severity {
-		case "error", "warning", "info":
-		default:
-			return nil, fmt.Errorf("rule %s: severity %q", dr.ID, clip(dr.Severity))
-		}
-		if len(dr.Message) > maxText || len(dr.Requirements) > maxEnum || len(dr.Cases) > maxCases {
-			return nil, fmt.Errorf("rule %s: its message, requirements or cases are over the caps", dr.ID)
-		}
-		r := &rule{id: dr.ID, severity: dr.Severity, message: dr.Message, requirements: dr.Requirements, obj: o}
-		if r.requirements == nil {
-			r.requirements = []string{}
-		}
-		if dr.Expr != nil {
-			ex, err := loadExpr(dr.Expr)
-			if err != nil {
-				return nil, fmt.Errorf("rule %s: %w", dr.ID, err)
-			}
-			r.ex = ex
-		}
-		for j, dc := range dr.Cases {
-			if dc.Expect != "pass" && dc.Expect != "fail" {
-				return nil, fmt.Errorf("rule %s case %d: expect %q", dr.ID, j+1, clip(dc.Expect))
-			}
-			pv, err := decodeTyped(dc.Payload, 0)
-			if err != nil {
-				return nil, fmt.Errorf("rule %s case %d: %w", dr.ID, j+1, err)
-			}
-			pm, ok := pv.(map[string]any)
-			if !ok {
-				return nil, fmt.Errorf("rule %s case %d: the payload is not a mapping", dr.ID, j+1)
-			}
-			e.cases = append(e.cases, Case{Rule: dr.ID, Name: dc.Name, Expect: dc.Expect, Payload: pm})
-		}
+		e.cases = append(e.cases, cases...)
 		o.rules = append(o.rules, r)
 		if _, dup := e.rules[r.id]; !dup {
 			e.rules[r.id] = r // the first in model order, as rule test finds it
 		}
 	}
 	return o, nil
+}
+
+func loadField(obj string, df *docField) (*field, error) {
+	if err := checkName("a field's name", df.Name); err != nil {
+		return nil, fmt.Errorf("object %s: %w", obj, err)
+	}
+	if err := checkType(&df.Type, 0); err != nil {
+		return nil, fmt.Errorf("object %s field %s: %w", obj, df.Name, err)
+	}
+	if len(df.Enum) > maxEnum || len(df.EnumValues) > maxEnum || len(df.Constraints) > maxConstraints {
+		return nil, fmt.Errorf("object %s field %s: too many enum values or constraints", obj, df.Name)
+	}
+	f := &field{name: df.Name, typ: &df.Type, required: df.Required, identity: df.Identity, enum: df.Enum}
+	for _, s := range df.Enum {
+		if len(s) > maxText {
+			return nil, fmt.Errorf("object %s field %s: an enum value is longer than %d bytes", obj, df.Name, maxText)
+		}
+	}
+	for _, l := range df.EnumValues {
+		v, err := l.value(true)
+		if err != nil {
+			return nil, fmt.Errorf("object %s field %s: enum value: %w", obj, df.Name, err)
+		}
+		f.enumValues = append(f.enumValues, v)
+	}
+	for _, dc := range df.Constraints {
+		switch dc.Kind {
+		case "min", "max", "min_length", "max_length", "pattern":
+		default:
+			return nil, fmt.Errorf("object %s field %s: constraint kind %q", obj, df.Name, clip(dc.Kind))
+		}
+		ex, err := loadExpr(&dc.Expr)
+		if err != nil {
+			return nil, fmt.Errorf("object %s field %s %s: %w", obj, df.Name, dc.Kind, err)
+		}
+		f.constraints = append(f.constraints, &constraint{kind: dc.Kind, ex: ex})
+	}
+	return f, nil
+}
+
+func loadRule(o *object, dr *docRule) (*rule, []Case, error) {
+	if err := checkName("a rule's ID", dr.ID); err != nil {
+		return nil, nil, fmt.Errorf("object %s: %w", o.name, err)
+	}
+	switch dr.Severity {
+	case "error", "warning", "info":
+	default:
+		return nil, nil, fmt.Errorf("rule %s: severity %q", dr.ID, clip(dr.Severity))
+	}
+	if len(dr.Message) > maxText || len(dr.Requirements) > maxEnum || len(dr.Cases) > maxCases {
+		return nil, nil, fmt.Errorf("rule %s: its message, requirements or cases are over the caps", dr.ID)
+	}
+	r := &rule{id: dr.ID, severity: dr.Severity, message: dr.Message, requirements: dr.Requirements, obj: o}
+	if r.requirements == nil {
+		r.requirements = []string{}
+	}
+	if dr.Expr != nil {
+		ex, err := loadExpr(dr.Expr)
+		if err != nil {
+			return nil, nil, fmt.Errorf("rule %s: %w", dr.ID, err)
+		}
+		r.ex = ex
+	}
+	var cases []Case
+	for j, dc := range dr.Cases {
+		if dc.Expect != "pass" && dc.Expect != "fail" {
+			return nil, nil, fmt.Errorf("rule %s case %d: expect %q", dr.ID, j+1, clip(dc.Expect))
+		}
+		pv, err := decodeTyped(dc.Payload, 0)
+		if err != nil {
+			return nil, nil, fmt.Errorf("rule %s case %d: %w", dr.ID, j+1, err)
+		}
+		pm, ok := pv.(map[string]any)
+		if !ok {
+			return nil, nil, fmt.Errorf("rule %s case %d: the payload is not a mapping", dr.ID, j+1)
+		}
+		cases = append(cases, Case{Rule: dr.ID, Name: dc.Name, Expect: dc.Expect, Payload: pm})
+	}
+	return r, cases, nil
 }
 
 var typeKinds = map[string]bool{"string": true, "int": true, "double": true, "decimal": true, "bool": true,
@@ -421,7 +437,7 @@ func loadExpr(d *docExpr) (*expression, error) {
 }
 
 // value reads a literal; enum allows the enum-only types.
-func (l lit) value(enum bool) (Value, error) {
+func (l lit) value(enum bool) (Value, error) { //nolint:gocognit // one flat case per literal type
 	str := func() (string, error) {
 		var s string
 		if err := json.Unmarshal(l.V, &s); err != nil {
@@ -573,57 +589,55 @@ func decodeTyped(raw json.RawMessage, depth int) (any, error) {
 		}
 		return out, nil
 	case '{':
-		var tag map[string]json.RawMessage
-		if err := json.Unmarshal(raw, &tag); err != nil || len(tag) != 1 {
-			return nil, fmt.Errorf("a tagged value must have exactly one key")
-		}
-		for k, v := range tag {
-			switch k {
-			case "int":
-				var s string
-				if json.Unmarshal(v, &s) != nil {
-					return nil, fmt.Errorf("an int value that is not a string")
-				}
-				n, err := strconv.ParseInt(s, 10, 64)
-				if err != nil {
-					return nil, fmt.Errorf("an int value %q", clip(s))
-				}
-				return n, nil
-			case "dec":
-				var s string
-				if json.Unmarshal(v, &s) != nil {
-					return nil, fmt.Errorf("a decimal value that is not a string")
-				}
-				d, err := ParseDecimal(s)
-				if err != nil {
-					return nil, err
-				}
-				return d, nil
-			case "double":
-				f, err := lit{T: "double", V: v}.value(false)
-				if err != nil {
-					return nil, err
-				}
-				return f, nil
-			case "map":
-				var m map[string]json.RawMessage
-				if err := json.Unmarshal(v, &m); err != nil {
-					return nil, fmt.Errorf("a map that does not read")
-				}
-				out := make(map[string]any, len(m))
-				for mk, mv := range m {
-					x, err := decodeTyped(mv, depth+1)
-					if err != nil {
-						return nil, err
-					}
-					out[mk] = x
-				}
-				return out, nil
-			}
-			return nil, fmt.Errorf("a tagged value %q", clip(k))
-		}
+		return decodeTagged(raw, depth)
 	}
 	return nil, fmt.Errorf("a value that does not read")
+}
+
+// decodeTagged reads a tagged value: {"int": …}, {"dec": …}, {"double":
+// …} or {"map": {…}}.
+func decodeTagged(raw json.RawMessage, depth int) (any, error) {
+	var tag map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &tag); err != nil || len(tag) != 1 {
+		return nil, fmt.Errorf("a tagged value must have exactly one key")
+	}
+	for k, v := range tag {
+		var s string
+		switch k {
+		case "int":
+			if json.Unmarshal(v, &s) != nil {
+				return nil, fmt.Errorf("an int value that is not a string")
+			}
+			n, err := strconv.ParseInt(s, 10, 64)
+			if err != nil {
+				return nil, fmt.Errorf("an int value %q", clip(s))
+			}
+			return n, nil
+		case "dec":
+			if json.Unmarshal(v, &s) != nil {
+				return nil, fmt.Errorf("a decimal value that is not a string")
+			}
+			return ParseDecimal(s)
+		case "double":
+			return lit{T: "double", V: v}.value(false)
+		case "map":
+			var m map[string]json.RawMessage
+			if err := json.Unmarshal(v, &m); err != nil {
+				return nil, fmt.Errorf("a map that does not read")
+			}
+			out := make(map[string]any, len(m))
+			for mk, mv := range m {
+				x, err := decodeTyped(mv, depth+1)
+				if err != nil {
+					return nil, err
+				}
+				out[mk] = x
+			}
+			return out, nil
+		}
+		return nil, fmt.Errorf("a tagged value %q", clip(k))
+	}
+	return nil, fmt.Errorf("a tagged value must have exactly one key")
 }
 
 // Model is the model the bundle was generated from (domainforge:NS).

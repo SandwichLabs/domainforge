@@ -215,7 +215,7 @@ func celEqual(a, b Value) eq {
 // nothing); a decimal equals a decimal or an int or uint of its value and
 // errs beside a double; lists and maps compare by size then element by
 // element, where an element's error does not make them unequal.
-func valEqual(a, b Value) eq {
+func valEqual(a, b Value) eq { //nolint:gocognit // one flat case per value type, as cel-go's Equal methods
 	switch x := a.(type) {
 	case Null:
 		_, ok := b.(Null)
@@ -327,7 +327,7 @@ const maxEqualDepth = 64
 // decDeepEqual is DomainForge's decimal equality (@dec.eq): symmetric, a
 // decimal beside a double errs at any depth, and in a list or map an
 // element's error is the result while a false does not stop the walk.
-func decDeepEqual(a, b Value, depth int) (eq, *Error) {
+func decDeepEqual(a, b Value, depth int) (eq, *Error) { //nolint:gocognit // expr's decDeepEqual, listEqual and mapEqual in one
 	if depth > maxEqualDepth {
 		return eqErr, errorf(KindTooLarge, "values nest more than %d levels deep", maxEqualDepth)
 	}
@@ -439,7 +439,7 @@ func compareDouble(a, b float64) int {
 
 // compare is the left value's Compare (cel-go's traits.Comparer): -1, 0
 // or 1, or an error when the two do not compare (a NaN, another type).
-func compare(a, b Value) (int, *Error) {
+func compare(a, b Value) (int, *Error) { //nolint:gocognit // one flat case per type, as cel-go's Compare methods
 	switch x := a.(type) {
 	case int64:
 		switch y := b.(type) {

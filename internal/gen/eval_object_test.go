@@ -37,7 +37,7 @@ func evalMutations(o *model.Object, base map[string]any, rnd *rand.Rand, n int) 
 	pool := evalPool()
 	out := []map[string]any{base}
 	for range n {
-		m := model.ClonePayload(base).(map[string]any)
+		m, _ := model.ClonePayload(base).(map[string]any)
 		for range 1 + rnd.IntN(3) {
 			k := keys[rnd.IntN(len(keys))]
 			switch rnd.IntN(4) {

@@ -53,7 +53,7 @@ func evalTarget() *Target {
 	bools := []string{"false", "true"}
 	return &Target{
 		Name:          TargetEval,
-		Summary:       "evaluators: the rules and field constraints as one expression document and a Go runtime that checks a state as DomainForge does (off unless enabled)",
+		Summary:       "Evaluator: the rules and field constraints as one expression document and a Go runtime that checks a state as DomainForge does (off unless enabled)",
 		Off:           true,
 		DefaultOutput: "gen/eval", Dir: true, Exts: []string{".json", ".go", ".ts"},
 		Subdirs: []string{"go", "ts", "ts/runtime"},

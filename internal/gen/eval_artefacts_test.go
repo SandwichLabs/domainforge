@@ -130,10 +130,12 @@ func evalOverloadsIn(t *testing.T, data []byte) map[string]bool {
 			if x["k"] == "call" {
 				if ovs, ok := x["ov"].([]any); ok {
 					for _, o := range ovs {
-						used[o.(string)] = true
+						s, _ := o.(string)
+						used[s] = true
 					}
 				} else {
-					used[x["fn"].(string)] = true
+					fn, _ := x["fn"].(string)
+					used[fn] = true
 				}
 			}
 			for _, e := range x {

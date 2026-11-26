@@ -93,7 +93,7 @@ func (e *Evaluator) CheckObject(name string, state map[string]any) (ObjectCheck,
 	if err != nil {
 		return ObjectCheck{}, err
 	}
-	obj := bound.(*Map)
+	obj, _ := bound.(*Map)
 	for _, rl := range o.rules {
 		out.Rules = append(out.Rules, e.baseline(rl, obj))
 	}
@@ -115,7 +115,7 @@ func (e *Evaluator) read(state map[string]any) (map[string]any, *Error) {
 	if err != nil {
 		return nil, err
 	}
-	raw := v.(map[string]any)
+	raw, _ := v.(map[string]any)
 	if err := checkPayload(raw); err != nil {
 		return nil, err
 	}
@@ -151,7 +151,8 @@ func (e *Evaluator) baseline(rl *rule, obj *Map) RuleResult {
 	}
 	vars := make(map[string]Value, obj.Len()+1)
 	for i, k := range obj.keys {
-		vars[k.(string)] = obj.vals[i]
+		ks, _ := k.(string)
+		vars[ks] = obj.vals[i]
 	}
 	if _, taken := vars["self"]; !taken {
 		vars["self"] = obj
@@ -220,7 +221,7 @@ func (e *Evaluator) bind(o *object, payload map[string]any) (map[string]Value, *
 	if err != nil {
 		return nil, err
 	}
-	raw := v.(map[string]any)
+	raw, _ := v.(map[string]any)
 	self, taken := raw["self"]
 	if !taken {
 		self = raw

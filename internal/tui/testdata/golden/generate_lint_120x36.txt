@@ -1,19 +1,20 @@
  DomainForge · Checkout · main ●                                                                               ⚠ 0  ✖ 0 
    Projects   Domain   Schema   Flows   Rules   Generate                                                                
-╭─ [1] Targets ─────────────── 2 of 4 on ╮╭────────────────────────────────────────────────────────────────────────────╮
+╭─ [1] Targets ─────────────── 2 of 5 on ╮╭────────────────────────────────────────────────────────────────────────────╮
 │ [x] OpenAPI 3.1 · gen/openapi.y… stale ││ ~ gen/openapi.yaml  openapi  +8 −0                                         │
 │ [x] JSON Schema 2020-12 · gen/s… stale ││  Diff   Preview   Trace   Lint   Settings   Check                          │
 │ [ ] TLA+ · gen/tla               never ││────────────────────────────────────────────────────────────────────────────│
 │ [ ] Markdown docs · gen/docs     never ││ i gen.rule_extension  contexts/orde…ts/order.yaml:88 (R-001)               │
-╰────────────────────────────────────────╯│   rule R-001 is a CEL expression: the schemas carry it as x-domainforge-r… │
-╭─ [2] Outputs · dry run ────────── 1/14 ╮│ i gen.rule_extension  contexts/orde…s/order.yaml:109 (R-002)               │
-│▸~ gen/openapi.yaml                  +8 ││   rule R-002 is a CEL expression: the schemas carry it as x-domainforge-r… │
-│ = gen/schemas/Customer.json            ││ i gen.rule_extension  contexts/orde…raft:OrderPlaced:Placed)               │
-│ = gen/schemas/Money.json               ││   the guard of Draft:OrderPlaced:Placed is a CEL expression: it is carrie… │
-│ ~ gen/schemas/Order.json            +3 ││ i gen.rule_extension  contexts/orde…ed:PaymentReceived:Paid)               │
-│ = gen/schemas/OrderCancelled.json      ││   the guard of Placed:PaymentReceived:Paid is a CEL expression: it is car… │
-│ = gen/schemas/OrderDelivered.json      ││ i gen.rule_extension  contexts/paym…aymentReceived:Captured)               │
-│ = gen/schemas/OrderLine.json           ││   the guard of Pending:Ordering.PaymentReceived:Captured is a CEL express… │
+│ [ ] Evaluator · gen/eval         never ││   rule R-001 is a CEL expression: the schemas carry it as x-domainforge-r… │
+╰────────────────────────────────────────╯│ i gen.rule_extension  contexts/orde…s/order.yaml:109 (R-002)               │
+╭─ [2] Outputs · dry run ────────── 1/14 ╮│   rule R-002 is a CEL expression: the schemas carry it as x-domainforge-r… │
+│▸~ gen/openapi.yaml                  +8 ││ i gen.rule_extension  contexts/orde…raft:OrderPlaced:Placed)               │
+│ = gen/schemas/Customer.json            ││   the guard of Draft:OrderPlaced:Placed is a CEL expression: it is carrie… │
+│ = gen/schemas/Money.json               ││ i gen.rule_extension  contexts/orde…ed:PaymentReceived:Paid)               │
+│ ~ gen/schemas/Order.json            +3 ││   the guard of Placed:PaymentReceived:Paid is a CEL expression: it is car… │
+│ = gen/schemas/OrderCancelled.json      ││ i gen.rule_extension  contexts/paym…aymentReceived:Captured)               │
+│ = gen/schemas/OrderDelivered.json      ││   the guard of Pending:Ordering.PaymentReceived:Captured is a CEL express… │
+│ = gen/schemas/OrderLine.json           ││                                                                            │
 │ = gen/schemas/OrderPlaced.json         ││                                                                            │
 │ = gen/schemas/OrderRefunded.json       ││                                                                            │
 │ = gen/schemas/OrderShipped.json        ││                                                                            │
@@ -21,7 +22,6 @@
 │ = gen/schemas/PaymentDeclined.json     ││                                                                            │
 │ = gen/schemas/PaymentReceived.json     ││                                                                            │
 │ ~ gen/.manifest                  +2 −2 ││                                                                            │
-│                                        ││                                                                            │
 │                                        ││                                                                            │
 │                                        ││                                                                            │
 │ ~ changed + new = unchanged − removed  ││                                                                            │

@@ -1,27 +1,27 @@
  DomainForge · Checkout · main ●                                                                               ⚠ 0  ✖ 0 
    Projects   Domain   Schema   Flows   Rules   Generate                                                                
-╭─ [1] Targets ─────────────── 2 of 4 on ╮╭────────────────────────────────────────────────────────────────────────────╮
+╭─ [1] Targets ─────────────── 2 of 5 on ╮╭────────────────────────────────────────────────────────────────────────────╮
 │ [x] OpenAPI 3.1 · gen/openapi.y… stale ││ ~ gen/openapi.yaml  openapi  +8 −0                                         │
 │ [x] JSON Schema 2020-12 · gen/s… stale ││  Diff   Preview   Trace   Lint   Settings   Check                          │
 │ [ ] TLA+ · gen/tla               never ││────────────────────────────────────────────────────────────────────────────│
 │ [ ] Markdown docs · gen/docs     never ││  934           x-schema-org: "https://schema.org/orderStatus"              │
-╰────────────────────────────────────────╯│  935         placedAt:                                                     │
-╭─ [2] Outputs · dry run ────────── 1/14 ╮│  936           type: string                                                │
-│▸~ gen/openapi.yaml                  +8 ││  937           format: date-time                                           │
-│ = gen/schemas/Customer.json            ││  938           x-schema-org: "https://schema.org/orderDate"                │
-│ = gen/schemas/Money.json               ││  939         notes:                                                        │
-│ ~ gen/schemas/Order.json            +3 ││  940           type: string                                                │
-│ = gen/schemas/OrderCancelled.json      ││  941       required:                                                       │
-│ = gen/schemas/OrderDelivered.json      ││  942         - id                                                          │
-│ = gen/schemas/OrderLine.json           ││  943         - customer                                                    │
-│ = gen/schemas/OrderPlaced.json         ││  944         - lines                                                       │
-│ = gen/schemas/OrderRefunded.json       ││  945         - total                                                       │
-│ = gen/schemas/OrderShipped.json        ││  946         - status                                                      │
-│ = gen/schemas/Payment.json             ││  947       x-domainforge-rules:                                            │
-│ = gen/schemas/PaymentDeclined.json     ││  948         - id: R-001                                                   │
-│ = gen/schemas/PaymentReceived.json     ││  949           severity: error                                             │
-│ ~ gen/.manifest                  +2 −2 ││  950           expression: "total.amount == lines.map(l, l.price.amount *… │
-│                                        ││  951           message: The order total equals the sum of its lines.       │
+│ [ ] Evaluator · gen/eval         never ││  935         placedAt:                                                     │
+╰────────────────────────────────────────╯│  936           type: string                                                │
+╭─ [2] Outputs · dry run ────────── 1/14 ╮│  937           format: date-time                                           │
+│▸~ gen/openapi.yaml                  +8 ││  938           x-schema-org: "https://schema.org/orderDate"                │
+│ = gen/schemas/Customer.json            ││  939         notes:                                                        │
+│ = gen/schemas/Money.json               ││  940           type: string                                                │
+│ ~ gen/schemas/Order.json            +3 ││  941       required:                                                       │
+│ = gen/schemas/OrderCancelled.json      ││  942         - id                                                          │
+│ = gen/schemas/OrderDelivered.json      ││  943         - customer                                                    │
+│ = gen/schemas/OrderLine.json           ││  944         - lines                                                       │
+│ = gen/schemas/OrderPlaced.json         ││  945         - total                                                       │
+│ = gen/schemas/OrderRefunded.json       ││  946         - status                                                      │
+│ = gen/schemas/OrderShipped.json        ││  947       x-domainforge-rules:                                            │
+│ = gen/schemas/Payment.json             ││  948         - id: R-001                                                   │
+│ = gen/schemas/PaymentDeclined.json     ││  949           severity: error                                             │
+│ = gen/schemas/PaymentReceived.json     ││  950           expression: "total.amount == lines.map(l, l.price.amount *… │
+│ ~ gen/.manifest                  +2 −2 ││  951           message: The order total equals the sum of its lines.       │
 │                                        ││  952           requirements:                                               │
 │                                        ││  953             - REQ-001                                                 │
 │ ~ changed + new = unchanged − removed  ││  954         - id: R-002                                                   │

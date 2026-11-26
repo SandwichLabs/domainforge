@@ -60,7 +60,7 @@ type enode struct {
 	why     string
 }
 
-func compileNode(n *Node, depth int, count *int) (*enode, error) {
+func compileNode(n *Node, depth int, count *int) (*enode, error) { //nolint:gocognit // one flat case per node kind
 	if n == nil {
 		return nil, fmt.Errorf("a node is missing")
 	}
@@ -542,71 +542,71 @@ func buildOverloads() map[string]*overload {
 	ident := func(a []Value) Value { return a[0] }
 	guarded("int64_to_int64", ident, "int")
 	guarded("uint64_to_int64", func(a []Value) Value {
-		u := uint64(a[0].(Uint))
+		u := uint64(as[Uint](a[0]))
 		if u > math.MaxInt64 {
 			return errorf(KindOverflow, "%d is past the int range", u)
 		}
 		return int64(u)
 	}, "uint")
 	guarded("double_to_int64", func(a []Value) Value {
-		i, err := doubleToInt64Checked(a[0].(float64))
+		i, err := doubleToInt64Checked(as[float64](a[0]))
 		if err != nil {
 			return err
 		}
 		return i
 	}, "double")
 	guarded("string_to_int64", func(a []Value) Value {
-		n, err := strconv.ParseInt(a[0].(string), 10, 64)
+		n, err := strconv.ParseInt(as[string](a[0]), 10, 64)
 		if err != nil {
-			return errorf(KindBadValue, "%q is not an int", clip(a[0].(string)))
+			return errorf(KindBadValue, "%q is not an int", clip(as[string](a[0])))
 		}
 		return n
 	}, "string")
 	guarded("uint64_to_uint64", ident, "uint")
 	guarded("int64_to_uint64", func(a []Value) Value {
-		i := a[0].(int64)
+		i := as[int64](a[0])
 		if i < 0 {
 			return errorf(KindOverflow, "%d is below the uint range", i)
 		}
 		return Uint(uint64(i))
 	}, "int")
 	guarded("double_to_uint64", func(a []Value) Value {
-		u, err := doubleToUint64Checked(a[0].(float64))
+		u, err := doubleToUint64Checked(as[float64](a[0]))
 		if err != nil {
 			return err
 		}
 		return Uint(u)
 	}, "double")
 	guarded("string_to_uint64", func(a []Value) Value {
-		n, err := strconv.ParseUint(a[0].(string), 10, 64)
+		n, err := strconv.ParseUint(as[string](a[0]), 10, 64)
 		if err != nil {
-			return errorf(KindBadValue, "%q is not a uint", clip(a[0].(string)))
+			return errorf(KindBadValue, "%q is not a uint", clip(as[string](a[0])))
 		}
 		return Uint(n)
 	}, "string")
 	guarded("double_to_double", ident, "double")
-	guarded("int64_to_double", func(a []Value) Value { return float64(a[0].(int64)) }, "int")
-	guarded("uint64_to_double", func(a []Value) Value { return float64(uint64(a[0].(Uint))) }, "uint")
+	guarded("int64_to_double", func(a []Value) Value { return float64(as[int64](a[0])) }, "int")
+	guarded("uint64_to_double", func(a []Value) Value { return float64(uint64(as[Uint](a[0]))) }, "uint")
 	guarded("string_to_double", func(a []Value) Value {
-		f, err := strconv.ParseFloat(a[0].(string), 64)
+		f, err := strconv.ParseFloat(as[string](a[0]), 64)
 		if err != nil {
-			return errorf(KindBadValue, "%q is not a double", clip(a[0].(string)))
+			return errorf(KindBadValue, "%q is not a double", clip(as[string](a[0])))
 		}
 		return f
 	}, "string")
 	guarded("bool_to_bool", ident, "bool")
 	guarded("string_to_bool", func(a []Value) Value {
-		b, err := strconv.ParseBool(a[0].(string))
+		b, err := strconv.ParseBool(as[string](a[0]))
 		if err != nil {
-			return errorf(KindBadValue, "%q is not a bool", clip(a[0].(string)))
+			return errorf(KindBadValue, "%q is not a bool", clip(as[string](a[0])))
 		}
 		return b
 	}, "string")
 	guarded("string_to_string", ident, "string")
-	guarded("bool_to_string", func(a []Value) Value { return strconv.FormatBool(a[0].(bool)) }, "bool")
-	guarded("int64_to_string", func(a []Value) Value { return strconv.FormatInt(a[0].(int64), 10) }, "int")
-	guarded("uint64_to_string", func(a []Value) Value { return strconv.FormatUint(uint64(a[0].(Uint)), 10) }, "uint")
-	guarded("double_to_string", func(a []Value) Value { return fmt.Sprintf("%g", a[0].(float64)) }, "double")
+	guarded("bool_to_string", func(a []Value) Value { return strconv.FormatBool(as[bool](a[0])) }, "bool")
+	guarded("int64_to_string", func(a []Value) Value { return strconv.FormatInt(as[int64](a[0]), 10) }, "int")
+	guarded("uint64_to_string", func(a []Value) Value { return strconv.FormatUint(uint64(as[Uint](a[0])), 10) }, "uint")
+	guarded("double_to_string", func(a []Value) Value { return fmt.Sprintf("%g", as[float64](a[0])) }, "double")
 	// DomainForge's private operators (the decimal rewrite), for operands
 	// that are not decimals; a decimal operand is unsupported until the
 	// decimal arithmetic lands.
@@ -642,7 +642,7 @@ func buildOverloads() map[string]*overload {
 }
 
 func strFn(f func(s, sub string) bool) func([]Value) Value {
-	return func(a []Value) Value { return f(a[0].(string), a[1].(string)) }
+	return func(a []Value) Value { return f(as[string](a[0]), as[string](a[1])) }
 }
 
 func isTime(v Value) bool {
@@ -969,4 +969,11 @@ func decIn(a []Value) Value {
 		return false
 	}
 	return noOverload("in", a...)
+}
+
+// as is v as a T: a guarded overload's argument, whose type the guard
+// checked (the zero T otherwise).
+func as[T any](v Value) T {
+	x, _ := v.(T)
+	return x
 }

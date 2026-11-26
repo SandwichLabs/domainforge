@@ -337,6 +337,9 @@ func TestFindings(t *testing.T) {
 		// The tla target (generated though disabled), decimal_scale off:
 		// Money.amount declares scale 2, so it is modelled exactly anyway
 		// and every guard and rule translates.
+		// The eval target (generated though disabled): both rules use a
+		// comprehension, which it does not support yet.
+		"gen.eval_unsupported rule:R-001", "gen.eval_unsupported rule:R-002",
 	}, got)
 }
 
