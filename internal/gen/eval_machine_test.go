@@ -501,7 +501,17 @@ func TestEval_SimulateEdges(t *testing.T) {
 		require.ErrorAs(t, err, &xe, "%v", bad)
 		assert.Equal(t, evalrt.KindBadValue, xe.Kind)
 	}
-	// Whole-call refusals.
+	// Whole-call refusals; the call's budget (a guard building a 60 KB
+	// string on each of 1000 events).
+	heavy := func(n int) []evalrt.SimEvent {
+		out := make([]evalrt.SimEvent, n)
+		for i := range out {
+			out[i] = ev0("Heavy")
+		}
+		return out
+	}
+	_, err = ev.Simulate(evalrt.SimInput{Object: "Mx.Account", State: map[string]any{"balance": int64(1), "s": strings.Repeat("x", 30_000)}, Events: heavy(100)})
+	require.NoError(t, err, "6,000,000 steps in all is within the budget")
 	for _, tc := range []struct {
 		in   evalrt.SimInput
 		kind string
@@ -516,6 +526,7 @@ func TestEval_SimulateEdges(t *testing.T) {
 		{evalrt.SimInput{Object: "Mx.Account", Events: []evalrt.SimEvent{{Name: "Pay", Payload: map[string]any{"amount": "x"}}}}, evalrt.KindBadValue},
 		{evalrt.SimInput{Object: "Mx.Account", State: map[string]any{"balance": "x"}}, evalrt.KindBadValue},
 		{evalrt.SimInput{Object: "Mx.Account", State: map[string]any{"s": strings.Repeat("x", 70_000)}}, evalrt.KindTooLarge},
+		{evalrt.SimInput{Object: "Mx.Account", State: map[string]any{"balance": int64(1), "s": strings.Repeat("x", 30_000)}, Events: heavy(1000)}, evalrt.KindTooCostly},
 	} {
 		_, err := ev.Simulate(tc.in)
 		var xe *evalrt.Error

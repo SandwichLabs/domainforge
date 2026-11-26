@@ -4,6 +4,9 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -168,6 +171,7 @@ func (c *tsCorpus) machineEdges(id string) {
 	}
 	c.simulate(id, "Mx.Shared", evalSimCase{events: ev("Tick")})
 	c.simulate(id, "Mx.Money", evalSimCase{events: ev("Tick")})
+	c.simulate(id, "Mx.Nope", evalSimCase{events: ev("Tick")})
 	c.simulate(id, "Mx.Project", evalSimCase{state: map[string]any{"unitCount": int64(10), "disclosureSummaryFiled": true, "propertyReportPrepared": true,
 		"daysBeforeFirstOffering": int64(120), "waterCertObtained": false}, events: ev("Advance", "Advance", "Advance", "Advance")})
 	many := make([]evalrt.SimEvent, 1001)
@@ -175,4 +179,65 @@ func (c *tsCorpus) machineEdges(id string) {
 		many[i] = evalrt.SimEvent{Name: "Tick"}
 	}
 	c.simulate(id, "Mx.Account", evalSimCase{events: many})
+	// The call's budget: a guard that builds a long string, on every one
+	// of 1000 events, passes 10,000,000 steps in all.
+	heavy := make([]evalrt.SimEvent, 1000)
+	for i := range heavy {
+		heavy[i] = evalrt.SimEvent{Name: "Heavy"}
+	}
+	long := map[string]any{"balance": int64(1), "s": strings.Repeat("x", 30_000)}
+	c.simulate(id, "Mx.Account", evalSimCase{machine: "lifecycle", state: long, events: heavy})
+	c.simulate(id, "Mx.Account", evalSimCase{machine: "lifecycle", state: long, events: heavy[:100]})
+}
+
+// evalMachineDocs are machine documents a runtime must refuse or load as
+// Go does: the checkout bundle with one machine part edited.
+func evalMachineDocs(golden string) []string {
+	r := func(old, new string) string { return strings.Replace(golden, old, new, 1) }
+	return []string{
+		r(`{"name":"Placed","value":"placed"}`, `{"name":"Draft","value":"placed"}`),
+		r(`"from":"Draft","to":"Placed"`, `"from":"Nowhere","to":"Placed"`),
+		r(`"from":"Draft","to":"Placed"`, `"from":"Draft","to":"Nowhere"`),
+		r(`"target":"Ordering.OrderPlaced"`, `"target":"Ordering.Nope"`),
+		r(`"target":"Ordering.OrderPlaced"`, `"target":"x:Ordering.OrderPlaced"`),
+		r(`"target":"Ordering.OrderPlaced"`, `"target":null`),
+		r(`"outcome":"blocked"`, `"outcome":"maybe"`),
+		r(`"examples":[{"from":"Draft"`, `"examples":[{"from":"Nowhere"`),
+		r(`"examples":[{"from":"Draft","event":"OrderPlaced"`, `"examples":[{"from":"Draft","event":""`),
+		r(`"names":[{"name":"Customer","target":"Ordering.Customer"}`, `"names":[{"name":"Customer","target":"Ordering.Customer"},{"name":"Customer"}`),
+		r(`"names":[{"name":"Customer","target":"Ordering.Customer"}`, `"names":[{"name":"Customer","target":"Ordering.Nope"}`),
+		r(`"names":[{"name":"Customer","target":"Ordering.Customer"}`, `"names":[{"name":"","target":"Ordering.Customer"}`),
+		r(`"names":[{"name":"Customer","target":"Ordering.Customer"}`, `"names":[{"NAME":"Customer","Target":"Ordering.Customer"}`),
+		r(`"names":[{"name":"Customer","target":"Ordering.Customer"}`, `"names":{"Customer":"Ordering.Customer"}`),
+		r(`"machines":[{"name":"lifecycle","field":"status"`, `"machines":[{"name":"lifecycle","field":"nope"`),
+		r(`"machines":[{"name":"lifecycle","field":"status"`, `"machines":[{"name":"","field":"status"`),
+		r(`"machines":[{"name":"lifecycle","field":"status"`, `"machines":[{"name":"lifecycle","field":"status","zz":1`),
+		r(`"machines":[{"name":"lifecycle","field":"status"`, `"machines":null,"machines":[{"name":"lifecycle","field":"status"`),
+		r(`"fingerprint"`, `"imported":["gov:A.B"],"fingerprint"`),
+		r(`"fingerprint"`, `"imported":[""],"fingerprint"`),
+		r(`"fingerprint"`, `"imported":"gov:A.B","fingerprint"`),
+		r(`"names":[{"name":"Customer","target":"Ordering.Customer"}`, `"names":[{"name":"Customer","target":"gov:A.B"}`),
+	}
+}
+
+// machineLoads writes load lines for the machine documents.
+func (c *tsCorpus) machineLoads(t *testing.T) {
+	t.Helper()
+	golden, err := os.ReadFile(filepath.Join("testdata", "eval", "checkout", "bundle.json.golden"))
+	require.NoError(t, err)
+	docs := evalMachineDocs(string(golden))
+	both := strings.Replace(strings.Replace(string(golden), `"fingerprint"`, `"imported":["gov:A.B"],"fingerprint"`, 1),
+		`"names":[{"name":"Customer","target":"Ordering.Customer"}`, `"names":[{"name":"Customer","target":"gov:A.B"}`, 1)
+	docs = append(docs, both)
+	loaded := 0
+	for _, d := range docs {
+		want := map[string]any{"ok": false}
+		if ev, err := evalrt.Load([]byte(d)); err == nil {
+			loaded++
+			want = map[string]any{"ok": true, "objects": ev.Objects(), "cases": len(ev.Cases())}
+		}
+		c.line(map[string]any{"call": "load", "doc": d, "want": want})
+	}
+	require.Positive(t, loaded)
+	require.Less(t, loaded, len(docs))
 }

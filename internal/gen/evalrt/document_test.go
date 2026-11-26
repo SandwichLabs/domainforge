@@ -156,6 +156,9 @@ func FuzzLoad(f *testing.F) {
 		for _, c := range ev.Cases() {
 			_, _ = ev.TestRule(c.Rule, c.Payload)
 		}
+		for _, x := range ev.MachineExamples() {
+			_, _ = ev.Simulate(SimInput{Object: x.Object, Machine: x.Machine, From: x.From, Events: []SimEvent{{Name: x.Event}, {Name: "x"}}})
+		}
 	})
 }
 

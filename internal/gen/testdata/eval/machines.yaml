@@ -31,6 +31,7 @@ contexts:
       - {name: Nan, kind: event}
       - {name: Big, kind: event}
       - {name: Advance, kind: event}
+      - {name: Heavy, kind: event}
       - name: Account
         kind: aggregate
         fields:
@@ -104,6 +105,7 @@ contexts:
               - {from: Open, to: Open, event: Nan, effects: {x: x / 0.0}}
               - {from: Open, to: Open, event: Big, effects: {big: big * 2}}
               - {from: OnHold, to: Open, event: Tick}
+              - {from: Open, to: Open, event: Heavy, guard: "size(s + s) >= 0"}
           - name: phases
             field: phase
             states:
