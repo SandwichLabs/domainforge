@@ -1808,21 +1808,29 @@ stay in the CLI.
   step; a `payload` (not null) for an interruption with no event; a
   `held` name that is no declared instance, or one without a lock (no
   step holds it, or it is not `shared`), or a name given twice.
-- **Checks before anything runs**, each failing the whole call, in the
-  evaluator's own order: a flow of more than 1000 steps or 1000 declared
-  instances, or more than 1000 entries in any of `objects`, `payloads`,
-  `failures`, `failurePayloads` and `held` (`too_large`); the names above
-  (`bad_value`); each payload over the payload limits, and each
-  instance's starting object (its `with:` values under the object given)
-  over them (`too_large`); each payload given converted to the fields of
-  the event the flow names for it (the step's, the failure path's, the
-  interruption's, resolved in the flow: `bad_value`, `scale`; an event
-  that resolves to nothing converts nothing), and each instance's
-  starting object to its object's fields (`bad_value`, `scale`); an
-  instance whose object's machines share a status field (`unsupported`,
-  as for `step`). DomainForge checks the payloads in the op and some
-  limits only when the run reaches them; a payload that does not fit
-  fails the call in both.
+- **Checks before anything runs**, each failing the whole call, in this
+  order (the evaluator's own; DomainForge checks the payloads in the op
+  and some limits only when the run reaches them, but a payload that
+  does not fit fails the call in both):
+  1. a flow of more than 1000 steps or 1000 declared instances, or more
+     than 1000 entries in any of `objects`, `payloads`, `failures`,
+     `failurePayloads` and `held` (`too_large`);
+  2. a flow the bundle marks unsupported (below), or with an instance
+     whose object's machines share a status field (`unsupported`, as for
+     `step`);
+  3. the names above (`bad_value`);
+  4. each input read as `step` reads a payload (`too_large` over the
+     payload limits, `bad_value` for a non-mapping or a value no payload
+     holds), in flow order, never a mapping's key order: the steps'
+     payloads by step, the failure payloads by step, the interruption's
+     payload, the objects by instance in run order; then each
+     instance's starting object (its `with:` values under the object
+     given) over the payload limits (`too_large`), in run order;
+  5. in the same order, each payload converted to the fields of the
+     event the flow names for it (the step's, the failure path's, the
+     interruption's, resolved in the flow; an event that resolves to
+     nothing converts nothing), then each instance's starting object to
+     its object's fields (`bad_value`, `scale`).
 
 **Instances.** The declared ones in order, then one implicit instance
 per object a step names as `aggregate`, in the order of the first step
@@ -1841,10 +1849,16 @@ at generation, so a runtime never resolves a flow's names). Each starts:
 - with its rules evaluated on that object: `start_rules`, as
   `simulate`'s.
 
-A flow names no imported object (`import.not_importable` is an error,
-so no bundle is written for one), so every instance's object and every
-event a flow names is a local object of the bundle, or nothing; the
-loader refuses any other.
+A bundle holds no model with errors, so a flow in one names no
+imported object (`import.not_importable`), no instance whose object does
+not resolve (`flow.unknown_object`) or that it does not declare, no
+`start` that names no state (`flow.unknown_state`) and no two steps with
+one command (`model.duplicate_name`). Generation still never writes a
+flow it could not run exactly: one with any of these (a model with errors
+written by a test) is marked unsupported with the reason, and `runFlow`
+on it fails `unsupported`. So every instance's object, and every event a
+flow names, is a local object of the bundle or nothing; the loader
+refuses any other.
 
 **Steps**, in order, each on the objects and states the one before
 left. Before step *i*, the interruption whose `at` names it happens
@@ -1862,7 +1876,13 @@ instead (below). Otherwise:
    with that reason (the first target's).
 3. **One target.** The step's event, spelt as the instance's object
    names it (`Ordering.PaymentReceived` to `Payments.Payment`: the bare
-   name in the object's own context, else `Context.Name`), goes to the
+   name in the object's own context, else `Context.Name`), resolves from
+   that object exactly as [Event names](#machines-outside-domainforge)
+   says (a name the object writes first), and its payload binds to the
+   fields of what it resolves to (a value that does not convert there,
+   though it converted to the flow's event, makes each guard and effect
+   evaluated on it err with that error, as DomainForge binds an event
+   per transition). It goes to the
    instance's machines with a transition on it (from any state), in
    model order: there is no followed machine, so a machine with no
    transition on it takes no part. Each machine's part, together or not
