@@ -55,7 +55,7 @@ func TestEval_CheckoutGolden(t *testing.T) {
 		assert.NotContains(t, body, "package evalrt")
 		n++
 	}
-	assert.Equal(t, 7, n, "eval, document, expr, value, payload, object, decimal")
+	assert.Equal(t, 8, n, "eval, document, expr, machine, value, payload, object, decimal")
 	assert.Equal(t, files["gen/eval/bundle.json"], files["gen/eval/go/bundle.json"], "one document for every language")
 	m := 0
 	for _, rf := range evalTSRuntimeFiles() {
@@ -193,8 +193,24 @@ func TestEval_EmittedPackageBuildsAndPasses(t *testing.T) {
 	if err != nil {
 		t.Skip("no go command")
 	}
-	p := evalFixtureProject(t)
-	evalOn(p, map[string]string{"go_package": "fixtureeval"})
+	log := evalGoTest(t, gobin, evalFixtureProject(t), "fixtureeval")
+	assert.Contains(t, log, "--- PASS: TestRuleCases")
+	assert.Equal(t, 6, strings.Count(log, "--- SKIP:"), "the cases of R-150 to R-155 (and none else) are unsupported: %s", log)
+	assert.Positive(t, strings.Count(log, "--- PASS: TestRuleCases/"))
+	assert.NotContains(t, log, "--- FAIL")
+	// The machine examples replay, the shared-field object's skipped.
+	log = evalGoTest(t, gobin, evalMachinesFixture(t), "machineeval")
+	assert.Contains(t, log, "--- PASS: TestMachineExamples")
+	assert.GreaterOrEqual(t, strings.Count(log, "--- PASS: TestMachineExamples/"), 10, log)
+	assert.Equal(t, 2, strings.Count(log, "--- SKIP: TestMachineExamples/"), "the Shared object's two: %s", log)
+	assert.NotContains(t, log, "--- FAIL")
+}
+
+// evalGoTest writes p's Go package into a module of its own and runs its
+// tests: their log.
+func evalGoTest(t *testing.T, gobin string, p *model.Project, pkg string) string {
+	t.Helper()
+	evalOn(p, map[string]string{"go_package": pkg})
 	dir := t.TempDir()
 	for path, data := range evalFiles(generate(t, p, nil)) {
 		rel, ok := strings.CutPrefix(path, "gen/eval/go/")
@@ -203,18 +219,14 @@ func TestEval_EmittedPackageBuildsAndPasses(t *testing.T) {
 		}
 		require.NoError(t, os.WriteFile(filepath.Join(dir, rel), data, 0o644))
 	}
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module example.com/fixtureeval\n\ngo 1.24\n"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module example.com/"+pkg+"\n\ngo 1.24\n"), 0o644))
 	cmd := exec.Command(gobin, "test", "-count=1", "-v", "./...")
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), "GOFLAGS=-mod=mod", "GOPROXY=off", "GOWORK=off", "CGO_ENABLED=0")
 	var buf bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &buf, &buf
 	require.NoError(t, cmd.Run(), buf.String())
-	log := buf.String()
-	assert.Contains(t, log, "--- PASS: TestRuleCases")
-	assert.Equal(t, 6, strings.Count(log, "--- SKIP:"), "the cases of R-150 to R-155 (and none else) are unsupported: %s", log)
-	assert.Positive(t, strings.Count(log, "--- PASS: TestRuleCases/"))
-	assert.NotContains(t, log, "--- FAIL")
+	return buf.String()
 }
 
 // A Dir target with subdirectories: a file it stops writing (tests off)

@@ -56,7 +56,7 @@ func evalFixtures(t *testing.T) []evalFixture {
 	spec, err := model.Load(os.DirFS(filepath.Join("..", "..", "spec")))
 	require.NoError(t, err)
 	out := []evalFixture{{"checkout", loadExample(t)}, {"spec", spec}}
-	for _, name := range []string{"tla/hostile.yaml", "tla/condo.yaml", "tla/effects.yaml", "eval/fixture.yaml"} {
+	for _, name := range []string{"tla/hostile.yaml", "tla/condo.yaml", "tla/effects.yaml", "eval/fixture.yaml", "eval/machines.yaml"} {
 		data, err := os.ReadFile(filepath.Join("testdata", name))
 		require.NoError(t, err)
 		out = append(out, evalFixture{name, projectFrom(t, string(data))})

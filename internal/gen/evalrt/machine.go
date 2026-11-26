@@ -1,0 +1,1101 @@
+package evalrt
+
+// Machines: step (one event) and simulate (a sequence of them), as
+// DomainForge's machine simulate runs them (docs/project-behaviour.md,
+// Machines outside DomainForge): every machine of the object takes an
+// event together or not at all, the first candidate whose guard passes
+// fires, effects are evaluated on the object before the event and set at
+// once, and the rules that read a changed field are evaluated again.
+
+import (
+	"encoding/json"
+	"fmt"
+	"math"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Limits of a step or a simulation.
+const (
+	MaxSimEvents = 1000       // events in one simulation
+	CallBudget   = 10_000_000 // steps across one call's evaluations
+	maxSimValue  = 256        // bytes of a change's JSON text DomainForge shows uncut
+	maxEffects   = 64         // effects of one transition
+)
+
+// Machine outcomes.
+const (
+	OutcomeFired    = "fired"
+	OutcomeRejected = "rejected"
+	OutcomeBlocked  = "blocked"
+	OutcomeUnknown  = "unknown"
+)
+
+// Reasons for a machine's outcome.
+const (
+	ReasonFired          = "fired"
+	ReasonNoTransition   = "no_transition"
+	ReasonUnknownEvent   = "unknown_event"
+	ReasonNoGuardPassed  = "no_guard_passed"
+	ReasonGuardError     = "guard_error"
+	ReasonEffectError    = "effect_error"
+	ReasonUnsupported    = "unsupported"
+	ReasonMachineRefused = "machine_refused"
+	ReasonTooLarge       = "too_large"
+)
+
+type machine struct {
+	name        string
+	field       string
+	states      []*mstate
+	byName      map[string]*mstate
+	transitions []*transition
+}
+
+type mstate struct {
+	name, value       string
+	initial, terminal bool
+}
+
+type transition struct {
+	key, from, to, event, target string
+	guard                        *expression
+	effects                      []*effect
+}
+
+type effect struct {
+	field *field
+	ex    *expression
+}
+
+// MachineExample is one step DomainForge took at generation: from a
+// state on an event, with an empty state and payload, its outcome and the
+// state after.
+type MachineExample struct {
+	Object  string `json:"object"`
+	Machine string `json:"machine"`
+	From    string `json:"from"`
+	Event   string `json:"event"`
+	Outcome string `json:"outcome"`
+	To      string `json:"to"`
+}
+
+type docMachine struct {
+	Name        string          `json:"name"`
+	Field       string          `json:"field,omitempty"`
+	States      []docState      `json:"states"`
+	Transitions []docTransition `json:"transitions"`
+	Examples    []docExample    `json:"examples,omitempty"`
+}
+
+type docState struct {
+	Name     string `json:"name"`
+	Value    string `json:"value"`
+	Initial  bool   `json:"initial,omitempty"`
+	Terminal bool   `json:"terminal,omitempty"`
+}
+
+type docTransition struct {
+	From    string      `json:"from"`
+	To      string      `json:"to"`
+	Event   string      `json:"event"`
+	Target  string      `json:"target,omitempty"`
+	Command string      `json:"command,omitempty"`
+	Guard   *docExpr    `json:"guard,omitempty"`
+	Effects []docEffect `json:"effects,omitempty"`
+}
+
+type docEffect struct {
+	Field string  `json:"field"`
+	Expr  docExpr `json:"expr"`
+}
+
+type docExample struct {
+	From    string `json:"from"`
+	Event   string `json:"event"`
+	Outcome string `json:"outcome"`
+	To      string `json:"to"`
+}
+
+// loadMachines reads and checks every object's machines, its names and
+// the imported names.
+func (e *Evaluator) loadMachines() error {
+	e.imported = map[string]bool{}
+	for _, n := range e.doc.Imported {
+		if err := checkName("an imported name", n); err != nil {
+			return err
+		}
+		e.imported[n] = true
+	}
+	for i := range e.doc.Objects {
+		d := &e.doc.Objects[i]
+		o := e.objects[d.Name]
+		o.names = map[string]string{}
+		for k, v := range d.Names {
+			if err := checkName("a name", k); err != nil {
+				return fmt.Errorf("object %s: %w", o.name, err)
+			}
+			if v != "" && e.objects[v] == nil && !e.imported[v] {
+				return fmt.Errorf("object %s: the name %q resolves to %q, which the bundle does not have", o.name, clip(k), clip(v))
+			}
+			o.names[k] = v
+		}
+		for j := range d.Machines {
+			m, err := e.loadMachine(o, &d.Machines[j])
+			if err != nil {
+				return fmt.Errorf("object %s: %w", o.name, err)
+			}
+			if slices.ContainsFunc(o.machines, func(x *machine) bool { return x.name == m.name }) {
+				return fmt.Errorf("object %s has machine %s twice", o.name, m.name)
+			}
+			o.machines = append(o.machines, m)
+		}
+	}
+	return nil
+}
+
+func (e *Evaluator) loadMachine(o *object, d *docMachine) (*machine, error) {
+	if err := checkName("a machine's name", d.Name); err != nil {
+		return nil, err
+	}
+	m := &machine{name: d.Name, field: d.Field, byName: map[string]*mstate{}}
+	if d.Field != "" && o.byName[d.Field] == nil {
+		return nil, fmt.Errorf("machine %s: its field %q is no field of the object", d.Name, clip(d.Field))
+	}
+	for _, ds := range d.States {
+		if err := checkName("a state's name", ds.Name); err != nil {
+			return nil, fmt.Errorf("machine %s: %w", d.Name, err)
+		}
+		if m.byName[ds.Name] != nil {
+			return nil, fmt.Errorf("machine %s has state %s twice", d.Name, ds.Name)
+		}
+		s := &mstate{name: ds.Name, value: ds.Value, initial: ds.Initial, terminal: ds.Terminal}
+		m.states = append(m.states, s)
+		m.byName[s.name] = s
+	}
+	for k, dt := range d.Transitions {
+		if m.byName[dt.From] == nil || m.byName[dt.To] == nil {
+			return nil, fmt.Errorf("machine %s transition %d: a state it names is not the machine's", d.Name, k+1)
+		}
+		if dt.Target != "" && (e.objects[dt.Target] == nil || strings.Contains(dt.Target, ":")) {
+			return nil, fmt.Errorf("machine %s transition %d: its event resolves to %q, which is no local object of the bundle", d.Name, k+1, clip(dt.Target))
+		}
+		if len(dt.Effects) > maxEffects {
+			return nil, fmt.Errorf("machine %s transition %d: more than %d effects", d.Name, k+1, maxEffects)
+		}
+		t := &transition{key: dt.From + ":" + dt.Event + ":" + dt.To, from: dt.From, to: dt.To, event: dt.Event, target: dt.Target}
+		if dt.Guard != nil {
+			ex, err := loadExpr(dt.Guard)
+			if err != nil {
+				return nil, fmt.Errorf("machine %s transition %s guard: %w", d.Name, t.key, err)
+			}
+			t.guard = ex
+		}
+		for _, de := range dt.Effects {
+			f := o.byName[de.Field]
+			if f == nil || slices.ContainsFunc(t.effects, func(x *effect) bool { return x.field == f }) {
+				return nil, fmt.Errorf("machine %s transition %s: an effect on %q, no field of the object or set twice", d.Name, t.key, clip(de.Field))
+			}
+			ex, err := loadExpr(&de.Expr)
+			if err != nil {
+				return nil, fmt.Errorf("machine %s transition %s effect %s: %w", d.Name, t.key, f.name, err)
+			}
+			t.effects = append(t.effects, &effect{field: f, ex: ex})
+		}
+		m.transitions = append(m.transitions, t)
+	}
+	for _, dx := range d.Examples {
+		switch dx.Outcome {
+		case OutcomeFired, OutcomeRejected, OutcomeBlocked, OutcomeUnknown:
+		default:
+			return nil, fmt.Errorf("machine %s: an example's outcome %q", d.Name, clip(dx.Outcome))
+		}
+		if m.byName[dx.From] == nil || m.byName[dx.To] == nil || dx.Event == "" {
+			return nil, fmt.Errorf("machine %s: an example names a state the machine does not have, or no event", d.Name)
+		}
+		e.examples = append(e.examples, MachineExample{Object: o.name, Machine: m.name, From: dx.From, Event: dx.Event, Outcome: dx.Outcome, To: dx.To})
+	}
+	return m, nil
+}
+
+// MachineExamples lists every machine's examples, in model order.
+func (e *Evaluator) MachineExamples() []MachineExample { return slices.Clone(e.examples) }
+
+// Candidate is one transition that could take an event, with its guard's
+// result (or its effects' error).
+type Candidate struct {
+	Transition string `json:"transition"`
+	To         string `json:"to"`
+	Result     string `json:"result"` // pass, fail or error
+	Error      *Error `json:"error,omitempty"`
+}
+
+// MachineStep is what one machine did with an event.
+type MachineStep struct {
+	Machine    string      `json:"machine"`
+	From       string      `json:"from"`
+	To         string      `json:"to"`
+	Outcome    string      `json:"outcome"`
+	Fired      string      `json:"fired,omitempty"`
+	Candidates []Candidate `json:"candidates"`
+	Reason     string      `json:"reason"`
+	RefusedBy  string      `json:"refused_by,omitempty"`
+}
+
+// Change is one value the effects changed: full values, and the text
+// DomainForge shows for a side whose JSON is over 256 bytes.
+type Change struct {
+	Path      string   `json:"path"`
+	Before    any      `json:"before"`
+	After     any      `json:"after"`
+	Truncated bool     `json:"truncated,omitempty"`
+	Clipped   *Clipped `json:"clipped,omitempty"`
+}
+
+// Clipped is a change's cut text, side by side.
+type Clipped struct {
+	Before *string `json:"before,omitempty"`
+	After  *string `json:"after,omitempty"`
+}
+
+// RuleChange is a rule whose result changed with a step, or one that
+// does not hold at the start.
+type RuleChange struct {
+	ID     string `json:"id"`
+	Result string `json:"result"`
+	Was    string `json:"was,omitempty"`
+	Error  *Error `json:"error,omitempty"`
+}
+
+// Unchecked is a rule not checked: the object leaves out a field it
+// reads.
+type Unchecked struct {
+	ID      string   `json:"id"`
+	Missing []string `json:"missing"`
+}
+
+// StepResult is what one event did.
+type StepResult struct {
+	Event    string        `json:"event"`
+	Outcome  string        `json:"outcome"`
+	Taken    bool          `json:"taken"`
+	Machines []MachineStep `json:"machines"`
+	Changes  []Change      `json:"changes"`
+	Rules    []RuleChange  `json:"rules"`
+}
+
+// StepOutput is Step's result: the step, the object and states after it,
+// and the rules not checked.
+type StepOutput struct {
+	StepResult
+	State     map[string]any    `json:"state"`
+	States    map[string]string `json:"states"`
+	Unchecked []Unchecked       `json:"unchecked"`
+}
+
+// SimEvent is one event of a simulation.
+type SimEvent struct {
+	Name    string         `json:"name"`
+	Payload map[string]any `json:"payload,omitempty"`
+}
+
+// SimInput is a simulation: the object, the machine followed (default
+// its first), its start state, other machines' states, the state and the
+// events.
+type SimInput struct {
+	Object  string            `json:"object"`
+	Machine string            `json:"machine,omitempty"`
+	From    string            `json:"from,omitempty"`
+	States  map[string]string `json:"states,omitempty"`
+	State   map[string]any    `json:"state,omitempty"`
+	Events  []SimEvent        `json:"events"`
+}
+
+// SimResult is a simulation's result (model.SimOutput's projection).
+type SimResult struct {
+	Machine    string            `json:"machine"`
+	Start      string            `json:"start"`
+	Final      string            `json:"final"`
+	Terminal   bool              `json:"terminal"`
+	Completed  bool              `json:"completed"`
+	StartRules []RuleChange      `json:"start_rules"`
+	Unchecked  []Unchecked       `json:"unchecked"`
+	Steps      []StepResult      `json:"steps"`
+	State      map[string]any    `json:"state"`
+	States     map[string]string `json:"states"`
+}
+
+// StepOptions are Step's options: the machine followed (default the
+// object's first) and machines' states by name.
+type StepOptions struct {
+	Machine string
+	States  map[string]string
+}
+
+// Step delivers one event to the object's machines, on the state given
+// (never changed): simulate with one event. A call that cannot run is an
+// error: an unknown object a plain one, the rest an *Error.
+func (e *Evaluator) Step(object string, state map[string]any, event string, payload map[string]any, opts StepOptions) (StepOutput, error) {
+	res, err := e.Simulate(SimInput{Object: object, Machine: opts.Machine, States: opts.States, State: state, Events: []SimEvent{{Name: event, Payload: payload}}})
+	if err != nil {
+		return StepOutput{}, err
+	}
+	return StepOutput{StepResult: res.Steps[0], State: res.State, States: res.States, Unchecked: res.Unchecked}, nil
+}
+
+// callCostly stops a call past CallBudget.
+type callCostly struct{}
+
+// Simulate steps the object's machines through the events, as machine
+// simulate does. The inputs are never changed.
+func (e *Evaluator) Simulate(in SimInput) (out SimResult, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			if _, ok := r.(callCostly); !ok {
+				panic(r)
+			}
+			out, err = SimResult{}, errorf(KindTooCostly, "the call is too costly to evaluate (more than %d steps in all)", CallBudget)
+		}
+	}()
+	o := e.objects[in.Object]
+	if o == nil {
+		return SimResult{}, fmt.Errorf("the bundle has no object %q", clip(in.Object))
+	}
+	s, xerr := e.newSim(o, in)
+	if xerr != nil {
+		return SimResult{}, xerr
+	}
+	return s.run(), nil
+}
+
+// sim is one call.
+type sim struct {
+	e         *Evaluator
+	o         *object
+	m         *machine // followed
+	states    map[*machine]string
+	obj       *Map
+	events    []boundEvent
+	steps     int
+	ruleWas   map[*rule]string
+	unchecked map[*rule][]string
+}
+
+type boundEvent struct {
+	name, target string
+	value        Value
+}
+
+func (e *Evaluator) newSim(o *object, in SimInput) (*sim, *Error) {
+	if len(o.machines) == 0 {
+		return nil, errorf(KindUnsupported, "object %s has no machine", clip(o.name))
+	}
+	fields := map[string]bool{}
+	for _, m := range o.machines {
+		if m.field != "" && fields[m.field] {
+			return nil, errorf(KindUnsupported, "two machines of %s share the status field %s", clip(o.name), clip(m.field))
+		}
+		fields[m.field] = true
+	}
+	if len(in.Events) > MaxSimEvents {
+		return nil, errorf(KindTooLarge, "a simulation takes at most %d events; this one has %d", MaxSimEvents, len(in.Events))
+	}
+	raw := map[string]any{}
+	if in.State != nil {
+		v, err := readPayload(in.State)
+		if err != nil {
+			return nil, err
+		}
+		raw, _ = v.(map[string]any)
+	}
+	payloads := make([]map[string]any, len(in.Events))
+	for i, ev := range in.Events {
+		if ev.Name == "" {
+			return nil, errorf(KindBadValue, "event %d has no name", i+1)
+		}
+		payloads[i] = map[string]any{}
+		if ev.Payload != nil {
+			v, err := readPayload(ev.Payload)
+			if err != nil {
+				return nil, err
+			}
+			payloads[i], _ = v.(map[string]any)
+		}
+	}
+	s := &sim{e: e, o: o, states: map[*machine]string{}, ruleWas: map[*rule]string{}, unchecked: map[*rule][]string{}}
+	if err := s.starts(in, raw); err != nil {
+		return nil, err
+	}
+	for i, ev := range in.Events {
+		be := boundEvent{name: ev.Name, target: e.resolve(o, ev.Name)}
+		if be.target != "" && !strings.Contains(be.target, ":") && e.objects[be.target] != nil {
+			v, err := e.coerce(&docType{Kind: "object", Object: be.target}, payloads[i], "event", 0)
+			if err != nil {
+				return nil, errorf(err.Kind, "the payload of event %d (%s): %s", i+1, clip(ev.Name), err.Message)
+			}
+			be.value = v
+		} else {
+			be.value = value(payloads[i])
+		}
+		s.events = append(s.events, be)
+	}
+	bound, err := e.coerce(&docType{Kind: "object", Object: o.name}, raw, "object", 0)
+	if err != nil {
+		return nil, err
+	}
+	s.obj, _ = bound.(*Map)
+	return s, nil
+}
+
+// starts sets every machine's state: the followed one's from from or
+// states, another's from states; else the state its status value names;
+// else its initial state.
+func (s *sim) starts(in SimInput, raw map[string]any) *Error {
+	o := s.o
+	s.m = o.machines[0]
+	if in.Machine != "" {
+		i := slices.IndexFunc(o.machines, func(m *machine) bool { return m.name == in.Machine })
+		if i < 0 {
+			return errorf(KindBadValue, "%s has no machine %s", clip(o.name), clip(in.Machine))
+		}
+		s.m = o.machines[i]
+	}
+	for _, k := range sortedStrings(in.States) {
+		if !slices.ContainsFunc(o.machines, func(m *machine) bool { return m.name == k }) {
+			return errorf(KindBadValue, "%s has no machine %s", clip(o.name), clip(k))
+		}
+	}
+	for _, m := range o.machines {
+		st := in.States[m.name]
+		if m == s.m && in.From != "" {
+			st = in.From
+		}
+		if st == "" && m.field != "" {
+			if v, ok := raw[m.field]; ok {
+				text, isStr := v.(string)
+				if !isStr {
+					return errorf(KindBadValue, "%s: the status value of %s is not a string", m.field, m.name)
+				}
+				var named []*mstate
+				for _, ms := range m.states {
+					if ms.value == text {
+						named = append(named, ms)
+					}
+				}
+				if len(named) != 1 {
+					return errorf(KindBadValue, "%s: %q names %d states of %s; give its state in states", m.field, clip(text), len(named), m.name)
+				}
+				st = named[0].name
+			}
+		}
+		if st == "" {
+			i := slices.IndexFunc(m.states, func(x *mstate) bool { return x.initial })
+			if i < 0 {
+				if m == s.m {
+					return errorf(KindBadValue, "%s has no initial state; give the state to start from", m.name)
+				}
+				continue
+			}
+			st = m.states[i].name
+		}
+		if m.byName[st] == nil {
+			return errorf(KindBadValue, "%s has no state %s", m.name, clip(st))
+		}
+		s.states[m] = st
+	}
+	return nil
+}
+
+func sortedStrings[V any](m map[string]V) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	slices.Sort(out)
+	return out
+}
+
+// resolve is the object name resolves to from o (Resolution.Object): a
+// name o writes, through what it refers to; an imported name; a
+// qualified or bare local one; else "".
+func (e *Evaluator) resolve(o *object, name string) string {
+	if t, ok := o.names[name]; ok {
+		return t
+	}
+	if strings.Contains(name, ":") {
+		if e.imported[name] {
+			return name
+		}
+		return ""
+	}
+	full := name
+	if !strings.Contains(name, ".") {
+		ctx, _, _ := strings.Cut(o.name, ".")
+		full = ctx + "." + name
+	}
+	if e.objects[full] != nil {
+		return full
+	}
+	return ""
+}
+
+// spend adds an evaluation's steps to the call's.
+func (s *sim) spend(n int) {
+	s.steps += n
+	if s.steps > CallBudget {
+		panic(callCostly{})
+	}
+}
+
+func (s *sim) setStatus() {
+	for _, m := range s.o.machines {
+		if st, ok := s.states[m]; ok && m.field != "" {
+			s.obj.set(m.field, m.byName[st].value)
+		}
+	}
+	s.obj = sortedMap(s.obj)
+}
+
+// sortedMap is m with its (string) keys in byte order, as a payload's.
+func sortedMap(m *Map) *Map {
+	keys := make([]string, 0, m.Len())
+	for _, k := range m.keys {
+		ks, _ := k.(string)
+		keys = append(keys, ks)
+	}
+	slices.Sort(keys)
+	out := newMap(len(keys))
+	for _, k := range keys {
+		v, _ := m.Get(k)
+		out.set(k, v)
+	}
+	return out
+}
+
+func (s *sim) exprRules() []*rule {
+	var out []*rule
+	for _, rl := range s.o.rules {
+		if rl.ex != nil {
+			out = append(out, rl)
+		}
+	}
+	return out
+}
+
+// evalRule is a rule's result on the object (unchecked recorded), as the
+// simulator's evalRule.
+func (s *sim) evalRule(rl *rule) RuleResult {
+	res, n := s.e.baselineSteps(rl, s.obj)
+	s.spend(n)
+	switch {
+	case res.Result == ResultUnchecked:
+		s.unchecked[rl] = res.Missing
+	case rl.ex.typeError == "":
+		delete(s.unchecked, rl)
+	}
+	return res
+}
+
+func was(res string) string {
+	if res == ResultUnchecked {
+		return ""
+	}
+	return res
+}
+
+func (s *sim) run() SimResult {
+	s.setStatus()
+	out := SimResult{Machine: s.m.name, Start: s.states[s.m], StartRules: []RuleChange{}, Steps: []StepResult{}}
+	for _, rl := range s.exprRules() {
+		res := s.evalRule(rl)
+		s.ruleWas[rl] = was(res.Result)
+		if res.Result == ResultFail || res.Result == ResultError || res.Result == ResultUnsupported {
+			out.StartRules = append(out.StartRules, RuleChange{ID: rl.id, Result: res.Result, Error: res.Error})
+		}
+	}
+	out.Completed = true
+	for _, ev := range s.events {
+		st := s.event(ev)
+		out.Completed = out.Completed && st.Outcome == OutcomeFired
+		out.Steps = append(out.Steps, st)
+	}
+	out.Final = s.states[s.m]
+	out.Terminal = s.m.byName[out.Final].terminal
+	out.Unchecked = []Unchecked{}
+	for _, rl := range s.o.rules {
+		if missing, ok := s.unchecked[rl]; ok {
+			out.Unchecked = append(out.Unchecked, Unchecked{ID: rl.id, Missing: slices.Clone(missing)})
+		}
+	}
+	out.State, _ = wire(s.obj).(map[string]any)
+	out.States = map[string]string{}
+	for m, st := range s.states {
+		out.States[m.name] = st
+	}
+	return out
+}
+
+// part is one machine's part of an event.
+type part struct {
+	m      *machine
+	step   MachineStep
+	set    map[*field]Value
+	listen bool
+}
+
+func (s *sim) on(t *transition, ev boundEvent) bool {
+	return t.event == ev.name || (ev.target != "" && t.target == ev.target)
+}
+
+// vars are a guard's and an effect's variables: the object's keys, self
+// and event (unless the object has a field event).
+func (s *sim) vars(ev boundEvent) map[string]Value {
+	vars := objectVars(s.obj)
+	if s.o.byName["event"] == nil {
+		vars["event"] = ev.value
+	}
+	return vars
+}
+
+func (s *sim) evaluate(ex *expression, vars map[string]Value) Value {
+	switch {
+	case ex.typeError != "":
+		return errorf(KindTypeError, "it does not type-check: %s", ex.typeError)
+	case ex.unsupported != "":
+		return errorf(KindUnsupported, "%s", ex.unsupported)
+	}
+	r := &run{vars: vars}
+	v := r.evaluate(ex.node)
+	s.spend(r.steps)
+	return v
+}
+
+func (s *sim) guard(t *transition, vars map[string]Value) (string, *Error) {
+	switch v := s.evaluate(t.guard, vars).(type) {
+	case bool:
+		if v {
+			return ResultPass, nil
+		}
+		return ResultFail, nil
+	case *Error:
+		return ResultError, v
+	default:
+		return ResultError, errorf(KindNoOverload, "the guard gave a %s, not true or false", typeName(v))
+	}
+}
+
+// effects evaluates t's effects on the object before the event: the
+// values they set, converted to their fields, or the first error.
+func (s *sim) effects(t *transition, vars map[string]Value) (map[*field]Value, *Error) {
+	set := make(map[*field]Value, len(t.effects))
+	for _, ef := range t.effects {
+		v := s.evaluate(ef.ex, vars)
+		if err, ok := v.(*Error); ok {
+			return nil, errorf(err.Kind, "the effect on %s: %s", ef.field.name, err.Message)
+		}
+		pv, err := native(v, 0)
+		if err != nil {
+			return nil, errorf(err.Kind, "the effect on %s: %s", ef.field.name, err.Message)
+		}
+		cv, err := s.e.coerce(ef.field.typ, pv, ef.field.name, 0)
+		if err != nil {
+			return nil, errorf(err.Kind, "the effect on %s: its value does not fit the field: %s", ef.field.name, err.Message)
+		}
+		if _, null := cv.(Null); null {
+			return nil, errorf(KindBadValue, "the effect on %s gave null; an effect sets a value", ef.field.name)
+		}
+		if nonFinite(cv, 0) {
+			return nil, errorf(KindBadValue, "the effect on %s: its value is or holds a NaN or an infinity, which no field can hold", ef.field.name)
+		}
+		set[ef.field] = cv
+	}
+	return set, nil
+}
+
+// maxNative is how deeply an effect's value may nest (internal/expr's
+// MaxNesting).
+const maxNative = 64
+
+// native is an effect's value as plain payload values (internal/expr's
+// native): a uint an int, a map's keys strings, at most 64 levels.
+func native(v Value, depth int) (any, *Error) {
+	if depth > maxNative {
+		return nil, errorf(KindTooLarge, "the value nests too deeply")
+	}
+	switch x := v.(type) {
+	case Null:
+		return nil, nil
+	case string, int64, float64, Decimal, bool, time.Time, time.Duration:
+		return x, nil
+	case Uint:
+		if uint64(x) > math.MaxInt64 {
+			return nil, errorf(KindBadValue, "%d is too large for an integer", uint64(x))
+		}
+		return int64(x), nil
+	case []Value:
+		out := make([]any, 0, len(x))
+		for _, e := range x {
+			n, err := native(e, depth+1)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, n)
+		}
+		return out, nil
+	case *Map:
+		out := make(map[string]any, x.Len())
+		for i, k := range x.keys {
+			ks, ok := k.(string)
+			if !ok {
+				return nil, errorf(KindBadValue, "a map key %s is not a string", display(k))
+			}
+			n, err := native(x.vals[i], depth+1)
+			if err != nil {
+				return nil, err
+			}
+			out[ks] = n
+		}
+		return out, nil
+	}
+	return nil, errorf(KindBadValue, "a value of type %s cannot be stored in a field", typeName(v))
+}
+
+// nonFinite reports whether v is or holds a NaN or an infinite double.
+func nonFinite(v Value, depth int) bool {
+	if depth > 2*maxPayloadDepth+8 {
+		return false
+	}
+	switch x := v.(type) {
+	case float64:
+		return math.IsNaN(x) || math.IsInf(x, 0)
+	case []Value:
+		return slices.ContainsFunc(x, func(e Value) bool { return nonFinite(e, depth+1) })
+	case *Map:
+		return slices.ContainsFunc(x.vals, func(e Value) bool { return nonFinite(e, depth+1) })
+	}
+	return false
+}
+
+// deliver works out what m does with ev on the object before it.
+func (s *sim) deliver(m *machine, ev boundEvent, vars map[string]Value) part {
+	state := s.states[m]
+	p := part{m: m, step: MachineStep{Machine: m.name, From: state, To: state, Candidates: []Candidate{}}}
+	st := &p.step
+	p.listen = slices.ContainsFunc(m.transitions, func(t *transition) bool { return s.on(t, ev) })
+	stopped, reason := false, ""
+	for _, t := range m.transitions {
+		if t.from != state || !s.on(t, ev) {
+			continue
+		}
+		if stopped {
+			break
+		}
+		cand := Candidate{Transition: t.key, To: t.to, Result: ResultPass}
+		if t.guard != nil {
+			cand.Result, cand.Error = s.guard(t, vars)
+		}
+		effectErr := false
+		if cand.Result == ResultPass && st.Fired == "" && len(t.effects) > 0 {
+			set, err := s.effects(t, vars)
+			if err != nil {
+				cand.Result, cand.Error, effectErr = ResultError, err, true
+			} else {
+				p.set = set
+			}
+		}
+		switch cand.Result {
+		case ResultPass:
+			if st.Fired == "" {
+				st.Fired, st.To = t.key, t.to
+			}
+		case ResultError:
+			if st.Fired == "" {
+				stopped = true
+				reason = ReasonGuardError
+				if effectErr {
+					reason = ReasonEffectError
+				}
+				if cand.Error != nil && cand.Error.Kind == KindUnsupported {
+					reason = ReasonUnsupported
+				}
+			}
+		}
+		st.Candidates = append(st.Candidates, cand)
+	}
+	switch {
+	case st.Fired != "":
+		st.Outcome, st.Reason = OutcomeFired, ReasonFired
+	case stopped:
+		st.Outcome, st.Reason = OutcomeBlocked, reason
+	case ev.target == "" && !p.listen:
+		st.Outcome, st.Reason = OutcomeUnknown, ReasonUnknownEvent
+	case len(st.Candidates) == 0:
+		st.Outcome, st.Reason = OutcomeRejected, ReasonNoTransition
+	default:
+		st.Outcome, st.Reason = OutcomeBlocked, ReasonNoGuardPassed
+	}
+	return p
+}
+
+// block marks every machine of parts that fired as blocked.
+func block(parts []part, reason, by string) {
+	for i := range parts {
+		st := &parts[i].step
+		if st.Outcome == OutcomeFired {
+			st.Outcome, st.To, st.Fired, st.Reason, st.RefusedBy = OutcomeBlocked, st.From, "", reason, by
+		}
+	}
+}
+
+// event delivers ev to every machine of the object: each with a
+// transition on it must take it, else none moves; then every fired
+// transition's effects apply at once.
+func (s *sim) event(ev boundEvent) StepResult {
+	vars := s.vars(ev)
+	parts := []part{s.deliver(s.m, ev, vars)}
+	for _, m := range s.o.machines {
+		if m == s.m {
+			continue
+		}
+		if _, ok := s.states[m]; !ok {
+			continue
+		}
+		if p := s.deliver(m, ev, vars); p.listen {
+			parts = append(parts, p)
+		}
+	}
+	refuser, anyFired := -1, false
+	for i, p := range parts {
+		if p.listen && p.step.Outcome != OutcomeFired && refuser < 0 {
+			refuser = i
+		}
+		anyFired = anyFired || p.step.Outcome == OutcomeFired
+	}
+	out := StepResult{Event: ev.name, Changes: []Change{}, Rules: []RuleChange{}}
+	if refuser >= 0 && anyFired {
+		block(parts, ReasonMachineRefused, parts[refuser].m.name)
+	}
+	if refuser < 0 && anyFired {
+		out.Taken = s.apply(parts, &out)
+	}
+	for _, p := range parts {
+		out.Machines = append(out.Machines, p.step)
+	}
+	out.Outcome = parts[0].step.Outcome
+	return out
+}
+
+// apply sets the fired transitions' values and status fields at once, if
+// the object stays within the payload limits, and lists the changes and
+// the rules whose result changed; else it blocks the event.
+func (s *sim) apply(parts []part, out *StepResult) bool {
+	next := newMap(s.obj.Len())
+	for i, k := range s.obj.keys {
+		next.set(k, s.obj.vals[i])
+	}
+	var effectFields []*field
+	moved := map[*machine]string{}
+	for _, p := range parts {
+		if p.step.Outcome != OutcomeFired {
+			continue
+		}
+		moved[p.m] = p.step.To
+		for _, f := range s.o.fields {
+			if v, ok := p.set[f]; ok {
+				next.set(f.name, v)
+				effectFields = append(effectFields, f)
+			}
+		}
+	}
+	for _, m := range s.o.machines {
+		if to, ok := moved[m]; ok && m.field != "" {
+			next.set(m.field, m.byName[to].value)
+		}
+	}
+	next = sortedMap(next)
+	if err := checkPayload(payloadValue(next)); err != nil {
+		block(parts, ReasonTooLarge, "")
+		return false
+	}
+	changed := map[string]bool{}
+	for i, k := range next.keys {
+		ks, _ := k.(string)
+		before, _ := s.obj.Get(ks)
+		if goJSON(before) != goJSON(next.vals[i]) {
+			changed[ks] = true
+		}
+	}
+	for _, f := range s.o.fields {
+		if !slices.Contains(effectFields, f) {
+			continue
+		}
+		before, _ := s.obj.Get(f.name)
+		after, _ := next.Get(f.name)
+		out.Changes = append(out.Changes, changes(f.name, before, after)...)
+	}
+	s.obj = next
+	for m, to := range moved {
+		s.states[m] = to
+	}
+	out.Rules = s.ruleChanges(changed)
+	return true
+}
+
+// ruleChanges evaluates again the rules that read a changed field (or
+// reach below fields reading none by name, or do not type-check), and
+// lists those whose result changed.
+func (s *sim) ruleChanges(changed map[string]bool) []RuleChange {
+	out := []RuleChange{}
+	for _, rl := range s.exprRules() {
+		ex := rl.ex
+		if ex.typeError == "" && !slices.ContainsFunc(ex.reads, func(f string) bool { return changed[f] }) && !(ex.deep && len(ex.reads) == 0) {
+			continue
+		}
+		res := s.evalRule(rl)
+		before := s.ruleWas[rl]
+		now := was(res.Result)
+		s.ruleWas[rl] = now
+		if now == "" || now == before {
+			continue
+		}
+		if before == "" {
+			before = ResultUnchecked
+		}
+		out = append(out, RuleChange{ID: rl.id, Result: res.Result, Was: before, Error: res.Error})
+	}
+	return out
+}
+
+// changes lists what differs between two values at path: two mappings
+// key by key (keys sorted), anything else as one value, compared by the
+// JSON text of their PayloadValue form.
+func changes(path string, before, after Value) []Change {
+	bm, bok := before.(*Map)
+	am, aok := after.(*Map)
+	if bok && aok {
+		keys := map[string]bool{}
+		for _, m := range []*Map{bm, am} {
+			for _, k := range m.keys {
+				ks, _ := k.(string)
+				keys[ks] = true
+			}
+		}
+		var out []Change
+		for _, k := range sortedStrings(keys) {
+			b, _ := bm.Get(k)
+			a, _ := am.Get(k)
+			out = append(out, changes(path+"."+k, b, a)...)
+		}
+		return out
+	}
+	bj, aj := goJSON(before), goJSON(after)
+	if bj == aj {
+		return nil
+	}
+	ch := Change{Path: path, Before: wire(before), After: wire(after)}
+	if t, ok := clipText(bj); ok {
+		ch.Truncated, ch.Clipped = true, &Clipped{Before: &t}
+	}
+	if t, ok := clipText(aj); ok {
+		if ch.Clipped == nil {
+			ch.Clipped = &Clipped{}
+		}
+		ch.Truncated, ch.Clipped.After = true, &t
+	}
+	return []Change{ch}
+}
+
+// clipText is DomainForge's cut of a JSON text over 256 bytes: its first
+// 256 bytes less the multi-byte UTF-8 sequence the last belongs to, then
+// how long it was.
+func clipText(text string) (string, bool) {
+	if len(text) <= maxSimValue {
+		return "", false
+	}
+	cut := text[:maxSimValue]
+	for len(cut) > 0 && cut[len(cut)-1]&0xC0 == 0x80 {
+		cut = cut[:len(cut)-1]
+	}
+	if len(cut) > 0 && cut[len(cut)-1] >= 0xC0 {
+		cut = cut[:len(cut)-1]
+	}
+	return fmt.Sprintf("%s… (truncated: %d bytes)", cut, len(text)), true
+}
+
+// payloadValue is a value in DomainForge's PayloadValue form, as plain
+// Go: a timestamp its RFC 3339 text, a duration Go's text, a decimal its
+// text, ints as int64 of any size.
+func payloadValue(v Value) any {
+	switch x := v.(type) {
+	case nil, Null:
+		return nil
+	case time.Time:
+		return x.UTC().Format(time.RFC3339Nano)
+	case time.Duration:
+		return x.String()
+	case Decimal:
+		return x.String()
+	case Uint:
+		return uint64(x)
+	case []Value:
+		out := make([]any, len(x))
+		for i, e := range x {
+			out[i] = payloadValue(e)
+		}
+		return out
+	case *Map:
+		out := make(map[string]any, x.Len())
+		for i, k := range x.keys {
+			ks, _ := k.(string) // an object's keys are strings
+			out[ks] = payloadValue(x.vals[i])
+		}
+		return out
+	}
+	return v
+}
+
+// goJSON is the JSON text Go's encoding/json writes of v's PayloadValue
+// form (a value it cannot write, which no object holds, is "").
+func goJSON(v Value) string {
+	b, err := json.Marshal(payloadValue(v))
+	if err != nil {
+		return ""
+	}
+	return string(b)
+}
+
+// maxSafe is the largest integer a JavaScript number holds exactly.
+const maxSafe = 1<<53 - 1
+
+// wire is a value in the wire form: PayloadValue's, with an int outside
+// ±(2^53 − 1) as the string of its digits.
+func wire(v Value) any {
+	switch x := v.(type) {
+	case int64:
+		if x > maxSafe || x < -maxSafe {
+			return strconv.FormatInt(x, 10)
+		}
+		return x
+	case Uint:
+		if uint64(x) > maxSafe {
+			return strconv.FormatUint(uint64(x), 10)
+		}
+		return int64(x)
+	case []Value:
+		out := make([]any, len(x))
+		for i, e := range x {
+			out[i] = wire(e)
+		}
+		return out
+	case *Map:
+		out := make(map[string]any, x.Len())
+		for i, k := range x.keys {
+			ks, _ := k.(string)
+			out[ks] = wire(x.vals[i])
+		}
+		return out
+	}
+	return payloadValue(v)
+}

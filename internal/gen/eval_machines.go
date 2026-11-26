@@ -1,0 +1,188 @@
+package gen
+
+// The eval target's machines (docs/project-behaviour.md, Machines outside
+// DomainForge): each machine's states with the value its status field
+// takes, its transitions with their guards and effects lowered, the names
+// the object writes with what they resolve to, and examples: one step
+// per transition's state and event, as model.Simulate gives it, which the
+// emitted tests replay.
+
+import (
+	"context"
+	"slices"
+	"strings"
+
+	"github.com/SandwichLabs/domainforge/internal/model"
+)
+
+type evalMachine struct {
+	Name        string           `json:"name"`
+	Field       string           `json:"field,omitempty"`
+	States      []evalState      `json:"states"`
+	Transitions []evalTransition `json:"transitions"`
+	Examples    []evalExample    `json:"examples,omitempty"`
+}
+
+type evalState struct {
+	Name     string `json:"name"`
+	Value    string `json:"value"`
+	Initial  bool   `json:"initial,omitempty"`
+	Terminal bool   `json:"terminal,omitempty"`
+}
+
+type evalTransition struct {
+	From    string       `json:"from"`
+	To      string       `json:"to"`
+	Event   string       `json:"event"`
+	Target  string       `json:"target,omitempty"`
+	Command string       `json:"command,omitempty"`
+	Guard   *evalExpr    `json:"guard,omitempty"`
+	Effects []evalEffect `json:"effects,omitempty"`
+}
+
+type evalEffect struct {
+	Field string   `json:"field"`
+	Expr  evalExpr `json:"expr"`
+}
+
+// evalExample is one step from a state on an event, with an empty state
+// and payload, as model.Simulate gives it: the followed machine's outcome
+// and state after.
+type evalExample struct {
+	From    string `json:"from"`
+	Event   string `json:"event"`
+	Outcome string `json:"outcome"`
+	To      string `json:"to"`
+}
+
+// machines lowers o's machines, and lists the names o writes with what
+// each resolves to (Resolution.Object), so a runtime resolves an event's
+// name as DomainForge does.
+func (b *evalBuild) machines(eo *evalObject, c *model.Context, o *model.Object) {
+	if len(o.Machines) == 0 {
+		return
+	}
+	r := b.g.r
+	eo.Names = map[string]string{}
+	written := []string{o.Aggregate}
+	for _, f := range o.Fields {
+		if t, err := model.ParseType(f.Type); err == nil && t.Primitive == "" {
+			written = append(written, t.Target())
+		}
+	}
+	for _, m := range o.Machines {
+		for _, t := range m.Transitions {
+			written = append(written, t.Event)
+		}
+	}
+	for _, n := range written {
+		if n == "" {
+			continue
+		}
+		eo.Names[n] = ""
+		if t := r.Object(o, n); t != nil {
+			eo.Names[n] = r.ExprName(t)
+		}
+	}
+	shadow := ""
+	for _, name := range []string{model.VarSelf, model.VarEvent} {
+		if model.FieldNamed(o, name) != nil {
+			shadow = "the object has a field named " + name + ", which shadows the variable"
+		}
+	}
+	for _, m := range o.Machines {
+		em := evalMachine{Name: m.Name, Field: m.Field, States: []evalState{}, Transitions: []evalTransition{}}
+		for _, s := range m.States {
+			em.States = append(em.States, evalState{Name: s.Name, Value: model.StateValue(o, m, s.Name), Initial: s.Initial, Terminal: s.Terminal})
+		}
+		for _, t := range m.Transitions {
+			et := evalTransition{From: t.From, To: t.To, Event: t.Event, Command: t.Command}
+			if t.Event != "" {
+				if tg := r.Object(o, t.Event); tg != nil {
+					et.Target = r.ExprName(tg)
+				}
+			}
+			src := b.g.src.transition(c, o, m, t)
+			what := "the transition " + eo.Name + "#" + m.Name + "/" + t.Key()
+			vars := model.GuardVars(r, c, o, t)
+			if t.Guard != "" {
+				ex := b.lower(vars, t.Guard, nil, false, o)
+				if shadow != "" && ex.Node != nil {
+					ex.Node, ex.Unsupported = nil, shadow
+				}
+				if ex.Unsupported != "" {
+					b.refused(src, "the guard of "+what, ex.Unsupported)
+				}
+				et.Guard = &ex
+			}
+			for _, name := range t.EffectFields() {
+				f := model.FieldNamed(o, name)
+				if f == nil {
+					continue // validate's error: no bundle is written
+				}
+				want := model.FieldExpr(r, o, f)
+				ex := b.lower(vars, t.Effects[name], &want, false, o)
+				if shadow != "" && ex.Node != nil {
+					ex.Node, ex.Unsupported = nil, shadow
+				}
+				if ex.Unsupported != "" {
+					b.refused(src, "the effect on "+name+" of "+what, ex.Unsupported)
+				}
+				et.Effects = append(et.Effects, evalEffect{Field: name, Expr: ex})
+			}
+			em.Transitions = append(em.Transitions, et)
+		}
+		em.Examples = b.examples(c, o, m)
+		eo.Machines = append(eo.Machines, em)
+	}
+}
+
+// examples steps m once from each state a transition leaves, on that
+// transition's event, with an empty state and payload: what
+// model.Simulate says, for the emitted tests to replay.
+func (b *evalBuild) examples(c *model.Context, o *model.Object, m *model.Machine) []evalExample {
+	if b.sc == nil {
+		return nil
+	}
+	var out []evalExample
+	seen := map[[2]string]bool{}
+	for _, t := range m.Transitions {
+		k := [2]string{t.From, t.Event}
+		if seen[k] || t.Event == "" {
+			continue
+		}
+		seen[k] = true
+		res, err := model.Simulate(context.Background(), b.g.p, b.sc, c, o, m, model.SimInput{From: t.From, Events: []model.SimEvent{{Name: t.Event}}})
+		if err != nil || len(res.Steps) != 1 || evalNotAuthoritative(res.Steps[0]) {
+			continue
+		}
+		out = append(out, evalExample{From: t.From, Event: t.Event, Outcome: res.Steps[0].Outcome, To: res.Final})
+	}
+	return out
+}
+
+// evalNotAuthoritative reports a step DomainForge decided past a cost or
+// time limit.
+func evalNotAuthoritative(s model.SimStep) bool {
+	return slices.ContainsFunc(s.Candidates, func(c model.SimCandidate) bool {
+		return strings.Contains(c.Error, "too costly") || strings.Contains(c.Error, "took too long")
+	})
+}
+
+// evalImported names every object of each loaded import, as an event's
+// name can resolve to one (Import:Context.Name).
+func (b *evalBuild) evalImported() []string {
+	var out []string
+	for _, i := range b.g.p.Imports {
+		if !i.Loaded() {
+			continue
+		}
+		for _, c := range i.Project.Contexts {
+			for _, o := range c.Objects {
+				out = append(out, i.Name+":"+c.Name+"."+o.Name)
+			}
+		}
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
+}

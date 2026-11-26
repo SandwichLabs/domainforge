@@ -129,14 +129,20 @@ func ruleResult(rl *rule) RuleResult {
 // evaluates it (evalRule): unchecked when a declared field it reads is
 // absent, else evaluated.
 func (e *Evaluator) baseline(rl *rule, obj *Map) RuleResult {
+	res, _ := e.baselineSteps(rl, obj)
+	return res
+}
+
+// baselineSteps is baseline, and the steps its evaluation took.
+func (e *Evaluator) baselineSteps(rl *rule, obj *Map) (RuleResult, int) {
 	res := ruleResult(rl)
 	switch {
 	case rl.ex == nil:
 		res.Result = ResultProse
-		return res
+		return res, 0
 	case rl.ex.typeError != "":
 		res.Result, res.Error = ResultError, errorf(KindTypeError, "it does not type-check: %s", rl.ex.typeError)
-		return res
+		return res, 0
 	}
 	var missing []string
 	for _, f := range rl.ex.reads {
@@ -146,9 +152,15 @@ func (e *Evaluator) baseline(rl *rule, obj *Map) RuleResult {
 	}
 	if len(missing) > 0 {
 		res.Result, res.Missing = ResultUnchecked, missing
-		return res
+		return res, 0
 	}
-	vars := make(map[string]Value, obj.Len()+1)
+	return outcomeSteps(res, rl.ex, objectVars(obj))
+}
+
+// objectVars binds a bound object to a rule's variables: each key it
+// has, and self (unless it has a key self), as model.ObjectVars does.
+func objectVars(obj *Map) map[string]Value {
+	vars := make(map[string]Value, obj.Len()+2)
 	for i, k := range obj.keys {
 		ks, _ := k.(string)
 		vars[ks] = obj.vals[i]
@@ -156,14 +168,20 @@ func (e *Evaluator) baseline(rl *rule, obj *Map) RuleResult {
 	if _, taken := vars["self"]; !taken {
 		vars["self"] = obj
 	}
-	return outcome(res, rl.ex, vars)
+	return vars
 }
 
 // outcome evaluates ex on vars as a rule's result.
 func outcome(res RuleResult, ex *expression, vars map[string]Value) RuleResult {
+	res, _ = outcomeSteps(res, ex, vars)
+	return res
+}
+
+// outcomeSteps is outcome, and the steps the evaluation took.
+func outcomeSteps(res RuleResult, ex *expression, vars map[string]Value) (RuleResult, int) {
 	if ex.unsupported != "" {
 		res.Result, res.Error = ResultUnsupported, errorf(KindUnsupported, "%s", ex.unsupported)
-		return res
+		return res, 0
 	}
 	r := &run{vars: vars}
 	switch v := r.evaluate(ex.node).(type) {
@@ -180,7 +198,7 @@ func outcome(res RuleResult, ex *expression, vars map[string]Value) RuleResult {
 	default:
 		res.Result, res.Error = ResultError, errorf(KindNoOverload, "it gave a %s, not true or false", typeName(v))
 	}
-	return res
+	return res, r.steps
 }
 
 // TestRule evaluates a rule on a payload as rule test RULE --payload

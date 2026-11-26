@@ -49,7 +49,7 @@ var evalLanguages = []string{"ts", "go"}
 // package: its files by name, so no test file is embedded
 // (TestEval_EmbedsEveryRuntimeFile keeps the list whole).
 //
-//go:embed evalrt/decimal.go evalrt/document.go evalrt/eval.go evalrt/expr.go evalrt/object.go evalrt/payload.go evalrt/value.go
+//go:embed evalrt/decimal.go evalrt/document.go evalrt/eval.go evalrt/expr.go evalrt/machine.go evalrt/object.go evalrt/payload.go evalrt/value.go
 var evalRuntime embed.FS
 
 func evalTarget() *Target {
@@ -119,14 +119,19 @@ type evalDoc struct {
 	Version     string `json:"domainforge"`
 	Model       string `json:"model"`
 	Fingerprint string `json:"fingerprint"`
+	// Imported names every object of a loaded import (Import:Ctx.Name),
+	// when an object has machines: an event's name can resolve to one.
+	Imported []string `json:"imported,omitempty"`
 }
 
 type evalObject struct {
-	Name   string      `json:"name"`
-	Kind   string      `json:"kind"`
-	Fields []evalField `json:"fields"`
-	Rules  []evalRule  `json:"rules"`
-	src    *Source
+	Name     string            `json:"name"`
+	Kind     string            `json:"kind"`
+	Fields   []evalField       `json:"fields"`
+	Rules    []evalRule        `json:"rules"`
+	Names    map[string]string `json:"names,omitempty"`
+	Machines []evalMachine     `json:"machines,omitempty"`
+	src      *Source
 	c      *model.Context
 	o      *model.Object
 }
@@ -154,6 +159,7 @@ type evalConstraint struct {
 type evalExpr struct {
 	Src         string       `json:"src"`
 	Reads       []string     `json:"reads,omitempty"`
+	Deep        bool         `json:"deep,omitempty"`
 	Node        *evalrt.Node `json:"node,omitempty"`
 	Unsupported string       `json:"unsupported,omitempty"`
 	TypeError   string       `json:"type_error,omitempty"`
@@ -263,6 +269,7 @@ func (b *evalBuild) objects() []*evalObject {
 			for _, rl := range o.Rules {
 				eo.Rules = append(eo.Rules, b.rule(c, o, rl))
 			}
+			b.machines(eo, c, o)
 		}
 		out = append(out, eo)
 	}
@@ -387,22 +394,24 @@ func (b *evalBuild) lower(vars []model.ExprVar, src string, want *model.ExprType
 		return ex
 	}
 	var fields []string
+	deep := false
 	if want == nil {
 		chk, issues := b.sc.Compile(vars, src)
 		if len(issues) > 0 {
 			ex.TypeError = issues[0].Message
 			return ex
 		}
-		fields = chk.Fields()
+		fields, deep = chk.Fields(), chk.Deep()
 	} else {
 		ve, issues := b.vc.CompileValue(vars, src, *want)
 		if len(issues) > 0 {
 			ex.TypeError = issues[0].Message
 			return ex
 		}
-		fields = ve.Fields()
+		fields, deep = ve.Fields(), ve.Deep()
 	}
 	if reads {
+		ex.Deep = deep
 		for _, f := range fields {
 			if model.FieldNamed(o, f) != nil {
 				ex.Reads = append(ex.Reads, f)
@@ -509,6 +518,9 @@ func evalWriteTyped(buf *bytes.Buffer, v any) {
 func (b *evalBuild) render(objs []*evalObject) []byte {
 	head := evalDoc{Format: evalrt.Format, Generator: "domainforge", Version: buildinfo.Get().Version,
 		Model: model.URIScheme + b.g.p.Namespace, Fingerprint: model.ImportFingerprint(b.g.p)}
+	if slices.ContainsFunc(objs, func(o *evalObject) bool { return len(o.Machines) > 0 }) {
+		head.Imported = b.evalImported()
+	}
 	var buf bytes.Buffer
 	h := evalJSON(head)
 	buf.Write(h[:len(h)-1]) // the header without its closing brace
@@ -740,6 +752,36 @@ func TestRuleCases(t *testing.T) {
 			}
 			if res.Result != c.Expect {
 				t.Errorf("rule %s case %q expects %s but gives %s (%v)", c.Rule, c.Name, c.Expect, res.Result, res.Error)
+			}
+		})
+	}
+}
+
+// TestMachineExamples replays every machine example (one step from a
+// state on an event, with an empty state and payload) through Simulate:
+// the outcome and state DomainForge gave.
+func TestMachineExamples(t *testing.T) {
+	ev, err := New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, x := range ev.MachineExamples() {
+		t.Run(fmt.Sprintf("%d_%s_%s", i+1, x.Machine, x.Event), func(t *testing.T) {
+			res, err := ev.Simulate(SimInput{Object: x.Object, Machine: x.Machine, From: x.From, Events: []SimEvent{{Name: x.Event}}})
+			if xe, ok := err.(*Error); ok && xe.Kind == KindUnsupported {
+				t.Skipf("%s %s: unsupported: %v", x.Object, x.Machine, xe)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			st := res.Steps[0]
+			for _, p := range st.Machines {
+				if p.Reason == ReasonUnsupported {
+					t.Skipf("%s %s from %s on %s: unsupported", x.Object, x.Machine, x.From, x.Event)
+				}
+			}
+			if st.Outcome != x.Outcome || res.Final != x.To {
+				t.Errorf("%s %s from %s on %s expects %s to %s but gives %s to %s", x.Object, x.Machine, x.From, x.Event, x.Outcome, x.To, st.Outcome, res.Final)
 			}
 		})
 	}
