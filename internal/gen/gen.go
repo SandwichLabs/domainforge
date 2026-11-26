@@ -6,7 +6,8 @@
 // filesystem: Generate returns files in memory, and Plan compares them with
 // what a model.FS holds (core writes them, through the Files seam).
 // Generation is deterministic: no timestamps, no identities and no build
-// information in the bytes, so a second run changes nothing.
+// information in the bytes but the eval bundle's DomainForge version (no
+// commit, no date), so a second run of one binary changes nothing.
 package gen
 
 import (

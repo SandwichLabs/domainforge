@@ -5,7 +5,7 @@
     {
       "code": "gen.unknown_target",
       "severity": "error",
-      "message": "there is no target \"asyncapi\"; targets: openapi, jsonschema, tla, docs",
+      "message": "there is no target \"asyncapi\"; targets: openapi, jsonschema, tla, docs, eval",
       "hint": "domainforge gen targets"
     }
   ],

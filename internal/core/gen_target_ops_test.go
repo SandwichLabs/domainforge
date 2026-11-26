@@ -296,8 +296,8 @@ func TestGenTLA_OffUnlessEnabled(t *testing.T) {
 	tg, err := GenTargets().Run(ctx, d, EmptyIn{})
 	require.NoError(t, err)
 	for _, ti := range tg.Data.Targets {
-		if ti.Name == gen.TargetDocs {
-			assert.Equal(t, StateNever, ti.State, "docs is off and never ran")
+		if ti.Name == gen.TargetDocs || ti.Name == gen.TargetEval {
+			assert.Equal(t, StateNever, ti.State, "docs and eval are off and never ran")
 			continue
 		}
 		assert.Equal(t, StateUpToDate, ti.State, ti.Name)

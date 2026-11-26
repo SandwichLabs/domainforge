@@ -8,14 +8,15 @@ problem codes are in [contract.md](contract.md#problems).
 DomainForge generates **OpenAPI 3.1** and **JSON Schema 2020-12** from the
 model (`internal/gen`, plain Go, also in the browser build), and, when
 enabled, **TLA+** modules for bounded model checking with TLC
-([TLA+](#tla)) and **Markdown + Mermaid** documentation
-([The docs target](#the-docs-target)). AsyncAPI is later; a target is one entry in `gen.Targets()`
+([TLA+](#tla)), **Markdown + Mermaid** documentation
+([The docs target](#the-docs-target)) and an **evaluator** of the rules
+and field constraints that runs without DomainForge ([eval](#eval)). AsyncAPI is later; a target is one entry in `gen.Targets()`
 (a name, a default output, its settings and a function from the model to
 files), so adding one changes nothing else.
 
 | CLI | MCP tool | What it does |
 |---|---|---|
-| `gen openapi`, `gen jsonschema`, `gen tla`, `gen docs` | (CLI only) | Generate one target (`gen tla` and `gen docs` run even while disabled); `--dry-run` shows each file's diff, `--output` and `--set KEY=VALUE` (repeat) override `domainforge.yaml` for this run |
+| `gen openapi`, `gen jsonschema`, `gen tla`, `gen docs`, `gen eval` | (CLI only) | Generate one target (`gen tla`, `gen docs` and `gen eval` run even while disabled); `--dry-run` shows each file's diff, `--output` and `--set KEY=VALUE` (repeat) override `domainforge.yaml` for this run |
 | `gen all` | (CLI only) | Generate every enabled target |
 | `gen diff [--target T,…] [--check]` | `generate` | What generating would change, as diffs: a dry run unless `--dry-run=false` (`dry_run: false`), which writes. `up_to_date` says whether a real run would write or remove nothing. `--check` (`check: true`) is the CI gate: exit 1, `gen.out_of_date` per file, when a real run would create, replace or remove any file (the manifest included) or the model has errors ([contract.md](contract.md#checks)) |
 | `gen trace FILE[:LINE\|#POINTER]` | `trace` | The model element a generated line or JSON pointer comes from |
@@ -32,6 +33,7 @@ files), so adding one changes nothing else.
 - [Sources](#sources)
 - [The docs target](#the-docs-target)
 - [TLA+](#tla)
+- [eval](#eval)
 - [Imports](#imports)
 - [Trace](#trace)
 - [Internals](#internals)
@@ -47,6 +49,8 @@ gen/
   tla/<Module>.witness.cfg   and its witnesses
   docs/README.md             the docs target (off unless enabled): the index,
   docs/<context>.md          a page per context, glossary.md and requirements.md
+  eval/bundle.json           the eval target (off unless enabled): the expression document,
+  eval/go/*.go               and the Go package that evaluates it (bundle.json again, embedded)
   .manifest                  every file the generators wrote, with its SHA-256
 ```
 
@@ -76,7 +80,7 @@ a clean path (no empty, `.` or `..` segment, no drive at its start), not a
 model file, nor inside one
 (`glossary.yaml/x.yaml`), and, against the files, no symbolic link on its
 way or at it, no file where a directory must be, and a directory for
-`jsonschema`, `tla` and `docs` or a file for `openapi` if something is already there. It
+`jsonschema`, `tla`, `docs` and `eval` or a file for `openapi` if something is already there. It
 refuses a change after which `gen:` would not resolve (two outputs
 overlapping) or `gen targets` would fail (every target generates and
 plans against the files); problems a hand edit left are not its to
@@ -730,6 +734,104 @@ The `tla` target (off unless enabled) has its own two pages:
   fuzzer](tla-checking.md#the-rules-domain-fuzzer).
 
 Its settings are in the table above.
+
+## eval
+
+The `eval` target (REQ-054; off unless enabled) writes an **evaluator**: a
+state is checked against the model's field constraints and rules with no
+CEL, no DomainForge and no wasm, and the answer is DomainForge's own
+([project-behaviour.md, Evaluating outside
+DomainForge](project-behaviour.md#evaluating-outside-domainforge) is the
+contract). Generation lowers each rule and constraint, type-checked by CEL
+(`expr.Checker`, validate's environment), into one JSON document; a
+runtime written by hand interprets it.
+
+```
+gen/eval/
+  bundle.json        the document (format 1)
+  go/bundle.json     the same bytes, embedded by bundle.go
+  go/bundle.go       //go:embed bundle.json, New(), a constant per object and rule
+  go/eval.go …       the runtime: internal/gen/evalrt's files, the package clause replaced
+  go/eval_test.go    every rule case through TestRule (tests: true)
+```
+
+| Setting | Default | |
+|---|---|---|
+| `languages` | `ts,go` | the runtimes, comma-separated. The TypeScript runtime is not written yet (slice E0c): with `ts` alone only `bundle.json` is written |
+| `go_package` | `domaineval` | the Go package's name, an ASCII Go identifier, not a keyword |
+| `tests` | `true` | write `go/eval_test.go` |
+| `strict` | `false` | an expression the evaluator refuses is an error (`gen.eval_unsupported`) and the target writes nothing |
+
+**The Go API** (`internal/gen/evalrt`, standard library only):
+`New()`/`Load(data)` reads and checks the document (format, caps, that
+every object type resolves; a malformed one is refused whole);
+`CheckObject(name, state)` is `object check` (`model.CheckInstance` for
+the fields, the simulator's baseline for the rules); `TestRule(id,
+payload)` is `rule test ID --payload` (`model.Evaluate`); `Cases()` lists
+every rule case. States are `map[string]any` of Go values or JSON read
+with `UseNumber`. A rule's result is `pass`, `fail`, `error` (with an
+`{kind, message}`), `unchecked` (with `missing`), `prose` or
+`unsupported`; a field issue's kinds are `object check`'s, plus
+`unsupported` for a constraint the evaluator refuses. `ok` is false on
+any issue, and on a rule of severity error that fails, errs or is
+unsupported.
+
+**The document.** One header line (`format`, `generator`, `domainforge`:
+the version, `model`, `fingerprint`: `ImportFingerprint`), then one object
+a line: its qualified name, kind, fields (the expression type, required,
+identity, enum as written and as typed values read by `CheckInstance`'s
+parsers, the constraints) and rules (severity, message, requirements, the
+expression, the cases). An expression is `{src, reads, node}`, or
+`{src, unsupported}` with why, or `{src, type_error}`; `reads` are the
+declared fields it reads (`Check.Fields`), so a rule is `unchecked`
+before anything evaluates. A node is `lit` (int and uint as decimal
+strings, a double as its shortest JSON number or `"NaN"`, `"+Inf"`,
+`"-Inf"`), `var`, `sel` (`test` for `has()`), `call` (the function, its
+overload IDs, its arguments, a member call's target first), `list`,
+`map`. Nothing exact is a bare JSON number: a case's payload tags its
+numbers (`{"int": "…"}`, `{"dec": "…"}`, `{"double": …}`) and a mapping
+(`{"map": {…}}`). One expression is at most 256 levels and 8192 nodes,
+twice the deepest and largest validate accepts
+(`TestEval_CapsFitTheWorstCase`: 60 nested comprehensions are 122 levels),
+and the document at most 4 MiB (past it, `gen.eval_too_large`, nothing is
+written).
+
+**Exact or refused.** A call lowers by its overload IDs, which the
+runtime's table (`evalrt.Overloads`) must implement; operators behave as
+cel-go's (one implementation dispatching on the values, the left one's
+type first), conversions by the first overload whose argument types the
+values have. What does not lower exactly makes the whole expression
+`unsupported` with a reason, one `gen.eval_unsupported` warning each. In
+this slice (E0b) the evaluator supports literals, the variables and
+`self`, field selection and `has()`, list and map literals (keys of one
+type: string, int, uint or bool), indexing a list by an int and a map by
+its key type, `in`, `size`, `&&`, `||`, `?:`, `!`, arithmetic and
+comparisons over int, uint, double, string, bool, lists and maps (mixed
+numbers too), CEL's heterogeneous equality and DomainForge's private
+operators (`@dec.*`) on operands that are not decimals, `contains`,
+`startsWith`, `endsWith`, and the conversions `int`, `uint`, `double`,
+`string`, `bool` and `dyn`. Refused, by name: comprehensions (`all`,
+`exists`, `exists_one`, `map`, `filter`), decimal values and functions
+(also a float literal that the decimal rule makes a decimal, `q > 0.5`),
+timestamps and durations, `matches` and so the `pattern` constraint, the
+strings, math and lists extensions and `sum`, bytes, `type()`, optional
+values, building an object, an index of a dynamic type, a read of a
+variable or field whose type does not resolve (`dyn`), and every rule of
+an object with a field named `self` or `event`. At run time a decimal,
+timestamp or duration reaching an operator through `dyn` is
+`unsupported` too; `&&` and `||` give `unsupported` only when no term
+settles them.
+
+**Tested against DomainForge** (`internal/gen/eval*_test.go`): every rule
+case of the checkout example, `spec/`, the tla fixtures and
+`testdata/eval/fixture.yaml` (which calls every overload the table has)
+through `TestRule` and `model.RunTest`; `CheckObject` against
+`CheckInstance` and `InstanceRules` on every case and mutations of it; a
+fuzz of random typed expressions over random payloads with nulls, absent
+fields and wrong types, compared on the result or that it erred
+(`too costly` and `took too long` are skipped); and a table of the edges
+the semantics doc names. The emitted package builds and its test passes
+in a module of its own; output is deterministic.
 
 ## Imports
 

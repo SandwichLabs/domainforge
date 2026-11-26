@@ -3,3 +3,4 @@ openapi     true     gen/openapi.yaml  1      up to date
 jsonschema  true     gen/schemas       12     up to date
 tla         false    gen/tla           0      never
 docs        false    gen/docs          0      never
+eval        false    gen/eval          0      never

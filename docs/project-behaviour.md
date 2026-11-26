@@ -1570,8 +1570,12 @@ step, the 256-byte clip of a change) is the simulator's
   | `type_error` | an expression that does not type-check in the model (`rule.type_error`, `machine.effect_type`) |
 
 - **The wire form.** Inputs take an int as a JSON number when it is a safe
-  integer (|n| ≤ 2^53 − 1), a `bigint` (TypeScript) or a string of
-  decimal digits; a double as a number; a decimal as a string of decimal
+  integer (|n| ≤ 2^53 − 1), or a `bigint` (TypeScript), never a string
+  (an `integer` field refuses one, in `rule test` too, so the same JSON
+  gives the same result through both); in Go, a Go integer or a
+  `json.Number` (JSON read with `UseNumber`, a whole number that fits
+  int64 an int, any other an exact decimal, as a payload number reads); a
+  double as a number; a decimal as a string of decimal
   text, or a number where a decimal is declared. Outputs are JSON-safe:
   every decimal is its text, an int outside the safe range is a string of
   its digits, a timestamp UTC RFC 3339 (`time.RFC3339Nano`), a duration

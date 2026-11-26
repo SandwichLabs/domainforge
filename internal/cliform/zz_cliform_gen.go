@@ -673,6 +673,12 @@ func Args(op string, in any) ([]string, error) {
 			return nil, fmt.Errorf("operation %s takes core.GenTargetIn, not %T", op, in)
 		}
 		return argsGenDocs(v), nil
+	case "gen.eval":
+		v, ok := in.(core.GenTargetIn)
+		if !ok {
+			return nil, fmt.Errorf("operation %s takes core.GenTargetIn, not %T", op, in)
+		}
+		return argsGenEval(v), nil
 	case "gen.all":
 		v, ok := in.(core.GenAllIn)
 		if !ok {
@@ -2068,6 +2074,16 @@ func argsGenTla(in core.GenTargetIn) []string {
 // argsGenDocs renders a gen.docs input.
 func argsGenDocs(in core.GenTargetIn) []string {
 	b := builder{path: []string{"gen", "docs"}}
+	b.str("output", in.Output)
+	b.list("set", in.Set, false)
+	b.boolean("dry-run", in.DryRun)
+	b.boolean("yes", in.Yes)
+	return b.done()
+}
+
+// argsGenEval renders a gen.eval input.
+func argsGenEval(in core.GenTargetIn) []string {
+	b := builder{path: []string{"gen", "eval"}}
 	b.str("output", in.Output)
 	b.list("set", in.Set, false)
 	b.boolean("dry-run", in.DryRun)

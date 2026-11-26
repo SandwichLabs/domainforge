@@ -61,7 +61,7 @@ const MaxGenDiff = 8 << 10
 
 // GenRun is one target as it ran.
 type GenRun struct {
-	Name     string      `json:"name" jsonschema:"the target: openapi, jsonschema or tla"`
+	Name     string      `json:"name" jsonschema:"the target: openapi, jsonschema, tla, docs or eval"`
 	Output   string      `json:"output" jsonschema:"where it writes: a file (openapi) or a directory (jsonschema)"`
 	Settings []gen.Value `json:"settings" jsonschema:"its settings for this run, each with where it came from"`
 }
@@ -101,7 +101,7 @@ type GenAllIn struct {
 
 // GenerateIn is the input to gen diff, the MCP tool generate.
 type GenerateIn struct {
-	Targets []string `json:"targets,omitempty" flag:"target" split:"," jsonschema:"the targets to run (default: every enabled one): openapi, jsonschema, tla, docs"`
+	Targets []string `json:"targets,omitempty" flag:"target" split:"," jsonschema:"the targets to run (default: every enabled one): openapi, jsonschema, tla, docs, eval"`
 	DryRun  *bool    `json:"dry_run,omitempty" flag:"dry-run" jsonschema:"report each file's diff without writing (the default); false writes"`
 	Yes     bool     `json:"yes,omitempty" flag:"yes" jsonschema:"when writing, replace or remove generated files edited by hand since"`
 	Check   bool     `json:"check,omitempty" flag:"check" jsonschema:"a gate: fail (exit 1, gen.out_of_date per file) unless a real run would write or remove nothing and the model has no errors; a dry run"`
@@ -120,6 +120,10 @@ func GenTla() Op[GenTargetIn, GenOut] { return genTargetOp(gen.TargetTLA) }
 
 // GenDocs generates Markdown and Mermaid documentation of the model.
 func GenDocs() Op[GenTargetIn, GenOut] { return genTargetOp(gen.TargetDocs) }
+
+// GenEval generates an evaluator of the rules and field constraints: an
+// expression document and a Go runtime.
+func GenEval() Op[GenTargetIn, GenOut] { return genTargetOp(gen.TargetEval) }
 
 // GenTargetOp is gen <target> for a target name (the TUI runs one by
 // name); nil for no such target.
@@ -156,7 +160,7 @@ func genTargetOp(name string) Op[GenTargetIn, GenOut] {
 func GenAll() Op[GenAllIn, GenOut] {
 	return Op[GenAllIn, GenOut]{
 		Meta: Meta{Name: "gen.all", Path: []string{"gen", "all"}, Destructive: genDestructive,
-			Summary: "Generate every enabled target (openapi, jsonschema; tla and docs when enabled) into gen/"},
+			Summary: "Generate every enabled target (openapi, jsonschema; tla, docs and eval when enabled) into gen/"},
 		Run: func(ctx context.Context, d Deps, in GenAllIn) (Result[GenOut], error) {
 			return runGen(ctx, d, genRequest{dryRun: in.DryRun, yes: in.Yes, again: "domainforge gen all"})
 		},
