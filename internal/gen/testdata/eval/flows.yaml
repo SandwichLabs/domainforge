@@ -1,0 +1,179 @@
+# The eval target's flow fixture (E2): declared instances with with:
+# values and starts, implicit instances (two spellings of one), a step
+# on several instances (all or none) across contexts (the event spelt
+# Fl.Go to Ot.Box), an object with no machine, a step with no target and
+# no event, failure paths with named targets (two with one when), a
+# compensation a machine cannot take, a held lock (holds, releases),
+# interruptions with and without an event and named targets (two with
+# one when), and a flow with no steps. TestEval_RunFlowAgreesWithModel
+# runs random inputs through the evaluator and model.RunFlow.
+contexts:
+  - name: Fl
+    objects:
+      - name: Go
+        kind: event
+        fields:
+          - {name: n, type: integer}
+      - name: Cancel
+        kind: event
+        fields:
+          - {name: reason, type: string}
+      - {name: Open, kind: event}
+      - {name: Stop, kind: event}
+      - {name: Start, kind: event}
+      - {name: Finish, kind: event}
+      - name: Ticket
+        kind: aggregate
+        fields:
+          - {name: id, type: uuid, identity: true}
+          - {name: status, type: string}
+          - {name: phase, type: string}
+          - {name: count, type: integer}
+          - {name: note, type: string}
+        rules:
+          - id: R-101
+            expression: count < 5
+            tests:
+              - {expect: pass, payload: {count: 1, note: hi}}
+              - {expect: fail, payload: {count: 7}}
+          - id: R-102
+            expression: "note != ''"
+            tests:
+              - {expect: pass, payload: {note: x}}
+        machines:
+          - name: lifecycle
+            field: status
+            states:
+              - {name: New, initial: true}
+              - {name: Open}
+              - {name: Done, terminal: true}
+              - {name: Cancelled, terminal: true}
+            transitions:
+              - {from: New, to: Open, event: Open, guard: "count >= 0"}
+              - {from: Open, to: Done, event: Go, guard: "event.n == count", effects: {count: "count + 1"}}
+              - {from: New, to: Cancelled, event: Cancel}
+              - {from: Open, to: Cancelled, event: Cancel, effects: {note: "event.reason"}}
+          - name: audit
+            field: phase
+            states:
+              - {name: Quiet, initial: true}
+              - {name: Loud}
+            transitions:
+              - {from: Quiet, to: Loud, event: Go, guard: "event.n > 0"}
+              - {from: Loud, to: Quiet, event: Cancel}
+      - name: Lamp
+        kind: aggregate
+        fields:
+          - {name: id, type: uuid, identity: true}
+          - {name: status, type: string}
+          - {name: power, type: integer}
+        rules:
+          - id: R-103
+            expression: power >= 0
+            tests:
+              - {expect: pass, payload: {power: 1}}
+        machines:
+          - name: lifecycle
+            field: status
+            states:
+              - {name: "Off", initial: true}
+              - {name: "On"}
+            transitions:
+              - {from: "Off", to: "On", event: Go}
+              - {from: "On", to: "Off", event: Cancel}
+              - {from: "On", to: "Off", event: Stop, effects: {power: "power + 1"}}
+      - name: Memo
+        kind: aggregate
+        fields:
+          - {name: id, type: uuid, identity: true}
+          - {name: text, type: string}
+      - name: Worker
+        kind: aggregate
+        fields:
+          - {name: id, type: uuid, identity: true}
+          - {name: status, type: string}
+        machines:
+          - name: lifecycle
+            field: status
+            states:
+              - {name: Idle, initial: true}
+              - {name: Busy}
+              - {name: Over, terminal: true}
+            transitions:
+              - {from: Idle, to: Busy, event: Start}
+              - {from: Busy, to: Over, event: Finish}
+              - {from: Busy, to: Idle, event: Cancel}
+              - {from: Busy, to: Idle, event: Stop}
+    flows:
+      - name: Main
+        instances:
+          - {name: t, aggregate: Ticket, with: {count: 1}}
+          - {name: l, aggregate: Lamp}
+          - {name: b, aggregate: Ot.Box}
+          - {name: m, aggregate: Memo}
+          - {name: w, aggregate: Worker, shared: true}
+        steps:
+          - command: Begin
+            instance: t
+            event: Open
+            failures:
+              - {when: the ticket is closed, event: Cancel, instances: [t, l, m]}
+          - command: Both
+            instances: [t, l, b]
+            event: Go
+            failures:
+              - {when: they disagree, event: Cancel}
+              - {when: they disagree, event: Stop, instance: l}
+          - {command: Jot, instance: m, event: Go}
+          - command: Lock
+            instance: w
+            holds: [w]
+            event: Start
+            failures:
+              - {when: another tab has it, event: Cancel, instances: [t, w]}
+          - {command: Plain}
+          - {command: Release, instance: w, releases: [w], event: Finish, failures: [{when: it is gone}]}
+        interruptions:
+          - {when: the tab closes, event: Cancel}
+          - {when: the tab closes, event: Stop, instances: [l, w]}
+          - {when: nothing happens}
+      - name: Implicit
+        steps:
+          - command: Open
+            aggregate: Ticket
+            event: Open
+            failures: [{when: closed, event: Cancel}]
+          - {command: Light, aggregate: Lamp, event: Go}
+          - command: Again
+            aggregate: Fl.Ticket
+            event: Go
+            failures: [{when: no match, event: Cancel}]
+          - {command: Fill, aggregate: Ot.Box, event: Go}
+        interruptions:
+          - {when: gone, event: Cancel}
+      - name: Nothing
+        interruptions:
+          - {when: never}
+      - name: Started
+        instances:
+          - {name: t, aggregate: Ticket, start: lifecycle/Open, with: {count: 2, note: started}}
+        steps:
+          - {command: Go, instance: t, event: Go}
+          - {command: Close, instance: t, event: Cancel}
+  - name: Ot
+    objects:
+      - name: Box
+        kind: aggregate
+        fields:
+          - {name: id, type: uuid, identity: true}
+          - {name: status, type: string}
+          - {name: size, type: integer}
+        machines:
+          - name: lifecycle
+            field: status
+            states:
+              - {name: Empty, initial: true}
+              - {name: Full}
+            transitions:
+              - {from: Empty, to: Full, event: Fl.Go, guard: "event.n < 10", effects: {size: "event.n"}}
+              - {from: Full, to: Empty, event: Fl.Cancel}

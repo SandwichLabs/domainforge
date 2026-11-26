@@ -217,8 +217,8 @@ func (b *evalBuild) bundleTS(data []byte, objs []*evalObject) *File {
 			continue
 		}
 		src := proj
-		if i >= 1 && i <= len(objs) {
-			src = objs[i-1].src
+		if i < len(b.lineSrc) {
+			src = b.lineSrc[i]
 		}
 		e.line(src, "", "  "+tsString(l)+",")
 	}

@@ -49,7 +49,7 @@ var evalLanguages = []string{"ts", "go"}
 // package: its files by name, so no test file is embedded
 // (TestEval_EmbedsEveryRuntimeFile keeps the list whole).
 //
-//go:embed evalrt/decimal.go evalrt/document.go evalrt/eval.go evalrt/expr.go evalrt/machine.go evalrt/object.go evalrt/payload.go evalrt/value.go
+//go:embed evalrt/decimal.go evalrt/document.go evalrt/eval.go evalrt/expr.go evalrt/flow.go evalrt/machine.go evalrt/object.go evalrt/payload.go evalrt/value.go
 var evalRuntime embed.FS
 
 func evalTarget() *Target {
@@ -191,6 +191,10 @@ type evalBuild struct {
 	// unsupported counts the expressions refused.
 	unsupported int
 	strict      bool
+	// flowList is the bundle's flows; lineSrc each bundle.json line's
+	// source (render's).
+	flowList []*evalFlow
+	lineSrc  []*Source
 }
 
 func genEval(g *generator, cfg *Config) []*File {
@@ -206,6 +210,7 @@ func genEval(g *generator, cfg *Config) []*File {
 		b.vc, _ = es.(model.ValueCompiler)
 	}
 	objs := b.objects()
+	b.flowList = b.flows()
 	data := b.render(objs)
 	if b.strict && b.unsupported > 0 {
 		// Each is an error finding: nothing is written, the target's files
@@ -522,17 +527,33 @@ func (b *evalBuild) render(objs []*evalObject) []byte {
 		head.Imported = b.evalImported()
 	}
 	var buf bytes.Buffer
+	proj := b.g.src.project
 	h := evalJSON(head)
 	buf.Write(h[:len(h)-1]) // the header without its closing brace
 	buf.WriteString(`,"objects":[` + "\n")
+	b.lineSrc = []*Source{proj}
 	for i, o := range objs {
 		buf.Write(evalJSON(o))
 		if i < len(objs)-1 {
 			buf.WriteString(",")
 		}
 		buf.WriteString("\n")
+		b.lineSrc = append(b.lineSrc, o.src)
+	}
+	if len(b.flowList) > 0 {
+		buf.WriteString(`],"flows":[` + "\n")
+		b.lineSrc = append(b.lineSrc, proj)
+		for i, f := range b.flowList {
+			buf.Write(evalJSON(f))
+			if i < len(b.flowList)-1 {
+				buf.WriteString(",")
+			}
+			buf.WriteString("\n")
+			b.lineSrc = append(b.lineSrc, f.src)
+		}
 	}
 	buf.WriteString("]}\n")
+	b.lineSrc = append(b.lineSrc, proj)
 	return buf.Bytes()
 }
 
@@ -554,8 +575,8 @@ func (b *evalBuild) file(name string, data []byte, objs []*evalObject) *File {
 	lines := strings.Split(strings.TrimSuffix(string(data), "\n"), "\n")
 	for i, l := range lines {
 		src := b.g.src.project
-		if path.Base(name) == "bundle.json" && i >= 1 && i <= len(objs) {
-			src = objs[i-1].src
+		if path.Base(name) == "bundle.json" && i < len(b.lineSrc) {
+			src = b.lineSrc[i]
 		}
 		e.line(src, "", l)
 	}
@@ -705,6 +726,13 @@ func (b *evalBuild) bundleGo(pkg string, objs []*evalObject) []byte {
 		}
 		sb.WriteString(")\n")
 	}
+	if len(b.flowList) > 0 {
+		sb.WriteString("\n// The model's flows, by qualified name.\nconst (\n")
+		for _, f := range b.flowList {
+			fmt.Fprintf(&sb, "\t%s = %s\n", ident("Flow", f.Name), strconv.Quote(f.Name))
+		}
+		sb.WriteString(")\n")
+	}
 	var rules []string
 	seen := map[string]bool{}
 	for _, o := range objs {
@@ -785,5 +813,64 @@ func TestMachineExamples(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestFlowExamples replays every flow example (a run with no inputs, or
+// with an interruption before the first step) through RunFlow: the end
+// DomainForge gave.
+func TestFlowExamples(t *testing.T) {
+	ev, err := New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, x := range ev.FlowExamples() {
+		t.Run(fmt.Sprintf("%d_%s", i+1, x.Flow), func(t *testing.T) {
+			in := FlowInput{Flow: x.Flow}
+			if x.Interrupt > 0 {
+				in.Interrupt = &FlowInterrupt{When: x.Interrupt, At: x.InterruptAt}
+			}
+			res, err := ev.RunFlow(in)
+			if xe, ok := err.(*Error); ok && xe.Kind == KindUnsupported {
+				t.Skipf("%s: unsupported: %v", x.Flow, xe)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if flowUnsupported(res) {
+				t.Skipf("%s: a guard or effect is unsupported", x.Flow)
+			}
+			if res.Status != x.Status || res.At != x.At {
+				t.Errorf("%s expects %s at %d but gives %s at %d", x.Flow, x.Status, x.At, res.Status, res.At)
+			}
+		})
+	}
+}
+
+// flowUnsupported reports a run where the evaluator refused a guard or
+// an effect.
+func flowUnsupported(res FlowRun) bool {
+	var ms []MachineStep
+	for _, s := range res.Steps {
+		ms = append(ms, s.Machines...)
+		for _, p := range s.Instances {
+			ms = append(ms, p.Machines...)
+		}
+		if s.Failure != nil {
+			for _, d := range s.Failure.Deliveries {
+				ms = append(ms, d.Machines...)
+			}
+		}
+	}
+	if res.Interruption != nil {
+		for _, d := range res.Interruption.Deliveries {
+			ms = append(ms, d.Machines...)
+		}
+	}
+	for _, m := range ms {
+		if m.Reason == ReasonUnsupported {
+			return true
+		}
+	}
+	return false
 }
 `
