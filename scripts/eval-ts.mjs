@@ -95,6 +95,20 @@ function projRule(r) {
   };
 }
 
+// stripMessages leaves out every error's message (an object of kind and
+// message only), as the Go side's projection does.
+function stripMessages(v) {
+  if (Array.isArray(v)) return v.map(stripMessages);
+  if (v !== null && typeof v === "object") {
+    const keys = Object.keys(v);
+    if (keys.length === 2 && "kind" in v && "message" in v) return { kind: v.kind };
+    const o = {};
+    for (const k of keys) Object.defineProperty(o, k, { value: stripMessages(v[k]), enumerable: true, writable: true, configurable: true });
+    return o;
+  }
+  return v;
+}
+
 function projThrow(e) {
   if (e instanceof EvaluationError || e?.constructor?.name === "EvaluationError") return { throw: e.kind };
   if (e instanceof Error) return { throw: "error" };
@@ -164,6 +178,20 @@ function run(l) {
           fields: r.fields.map((f) => [f.path, f.kind, f.constraint ?? ""]),
           rules: r.rules.map(projRule),
         };
+      });
+    }
+    case "simulate":
+    case "step": {
+      const lib = bundles.get(l.b);
+      const events = (l.in.events ?? []).map((e) => (e.payload === undefined ? { name: e.name } : { name: e.name, payload: input(e.payload, lib) }));
+      const state = input(l.in.state, lib);
+      return attempt(() => {
+        const opts = { machine: l.in.machine || undefined, states: l.in.states ?? undefined };
+        const r =
+          l.call === "simulate"
+            ? lib.simulateWith(lib.evaluator, { object: l.in.object, machine: opts.machine, from: l.in.from || undefined, states: opts.states, state, events })
+            : lib.stepWith(lib.evaluator, l.in.object, state, events[0].name, events[0].payload, opts);
+        return stripMessages(JSON.parse(JSON.stringify(r)));
       });
     }
     case "load": {

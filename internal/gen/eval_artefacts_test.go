@@ -67,7 +67,7 @@ func TestEval_CheckoutGolden(t *testing.T) {
 		assert.Equal(t, rf.src, body, rf.name)
 		m++
 	}
-	assert.Equal(t, 9, m, "decimal, document, expr, json, object, payload, text, time, value")
+	assert.Equal(t, 10, m, "decimal, document, expr, json, machine, object, payload, text, time, value")
 	assert.Equal(t, string(files["gen/eval/bundle.json"]), evalTSBundleText(t, files["gen/eval/ts/bundle.ts"]), "bundle.ts exports bundle.json's text")
 	assert.Len(t, files, 3+n+1+3+m, "bundle.json, go/bundle.json, the Go runtime, bundle.go, eval_test.go, bundle.ts, index.ts, the TS runtime, eval.test.ts")
 	for _, f := range out.Files {

@@ -402,7 +402,12 @@ func TestEvalTS_RuntimeAgreesWithGo(t *testing.T) {
 	dir := t.TempDir()
 	c := newTSCorpus(t, dir)
 	for _, fx := range evalFixtures(t) {
-		c.fixture(strings.NewReplacer("/", "-", ".yaml", "").Replace(fx.name), fx.p)
+		id := strings.NewReplacer("/", "-", ".yaml", "").Replace(fx.name)
+		c.fixture(id, fx.p)
+		c.machines(id, fx.p, 12)
+		if fx.name == "eval/machines.yaml" {
+			c.machineEdges(id)
+		}
 	}
 	c.fixture("names", projectFrom(t, evalTSHostileNames))
 	c.fuzz(t)
@@ -942,6 +947,13 @@ func (c *tsCorpus) nodeTests(t *testing.T, node []string) {
 				unsupported++
 			}
 		}
+		tests := len(ev.Cases())
+		for _, x := range ev.MachineExamples() {
+			tests++
+			if evalExampleUnsupported(ev, x) {
+				unsupported++
+			}
+		}
 		test := filepath.Join(c.dir, "b", id, "ts", "eval.test.ts")
 		cmd := exec.Command(node[0], append(node[1:], "--test", "--test-reporter=tap", test)...) //nolint:gosec // the test's own files
 		var out bytes.Buffer
@@ -956,11 +968,11 @@ func (c *tsCorpus) nodeTests(t *testing.T, node []string) {
 			return n
 		}
 		assert.Zero(t, count("fail"), "%s\n%s", id, log)
-		if len(ev.Cases()) == 0 {
+		if tests == 0 {
 			continue // node counts the file as one passing test
 		}
 		assert.Equal(t, unsupported, count("skipped"), "%s: skipped exactly the unsupported cases\n%s", id, log)
-		assert.Equal(t, len(ev.Cases())-unsupported, count("pass"), "%s\n%s", id, log)
+		assert.Equal(t, tests-unsupported, count("pass"), "%s\n%s", id, log)
 	}
 }
 
@@ -970,7 +982,7 @@ const evalTSShim = `declare module "node:test" {
   export function test(name: string, fn: (t: { skip(message?: string): void }) => void | Promise<void>): void;
 }
 declare module "node:assert/strict" {
-  const assert: { equal(actual: unknown, expected: unknown, message?: string): void };
+  const assert: { equal(actual: unknown, expected: unknown, message?: string): void; ok(value: unknown, message?: string): asserts value; deepEqual(actual: unknown, expected: unknown, message?: string): void };
   export default assert;
 }
 `

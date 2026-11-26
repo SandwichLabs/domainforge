@@ -78,6 +78,7 @@ const sExpr: Shape = {
   fields: [
     ["src", () => sString],
     ["reads", () => sStrings],
+    ["deep", () => sBool],
     ["node", () => sNodePtr],
     ["unsupported", () => sString],
     ["type_error", () => sString],
@@ -107,6 +108,46 @@ const sRule: Shape = {
     ["cases", () => ({ k: "slice", of: () => sCase })],
   ],
 };
+const sState: Shape = {
+  k: "struct",
+  fields: [
+    ["name", () => sString],
+    ["value", () => sString],
+    ["initial", () => sBool],
+    ["terminal", () => sBool],
+  ],
+};
+const sTransition: Shape = {
+  k: "struct",
+  fields: [
+    ["from", () => sString],
+    ["to", () => sString],
+    ["event", () => sString],
+    ["target", () => sString],
+    ["command", () => sString],
+    ["guard", () => ({ k: "ptr", to: () => sExpr })],
+    ["effects", () => ({ k: "slice", of: () => ({ k: "struct", fields: [["field", () => sString], ["expr", () => sExpr]] }) })],
+  ],
+};
+const sExample: Shape = {
+  k: "struct",
+  fields: [
+    ["from", () => sString],
+    ["event", () => sString],
+    ["outcome", () => sString],
+    ["to", () => sString],
+  ],
+};
+const sMachine: Shape = {
+  k: "struct",
+  fields: [
+    ["name", () => sString],
+    ["field", () => sString],
+    ["states", () => ({ k: "slice", of: () => sState })],
+    ["transitions", () => ({ k: "slice", of: () => sTransition })],
+    ["examples", () => ({ k: "slice", of: () => sExample })],
+  ],
+};
 const sObject: Shape = {
   k: "struct",
   fields: [
@@ -114,6 +155,8 @@ const sObject: Shape = {
     ["kind", () => sString],
     ["fields", () => ({ k: "slice", of: () => sField })],
     ["rules", () => ({ k: "slice", of: () => sRule })],
+    ["names", () => ({ k: "slice", of: () => ({ k: "struct", fields: [["name", () => sString], ["target", () => sString]] }) })],
+    ["machines", () => ({ k: "slice", of: () => sMachine })],
   ],
 };
 const sDocument: Shape = {
@@ -124,6 +167,7 @@ const sDocument: Shape = {
     ["domainforge", () => sString],
     ["model", () => sString],
     ["fingerprint", () => sString],
+    ["imported", () => sStrings],
     ["objects", () => ({ k: "slice", of: () => sObject })],
   ],
 };
@@ -153,11 +197,29 @@ export type Field = {
   constraints: { kind: string; ex: Expression }[];
 };
 
-export type Expression = { src: string; reads: string[]; node: ENode | null; unsupported: string; typeError: string };
+export type Expression = { src: string; reads: string[]; deep: boolean; node: ENode | null; unsupported: string; typeError: string };
 
 export type Rule = { id: string; severity: string; message: string; requirements: string[]; obj: Obj; ex: Expression | null };
 
-export type Obj = { name: string; kind: string; fields: Field[]; byName: Map<string, Field>; rules: Rule[] };
+export type MState = { name: string; value: string; initial: boolean; terminal: boolean };
+
+export type Transition = { key: string; from: string; to: string; event: string; target: string; guard: Expression | null; effects: { field: Field; ex: Expression }[] };
+
+export type Machine = { name: string; field: string; states: MState[]; byName: Map<string, MState>; transitions: Transition[] };
+
+/** MachineExample is one step DomainForge took at generation: from a state on an event, with an empty state and payload. */
+export type MachineExample = { object: string; machine: string; from: string; event: string; outcome: string; to: string };
+
+export type Obj = {
+  name: string;
+  kind: string;
+  fields: Field[];
+  byName: Map<string, Field>;
+  rules: Rule[];
+  machines: Machine[];
+  /** names are the names the object writes and what each resolves to ("" for nothing). */
+  names: Map<string, string>;
+};
 
 export type DocCase = { rule: string; name: string; expect: string; payload: PMap };
 
@@ -169,6 +231,8 @@ export type Loaded = {
   order: Obj[];
   rules: Map<string, Rule>;
   cases: DocCase[];
+  imported: Set<string>;
+  examples: MachineExample[];
 };
 
 /** loadDocument reads and checks a bundle document; it throws a LoadError when it is refused. */
@@ -196,6 +260,8 @@ export function loadDocument(data: string): Loaded {
     order: [],
     rules: new Map(),
     cases: [],
+    imported: new Set(),
+    examples: [],
   };
   for (const d of objs) {
     const o = loadObject(out, d);
@@ -205,7 +271,110 @@ export function loadDocument(data: string): Loaded {
   for (const o of out.order) {
     for (const f of o.fields) checkRefs(out, o, f, f.typ);
   }
+  loadMachines(out, doc, objs);
   return out;
+}
+
+/** loadMachines reads and checks every object's machines and names, and the imported names (evalrt's machine.go). */
+function loadMachines(e: Loaded, doc: GoStruct, objs: GoStruct[]): void {
+  for (const n of strs(doc.get("imported")) ?? []) {
+    checkName("an imported name", n);
+    e.imported.add(n);
+  }
+  for (const d of objs) {
+    const o = e.objects.get(str(d, "name")) as Obj;
+    for (const dn of items(d.get("names")) as GoStruct[]) {
+      const k = str(dn, "name");
+      const v = str(dn, "target");
+      checkName("a name", k);
+      if (o.names.has(k)) fail(`object ${o.name}: the name ${JSON.stringify(clipText(k))} is listed twice`);
+      if (v !== "" && !e.objects.has(v) && !e.imported.has(v)) {
+        fail(`object ${o.name}: the name ${JSON.stringify(clipText(k))} resolves to ${JSON.stringify(clipText(v))}, which the bundle does not have`);
+      }
+      o.names.set(k, v);
+    }
+    for (const dm of items(d.get("machines")) as GoStruct[]) {
+      let m: Machine;
+      try {
+        m = loadMachine(e, o, dm);
+      } catch (err) {
+        if (err instanceof LoadError) fail(`object ${o.name}: ${err.message}`);
+        throw err;
+      }
+      if (o.machines.some((x) => x.name === m.name)) fail(`object ${o.name} has machine ${m.name} twice`);
+      o.machines.push(m);
+    }
+  }
+}
+
+const outcomes = new Set(["fired", "rejected", "blocked", "unknown"]);
+const maxEffects = 64;
+
+function loadMachine(e: Loaded, o: Obj, d: GoStruct): Machine {
+  const name = str(d, "name");
+  checkName("a machine's name", name);
+  const field = str(d, "field");
+  const m: Machine = { name, field, states: [], byName: new Map(), transitions: [] };
+  if (field !== "" && !o.byName.has(field)) fail(`machine ${name}: its field ${JSON.stringify(clipText(field))} is no field of the object`);
+  for (const ds of items(d.get("states")) as GoStruct[]) {
+    const sn = str(ds, "name");
+    try {
+      checkName("a state's name", sn);
+    } catch (err) {
+      if (err instanceof LoadError) fail(`machine ${name}: ${err.message}`);
+      throw err;
+    }
+    if (m.byName.has(sn)) fail(`machine ${name} has state ${sn} twice`);
+    const s: MState = { name: sn, value: str(ds, "value"), initial: ds.get("initial") as boolean, terminal: ds.get("terminal") as boolean };
+    m.states.push(s);
+    m.byName.set(sn, s);
+  }
+  (items(d.get("transitions")) as GoStruct[]).forEach((dt, k) => {
+    const from = str(dt, "from");
+    const to = str(dt, "to");
+    const event = str(dt, "event");
+    const target = str(dt, "target");
+    if (!m.byName.has(from) || !m.byName.has(to)) fail(`machine ${name} transition ${k + 1}: a state it names is not the machine's`);
+    if (target !== "" && (!e.objects.has(target) || target.includes(":"))) {
+      fail(`machine ${name} transition ${k + 1}: its event resolves to ${JSON.stringify(clipText(target))}, which is no local object of the bundle`);
+    }
+    const des = items(dt.get("effects")) as GoStruct[];
+    if (des.length > maxEffects) fail(`machine ${name} transition ${k + 1}: more than ${maxEffects} effects`);
+    const t: Transition = { key: `${from}:${event}:${to}`, from, to, event, target, guard: null, effects: [] };
+    const dg = dt.get("guard") as GoStruct | null;
+    if (dg !== null) {
+      try {
+        t.guard = loadExpr(dg);
+      } catch (err) {
+        if (err instanceof LoadError) fail(`machine ${name} transition ${t.key} guard: ${err.message}`);
+        throw err;
+      }
+    }
+    for (const de of des) {
+      const fname = str(de, "field");
+      const f = o.byName.get(fname);
+      if (f === undefined || t.effects.some((x) => x.field === f)) {
+        fail(`machine ${name} transition ${t.key}: an effect on ${JSON.stringify(clipText(fname))}, no field of the object or set twice`);
+      }
+      try {
+        t.effects.push({ field: f as Field, ex: loadExpr(de.get("expr") as GoStruct) });
+      } catch (err) {
+        if (err instanceof LoadError) fail(`machine ${name} transition ${t.key} effect ${fname}: ${err.message}`);
+        throw err;
+      }
+    }
+    m.transitions.push(t);
+  });
+  for (const dx of items(d.get("examples")) as GoStruct[]) {
+    const outcome = str(dx, "outcome");
+    if (!outcomes.has(outcome)) fail(`machine ${name}: an example's outcome ${JSON.stringify(clipText(outcome))}`);
+    const from = str(dx, "from");
+    const to = str(dx, "to");
+    const event = str(dx, "event");
+    if (!m.byName.has(from) || !m.byName.has(to) || event === "") fail(`machine ${name}: an example names a state the machine does not have, or no event`);
+    e.examples.push({ object: o.name, machine: name, from, event, outcome, to });
+  }
+  return m;
 }
 
 /** checkRest is what may follow the document: white space only. */
@@ -225,7 +394,7 @@ function loadObject(e: Loaded, d: GoStruct): Obj {
   if (e.objects.has(name)) fail(`object ${name} is in the bundle twice`);
   const fields = items(d.get("fields")) as GoStruct[];
   const rules = items(d.get("rules")) as GoStruct[];
-  const o: Obj = { name, kind: str(d, "kind"), fields: [], byName: new Map(), rules: [] };
+  const o: Obj = { name, kind: str(d, "kind"), fields: [], byName: new Map(), rules: [], machines: [], names: new Map() };
   for (const df of fields) {
     const f = loadField(name, df);
     if (o.byName.has(f.name)) fail(`object ${name} has field ${f.name} twice`);
@@ -322,7 +491,7 @@ function loadExpr(d: GoStruct): Expression {
   const node = d.get("node") as GoStruct | null;
   const set = (unsupported !== "" ? 1 : 0) + (typeError !== "" ? 1 : 0) + (node !== null ? 1 : 0);
   if (set !== 1) fail("an expression must have exactly one of node, unsupported and type_error");
-  const ex: Expression = { src, reads: reads ?? [], node: null, unsupported, typeError };
+  const ex: Expression = { src, reads: reads ?? [], deep: d.get("deep") as boolean, node: null, unsupported, typeError };
   if (node !== null) ex.node = compileNode(node, 0, { n: 0 });
   return ex;
 }

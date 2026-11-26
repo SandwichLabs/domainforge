@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io/fs"
+	"slices"
 	"strings"
 
 	"github.com/SandwichLabs/domainforge/internal/model"
@@ -65,7 +66,11 @@ func (b *evalBuild) tsPackage(data []byte, objs []*evalObject) []*File {
 		out = append(out, b.file("ts/runtime/"+rf.name, []byte(b.tsHeader()+"\n\n"+rf.src), objs))
 	}
 	if b.cfg.Get("tests") == "true" {
-		out = append(out, b.file("ts/eval.test.ts", []byte(b.tsHeader()+"\n"+evalTSTestBody), objs))
+		body := evalTSTestBody
+		if slices.ContainsFunc(objs, func(o *evalObject) bool { return len(o.Machines) > 0 }) {
+			body += evalTSMachineTestBody
+		}
+		out = append(out, b.file("ts/eval.test.ts", []byte(b.tsHeader()+"\n"+body), objs))
 	}
 	return out
 }
@@ -210,7 +215,101 @@ export function cases(): Case[] {
   return evaluator.cases();
 }
 `)
+	b.indexTSMachines(&sb, objs)
 	return []byte(sb.String())
+}
+
+// indexTSMachines is index.ts's machine API, when an object has machines:
+// Machines and Events name each object's machines and the events they
+// take (as written and qualified), and step and simulate are typed by
+// them.
+func (b *evalBuild) indexTSMachines(sb *strings.Builder, objs []*evalObject) {
+	var withMachines []*evalObject
+	for _, o := range objs {
+		if len(o.Machines) > 0 {
+			withMachines = append(withMachines, o)
+		}
+	}
+	if len(withMachines) == 0 {
+		return
+	}
+	union := func(names []string) string {
+		if len(names) == 0 {
+			return "never"
+		}
+		quoted := make([]string, len(names))
+		for i, n := range names {
+			quoted[i] = tsString(n)
+		}
+		return strings.Join(quoted, " | ")
+	}
+	sb.WriteString(`
+import { machineExamples as examplesOf, simulate as simulateOn, step as stepOn, type SimResult, type StepOutput } from "./runtime/machine.ts";
+import type { MachineExample } from "./runtime/document.ts";
+
+export { goDuration, simulate as simulateWith, step as stepWith, CALL_BUDGET, MAX_SIM_EVENTS } from "./runtime/machine.ts";
+export type { Candidate, Change, MachineStep, Outcome, RuleChange, SimEvent, SimInput, SimResult, StepOptions, StepOutput, StepResult, Unchecked } from "./runtime/machine.ts";
+export type { MachineExample } from "./runtime/document.ts";
+
+/** Machines names each object's machines, by the object's qualified name. */
+export interface Machines {
+`)
+	for _, o := range withMachines {
+		var names []string
+		for _, m := range o.Machines {
+			names = append(names, m.Name)
+		}
+		sb.WriteString("  " + tsString(o.Name) + ": " + union(names) + ";\n")
+	}
+	sb.WriteString("}\n\n/** Events names the events each object's machines take, as their transitions write them and qualified. */\nexport interface Events {\n")
+	for _, o := range withMachines {
+		var names []string
+		for _, m := range o.Machines {
+			for _, t := range m.Transitions {
+				names = append(names, t.Event)
+				if t.Target != "" {
+					names = append(names, t.Target)
+				}
+			}
+		}
+		slices.Sort(names)
+		sb.WriteString("  " + tsString(o.Name) + ": " + union(slices.Compact(names)) + ";\n")
+	}
+	sb.WriteString(`}
+
+export type MachineObject = keyof Machines;
+
+/** EventName is an event an object's machines take, or any other name (unknown or rejected). */
+export type EventName<K extends MachineObject> = Events[K] | (string & {});
+
+/** step delivers one event to the object's machines, on a state (never changed): "machine simulate" with one event. */
+export function step<K extends MachineObject>(
+  object: K,
+  state: States[K] | null | undefined,
+  event: EventName<K>,
+  payload?: Record<string, unknown> | null,
+  opts?: { machine?: Machines[K]; states?: Partial<Record<Machines[K], string>> },
+): StepOutput {
+  return stepOn(evaluator, object, state, event, payload, opts as { machine?: string; states?: Record<string, string> } | undefined);
+}
+
+/** simulate steps the object's machines through events, as "machine simulate" does. */
+export function simulate<K extends MachineObject>(input: {
+  object: K;
+  machine?: Machines[K];
+  from?: string;
+  states?: Partial<Record<Machines[K], string>>;
+  state?: States[K] | null;
+  events: { name: EventName<K>; payload?: Record<string, unknown> | null }[];
+}): SimResult {
+  return simulateOn(evaluator, input as Parameters<typeof simulateOn>[1]);
+}
+
+/** machineExamples lists every machine's examples: one step DomainForge took at generation, from a state on an event, with an empty state and payload. */
+export function machineExamples(): MachineExample[] {
+  return examplesOf(evaluator);
+}
+`)
 }
 
 // evalTSTestBody is eval.test.ts after its header: every rule case
@@ -232,6 +331,37 @@ for (const [i, c] of cases().entries()) {
       return;
     }
     assert.equal(res.result, c.expect, ` + "`rule ${c.rule} case ${JSON.stringify(c.name)} expects ${c.expect} but gives ${res.result} (${res.error?.message ?? \"\"})`" + `);
+  });
+}
+`
+
+// evalTSMachineTestBody follows evalTSTestBody when the model has
+// machines: every machine example through simulate.
+const evalTSMachineTestBody = `
+// Every machine example (one step DomainForge took at generation) through
+// simulate: the outcome and state it gave.
+
+import { machineExamples, simulateWith, evaluator } from "./index.ts";
+
+for (const [i, x] of machineExamples().entries()) {
+  test(` + "`machine ${i + 1} ${x.object}#${x.machine} ${x.from} ${x.event}`" + `, (t) => {
+    let res;
+    try {
+      res = simulateWith(evaluator, { object: x.object, machine: x.machine, from: x.from, events: [{ name: x.event }] });
+    } catch (e) {
+      if ((e as { kind?: string }).kind === "unsupported") {
+        t.skip(` + "`${x.object}: unsupported`" + `);
+        return;
+      }
+      throw e;
+    }
+    const st = res.steps[0];
+    assert.ok(st !== undefined);
+    if (st.machines.some((p) => p.reason === "unsupported")) {
+      t.skip(` + "`${x.object}#${x.machine} from ${x.from} on ${x.event}: unsupported`" + `);
+      return;
+    }
+    assert.deepEqual([st.outcome, res.final], [x.outcome, x.to]);
   });
 }
 `
