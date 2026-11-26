@@ -5,7 +5,8 @@ package gen
 // that interprets it, checked against what DomainForge itself says
 // (docs/generation.md, eval; docs/project-behaviour.md, Evaluating
 // outside DomainForge). The Go runtime is internal/gen/evalrt, written
-// out with its package clause replaced; the TypeScript one is to come.
+// out with its package clause replaced; the TypeScript one is
+// internal/gen/evalrt/ts (eval_ts.go).
 
 import (
 	"bytes"
@@ -55,14 +56,14 @@ func evalTarget() *Target {
 	bools := []string{"false", "true"}
 	return &Target{
 		Name:          TargetEval,
-		Summary:       "Evaluator: the rules and field constraints as one expression document and a Go runtime that checks a state as DomainForge does (off unless enabled)",
+		Summary:       "Evaluator: the rules and field constraints as one expression document and a TypeScript and a Go runtime that check a state as DomainForge does (off unless enabled)",
 		Off:           true,
 		DefaultOutput: "gen/eval", Dir: true, Exts: []string{".json", ".go", ".ts"},
 		Subdirs: []string{"go", "ts", "ts/runtime"},
 		Settings: []Setting{
-			{Key: "languages", Doc: "the runtimes to write, comma-separated: ts and go (the TypeScript runtime is not written yet)", def: fixed("ts,go"), check: checkLanguages},
+			{Key: "languages", Doc: "the runtimes to write, comma-separated: ts and go", def: fixed("ts,go"), check: checkLanguages},
 			{Key: "go_package", Doc: "the Go package's name: an identifier", def: fixed("domaineval"), check: checkGoPackage},
-			{Key: "tests", Doc: "write the runtime's test of every rule case (eval_test.go)", Values: bools, def: fixed("true")},
+			{Key: "tests", Doc: "write each runtime's test of every rule case (eval_test.go, eval.test.ts)", Values: bools, def: fixed("true")},
 			{Key: "strict", Doc: "an expression the evaluator cannot evaluate exactly is an error and nothing is written (false: a warning, and it evaluates as unsupported)", Values: bools, def: fixed("false")},
 		},
 		generate: genEval,
@@ -224,8 +225,19 @@ func genEval(g *generator, cfg *Config) []*File {
 		return nil
 	}
 	out := []*File{b.file("bundle.json", data, objs)}
+	if evalWants(cfg, "ts") {
+		out = append(out, b.tsPackage(data, objs)...)
+	}
 	if evalWants(cfg, "go") {
 		out = append(out, b.goPackage(data, objs)...)
+	}
+	// Every file within the cap, or none is written.
+	for _, f := range out {
+		if len(f.Data) > limit {
+			g.find(CodeEvalTooLarge, contract.SeverityWarning, g.src.project, fmt.Sprintf(
+				"the eval file %s would be %d bytes, over the cap of %d bytes, so the eval target writes nothing", f.Path, len(f.Data), limit))
+			return nil
+		}
 	}
 	return out
 }

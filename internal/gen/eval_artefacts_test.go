@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -38,7 +39,7 @@ func TestEval_CheckoutGolden(t *testing.T) {
 	evalOn(p, nil)
 	out := generate(t, p, nil)
 	files := evalFiles(out)
-	for _, name := range []string{"bundle.json", "go/bundle.go", "go/eval_test.go"} {
+	for _, name := range []string{"bundle.json", "go/bundle.go", "go/eval_test.go", "ts/index.ts", "ts/eval.test.ts"} {
 		data, ok := files["gen/eval/"+name]
 		require.True(t, ok, name)
 		goldentest.File(t, filepath.Join("testdata", "eval", "checkout", strings.ReplaceAll(name, "/", "_")+".golden"), string(data), "go test ./internal/gen -update")
@@ -57,7 +58,23 @@ func TestEval_CheckoutGolden(t *testing.T) {
 	}
 	assert.Equal(t, 7, n, "eval, document, expr, value, payload, object, decimal")
 	assert.Equal(t, files["gen/eval/bundle.json"], files["gen/eval/go/bundle.json"], "one document for every language")
-	assert.Len(t, files, 3+n+1, "bundle.json, go/bundle.json, the runtime, bundle.go, eval_test.go")
+	m := 0
+	for _, rf := range evalTSRuntimeFiles() {
+		data := files["gen/eval/ts/runtime/"+rf.name]
+		if rf.name == "strconv.ts" {
+			assert.Nil(t, data, "checkout converts no string to a double: no float part")
+			continue
+		}
+		require.NotNil(t, data, rf.name)
+		head, body, ok := strings.Cut(string(data), "\n\n")
+		require.True(t, ok)
+		assert.Contains(t, head, "DO NOT EDIT.")
+		assert.Equal(t, rf.src, body, rf.name)
+		m++
+	}
+	assert.Equal(t, 12, m, "brand, decimal, document, expr, json, object, parts, payload, text, value; the parts time and decimal (decfield)")
+	assert.Equal(t, string(files["gen/eval/bundle.json"]), evalTSBundleText(t, files["gen/eval/ts/bundle.ts"]), "bundle.ts exports bundle.json's text")
+	assert.Len(t, files, 3+n+1+3+m, "bundle.json, go/bundle.json, the Go runtime, bundle.go, eval_test.go, bundle.ts, index.ts, the TS runtime, eval.test.ts")
 	for _, f := range out.Files {
 		if f.Target != TargetEval {
 			continue
@@ -230,16 +247,25 @@ func TestEval_ManifestSubdirectories(t *testing.T) {
 	assert.Equal(t, StatusRemoved, status["gen/eval/go/eval_test.go"])
 	assert.Equal(t, StatusUnchanged, status["gen/eval/go/bundle.go"])
 
-	// Only ts: the bundle alone (the TypeScript runtime is to come).
+	// Only ts: the bundle and the TypeScript module, no Go.
 	evalOn(p, map[string]string{"languages": "ts"})
 	files := evalFiles(generate(t, p, nil))
-	assert.Equal(t, []string{"gen/eval/bundle.json"}, slices.Sorted(func(yield func(string) bool) {
-		for k := range files {
-			if !yield(k) {
-				return
-			}
+	for k := range files {
+		assert.True(t, k == "gen/eval/bundle.json" || strings.HasPrefix(k, "gen/eval/ts/"), k)
+	}
+	core := len(evalTSRuntimeFiles()) - len(evalTSParts)
+	partsWritten := 0
+	for _, pt := range evalTSParts {
+		if _, ok := files["gen/eval/ts/runtime/"+pt.file]; ok {
+			partsWritten++
 		}
-	}))
+	}
+	assert.Len(t, files, 1+3+core+partsWritten, "bundle.json, bundle.ts, index.ts, eval.test.ts, the core and the parts the bundle uses")
+	// tests false: no eval.test.ts.
+	evalOn(p, map[string]string{"languages": "ts", "tests": "false"})
+	files = evalFiles(generate(t, p, nil))
+	assert.NotContains(t, files, "gen/eval/ts/eval.test.ts")
+	assert.Contains(t, files, "gen/eval/ts/index.ts")
 }
 
 // Settings are checked: languages, go_package, the booleans, and an
@@ -288,4 +314,73 @@ contexts:
 		return f.Code == CodeEvalUnsupported && strings.Contains(f.Message, "named self")
 	}))
 	_ = model.VarSelf
+}
+
+// evalTSBundleText is the text bundle.ts exports: its string literals,
+// joined (each a JSON string, as it is written).
+func evalTSBundleText(t *testing.T, data []byte) string {
+	t.Helper()
+	var sb strings.Builder
+	n := 0
+	for _, l := range strings.Split(string(data), "\n") {
+		l = strings.TrimSpace(l)
+		if !strings.HasPrefix(l, `"`) {
+			continue
+		}
+		var s string
+		require.NoError(t, json.Unmarshal([]byte(strings.TrimSuffix(l, ",")), &s), l)
+		sb.WriteString(s)
+		n++
+	}
+	require.Positive(t, n)
+	return sb.String()
+}
+
+// The TypeScript runtime's optional parts are written only when the
+// bundle uses them, and no file but index.ts imports one (a part's code
+// never reaches a module without it).
+func TestEvalTS_PartsByUse(t *testing.T) {
+	parts := func(yaml string) []string {
+		p := projectFrom(t, yaml)
+		evalOn(p, map[string]string{"languages": "ts"})
+		var out []string
+		for path := range evalFiles(generate(t, p, nil)) {
+			if name, ok := strings.CutPrefix(path, "gen/eval/ts/runtime/"); ok && evalTSPartFile(name) {
+				out = append(out, evalTSPartName(name))
+			}
+		}
+		slices.Sort(out)
+		return out
+	}
+	object := func(fields, rules string) string {
+		return "contexts:\n  - name: C\n    objects:\n      - name: O\n        kind: aggregate\n        fields: [" + fields + "]\n        rules: [" + rules + "]\n"
+	}
+	for _, tc := range []struct {
+		name, yaml string
+		want       []string
+	}{
+		{"rules only", object("{name: q, type: integer}, {name: s, type: string}", `{id: R-1, expression: "q > 0 && s.startsWith('a')"}`), nil},
+		{"a number", object("{name: n, type: number}", `{id: R-1, expression: "n > 1.5"}`), nil},
+		{"a datetime", object("{name: at, type: datetime}", ""), []string{"time"}},
+		{"a date in a list", object("{name: at, type: list date}", ""), []string{"time"}},
+		{"a duration enum", object("{name: d, type: duration, enum: [1h]}", ""), []string{"time"}},
+		{"a decimal", object("{name: d, type: decimal}", ""), []string{"decimal"}},
+		{"string to double", object("{name: s, type: string}", `{id: R-1, expression: "double(s) > 1.0"}`), []string{"float"}},
+		{"in a constraint", object("{name: s, type: string, max_length: 3}", ""), nil},
+		{"every part", object("{name: at, type: datetime}, {name: d, type: decimal}, {name: s, type: string}", `{id: R-1, expression: "double(s) > 1.0"}`),
+			[]string{"decimal", "float", "time"}},
+	} {
+		assert.Equal(t, tc.want, parts(tc.yaml), tc.name)
+	}
+	imports := regexp.MustCompile(`(?m)^(?:import|export)\s+(type\s+)?[^;]*?from\s+"\./([a-z]+\.ts)"`)
+	n := 0
+	for _, rf := range evalTSRuntimeFiles() {
+		for _, m := range imports.FindAllStringSubmatch(rf.src, -1) {
+			n++
+			if m[1] == "" && evalTSPartFile(m[2]) {
+				t.Errorf("%s imports the part %s: a module without it would not load", rf.name, m[2])
+			}
+		}
+	}
+	assert.Greater(t, n, 30, "the imports were found")
 }

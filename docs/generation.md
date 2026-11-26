@@ -754,13 +754,19 @@ gen/eval/
   go/bundle.go       //go:embed bundle.json, New(), a constant per object and rule
   go/eval.go …       the runtime: internal/gen/evalrt's files, the package clause replaced
   go/eval_test.go    every rule case through TestRule (tests: true)
+  ts/bundle.ts       export const bundle: the same text as bundle.json, one string a line
+  ts/index.ts        the typed API: States (each object's state type), ObjectName, RuleId,
+                     checkObject, testRule, cases, over the bundle loaded at import
+  ts/runtime/*.ts    the runtime: internal/gen/evalrt/ts's files, each under a header (the core,
+                     and the optional parts the bundle uses: time.ts, decfield.ts, strconv.ts)
+  ts/eval.test.ts    every rule case through testRule, under node:test (tests: true)
 ```
 
 | Setting | Default | |
 |---|---|---|
-| `languages` | `ts,go` | the runtimes, comma-separated. The TypeScript runtime is not written yet (slice E0c): with `ts` alone only `bundle.json` is written |
+| `languages` | `ts,go` | the runtimes, comma-separated: `ts` writes `ts/`, `go` writes `go/` (`bundle.json` is always written) |
 | `go_package` | `domaineval` | the Go package's name, an ASCII Go identifier, not a keyword |
-| `tests` | `true` | write `go/eval_test.go` |
+| `tests` | `true` | write `go/eval_test.go` and `ts/eval.test.ts` |
 | `strict` | `false` | a gate: an expression the evaluator refuses is an error (`gen.eval_unsupported`, one each), the target writes nothing and removes the files it wrote, and the run fails: `gen eval`, `gen all` and `gen diff --dry-run=false` exit 1 (the other targets written first), `gen diff --check` fails (exit 1) even with nothing left to remove, a dry run reports `up_to_date: false` with the errors (exit 0, as a dry run of a model with errors does), and `gen targets` shows the target `failing` |
 
 **The Go API** (`internal/gen/evalrt`, standard library only):
@@ -776,6 +782,91 @@ with `UseNumber`. A rule's result is `pass`, `fail`, `error` (with an
 `unsupported` for a constraint the evaluator refuses. `ok` is false on
 any issue, and on a rule of severity error that fails, errs or is
 unsupported.
+
+**The TypeScript API** (`internal/gen/evalrt/ts`, a port of the Go
+runtime, reading the same document): ES modules, erasable
+syntax only (no enums, namespaces or parameter properties), no
+dependencies and no `package.json`; every import names its `.ts` file.
+`index.ts` loads the bundle when it is imported (a malformed one throws)
+and exports `checkObject(name, state)`, `testRule(id, payload)` and
+`cases()`, typed by the model: `ObjectName` and `RuleId` are unions of
+its names, `States[name]` an object's state (every field optional, of its
+input type, other keys allowed); `load(text)` and `Evaluator` take any
+bundle the module's runtime has the parts for (below). `checkObject` throws an `Error` for an unknown object and an
+`EvaluationError` (with `kind`: `too_large`, `bad_value`) for a state over
+the payload limits or one that is no mapping (`null` included);
+`testRule` throws for an unknown rule. Inputs ([project-behaviour.md,
+Limits and errors](project-behaviour.md#limits-and-errors), the wire
+form): a `number` that is a safe integer is an int, any other a double;
+a `bigint` is an int (past int64 an exact decimal); `decimal("1.50")` is
+an exact decimal, `double(2)` a double even when whole, and `readJSON(text)`
+reads JSON as Go reads it with `UseNumber` (each number a `JsonNumber`:
+an int when whole and within int64, else an exact decimal); a string's
+lone surrogates read as U+FFFD; a key whose value is `undefined` is
+absent; a plain object (or a `Map` with string keys) is a mapping; any
+other value (a `Date`, a function, `undefined` in a list) is `bad_value`.
+Results are plain JSON-safe objects (`JSON.stringify` never throws), and
+so is a case's payload, an input that reads back as itself (a decimal a
+`Decimal`, an int past 2^53 a `JsonNumber`, each written as its text; a
+whole double a `Double`). The value classes check what they are given: `new
+Decimal(text)` is `decimal(text)` (canonical, and it throws an
+`EvaluationError` of kind `bad_value` on text that is no decimal or past
+38 digits or places), and `new Double(x)` and `new JsonNumber(text)`
+throw one given no number or no string. Each
+carries a brand (a property keyed by `Symbol.for`), so a `Decimal`,
+`Double` or `JsonNumber` of another emitted module, or of another copy of
+this one, is read too; whatever its class, a branded value is read by its
+one field (a `Decimal`'s text, re-read as `decimal` reads it; a `Double`'s
+number; a `JsonNumber`'s text), never trusted, so a forged or stale one
+is `bad_value`, as is a `Timestamp` or `Duration` (a timestamp or
+duration field takes text). A value is read once, property by property,
+in one walk that counts the limits as it goes: `too_large` anywhere wins
+over a `bad_value` (as Go counts before it reads), a bigint, a string, a
+list or a mapping is held to the limits before it is printed, walked,
+copied or sorted, a key whose value is `undefined` is read and dropped,
+and a getter or a proxy that throws makes the value `bad_value` (never
+the getter's own error). Ints are `bigint` inside, strings compare
+and size by code point, and the step budget counts as Go's does (UTF-8
+bytes for what a string builds), so `too_costly` agrees.
+
+**Optional parts.** The runtime's core is always written; three parts
+are written only when the bundle uses them, so a model that needs none
+ships none of their code: `time.ts` (Go's `time.Parse` and
+`time.ParseDuration`, the `Timestamp` and `Duration` classes) for a
+timestamp or duration type or value, `decfield.ts` (a decimal field's
+conversion and scale, the `@dec.*` operators) for a decimal type or
+operator, and `strconv.ts` (Go's `ParseFloat`: hexadecimal mantissas,
+underscores, infinities) for `string_to_double`. The exact decimal itself
+is the core's, in every module: a JSON number with a fraction, or an int
+past int64, is an exact decimal in any payload (as in Go). `index.ts`
+imports the parts it wrote and hands them to `load` (no file but
+`index.ts` imports a part, `TestEvalTS_PartsByUse`). A module given a
+document that needs a part it was generated without refuses it (a
+`LoadError` naming the part; the Go runtime has no parts and loads it),
+and an overload a missing part would add is one this runtime does not
+implement (`unsupported`), as any other: regenerate from the model to
+evaluate such a hand-edited bundle. For checkout, minified with esbuild
+and gzipped, the module is about 19 KB; a model of rules over strings and
+numbers alone, about 16 KB.
+
+From a browser, a bundler that understands TypeScript takes `ts/` as
+it is: `import { checkObject } from "./gen/eval/ts/index.ts"` (esbuild
+and Vite need no settings). With `tsc`, set `moduleResolution: "bundler"`
+(or `nodenext`, in a package of `"type": "module"`) and either `allowImportingTsExtensions` with `noEmit`
+(tsc only checks; TS5096 refuses it otherwise), for a project a bundler
+builds, or `rewriteRelativeImportExtensions` (TypeScript 5.7 or later),
+for one tsc emits, which rewrites each `./x.ts` import to `./x.js`. The
+runtime type-checks under `strict` with `noUncheckedIndexedAccess`,
+`exactOptionalPropertyTypes`, `noPropertyAccessFromIndexSignature`,
+`isolatedModules`, `verbatimModuleSyntax` and `erasableSyntaxOnly` (the
+eval-ts gate's settings). Node 22.18 or later runs it directly (`node
+--test gen/eval/ts/eval.test.ts`; from 22.6, with
+`--experimental-strip-types`; before 22.6, not at all). Vitest's default
+include (`**/*.{test,spec}.?(c|m)[jt]s?(x)`) picks up `eval.test.ts`,
+which imports `node:test`: exclude it (`test: { exclude:
+[...configDefaults.exclude, "**/gen/eval/**"] }`) or set `tests: false`.
+Bun and Deno should run the module (`bun test` the test too), but neither
+is checked by the gate.
 
 **The document.** One header line (`format`, `generator`, `domainforge`:
 the version, `model`, `fingerprint`: `ImportFingerprint`), then one object

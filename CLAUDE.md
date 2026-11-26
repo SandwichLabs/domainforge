@@ -34,6 +34,8 @@ task web:serve    # build, then domainforge serve on http://127.0.0.1:8765
 task web:smoke    # the playground in headless Chrome (CI job web-smoke; task web:chrome fetches the pinned browser)
 task check        # blobs, fmt, tidy, gen:check (opgen's staleness test), vet (native + js), lint, build, wasm, test
 task docs:diagrams # the docs target's Mermaid diagrams through the pinned Pele (node 22+; gate pele)
+task eval:ts      # the eval target's TypeScript runtime against the Go one (T2 corpus, scripts/eval-ts.mjs), each emitted
+                  # eval.test.ts under node --test, the pinned tsc on every emitted module (node 22.6+; gate and CI job eval-ts)
 task lint:openapi # Redocly on examples/checkout/gen/openapi.yaml (network; CI job)
 task tla:check    # TLC (pinned tla2tools.jar) on the tla target's output (checkout, hostile, spec/) and docs/specs/*.tla, against scripts/tla-expect.txt, verdicts and distinct-state counts (java; CI job tla; TLA_CHECKER=tlc|go|both picks the checker)
 task tla:check:both # the same through TLC and the Go checker (tools/tlacheck, issue #50): any disagreement fails (CI job tla: G and H)
@@ -107,6 +109,8 @@ internal/
   bundle/             the playground's zip export and import (caps, path checks, deterministic zips), Fingerprint
   gen/                OpenAPI 3.1, JSON Schema 2020-12, TLA+, Markdown docs and the eval evaluator (tla, docs and eval off unless enabled) generators, their trace, gen/.manifest; plain Go
   gen/evalrt/         the eval target's Go runtime (standard library only), written into the generated package with its clause replaced
+  gen/evalrt/ts/      the eval target's TypeScript runtime, a port of evalrt file for file (erasable syntax, no dependencies),
+                      written to gen/eval/ts/runtime; eval_ts.go writes index.ts, bundle.ts and eval.test.ts beside it
   tlacheck/           the Go model checker for the TLA+ the tla target emits and docs/specs (issue #50): lexer, parser, .cfg,
                       values, actions, a parallel level-synchronous BFS over a compact exact store, <>P under WF by SCC, caps;
                       refuses what is outside its subset by name; plain Go, builds for js, no filesystem; behind gen check
@@ -125,7 +129,7 @@ spec/                 DomainForge modelled as a DomainForge project (dogfood); m
 docs/specs/           hand-written TLA+ of DomainForge's own protocols (OPFS projects, the TUI's and the page's session switch, disk projects' /api/files design)
 scripts/              gate.sh (the gates, fast and full), tla-check.sh (execs tools/tlarun) with tla-expect.txt (task tla:check), web-smoke.sh (web
                       smoke with the flake rule), wasm-smoke.mjs, checkout.sh (the checkout example built from the edit
-                      commands), pele-check.mjs (task docs:diagrams), check-blobs.sh, lint-openapi.sh with redocly.yaml,
+                      commands), pele-check.mjs (task docs:diagrams), eval-ts.mjs (task eval:ts's T2 runner), check-blobs.sh, lint-openapi.sh with redocly.yaml,
                       scripts-test.sh (task scripts:test), testdata/
 ```
 
@@ -297,7 +301,7 @@ defaults) in the spec or the area's doc before building on them, not in review.
   (`task check`, the Go checker on G, `go test -race` of the touched packages and their importers that
   check did not already run fresh, and `task scripts:test`). The
   lead runs the full tier once, on the final tree, one gate a call: `scripts/gate.sh full --only GATE`
-  for check, tla-g, tla-h, property, tui-smoke, web-smoke, wasm-smoke, checkout, pele and scripts, then
+  for check, tla-g, tla-h, property, tui-smoke, web-smoke, wasm-smoke, checkout, pele, eval-ts and scripts, then
   `scripts/gate.sh status`. Results are keyed by the tree (HEAD plus uncommitted changes) in
   `dist/gates/<key>/`; paste the status table, and trust it for the same key instead of rerunning.
 - web-smoke in the gate runs once and reruns only failed tests (twice at most); a fail-then-pass is a FLAKY

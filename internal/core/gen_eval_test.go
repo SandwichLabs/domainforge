@@ -27,7 +27,7 @@ func TestGenEval_EnableRoundTrip(t *testing.T) {
 	require.NoError(t, err)
 	run, err := GenAll().Run(ctx, d, GenAllIn{})
 	require.NoError(t, err)
-	assert.Equal(t, 11, run.Data.Totals.New, "bundle.json, go/: bundle.json, bundle.go, eval_test.go and 7 runtime files")
+	assert.Equal(t, 26, run.Data.Totals.New, "bundle.json, go/: bundle.json, bundle.go, eval_test.go and 7 runtime files, ts/: bundle.ts, index.ts, eval.test.ts and 12 runtime files (10 core, the time and decimal parts)")
 	assert.True(t, slices.ContainsFunc(run.Problems, func(p contract.Problem) bool { return p.Code == gen.CodeEvalUnsupported }))
 	_, err = os.Stat(filepath.Join(dir, "gen", "eval", "go", "eval_test.go"))
 	require.NoError(t, err)
@@ -42,17 +42,23 @@ func TestGenEval_EnableRoundTrip(t *testing.T) {
 	require.NoError(t, err)
 	run, err = GenAll().Run(ctx, d, GenAllIn{})
 	require.NoError(t, err)
-	assert.Equal(t, 1, run.Data.Totals.Removed)
+	assert.Equal(t, 2, run.Data.Totals.Removed, "eval_test.go and eval.test.ts")
 	_, err = os.Stat(filepath.Join(dir, "gen", "eval", "go", "eval_test.go"))
+	assert.ErrorIs(t, err, os.ErrNotExist)
+	_, err = os.Stat(filepath.Join(dir, "gen", "eval", "ts", "eval.test.ts"))
 	assert.ErrorIs(t, err, os.ErrNotExist)
 
 	_, err = GenSet().Run(ctx, d, GenSetIn{Target: gen.TargetEval, Key: "strict", Value: "true"})
 	require.NoError(t, err)
-	strictFails(t, func() error { _, err := GenAll().Run(ctx, d, GenAllIn{}); return err }, 10)
+	strictFails(t, func() error { _, err := GenAll().Run(ctx, d, GenAllIn{}); return err }, 24)
 	_, err = os.Stat(filepath.Join(dir, "gen", "eval"))
 	if err == nil {
-		entries, _ := os.ReadDir(filepath.Join(dir, "gen", "eval", "go"))
-		assert.Empty(t, entries)
+		for _, sub := range []string{"go", "ts", "ts/runtime"} {
+			entries, _ := os.ReadDir(filepath.Join(dir, "gen", "eval", filepath.FromSlash(sub)))
+			for _, en := range entries {
+				assert.True(t, en.IsDir(), "%s/%s is left", sub, en.Name())
+			}
+		}
 	}
 	// Again, with nothing left to remove: it still fails, and nothing
 	// calls it up to date.

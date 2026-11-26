@@ -1,0 +1,554 @@
+// The bundle document (format 1) and its loader (evalrt's document.go):
+// the document is data a hand can edit, so it is read as Go's
+// encoding/json reads it into evalrt's types, then its structure,
+// references and caps are checked, and a malformed one is refused whole.
+
+import { DEC_MAX_PLACES, parseDecimal } from "./decimal.ts";
+import { mergeParts, type Part, type Parts } from "./parts.ts";
+import { clipText, parseInt64, parseUint64, utf8Len } from "./text.ts";
+import { GoSlice, JSONError, decode, isDeep, readValue, zero, type JNode, type Raw, type Shape } from "./json.ts";
+import { MAX_ARGS, MAX_DEPTH, MAX_NAME, MAX_NODES, MAX_TEXT, lookupOverload, specialArity, type ENode, type Overload } from "./expr.ts";
+import { Uint, type Value } from "./value.ts";
+import type { DocType, P, PMap } from "./payload.ts";
+
+export const FORMAT = 1;
+export const MAX_DOCUMENT = 4 << 20;
+const maxTypeDepth = 64;
+const maxValueDepth = 34;
+const maxConstraints = 8;
+
+/** The caps a document is checked against (evalrt's). */
+export const caps = {
+  MaxDocument: MAX_DOCUMENT,
+  MaxDepth: MAX_DEPTH,
+  MaxNodes: MAX_NODES,
+  maxArgs: MAX_ARGS,
+  maxTypeDepth,
+  maxName: MAX_NAME,
+  maxText: MAX_TEXT,
+  maxValueDepth,
+  maxConstraints,
+};
+
+/** LoadError is a document refused. */
+export class LoadError extends Error {}
+
+const fail = (msg: string): never => {
+  throw new LoadError(msg);
+};
+
+// The shapes of evalrt's document types, key by key.
+const sString: Shape = { k: "string" };
+const sBool: Shape = { k: "bool" };
+const sInt: Shape = { k: "int" };
+const sRaw: Shape = { k: "raw" };
+const sStrings: Shape = { k: "slice", of: () => sString };
+const sNode: Shape = {
+  k: "struct",
+  fields: [
+    ["k", () => sString],
+    ["t", () => sString],
+    ["v", () => sRaw],
+    ["name", () => sString],
+    ["x", () => sNodePtr],
+    ["test", () => sBool],
+    ["fn", () => sString],
+    ["ov", () => sStrings],
+    ["member", () => sBool],
+    ["args", () => sNodes],
+    ["keys", () => sNodes],
+    ["why", () => sString],
+  ],
+};
+const sNodePtr: Shape = { k: "ptr", to: () => sNode };
+const sNodes: Shape = { k: "slice", of: () => sNodePtr };
+const sType: Shape = {
+  k: "struct",
+  fields: [
+    ["kind", () => sString],
+    ["elem", () => ({ k: "ptr", to: () => sType })],
+    ["object", () => sString],
+    ["scale", () => ({ k: "ptr", to: () => sInt })],
+    ["date", () => sBool],
+  ],
+};
+const sLit: Shape = { k: "struct", fields: [["t", () => sString], ["v", () => sRaw]] };
+const sExpr: Shape = {
+  k: "struct",
+  fields: [
+    ["src", () => sString],
+    ["reads", () => sStrings],
+    ["node", () => sNodePtr],
+    ["unsupported", () => sString],
+    ["type_error", () => sString],
+  ],
+};
+const sField: Shape = {
+  k: "struct",
+  fields: [
+    ["name", () => sString],
+    ["type", () => sType],
+    ["required", () => sBool],
+    ["identity", () => sBool],
+    ["enum", () => sStrings],
+    ["enum_values", () => ({ k: "slice", of: () => sLit })],
+    ["constraints", () => ({ k: "slice", of: () => ({ k: "struct", fields: [["kind", () => sString], ["expr", () => sExpr]] }) })],
+  ],
+};
+const sCase: Shape = { k: "struct", fields: [["name", () => sString], ["expect", () => sString], ["payload", () => sRaw]] };
+const sRule: Shape = {
+  k: "struct",
+  fields: [
+    ["id", () => sString],
+    ["severity", () => sString],
+    ["message", () => sString],
+    ["requirements", () => sStrings],
+    ["expr", () => ({ k: "ptr", to: () => sExpr })],
+    ["cases", () => ({ k: "slice", of: () => sCase })],
+  ],
+};
+const sObject: Shape = {
+  k: "struct",
+  fields: [
+    ["name", () => sString],
+    ["kind", () => sString],
+    ["fields", () => ({ k: "slice", of: () => sField })],
+    ["rules", () => ({ k: "slice", of: () => sRule })],
+  ],
+};
+const sDocument: Shape = {
+  k: "struct",
+  fields: [
+    ["format", () => sInt],
+    ["generator", () => sString],
+    ["domainforge", () => sString],
+    ["model", () => sString],
+    ["fingerprint", () => sString],
+    ["objects", () => ({ k: "slice", of: () => sObject })],
+  ],
+};
+
+type GoStruct = Map<string, unknown>;
+
+function str(m: GoStruct, k: string): string {
+  return m.get(k) as string;
+}
+
+function items(v: unknown): unknown[] {
+  return v instanceof GoSlice ? v.items() : [];
+}
+
+function strs(v: unknown): string[] | null {
+  return v instanceof GoSlice ? (v.items() as string[]) : null;
+}
+
+/** Loaded types: what the evaluator runs. */
+export type Field = {
+  name: string;
+  typ: DocType;
+  required: boolean;
+  identity: boolean;
+  enum: string[];
+  enumValues: Value[];
+  constraints: { kind: string; ex: Expression }[];
+};
+
+export type Expression = { src: string; reads: string[]; node: ENode | null; unsupported: string; typeError: string };
+
+export type Rule = { id: string; severity: string; message: string; requirements: string[]; obj: Obj; ex: Expression | null };
+
+export type Obj = { name: string; kind: string; fields: Field[]; byName: Map<string, Field>; rules: Rule[] };
+
+export type DocCase = { rule: string; name: string; expect: string; payload: PMap };
+
+export type Loaded = {
+  /** parts are the runtime parts the document was loaded with. */
+  parts: Parts;
+  version: string;
+  model: string;
+  fingerprint: string;
+  objects: Map<string, Obj>;
+  order: Obj[];
+  rules: Map<string, Rule>;
+  cases: DocCase[];
+};
+
+/** jsonFloat is strconv.ParseFloat of a JSON number's text (no hex, underscores or infinities: the same correctly rounded double as Number), undefined past the double range. */
+function jsonFloat(text: string): number | undefined {
+  const f = Number(text);
+  return Number.isFinite(f) ? f : undefined;
+}
+
+/** needs refuses a document that needs a part the runtime was generated without. */
+function needs(parts: Parts, part: "time" | "decimal", what: string): void {
+  if (!parts.names.has(part)) {
+    fail(`${what} needs the runtime's ${part} part, which this module was generated without (the bundle it was generated for has none): regenerate it from a model that uses it`);
+  }
+}
+
+/** loadDocument reads and checks a bundle document with the runtime parts parts; it throws a LoadError when it is refused. */
+export function loadDocument(data: string, partList: readonly Part[] = []): Loaded {
+  const parts = mergeParts(partList);
+  if (data.length > MAX_DOCUMENT || utf8Len(data) > MAX_DOCUMENT) fail(`the bundle is more than ${MAX_DOCUMENT} bytes`);
+  let doc: GoStruct;
+  try {
+    let i = 0;
+    while (i < data.length && " \t\r\n".includes(data.charAt(i))) i++;
+    const [node, end] = readValue(data, i);
+    doc = decode(sDocument, node, zero(sDocument), 0) as GoStruct;
+    checkRest(data, end);
+  } catch (e) {
+    if (e instanceof JSONError) fail(`the bundle does not read: ${e.message}`);
+    throw e;
+  }
+  if (doc.get("format") !== FORMAT) fail(`the bundle is format ${String(doc.get("format"))}; this runtime reads format ${FORMAT}`);
+  if (str(doc, "generator") !== "domainforge") fail("the bundle was not generated by domainforge");
+  const objs = items(doc.get("objects")) as GoStruct[];
+  const out: Loaded = {
+    parts,
+    version: str(doc, "domainforge"),
+    model: str(doc, "model"),
+    fingerprint: str(doc, "fingerprint"),
+    objects: new Map(),
+    order: [],
+    rules: new Map(),
+    cases: [],
+  };
+  for (const d of objs) {
+    const o = loadObject(out, d);
+    out.objects.set(o.name, o);
+    out.order.push(o);
+  }
+  for (const o of out.order) {
+    for (const f of o.fields) checkRefs(out, o, f, f.typ);
+  }
+  return out;
+}
+
+/** checkRest is what may follow the document: white space only. */
+function checkRest(data: string, end: number): void {
+  let j = end;
+  while (j < data.length && " \t\r\n".includes(data.charAt(j))) j++;
+  if (j < data.length) throw new JSONError("text after the document");
+}
+
+function checkName(what: string, s: string): void {
+  if (s === "" || utf8Len(s) > MAX_NAME) fail(`${what} ${JSON.stringify(clipText(s))} is empty or longer than ${MAX_NAME} bytes`);
+}
+
+function loadObject(e: Loaded, d: GoStruct): Obj {
+  const name = str(d, "name");
+  checkName("an object's name", name);
+  if (e.objects.has(name)) fail(`object ${name} is in the bundle twice`);
+  const fields = items(d.get("fields")) as GoStruct[];
+  const rules = items(d.get("rules")) as GoStruct[];
+  const o: Obj = { name, kind: str(d, "kind"), fields: [], byName: new Map(), rules: [] };
+  for (const df of fields) {
+    const f = loadField(name, df, e.parts);
+    if (o.byName.has(f.name)) fail(`object ${name} has field ${f.name} twice`);
+    o.fields.push(f);
+    o.byName.set(f.name, f);
+  }
+  for (const dr of rules) {
+    const [r, cases] = loadRule(o, dr, e.parts);
+    e.cases.push(...cases);
+    o.rules.push(r);
+    if (!e.rules.has(r.id)) e.rules.set(r.id, r);
+  }
+  return o;
+}
+
+const typeKinds = new Set(["string", "int", "double", "decimal", "bool", "timestamp", "duration", "list", "object", "dyn"]);
+
+function toType(m: GoStruct, depth: number, parts: Parts): DocType {
+  if (isDeep(m)) fail(`its type nests more than ${maxTypeDepth} levels`);
+  const kind = str(m, "kind");
+  const elem = m.get("elem") as GoStruct | null;
+  const object = str(m, "object");
+  const scale = m.get("scale") as number | null;
+  const date = m.get("date") as boolean;
+  if (depth > maxTypeDepth) fail(`its type nests more than ${maxTypeDepth} levels`);
+  if (!typeKinds.has(kind)) fail(`type kind ${JSON.stringify(clipText(kind))}`);
+  if (kind === "list" && elem === null) fail("a list type with no element type");
+  if (kind !== "list" && elem !== null) fail(`a ${kind} type with an element type`);
+  if ((kind === "object") !== (object !== "")) fail("an object type must name its object, and only it");
+  if (scale !== null && (kind !== "decimal" || scale < 0 || scale > DEC_MAX_PLACES)) fail("a scale on a type that is not a decimal, or out of range");
+  if (date && kind !== "timestamp") fail("date on a type that is not a timestamp");
+  if (kind === "timestamp" || kind === "duration") needs(parts, "time", `a ${kind} type`);
+  if (kind === "decimal") needs(parts, "decimal", "a decimal type");
+  return { kind, elem: elem === null ? null : toType(elem, depth + 1, parts), object, scale, date };
+}
+
+function checkRefs(e: Loaded, o: Obj, f: Field, t: DocType): void {
+  if (t.kind === "object" && !e.objects.has(t.object)) {
+    fail(`object ${o.name} field ${f.name}: its type names object ${JSON.stringify(clipText(t.object))}, which the bundle does not have`);
+  }
+  if (t.elem !== null) checkRefs(e, o, f, t.elem);
+}
+
+function loadField(obj: string, df: GoStruct, parts: Parts): Field {
+  const name = str(df, "name");
+  checkName("a field's name", name);
+  let typ: DocType;
+  try {
+    typ = toType(df.get("type") as GoStruct, 0, parts);
+  } catch (err) {
+    if (err instanceof LoadError) fail(`object ${obj} field ${name}: ${err.message}`);
+    throw err;
+  }
+  const en = strs(df.get("enum"));
+  const evs = items(df.get("enum_values")) as GoStruct[];
+  const cs = items(df.get("constraints")) as GoStruct[];
+  if (cs.length > maxConstraints) fail(`object ${obj} field ${name}: more than ${maxConstraints} constraints`);
+  const f: Field = { name, typ, required: df.get("required") as boolean, identity: df.get("identity") as boolean, enum: en ?? [], enumValues: [], constraints: [] };
+  for (const l of evs) f.enumValues.push(litValue(str(l, "t"), l.get("v") as Raw, parts));
+  for (const dc of cs) {
+    const kind = str(dc, "kind");
+    if (!["min", "max", "min_length", "max_length", "pattern"].includes(kind)) fail(`object ${obj} field ${name}: constraint kind ${JSON.stringify(clipText(kind))}`);
+    f.constraints.push({ kind, ex: loadExpr(dc.get("expr") as GoStruct, parts) });
+  }
+  return f;
+}
+
+function loadRule(o: Obj, dr: GoStruct, parts: Parts): [Rule, DocCase[]] {
+  const id = str(dr, "id");
+  checkName("a rule's ID", id);
+  const severity = str(dr, "severity");
+  if (severity !== "error" && severity !== "warning" && severity !== "info") fail(`rule ${id}: severity ${JSON.stringify(clipText(severity))}`);
+  const message = str(dr, "message");
+  const reqs = strs(dr.get("requirements"));
+  const cases = items(dr.get("cases")) as GoStruct[];
+  const r: Rule = { id, severity, message, requirements: reqs ?? [], obj: o, ex: null };
+  const de = dr.get("expr") as GoStruct | null;
+  if (de !== null) r.ex = loadExpr(de, parts);
+  const out: DocCase[] = [];
+  cases.forEach((dc, j) => {
+    const expect = str(dc, "expect");
+    if (expect !== "pass" && expect !== "fail") fail(`rule ${id} case ${j + 1}: expect ${JSON.stringify(clipText(expect))}`);
+    const pv = decodeTyped(dc.get("payload") as Raw, 0);
+    if (!(pv instanceof Map)) fail(`rule ${id} case ${j + 1}: the payload is not a mapping`);
+    out.push({ rule: id, name: str(dc, "name"), expect, payload: pv as PMap });
+  });
+  return [r, out];
+}
+
+function loadExpr(d: GoStruct, parts: Parts): Expression {
+  const src = str(d, "src");
+  const reads = strs(d.get("reads"));
+  if (utf8Len(src) > MAX_TEXT) fail(`its source is longer than ${MAX_TEXT} bytes`);
+  const unsupported = str(d, "unsupported");
+  const typeError = str(d, "type_error");
+  const node = d.get("node") as GoStruct | null;
+  const set = (unsupported !== "" ? 1 : 0) + (typeError !== "" ? 1 : 0) + (node !== null ? 1 : 0);
+  if (set !== 1) fail("an expression must have exactly one of node, unsupported and type_error");
+  const ex: Expression = { src, reads: reads ?? [], node: null, unsupported, typeError };
+  if (node !== null) ex.node = compileNode(node, 0, { n: 0 }, parts);
+  return ex;
+}
+
+function compileNode(n: GoStruct | null, depth: number, count: { n: number }, parts: Parts): ENode {
+  if (n === null) fail("a node is missing");
+  if (depth > MAX_DEPTH || isDeep(n)) fail(`the expression nests more than ${MAX_DEPTH} levels`);
+  const m = n as GoStruct;
+  if (++count.n > MAX_NODES) fail(`the expression has more than ${MAX_NODES} nodes`);
+  const kids = (v: unknown): ENode[] => (items(v) as (GoStruct | null)[]).map((c) => compileNode(c, depth + 1, count, parts));
+  const k = str(m, "k");
+  switch (k) {
+    case "lit":
+      return { k: "lit", lit: litValue(str(m, "t"), m.get("v") as Raw, undefined) };
+    case "var": {
+      const name = str(m, "name");
+      checkName("a variable", name);
+      return { k: "var", name };
+    }
+    case "sel": {
+      const name = str(m, "name");
+      checkName("a field", name);
+      const x = compileNode(m.get("x") as GoStruct | null, depth + 1, count, parts);
+      return { k: "sel", name, x, test: m.get("test") as boolean };
+    }
+    case "call": {
+      const fn = str(m, "fn");
+      checkName("a function", fn);
+      const argNodes = items(m.get("args"));
+      const ov = strs(m.get("ov")) ?? [];
+      if (argNodes.length > MAX_ARGS || ov.length > MAX_ARGS) fail(`a call has more than ${MAX_ARGS} arguments or overloads`);
+      const args = kids(m.get("args"));
+      const want = specialArity(fn);
+      if (want !== undefined) {
+        if (args.length !== want) fail(`${fn} takes ${want} arguments, not ${args.length}`);
+        return { k: "call", fn, ovs: [], missing: "", args };
+      }
+      if (ov.length === 0) fail(`a call of ${clipText(fn)} names no overload`);
+      let missing = "";
+      const ovs: Overload[] = [];
+      for (const id of ov) {
+        const o = lookupOverload(id, parts);
+        if (o === undefined) {
+          if (missing === "") missing = id;
+          continue;
+        }
+        ovs.push(o);
+      }
+      return { k: "call", fn, ovs, missing, args };
+    }
+    case "list":
+      return { k: "list", args: kids(m.get("args")) };
+    case "map": {
+      if (items(m.get("keys")).length !== items(m.get("args")).length) fail("a map whose keys and values differ in number");
+      const keys = kids(m.get("keys"));
+      const vals = kids(m.get("args"));
+      return { k: "map", keys, args: vals };
+    }
+    case "unsupported": {
+      const why = str(m, "why");
+      if (why === "" || utf8Len(why) > MAX_TEXT) fail("an unsupported node must say why");
+      return { k: "unsupported", why };
+    }
+  }
+  return fail(`node kind ${JSON.stringify(clipText(k))}`);
+}
+
+// unmarshal* are json.Unmarshal of a raw value into a Go string, a bool
+// or a json.Number: undefined when Go's would err.
+
+function unmarshalString(r: Raw): string | undefined {
+  if (r === undefined) return undefined;
+  if (r.node.t === "null") return "";
+  return r.node.t === "str" ? r.node.v : undefined;
+}
+
+/** litValue is evalrt's lit.value: a typed literal; enum (the runtime's parts, for an enum's value) allows the enum-only types. */
+function litValue(t: string, v: Raw, enum_: Parts | undefined): Value {
+  const s = (): string => {
+    const x = unmarshalString(v);
+    if (x === undefined) fail(`a ${t} literal's value is not a string`);
+    return x as string;
+  };
+  switch (t) {
+    case "null":
+      if (v !== undefined && v.raw !== "null") fail("a null literal with a value");
+      return null;
+    case "bool":
+      if (v?.raw === "true") return true;
+      if (v?.raw === "false") return false;
+      return fail("a bool literal that is not true or false");
+    case "string":
+      return s();
+    case "int": {
+      const n = parseInt64(s());
+      return n === undefined ? fail("an int literal") : n;
+    }
+    case "uint": {
+      const n = parseUint64(s());
+      return n === undefined ? fail("a uint literal") : new Uint(n);
+    }
+    case "double": {
+      const x = unmarshalString(v);
+      if (x !== undefined) {
+        if (x === "NaN") return NaN;
+        if (x === "+Inf") return Infinity;
+        if (x === "-Inf") return -Infinity;
+        return fail(`a double literal ${JSON.stringify(clipText(x))}`);
+      }
+      if (v === undefined || v.node.t !== "num") return fail("a double literal that is not a number");
+      const f = jsonFloat(v.node.text);
+      return f === undefined ? fail("a double literal out of range") : f;
+    }
+  }
+  if (enum_ === undefined) return fail(`literal type ${JSON.stringify(clipText(t))}`);
+  switch (t) {
+    case "decimal":
+      try {
+        return parseDecimal(s());
+      } catch (e) {
+        if (e instanceof LoadError) throw e;
+        return fail("a decimal literal");
+      }
+    case "timestamp": {
+      needs(enum_, "time", "a timestamp value");
+      const ts = (enum_.time as NonNullable<Parts["time"]>).parseRFC3339Nano(s());
+      return ts === undefined ? fail("a timestamp literal") : ts;
+    }
+    case "duration": {
+      needs(enum_, "time", "a duration value");
+      const n = parseInt64(s());
+      return n === undefined ? fail("a duration literal") : (enum_.time as NonNullable<Parts["time"]>).duration(n);
+    }
+  }
+  return fail(`literal type ${JSON.stringify(clipText(t))}`);
+}
+
+/** decodeTyped reads a typed payload value (a rule case's): null, a bool, a string, a list, {"int": …}, {"dec": …}, {"double": …} or {"map": {…}}. */
+function decodeTyped(r: Raw, depth: number): P {
+  if (depth > maxValueDepth) fail(`the payload nests more than ${maxValueDepth} levels`);
+  if (r === undefined) return fail("an empty value");
+  const n = r.node;
+  switch (n.t) {
+    case "null":
+      return null;
+    case "bool":
+      return n.v;
+    case "str":
+      return n.v;
+    case "arr":
+      return n.items.map((it) => decodeTyped({ raw: it.raw, node: it }, depth + 1));
+    case "obj":
+      return decodeTagged(n, depth);
+  }
+  return fail("a value that does not read");
+}
+
+function lastWins(entries: [string, JNode][]): Map<string, JNode> {
+  const m = new Map<string, JNode>();
+  for (const [k, v] of entries) m.set(k, v);
+  return m;
+}
+
+function decodeTagged(n: { entries: [string, JNode][] }, depth: number): P {
+  const tag = lastWins(n.entries);
+  if (tag.size !== 1) fail("a tagged value must have exactly one key");
+  const [k, v] = [...tag][0] as [string, JNode];
+  const raw: Raw = { raw: v.raw, node: v };
+  switch (k) {
+    case "int": {
+      const s = unmarshalString(raw);
+      if (s === undefined) fail("an int value that is not a string");
+      const x = parseInt64(s as string);
+      return x === undefined ? fail("an int value") : x;
+    }
+    case "dec": {
+      const s = unmarshalString(raw);
+      if (s === undefined) fail("a decimal value that is not a string");
+      try {
+        return parseDecimal(s as string);
+      } catch {
+        return fail("a decimal value");
+      }
+    }
+    case "double":
+      return litValue("double", raw, undefined) as number;
+    case "map": {
+      if (v.t === "null") return new Map();
+      if (v.t !== "obj") return fail("a map that does not read");
+      const out: PMap = new Map();
+      for (const [mk, mv] of lastWins(v.entries)) out.set(mk, decodeTyped({ raw: mv.raw, node: mv }, depth + 1));
+      return out;
+    }
+  }
+  return fail(`a tagged value ${JSON.stringify(clipText(k))}`);
+}
+
+
+/** compileNodeText reads and compiles one node's JSON, as a document's expression is (the step vectors' hook); it throws a LoadError when it is refused. */
+export function compileNodeText(text: string, partList: readonly Part[] = []): ENode {
+  let n: unknown;
+  try {
+    const [node] = readValue(text, 0);
+    n = decode(sNodePtr, node, null, 0);
+  } catch (e) {
+    if (e instanceof JSONError) fail(`the node does not read: ${e.message}`);
+    throw e;
+  }
+  return compileNode(n as GoStruct | null, 0, { n: 0 }, mergeParts(partList));
+}

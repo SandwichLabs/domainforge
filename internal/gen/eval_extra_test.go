@@ -191,3 +191,39 @@ contexts:
 	}
 	assert.Equal(t, 7, n)
 }
+
+// The cap holds for every file the target writes, not the bundle alone:
+// one file past it (bundle.ts is larger than bundle.json, a runtime file
+// may be larger than both) and nothing is written.
+func TestEval_EveryFileIsCapped(t *testing.T) {
+	p := evalFixtureProject(t)
+	evalOn(p, nil)
+	cfgs, err := Resolve(p, nil)
+	require.NoError(t, err)
+	var cfg *Config
+	for _, c := range cfgs {
+		if c.Target.Name == TargetEval {
+			cfg = c
+		}
+	}
+	files := genEval(newGenerator(p), cfg)
+	require.NotEmpty(t, files)
+	largest, name := 0, ""
+	sizes := map[string]int{}
+	for _, f := range files {
+		sizes[f.Path] = len(f.Data)
+		if len(f.Data) > largest {
+			largest, name = len(f.Data), f.Path
+		}
+	}
+	assert.Greater(t, sizes["gen/eval/ts/bundle.ts"], sizes["gen/eval/bundle.json"])
+	g := newGenerator(p)
+	g.evalCap = largest - 1
+	assert.Empty(t, genEval(g, cfg))
+	last := g.findings[len(g.findings)-1]
+	assert.Equal(t, CodeEvalTooLarge, last.Code)
+	assert.Contains(t, last.Message, name)
+	g = newGenerator(p)
+	g.evalCap = largest
+	assert.Len(t, genEval(g, cfg), len(files))
+}

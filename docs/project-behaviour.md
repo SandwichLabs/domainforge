@@ -1264,8 +1264,8 @@ domainforge flow simulate PlaceOrder --object "$O" --object 'payment={"amount": 
 
 ## Evaluating outside DomainForge
 
-The `eval` generation target (REQ-054; generation.md once it lands, in
-slice E0b) writes an evaluator, in TypeScript and in Go, that checks a
+The `eval` generation target (REQ-054; [generation.md,
+eval](generation.md#eval)) writes an evaluator, in TypeScript and in Go, that checks a
 state against the model with no CEL, DomainForge or wasm. Its results are
 defined as projections of what DomainForge itself says for the same input,
 so DomainForge is the oracle its tests compare with. This section is the
@@ -1306,7 +1306,11 @@ converted in the model*):
    is not UTF-8 is kept as it is, as `model.Check.Bind` keeps it: `size`
    counts each invalid byte as one code point and orderings compare bytes
    (`TestEval_InvalidUTF8AgreesWithBind`); JavaScript strings cannot hold
-   one.
+   one. What a JavaScript string can hold that is not Unicode text is a
+   lone surrogate: the TypeScript runtime reads each as U+FFFD (in a
+   value and in a key, before the limits count it: 3 bytes, as U+FFFD is),
+   the same result as Go's for the JSON escape of one, so the text a
+   TypeScript caller gives never meets the invalid-UTF-8 case.
 2. **Bound.** The whole payload (`self`) is checked against the payload
    limits before anything converts: at most 64 KiB (each string and key
    counted in UTF-8 bytes, 8 bytes per list, mapping and other value), at
@@ -1320,8 +1324,10 @@ converted in the model*):
    is kept across the whole walk (in UTF-8 byte order of each mapping's
    keys), which stops at the first byte over, so a payload built to be
    large without its text being large is refused at once. The limits are
-   checked before any value converts or is refused as `bad_value`. The
-   whole payload is bounded, even when it has a key `self` (as
+   checked before any value converts or is refused as `bad_value` (the
+   TypeScript runtime counts and reads in one walk, each of a caller's
+   properties read once, and keeps the first bad value until the walk
+   ends, so `too_large` anywhere still wins). The whole payload is bounded, even when it has a key `self` (as
    `model.ParsePayload` bounds what `rule test --payload` reads;
    `Check.Bind` alone bounds only `self`).
 3. **Convert.** Each declared field converts to its type, recursively
@@ -1621,7 +1627,18 @@ step, the 256-byte clip of a change) is the simulator's
   `json.Number` (JSON read with `UseNumber`, a whole number that fits
   int64 an int, any other an exact decimal, as a payload number reads); a
   double as a number; a decimal as a string of decimal
-  text, or a number where a decimal is declared. Outputs are JSON-safe:
+  text, or a number where a decimal is declared. In TypeScript, one
+  `number` is both: a `number` that is a safe integer (`-0` and `2.0`
+  too) is an int, any other (a fraction, NaN, ±Infinity, a whole number
+  past 2^53) a double, as Go's `int64` and `float64` are; `double(x)`
+  marks a double even when it is whole, `decimal(text)` is an exact
+  decimal (Go's `Decimal`), a `bigint` past int64 is an exact decimal
+  (refused past 38 digits, as a `json.Number` is), and `readJSON(text)`
+  reads JSON as Go's `UseNumber` does (each number a `JsonNumber`, read as
+  a `json.Number`). A key whose value is `undefined` is absent; a plain
+  object or a `Map` with string keys is a mapping; `undefined` in a list,
+  a `Date`, a function or any other object is `bad_value`, as a Go value
+  no payload holds is. Outputs are JSON-safe:
   every decimal is its text, an int outside the safe range is a string of
   its digits, a timestamp UTC RFC 3339 (`time.RFC3339Nano`), a duration
   Go's `Duration.String` (`1h30m0s`). (Core's
