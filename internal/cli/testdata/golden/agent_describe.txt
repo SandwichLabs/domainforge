@@ -37,6 +37,7 @@ context unrelate         -                 Remove a relation from one bounded co
 object add               -                 Add an aggregate, entity, value object, event or service to a context
 object list              -                 List objects, optionally of one context or kind
 object show              -                 Show an object: fields, mapping, requirements and references
+object check             -                 Check a state against an object: required fields, types, enums, constraints and its rules
 object edit              -                 Change an object's kind, aggregate, description or schema.org type
 object rename            -                 Rename an object, moving its file and rewriting references to it
 object mv                -                 Move an object to another context, rewriting references to and from it

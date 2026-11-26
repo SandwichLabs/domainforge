@@ -15,7 +15,7 @@ import (
 
 // instanceProject is the checkout example with an Order that has a field
 // of every kind CheckInstance treats apart, and a prose rule.
-func instanceProject(t *testing.T) (*model.Project, *model.Scope, *model.Context, *model.Object) {
+func instanceProject(t testing.TB) (*model.Project, *model.Scope, *model.Context, *model.Object) {
 	t.Helper()
 	p := example(t)
 	c, o := object(p, "Ordering", "Order")
@@ -36,7 +36,7 @@ func instanceProject(t *testing.T) (*model.Project, *model.Scope, *model.Context
 	return p, sc, c, o
 }
 
-func payload(t *testing.T, text string) map[string]any {
+func payload(t testing.TB, text string) map[string]any {
 	t.Helper()
 	v, err := model.ParsePayload(text, "payload")
 	require.NoError(t, err)
