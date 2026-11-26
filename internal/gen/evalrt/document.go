@@ -54,12 +54,12 @@ type document struct {
 }
 
 type docObject struct {
-	Name     string            `json:"name"`
-	Kind     string            `json:"kind"`
-	Fields   []docField        `json:"fields"`
-	Rules    []docRule         `json:"rules"`
-	Names    map[string]string `json:"names,omitempty"`
-	Machines []docMachine      `json:"machines,omitempty"`
+	Name     string       `json:"name"`
+	Kind     string       `json:"kind"`
+	Fields   []docField   `json:"fields"`
+	Rules    []docRule    `json:"rules"`
+	Names    []docName    `json:"names,omitempty"`
+	Machines []docMachine `json:"machines,omitempty"`
 }
 
 // docType is a field's expression type (model.ExprType).

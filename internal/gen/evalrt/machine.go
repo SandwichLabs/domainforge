@@ -82,6 +82,12 @@ type MachineExample struct {
 	To      string `json:"to"`
 }
 
+// docName is a name an object writes and what it resolves to.
+type docName struct {
+	Name   string `json:"name"`
+	Target string `json:"target,omitempty"`
+}
+
 type docMachine struct {
 	Name        string          `json:"name"`
 	Field       string          `json:"field,omitempty"`
@@ -133,9 +139,13 @@ func (e *Evaluator) loadMachines() error {
 		d := &e.doc.Objects[i]
 		o := e.objects[d.Name]
 		o.names = map[string]string{}
-		for k, v := range d.Names {
+		for _, dn := range d.Names {
+			k, v := dn.Name, dn.Target
 			if err := checkName("a name", k); err != nil {
 				return fmt.Errorf("object %s: %w", o.name, err)
+			}
+			if _, dup := o.names[k]; dup {
+				return fmt.Errorf("object %s: the name %q is listed twice", o.name, clip(k))
 			}
 			if v != "" && e.objects[v] == nil && !e.imported[v] {
 				return fmt.Errorf("object %s: the name %q resolves to %q, which the bundle does not have", o.name, clip(k), clip(v))

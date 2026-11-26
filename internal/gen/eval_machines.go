@@ -15,6 +15,13 @@ import (
 	"github.com/SandwichLabs/domainforge/internal/model"
 )
 
+// evalName is a name an object writes and the object it resolves to
+// ("" for none).
+type evalName struct {
+	Name   string `json:"name"`
+	Target string `json:"target,omitempty"`
+}
+
 type evalMachine struct {
 	Name        string           `json:"name"`
 	Field       string           `json:"field,omitempty"`
@@ -63,7 +70,7 @@ func (b *evalBuild) machines(eo *evalObject, c *model.Context, o *model.Object) 
 		return
 	}
 	r := b.g.r
-	eo.Names = map[string]string{}
+	eo.Names = []evalName{}
 	written := []string{o.Aggregate}
 	for _, f := range o.Fields {
 		if t, err := model.ParseType(f.Type); err == nil && t.Primitive == "" {
@@ -75,14 +82,16 @@ func (b *evalBuild) machines(eo *evalObject, c *model.Context, o *model.Object) 
 			written = append(written, t.Event)
 		}
 	}
-	for _, n := range written {
+	slices.Sort(written)
+	for _, n := range slices.Compact(written) {
 		if n == "" {
 			continue
 		}
-		eo.Names[n] = ""
+		en := evalName{Name: n}
 		if t := r.Object(o, n); t != nil {
-			eo.Names[n] = r.ExprName(t)
+			en.Target = r.ExprName(t)
 		}
+		eo.Names = append(eo.Names, en)
 	}
 	shadow := ""
 	for _, name := range []string{model.VarSelf, model.VarEvent} {

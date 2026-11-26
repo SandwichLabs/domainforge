@@ -125,12 +125,12 @@ type evalDoc struct {
 }
 
 type evalObject struct {
-	Name     string            `json:"name"`
-	Kind     string            `json:"kind"`
-	Fields   []evalField       `json:"fields"`
-	Rules    []evalRule        `json:"rules"`
-	Names    map[string]string `json:"names,omitempty"`
-	Machines []evalMachine     `json:"machines,omitempty"`
+	Name     string        `json:"name"`
+	Kind     string        `json:"kind"`
+	Fields   []evalField   `json:"fields"`
+	Rules    []evalRule    `json:"rules"`
+	Names    []evalName    `json:"names,omitempty"`
+	Machines []evalMachine `json:"machines,omitempty"`
 	src      *Source
 	c        *model.Context
 	o        *model.Object
