@@ -69,34 +69,9 @@ func evalTSUses(objs []*evalObject) map[string]bool {
 			use["decimal"] = true
 		}
 	}
-	var node func(n *evalrt.Node)
-	node = func(n *evalrt.Node) {
-		if n == nil {
-			return
-		}
-		lit(n.T)
-		if strings.HasPrefix(n.Fn, "@dec.") {
-			use["decimal"] = true
-		}
-		for _, id := range n.Ov {
-			switch {
-			case strings.HasPrefix(id, "@dec."):
-				use["decimal"] = true
-			case id == "string_to_double":
-				use["float"] = true
-			}
-		}
-		node(n.X)
-		for _, a := range n.Args {
-			node(a)
-		}
-		for _, k := range n.Keys {
-			node(k)
-		}
-	}
 	ex := func(e *evalExpr) {
 		if e != nil {
-			node(e.Node)
+			evalTSNodeUses(e.Node, use)
 		}
 	}
 	for _, o := range objs {
@@ -114,6 +89,37 @@ func evalTSUses(objs []*evalObject) map[string]bool {
 		}
 	}
 	return use
+}
+
+// evalTSNodeUses adds the parts an expression's node uses to use.
+func evalTSNodeUses(n *evalrt.Node, use map[string]bool) {
+	if n == nil {
+		return
+	}
+	switch n.T {
+	case "timestamp", "duration":
+		use["time"] = true
+	case "decimal":
+		use["decimal"] = true
+	}
+	if strings.HasPrefix(n.Fn, "@dec.") {
+		use["decimal"] = true
+	}
+	for _, id := range n.Ov {
+		switch {
+		case strings.HasPrefix(id, "@dec."):
+			use["decimal"] = true
+		case id == "string_to_double":
+			use["float"] = true
+		}
+	}
+	evalTSNodeUses(n.X, use)
+	for _, a := range n.Args {
+		evalTSNodeUses(a, use)
+	}
+	for _, k := range n.Keys {
+		evalTSNodeUses(k, use)
+	}
 }
 
 // evalTSPartName is the part a part's file holds.
