@@ -1,1 +1,147 @@
-contexts: []
+# The eval target's fixture: every overload the evaluator supports, each
+# in a rule with cases, the field constraints CheckInstance checks, and
+# the constructs it refuses (TestEval_FixtureUnsupportedIsExact pins them).
+# The differential tests (eval_test.go) run every case and the mutated
+# payloads through the evaluator and DomainForge.
+contexts:
+  - name: Ev
+    objects:
+      - name: Money
+        kind: value_object
+        fields:
+          - {name: amount, type: integer, min: 0, required: true}
+          - {name: cur, type: string, enum: [EUR, USD], required: true}
+      - name: Line
+        kind: value_object
+        fields:
+          - {name: qty, type: integer, min: 1, max: 99}
+          - {name: price, type: Money}
+      - name: Thing
+        kind: aggregate
+        fields:
+          - {name: id, type: uuid, identity: true}
+          - {name: q, type: integer, min: -5, max: 1000}
+          - {name: n, type: number, min: 0.5, max: 1e6}
+          - {name: s, type: string, min_length: 1, max_length: 8}
+          - {name: b, type: boolean}
+          - {name: xs, type: list integer, max_length: 4}
+          - {name: ss, type: list string, enum: [a, b, c]}
+          - {name: k, type: integer, enum: ['1', '2', '07']}
+          - {name: f, type: number, enum: ['0.5', '1e3', NaN]}
+          - {name: total, type: Money}
+          - {name: lines, type: list Line}
+          - {name: d, type: decimal, scale: 2, enum: ['1.50', '2']}
+          - {name: ts, type: datetime}
+          - {name: day, type: date}
+          - {name: dur, type: duration, enum: [1h30m, 90s]}
+          - {name: code, type: string, pattern: '^[A-Z]{2}$'}
+          - {name: t2, type: boolean, enum: ['true', 'T']}
+        rules:
+          - id: R-100
+            expression: "q + 1 > 0 && q - 1 < 100 && q * 2 >= -10 && q / 2 <= 500 && q % 3 != 7 && -q < 10"
+            tests:
+              - {expect: pass, payload: {q: 3}}
+              - {expect: fail, payload: {q: -50}}
+          - id: R-101
+            expression: "n + 1.0 > 1.5 && n - 0.25 < 1e6 && n * 2.0 >= 0.0 && n / 2.0 <= 1e6 && -n < 0.0"
+            tests:
+              - {expect: pass, payload: {n: 2.5}}
+              - {expect: fail, payload: {n: -1}}
+          - id: R-102
+            expression: "s + '!' != '!' && s < 'zz' && s <= 'zz' && s > '' && s >= '' && size(s) == s.size()"
+            tests:
+              - {expect: pass, payload: {s: héllo}}
+              - {expect: fail, payload: {s: ''}}
+          - id: R-103
+            expression: "s.contains('l') && s.startsWith('h') && s.endsWith('o')"
+            tests:
+              - {expect: pass, payload: {s: hello}}
+              - {expect: fail, payload: {s: help}}
+          - id: R-104
+            expression: "(b ? q : -q) > 0 && !(b && false) && (b || q > 0)"
+            tests:
+              - {expect: pass, payload: {b: true, q: 2}}
+              - {expect: fail, payload: {b: false, q: 2}}
+          - id: R-105
+            expression: "q in xs && 2 in [1, 2, 3] && size(xs) > 0 && xs.size() < 5 && xs[0] >= 0 && (xs + [9]).size() == size(xs) + 1"
+            tests:
+              - {expect: pass, payload: {q: 1, xs: [0, 1]}}
+              - {expect: fail, payload: {q: 5, xs: [0, 1]}}
+          - id: R-106
+            expression: "{'a': 1, 'b': q}['b'] == q && 'a' in {'a': 1} && size({'a': 1, 'a': 2}) == 1 && {1: 'x'}[1] == 'x' && {true: 1}[true] == 1"
+            tests:
+              - {expect: pass, payload: {q: 4}}
+          - id: R-107
+            expression: "has(self.total) && has(self.total.cur) && total.amount >= 0 && self.total.cur == total.cur && total == total"
+            tests:
+              - {expect: pass, payload: {total: {amount: 3, cur: EUR}}}
+              - {expect: fail, payload: {total: {amount: 3}}}
+          - id: R-108
+            expression: "int(n) >= 0 && uint(q) >= 0u && double(q) <= n && string(q) == '2' && string(n) != '' && string(b) == 'true' && bool('true') && int('12') == 12 && double('1.5') > 1.0 && uint('3') == 3u && string(3u) == '3'"
+            tests:
+              - {expect: pass, payload: {q: 2, n: 2.5, b: true}}
+              - {expect: fail, payload: {q: 3, n: 2.5, b: true}}
+          - id: R-109
+            expression: "1u + 2u == 3u && 5u - 2u == 3u && 2u * 3u == 6u && 7u / 2u == 3u && 7u % 2u == 1u && 1u < 2u && int(3u) == 3 && double(2u) == 2.0 && uint(2.5) == 2u"
+            tests:
+              - {expect: pass, payload: {}}
+          - id: R-110
+            expression: "q < n && q <= n && n > q && n >= q && q < 5u && 5u > q && n < 5u && 5u > n && q == q"
+            tests:
+              - {expect: pass, payload: {q: 1, n: 1.5}}
+              - {expect: fail, payload: {q: 2, n: 1.5}}
+          - id: R-111
+            expression: "dyn(q) == 1.0 && dyn(q) != 'x' && [1, 'a'] == [1, 'a'] && dyn(q) in [1.0, 2.0] && dyn(n) < 2 && dyn(q) + 1 == 2 && dyn([q]) == [1u]"
+            tests:
+              - {expect: pass, payload: {q: 1, n: 1.5}}
+              - {expect: fail, payload: {q: 2, n: 1.5}}
+          - id: R-112
+            expression: "false < true && 'a' < 'b' && null == null && [1, 2] == [1, 2] && [1] != [2] && {'a': 1} == {'a': 1}"
+            tests:
+              - {expect: pass, payload: {}}
+          - id: R-113
+            expression: "(n / 0.0) > 1e300 && !(n - n > 0.0) && string(n / 0.0) == '+Inf'"
+            tests:
+              - {expect: pass, payload: {n: 2.5}}
+          - id: R-114
+            expression: "!has(self.s) || size(s) > 1"
+            tests:
+              - {expect: pass, payload: {}}
+              - {expect: fail, payload: {s: x}}
+          - id: R-115
+            expression: "false && q > 0 || ss[0] == 'a'"
+            tests:
+              - {expect: pass, payload: {ss: [a]}}
+              - {expect: fail, payload: {ss: [b]}}
+          - id: R-116
+            expression: "lines[0].qty > 0 && lines[0].price.amount < 100"
+            tests:
+              - {expect: pass, payload: {lines: [{qty: 1, price: {amount: 5, cur: EUR}}]}}
+              - {expect: fail, payload: {lines: [{qty: 0, price: {amount: 5, cur: EUR}}]}}
+          # Refused: comprehensions, decimals, timestamps, durations, matches.
+          - id: R-150
+            expression: "xs.all(x, x > 0)"
+            tests:
+              - {expect: pass, payload: {xs: [1]}}
+          - id: R-151
+            expression: "d > 1.0"
+            tests:
+              - {expect: pass, payload: {d: 1.5}}
+          - id: R-152
+            expression: "ts < timestamp('2030-01-01T00:00:00Z')"
+            tests:
+              - {expect: pass, payload: {ts: '2024-01-01T00:00:00Z'}}
+          - id: R-153
+            expression: "dur > duration('1m')"
+            tests:
+              - {expect: pass, payload: {dur: 1h30m}}
+          - id: R-154
+            expression: "s.matches('^h')"
+            tests:
+              - {expect: pass, payload: {s: hello}}
+          - id: R-155
+            expression: "q > 0.5"
+            tests:
+              - {expect: pass, payload: {q: 1}}
+          - id: R-160
+            message: A prose rule.

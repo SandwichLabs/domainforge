@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // Rule results.
@@ -21,14 +22,21 @@ const (
 	ResultProse       = "prose"
 )
 
-// MaxIssues is the most issues CheckObject lists.
-const MaxIssues = 1000
+// MaxIssues is the most issues CheckObject lists; maxIssueMessage bounds
+// one issue's message.
+const (
+	MaxIssues       = 1000
+	maxIssueMessage = 1024
+)
 
 // FieldIssue is one way a state is not a valid instance.
 type FieldIssue struct {
-	Path    string `json:"path"`
-	Kind    string `json:"kind"` // required, null, type, scale, enum, min, max, min_length, max_length, pattern, constraint or unsupported
-	Message string `json:"message"`
+	Path string `json:"path"`
+	Kind string `json:"kind"` // required, null, type, scale, enum, min, max, min_length, max_length, pattern, constraint, constraint_error or unsupported
+	// Constraint names the constraint (min, max, min_length, max_length,
+	// pattern) of a constraint, constraint_error or unsupported issue.
+	Constraint string `json:"constraint,omitempty"`
+	Message    string `json:"message"`
 }
 
 // RuleResult is a rule's result on a state or a payload.
@@ -254,7 +262,15 @@ func (ic *instanceCheck) add(path, kind, format string, args ...any) {
 		ic.truncated = true
 		return
 	}
-	ic.issues = append(ic.issues, FieldIssue{Path: path, Kind: kind, Message: fmt.Sprintf(format, args...)})
+	msg := fmt.Sprintf(format, args...)
+	if len(msg) > maxIssueMessage {
+		cut := maxIssueMessage
+		for cut > 0 && !utf8.RuneStart(msg[cut]) {
+			cut--
+		}
+		msg = msg[:cut] + "…"
+	}
+	ic.issues = append(ic.issues, FieldIssue{Path: path, Kind: kind, Constraint: constraintOf(kind, args), Message: msg})
 }
 
 func (ic *instanceCheck) object(o *object, m map[string]any, prefix, top string) {
@@ -369,10 +385,13 @@ func (ic *instanceCheck) constraints(o *object, f *field, x any, path string) {
 			ic.add(path, "unsupported", "%s: its %s constraint is not supported by this evaluator: %s", path, c.kind, c.ex.unsupported)
 			continue
 		}
-		vars, err := ic.e.bind(o, map[string]any{f.name: x})
-		var v Value = err
-		if err == nil {
-			v = (&run{vars: vars}).evaluate(c.ex.node)
+		// Bind of {f: x}: no self, so no limit check; f converted.
+		var v Value
+		cv, err := ic.e.coerce(f.typ, x, f.name, 0)
+		if err != nil {
+			v = err
+		} else {
+			v = (&run{vars: map[string]Value{f.name: cv}}).evaluate(c.ex.node)
 		}
 		switch r := v.(type) {
 		case bool:
@@ -383,10 +402,10 @@ func (ic *instanceCheck) constraints(o *object, f *field, x any, path string) {
 			if r.Kind == KindUnsupported {
 				ic.add(path, "unsupported", "%s: its %s constraint is not supported by this evaluator: %s", path, c.kind, r.Message)
 			} else {
-				ic.add(path, c.kind, "%s: its %s constraint could not be evaluated: %s", path, c.kind, r.Message)
+				ic.add(path, "constraint_error", "%s: its %s constraint could not be evaluated, so it is neither held nor broken: %s", path, c.kind, r.Message)
 			}
 		default:
-			ic.add(path, c.kind, "%s: its %s constraint could not be evaluated", path, c.kind)
+			ic.add(path, "constraint_error", "%s: its %s constraint could not be evaluated", path, c.kind)
 		}
 	}
 }
@@ -428,4 +447,23 @@ func enumEqual(e, v Value) bool {
 		return ok && x == y
 	}
 	return false
+}
+
+// constraintOf is the constraint a constraint-related issue names: its
+// message's second argument (every such add passes path, kind).
+func constraintOf(kind string, args []any) string {
+	switch kind {
+	case "constraint", "constraint_error", "unsupported", "min", "max", "min_length", "max_length", "pattern":
+	default:
+		return ""
+	}
+	if kind != "constraint" && kind != "constraint_error" && kind != "unsupported" {
+		return kind
+	}
+	if len(args) > 1 {
+		if s, ok := args[1].(string); ok {
+			return s
+		}
+	}
+	return ""
 }

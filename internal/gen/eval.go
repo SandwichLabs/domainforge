@@ -152,13 +152,13 @@ type evalExpr struct {
 }
 
 type evalRule struct {
-	ID           string          `json:"id"`
-	Severity     string          `json:"severity"`
-	Message      string          `json:"message"`
-	Requirements []string        `json:"requirements"`
-	Expr         *evalExpr       `json:"expr,omitempty"`
-	Cases        []evalCase      `json:"cases,omitempty"`
-	src          *Source         `json:"-"`
+	ID           string     `json:"id"`
+	Severity     string     `json:"severity"`
+	Message      string     `json:"message"`
+	Requirements []string   `json:"requirements"`
+	Expr         *evalExpr  `json:"expr,omitempty"`
+	Cases        []evalCase `json:"cases,omitempty"`
+	src          *Source    `json:"-"`
 }
 
 type evalCase struct {
@@ -240,14 +240,12 @@ func (b *evalBuild) objects() []*evalObject {
 }
 
 // evalInstanceVars are the variables a constraint of o's fields sees: the
-// fields and self (model's instanceVars).
+// fields only (model's instanceVars: CheckInstance compiles the bare
+// constraint).
 func evalInstanceVars(r *model.Resolution, o *model.Object) []model.ExprVar {
-	vars := make([]model.ExprVar, 0, len(o.Fields)+1)
+	vars := make([]model.ExprVar, 0, len(o.Fields))
 	for _, f := range o.Fields {
 		vars = append(vars, model.ExprVar{Name: f.Name, Type: model.FieldExpr(r, o, f)})
-	}
-	if !slices.ContainsFunc(vars, func(v model.ExprVar) bool { return v.Name == model.VarSelf }) {
-		vars = append(vars, model.ExprVar{Name: model.VarSelf, Type: model.ExprType{Kind: model.ExprObject, Object: r.ExprName(o)}})
 	}
 	return vars
 }
@@ -263,8 +261,7 @@ func (b *evalBuild) field(eo *evalObject, o *model.Object, f *model.Field, vars 
 		ef.EnumValues = evalEnumValues(et, f.Enum)
 	}
 	for _, part := range model.ConstraintParts(f) {
-		src := model.ConstraintCheck(f, part.Expr)
-		ex := b.lower(vars, src, false, o)
+		ex := b.lower(vars, part.Expr, false, o)
 		if ex.Unsupported != "" {
 			b.refused(eo.src, fmt.Sprintf("the %s constraint of %s.%s", part.Kind, eo.Name, f.Name), ex.Unsupported)
 		}
@@ -288,7 +285,7 @@ func evalEnumValues(t model.ExprType, enum []string) []evalLit {
 				out = append(out, evalLit{T: "int", V: str(strconv.FormatInt(n, 10))})
 			}
 		case model.ExprDouble:
-			if f, err := strconv.ParseFloat(e, 64); err == nil {
+			if f, err := strconv.ParseFloat(e, 64); err == nil && model.EnumValueFits("number", e) {
 				out = append(out, evalLit{T: "double", V: evalDouble(f)})
 			}
 		case model.ExprDecimal:
@@ -362,7 +359,7 @@ func (b *evalBuild) lower(vars []model.ExprVar, src string, reads bool, o *model
 		}
 	}
 	for _, name := range []string{model.VarSelf, model.VarEvent} {
-		if model.FieldNamed(o, name) != nil {
+		if reads && model.FieldNamed(o, name) != nil {
 			ex.Unsupported = "the object has a field named " + name + ", which shadows the variable"
 			return ex
 		}

@@ -1,7 +1,9 @@
 package gen
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
@@ -99,7 +101,7 @@ func TestEval_RuleCasesAgreeWithRunTest(t *testing.T) {
 						}
 						chk, iss := or.sc.Compile(model.RuleVars(or.r, c, o), rl.Expression)
 						for _, tc := range rl.Tests {
-							got, err := ev.TestRule(rl.ID, tc.Payload)
+							got, err := ev.TestRule(rl.ID, evalWire(t, tc.Payload))
 							require.NoError(t, err)
 							if len(iss) > 0 {
 								assert.Equal(t, evalrt.ResultError, got.Result, rl.ID)
@@ -117,9 +119,40 @@ func TestEval_RuleCasesAgreeWithRunTest(t *testing.T) {
 				}
 			}
 			t.Logf("%s: %d compared, %d unsupported", fx.name, compared, unsupported)
-			assert.Positive(t, compared+unsupported)
+			if fx.name == "spec" || fx.name == "eval/fixture.yaml" {
+				assert.Positive(t, compared)
+			}
 		})
 	}
 }
 
 var _ = slices.Contains[[]string]
+
+// evalWire is a payload as a caller hands it over: JSON read with
+// UseNumber, so numbers keep their digits.
+func evalWire(t *testing.T, v any) map[string]any {
+	t.Helper()
+	data, err := json.Marshal(model.PayloadOrEmpty(v.(map[string]any)))
+	require.NoError(t, err)
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.UseNumber()
+	var out map[string]any
+	require.NoError(t, dec.Decode(&out))
+	return out
+}
+
+func evalFixtureProject(t *testing.T) *model.Project {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join("testdata", "eval", "fixture.yaml"))
+	require.NoError(t, err)
+	return projectFrom(t, string(data))
+}
+
+// The fixture is a valid model: every case gives what it expects in
+// DomainForge (so the emitted eval_test.go passes on it).
+func TestEval_FixtureIsValid(t *testing.T) {
+	p := evalFixtureProject(t)
+	for _, pr := range model.Validate(context.Background(), p, model.Options{Expressions: expr.New()}) {
+		assert.NotEqual(t, "error", string(pr.Severity), "%s %s", pr.Code, pr.Message)
+	}
+}
