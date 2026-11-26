@@ -13,6 +13,7 @@ import (
 	"io/fs"
 	"strings"
 
+	"github.com/SandwichLabs/domainforge/internal/gen/evalrt"
 	"github.com/SandwichLabs/domainforge/internal/model"
 )
 
@@ -21,7 +22,112 @@ import (
 //go:embed evalrt/ts/*.ts
 var evalTSRuntime embed.FS
 
-// evalTSRuntimeFiles are the TypeScript runtime's files, by name.
+// evalTSParts are the runtime's optional parts (evalrt/ts/parts.ts), each
+// a file written only when the bundle uses it: its name, its file and
+// what index.ts imports from it.
+var evalTSParts = []struct{ name, file, export string }{
+	{"time", "time.ts", "timePart"},
+	{"decimal", "decfield.ts", "decimalPart"},
+	{"float", "strconv.ts", "floatPart"},
+}
+
+// evalTSPartFile reports whether a runtime file is an optional part's.
+func evalTSPartFile(name string) bool {
+	for _, p := range evalTSParts {
+		if p.file == name {
+			return true
+		}
+	}
+	return false
+}
+
+// evalTSUses is the optional parts the bundle's objects use: time for a
+// timestamp or duration type or value, decimal for a decimal type or an
+// @dec overload, float for string_to_double. It over-approximates (a
+// part written and unused costs only its bytes; one missing makes the
+// module refuse its own bundle, which T2 would catch).
+func evalTSUses(objs []*evalObject) map[string]bool {
+	use := map[string]bool{}
+	var typ func(t *model.ExprType)
+	typ = func(t *model.ExprType) {
+		if t == nil {
+			return
+		}
+		switch t.Kind {
+		case model.ExprTimestamp, model.ExprDuration:
+			use["time"] = true
+		case model.ExprDecimal:
+			use["decimal"] = true
+		}
+		typ(t.Elem)
+	}
+	lit := func(t string) {
+		switch t {
+		case "timestamp", "duration":
+			use["time"] = true
+		case "decimal":
+			use["decimal"] = true
+		}
+	}
+	var node func(n *evalrt.Node)
+	node = func(n *evalrt.Node) {
+		if n == nil {
+			return
+		}
+		lit(n.T)
+		if strings.HasPrefix(n.Fn, "@dec.") {
+			use["decimal"] = true
+		}
+		for _, id := range n.Ov {
+			switch {
+			case strings.HasPrefix(id, "@dec."):
+				use["decimal"] = true
+			case id == "string_to_double":
+				use["float"] = true
+			}
+		}
+		node(n.X)
+		for _, a := range n.Args {
+			node(a)
+		}
+		for _, k := range n.Keys {
+			node(k)
+		}
+	}
+	ex := func(e *evalExpr) {
+		if e != nil {
+			node(e.Node)
+		}
+	}
+	for _, o := range objs {
+		for _, f := range o.Fields {
+			typ(&f.Type)
+			for _, l := range f.EnumValues {
+				lit(l.T)
+			}
+			for _, c := range f.Constraints {
+				ex(&c.Expr)
+			}
+		}
+		for _, r := range o.Rules {
+			ex(r.Expr)
+		}
+	}
+	return use
+}
+
+// evalTSPartName is the part a part's file holds.
+func evalTSPartName(file string) string {
+	for _, p := range evalTSParts {
+		if p.file == file {
+			return p.name
+		}
+	}
+	return ""
+}
+
+// evalTSRuntimeFiles are the TypeScript runtime's files, by name: the
+// core and every part.
 func evalTSRuntimeFiles() []evalSourceFile {
 	var out []evalSourceFile
 	entries, _ := fs.ReadDir(evalTSRuntime, "evalrt/ts")
@@ -58,10 +164,14 @@ func tsString(s string) string {
 }
 
 // tsPackage writes the TypeScript module: bundle.ts, index.ts, the
-// runtime and the test.
+// runtime (the core, and the parts the bundle uses) and the test.
 func (b *evalBuild) tsPackage(data []byte, objs []*evalObject) []*File {
-	out := []*File{b.bundleTS(data, objs), b.file("ts/index.ts", b.indexTS(objs), objs)}
+	use := evalTSUses(objs)
+	out := []*File{b.bundleTS(data, objs), b.file("ts/index.ts", b.indexTS(objs, use), objs)}
 	for _, rf := range evalTSRuntimeFiles() {
+		if evalTSPartFile(rf.name) && !use[evalTSPartName(rf.name)] {
+			continue
+		}
 		out = append(out, b.file("ts/runtime/"+rf.name, []byte(b.tsHeader()+"\n\n"+rf.src), objs))
 	}
 	if b.cfg.Get("tests") == "true" {
@@ -123,7 +233,7 @@ func tsFieldType(t *model.ExprType, names map[string]bool) string {
 
 // indexTS is index.ts: the types of the model's states, its object and
 // rule names, and the API over the bundle, typed by them.
-func (b *evalBuild) indexTS(objs []*evalObject) []byte {
+func (b *evalBuild) indexTS(objs []*evalObject, use map[string]bool) []byte {
 	names := map[string]bool{}
 	for _, o := range objs {
 		names[o.Name] = true
@@ -134,15 +244,32 @@ func (b *evalBuild) indexTS(objs []*evalObject) []byte {
 // "object check", testRule is "rule test", cases lists every rule case.
 
 import { bundle } from "./bundle.ts";
-import { load, type Case, type ObjectCheck, type RuleResult } from "./runtime/object.ts";
+import { load as loadWith, type Case, type Evaluator, type ObjectCheck, type RuleResult } from "./runtime/object.ts";
 import type { Decimal } from "./runtime/decimal.ts";
+import type { Part } from "./runtime/parts.ts";
 import type { Double, JsonNumber } from "./runtime/payload.ts";
-
-export { Evaluator, EvaluationError, load, type Case, type ErrorInfo, type FieldIssue, type ObjectCheck, type RuleResult } from "./runtime/object.ts";
+`)
+	var partNames []string
+	for _, p := range evalTSParts {
+		if use[p.name] {
+			sb.WriteString("import { " + p.export + " } from \"./runtime/" + p.file + "\";\n")
+			partNames = append(partNames, p.export)
+		}
+	}
+	sb.WriteString(`
+export { Evaluator, EvaluationError, type Case, type ErrorInfo, type FieldIssue, type ObjectCheck, type RuleResult } from "./runtime/object.ts";
 export { Decimal, decimal } from "./runtime/decimal.ts";
 export { Double, JsonNumber, double } from "./runtime/payload.ts";
 export { readJSON } from "./runtime/json.ts";
 export { bundle } from "./bundle.ts";
+
+/** parts are the runtime's optional parts this module was generated with (the ones its bundle uses). */
+const parts: readonly Part[] = [` + strings.Join(partNames, ", ") + `];
+
+/** load reads and checks a bundle document with this module's runtime; it throws when the document is refused (one that needs a part this module lacks included). */
+export function load(data: string): Evaluator {
+  return loadWith(data, parts);
+}
 
 /** Scalar is a value a state's field may hold: a number that is a safe integer is an int, any other a double. */
 export type Scalar = string | number | bigint | boolean | Decimal | Double | JsonNumber | null;

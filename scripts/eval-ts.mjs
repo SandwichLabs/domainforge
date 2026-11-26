@@ -12,7 +12,7 @@
 // Run under node 22.18 or later (type stripping); the Go test
 // TestEvalTS_RuntimeAgreesWithGo writes the corpus and runs this.
 
-import { readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -35,15 +35,32 @@ for (const id of ids) {
   }
   bundles.set(id, index);
 }
-const rt = join(dir, "b", ids[0], "ts", "runtime");
-const { load, EvaluationError } = await mod(join(rt, "object.ts"));
-const { decimal, decFromFloat } = await mod(join(rt, "decimal.ts"));
+// The documents, the parsers and the tables run through the runtime of
+// the bundle "full", which has every optional part (parts.ts); every
+// bundle's own calls run through its own module, whose runtime has only
+// the parts its bundle uses.
+const partFiles = { time: "time.ts", decimal: "decfield.ts", float: "strconv.ts" };
+const rt = join(dir, "b", "full", "ts", "runtime");
+for (const f of Object.values(partFiles)) {
+  if (!existsSync(join(rt, f))) {
+    console.log(`DIFF the bundle full's runtime has no ${f}`);
+    process.exitCode = 1;
+  }
+}
+const { load: loadWith, EvaluationError } = await mod(join(rt, "object.ts"));
+const { decimal } = await mod(join(rt, "decimal.ts"));
 const text = await mod(join(rt, "text.ts"));
 const time = await mod(join(rt, "time.ts"));
+const decfield = await mod(join(rt, "decfield.ts"));
+const strconv = await mod(join(rt, "strconv.ts"));
 const expr = await mod(join(rt, "expr.ts"));
 const doc = await mod(join(rt, "document.ts"));
 const objectMod = await mod(join(rt, "object.ts"));
 const payloadMod = await mod(join(rt, "payload.ts"));
+const { mergeParts } = await mod(join(rt, "parts.ts"));
+const allParts = [time.timePart, decfield.decimalPart, strconv.floatPart];
+const load = (text) => loadWith(text, allParts);
+const decFromFloat = decfield.decFromFloat;
 
 // input builds the TypeScript value a typed form stands for, as the Go
 // test builds its own from the same form, with the classes of the
@@ -130,7 +147,7 @@ const orNull = (fn) => {
 const prims = {
   dec: (s) => orNull(() => decimal(s).toString()),
   float: (s) => orNull(() => {
-    const f = text.parseFloat64(s);
+    const f = strconv.parseFloat64(s);
     return f === undefined ? undefined : Number.isNaN(f) ? "NaN" : bitsOf(f);
   }),
   int: (s) => orNull(() => text.parseInt64(s)?.toString()),
@@ -179,7 +196,7 @@ function run(l) {
       return prims[l.fn](l.in);
     case "steps": {
       const r = new expr.Run(new Map());
-      const v = r.evaluate(doc.compileNodeText(l.node));
+      const v = r.evaluate(doc.compileNodeText(l.node, allParts));
       let shown;
       if (v !== null && typeof v === "object" && "kind" in v && "message" in v) shown = "error:" + v.kind;
       else if (typeof v === "boolean") shown = String(v);
@@ -189,7 +206,7 @@ function run(l) {
     }
     case "meta":
       return {
-        overloads: expr.overloads(),
+        overloads: expr.overloads(mergeParts(allParts)),
         special: expr.special(),
         caps: {
           MaxDocument: doc.caps.MaxDocument,
@@ -269,9 +286,152 @@ for (const [id, lib] of bundles) {
   check("a bigint past int64 is a decimal", kind(() => ev.testRule("R-0-0", { q: 2n ** 64n })) === kind(() => ev.testRule("R-0-0", { q: lib.decimal("18446744073709551616") })));
   check("a bigint past 38 digits", kind(() => ev.testRule("R-0-0", { q: 10n ** 40n })) === "bad_value");
   const other = bundles.get("edges");
-  check("another module's Decimal is no decimal", kind(() => ev.testRule("R-0-0", { n: other.decimal("1.5") })) === "bad_value");
+  const same = (what, a, b) => check(what, canon(attempt(a)) === canon(attempt(b)));
+  const obj = (o) => () => ev.checkObject("Fz.Thing", o);
+  same("another module's Decimal is a decimal", obj({ n: other.decimal("1.5") }), obj({ n: lib.decimal("1.5") }));
+  same("another module's Double is a double", obj({ q: new other.Double(2) }), obj({ q: new lib.Double(2) }));
+  same("another module's JsonNumber", obj({ q: new other.JsonNumber("7") }), obj({ q: 7 }));
   const big = ev.checkObject("Fz.Thing", { q: 2n ** 70n, n: lib.decimal("1.5"), s: "x" });
   check("a result is JSON-safe", typeof JSON.stringify(big) === "string");
+
+  // The value classes: a constructor checks what it is given, and a
+  // value that bears a brand is read as its text or number, never
+  // trusted (a forged one, or one built around the constructor).
+  const brand = Symbol.for("domainforge.eval.brand");
+  const throws = (fn) => {
+    try {
+      fn();
+      return false;
+    } catch (e) {
+      return e instanceof Error && !(e instanceof EvaluationError);
+    }
+  };
+  check("new Decimal of no decimal throws", throws(() => new lib.Decimal("abc")));
+  check("new Decimal past 38 digits throws", throws(() => new lib.Decimal("1".repeat(60))));
+  check("new Decimal of a number throws", throws(() => new lib.Decimal(5)));
+  check("new Decimal is canonical", new lib.Decimal("1.500").toString() === "1.5" && new lib.Decimal("-0").toString() === "0");
+  check("new Double of a bigint throws", throws(() => new lib.Double(2n ** 70n)));
+  check("new Double of a string throws", throws(() => new lib.Double("\ud800")));
+  check("new JsonNumber of a number throws", throws(() => new lib.JsonNumber(5)));
+  const forged = (k, f) => Object.assign(Object.create(null), { [brand]: k }, f);
+  const viaProto = (cls, f) => Object.assign(Object.create(cls.prototype), f);
+  check("a forged Decimal of no decimal", kind(obj({ n: forged("Decimal", { s: "abc" }) })) === "throw:bad_value" || kind(obj({ n: forged("Decimal", { s: "abc" }) })) === "bad_value");
+  for (const [what, v] of [
+    ["a Decimal of no decimal", viaProto(lib.Decimal, { s: "abc" })],
+    ["a Decimal past 38 digits", viaProto(lib.Decimal, { s: "1".repeat(60) })],
+    ["a Decimal of a number", viaProto(lib.Decimal, { s: 5 })],
+    ["a Double of a bigint", viaProto(lib.Double, { value: 2n ** 70n })],
+    ["a Double of a string", viaProto(lib.Double, { value: "\ud800" })],
+    ["a JsonNumber of a number", viaProto(lib.JsonNumber, { text: 5 })],
+    ["a forged Double", forged("Double", { value: "1" })],
+    ["a forged Timestamp", forged("Timestamp", { ns: 0n })],
+  ]) {
+    check(`${what} is bad_value`, kind(() => ev.testRule("R-0-0", { q: v })) === "bad_value");
+  }
+  same("a forged Decimal reads as its text", obj({ n: forged("Decimal", { s: "2.50" }) }), obj({ n: lib.decimal("2.5") }));
+  same("a forged zero Decimal", obj({ n: forged("Decimal", { s: "" }) }), obj({ n: lib.decimal("0") }));
+  same("a forged Double", obj({ n: forged("Double", { value: 2 }) }), obj({ n: new lib.Double(2) }));
+  const names = bundles.get("names").evaluator;
+  const scale = (d) => names.checkObject("Ev.Order", { "\ufffd": d }).fields.map((f) => f.kind).join(",");
+  check("a Decimal with trailing zeros has no scale issue", scale(viaProto(lib.Decimal, { s: "1.500" })) === "");
+  check("a Decimal past its scale has one", scale(viaProto(lib.Decimal, { s: "1.55" })) === "scale");
+
+  // Bombs: refused by the limits before the work they ask for (each
+  // would take seconds or exhaust memory read first).
+  check("a huge bigint is bad_value, unprinted", kind(() => ev.testRule("R-0-0", { q: 1n << 3000000n })) === "bad_value");
+  check("10^38 is past a decimal", kind(() => ev.testRule("R-0-0", { q: 10n ** 38n })) === "bad_value");
+  check("10^38-1 is a decimal", kind(() => ev.testRule("R-0-0", { q: 10n ** 38n - 1n })) === kind(() => ev.testRule("R-0-0", { q: lib.decimal("9".repeat(38)) })));
+  const wide = {};
+  for (let i = 0; i < 200000; i++) wide["k" + i] = i;
+  check("200000 keys are too_large", kind(() => ev.testRule("R-0-0", wide)) === "too_large");
+  check("200000 keys in a state", kind(obj(wide)) === "throw:too_large");
+  const holes = {};
+  for (let i = 0; i < 5000; i++) holes["k" + i] = undefined;
+  check("undefined keys are absent, not counted", kind(() => ev.testRule("R-0-0", holes)) === kind(() => ev.testRule("R-0-0", {})));
+  const huge = "x".repeat(64 << 20);
+  check("a 64 MiB string is too_large", kind(() => ev.testRule("R-0-0", { s: huge })) === "too_large");
+  check("a 64 MiB key is too_large", kind(() => ev.testRule("R-0-0", { [huge]: 1 })) === "too_large");
+  check("a 64 MiB JsonNumber is bad_value", kind(() => ev.testRule("R-0-0", { q: new lib.JsonNumber(huge) })) === "bad_value");
+  check("a 64 MiB decimal() throws", throws(() => lib.decimal(huge)));
+  check("a huge list is too_large", kind(() => ev.testRule("R-0-0", { xs: new Array(1e7) })) === "too_large");
+  const cyc = {};
+  cyc.self = cyc;
+  check("a cycle is too_large", kind(() => ev.testRule("R-0-0", { c: cyc })) === "too_large");
+  check("too_large wins over a bad value before it", kind(() => ev.testRule("R-0-0", { a: new Date(0), z: huge })) === "too_large");
+  check("too_large wins over a bad value after it", kind(() => ev.testRule("R-0-0", { a: huge, z: new Date(0) })) === "too_large");
+  check("a bad value within the limits", kind(() => ev.testRule("R-0-0", { a: new Date(0), z: "x" })) === "bad_value");
+
+  // Reading a caller's value: each property once, and a throw is
+  // bad_value, never the getter's error.
+  let reads = 0;
+  const once = { get q() { reads++; return reads === 1 ? 1 : "x".repeat(1 << 20); } };
+  const r1 = kind(() => ev.testRule("R-0-0", once));
+  check("each property is read once", reads === 1 && r1 !== "too_large");
+  const getter = { get q() { throw new RangeError("boom"); } };
+  check("a throwing getter is bad_value", kind(() => ev.testRule("R-0-0", getter)) === "bad_value");
+  check("a throwing getter in a state", kind(obj(getter)) === "throw:bad_value");
+  const proxy = new Proxy({}, { ownKeys() { throw new Error("no keys"); } });
+  check("a throwing proxy is bad_value", kind(() => ev.testRule("R-0-0", { p: proxy })) === "bad_value");
+  const badKey = { toString() { throw new Error("no text"); } };
+  check("a Map key that is no string", kind(obj(new Map([[badKey, 1]]))) === "throw:bad_value");
+  check("a deep getter recursion is bad_value", kind(() => ev.testRule("R-0-0", { get q() { const f = () => f(); return f(); } })) === "bad_value");
+}
+
+// The parts: a module has only those its bundle uses; one given a
+// document that needs a part it lacks refuses it, naming the part, and an
+// overload a missing part would add is unsupported, as any other.
+{
+  const min = bundles.get("minimal");
+  const minRt = join(dir, "b", "minimal", "ts", "runtime");
+  for (const f of Object.values(partFiles)) check(`the bundle minimal's runtime has no ${f}`, !existsSync(join(minRt, f)));
+  const refusal = (lib, text) => {
+    try {
+      lib.load(text);
+      return "";
+    } catch (e) {
+      return e?.constructor?.name === "LoadError" ? e.message : `not a LoadError: ${e}`;
+    }
+  };
+  const fullText = readFileSync(join(dir, "b", "full", "bundle.json"), "utf8");
+  check("the full bundle loads in its own module", refusal(bundles.get("full"), fullText) === "");
+  check("a minimal module refuses a time bundle, naming the part", /time part/.test(refusal(min, fullText)));
+  const head = '{"format":1,"generator":"domainforge","domainforge":"dev","model":"m","fingerprint":"f","objects":[';
+  const obj = (fields, node) =>
+    head +
+    `{"name":"C.O","kind":"aggregate","fields":${fields},"rules":[{"id":"R-1","severity":"error","message":"","requirements":[],"expr":{"src":"x","node":${node}}}]}]}`;
+  const sField = '[{"name":"s","type":{"kind":"string"}}]';
+  const eq = (call, lit) => `{"k":"call","fn":"_==_","args":[${call},${lit}]}`;
+  const toDouble = '{"k":"call","fn":"double","ov":["string_to_double"],"args":[{"k":"var","name":"s"}]}';
+  const dblDoc = obj(sField, eq(toDouble, '{"k":"lit","t":"double","v":1.5}'));
+  const decDoc = obj(sField, '{"k":"call","fn":"@dec.eq","ov":["@dec.eq"],"args":[{"k":"var","name":"s"},{"k":"lit","t":"string","v":"x"}]}');
+  const result = (lib, text, payload) => {
+    try {
+      return lib.load(text).testRule("R-1", payload).result;
+    } catch (e) {
+      return `throw ${e}`;
+    }
+  };
+  check("string_to_double without the float part is unsupported", result(min, dblDoc, { s: "1.5" }) === "unsupported");
+  check("string_to_double with it", result(bundles.get("full"), dblDoc, { s: "1.5" }) === "pass");
+  check("@dec.eq without the decimal part is unsupported", result(min, decDoc, { s: "x" }) === "unsupported");
+  check("a decimal type without the decimal part is refused", /decimal part/.test(refusal(min, obj('[{"name":"d","type":{"kind":"decimal"}}]', '{"k":"lit","t":"bool","v":true}'))));
+  check("a duration type without the time part is refused", /time part/.test(refusal(min, obj('[{"name":"d","type":{"kind":"list","elem":{"kind":"duration"}}}]', '{"k":"lit","t":"bool","v":true}'))));
+  check("a timestamp value without the time part is refused", /time part/.test(refusal(min, obj('[{"name":"d","type":{"kind":"string"},"enum_values":[{"t":"timestamp","v":"2024-01-01T00:00:00Z"}]}]', '{"k":"lit","t":"bool","v":true}'))));
+  for (const [id, lib] of bundles) check(`${id}: its load reads its bundle`, refusal(lib, lib.bundle) === "");
+  check("the minimal module's overloads lack the parts'", !expr.overloads().includes("string_to_double") && expr.overloads(mergeParts(allParts)).includes("string_to_double"));
+}
+
+// The lone surrogate pattern (no lookbehind): pairs kept, each lone unit
+// U+FFFD, in either order.
+for (const [s, want] of [
+  ["a\ud800b", "a\ufffdb"],
+  ["\ud83d\ude00", "\ud83d\ude00"],
+  ["\ude00\ud83d", "\ufffd\ufffd"],
+  ["\ud800\ud800\udc00", "\ufffd\ud800\udc00"],
+  ["x\udc00\udc00", "x\ufffd\ufffd"],
+  ["", ""],
+]) {
+  check(`wellFormed(${JSON.stringify(s)})`, text.wellFormed(s) === want && text.wellFormed(s) === text.wellFormed(s));
 }
 const lines = readFileSync(join(dir, "corpus.jsonl"), "utf8").split("\n").filter((l) => l !== "");
 for (const raw of lines) {

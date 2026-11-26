@@ -1,20 +1,30 @@
 // The exact decimal of a decimal field (evalrt's decimal.go): what a
 // payload's decimal converts to and what an instance check compares.
 
-import { MAX_INT64, MIN_INT64, formatG, utf8Len } from "./text.ts";
+import { BRAND } from "./brand.ts";
+import { MAX_INT64, MIN_INT64, utf8Len } from "./text.ts";
 
 export const DEC_MAX_DIGITS = 38;
 export const DEC_MAX_PLACES = 38;
 const DEC_MAX_TEXT = 256;
 
-/** Decimal is an exact decimal in canonical text: no exponent, no trailing zeros, no "-0"; "" is 0. */
+/**
+ * Decimal is an exact decimal in canonical text: no exponent, no trailing
+ * zeros, no "-0"; "" is 0. new Decimal(text) is decimal(text): it reads
+ * the text and throws a DecimalError when it is no decimal (or past 38
+ * digits or places), so every Decimal holds a valid one.
+ */
 export class Decimal {
   readonly s: string;
-  constructor(s: string) {
-    this.s = s;
+  constructor(text: string) {
+    if (typeof text !== "string") throw new DecimalError("a Decimal is made from its text (a string)");
+    this.s = parseDecimal(text).s;
+  }
+  get [BRAND](): "Decimal" {
+    return "Decimal";
   }
   toString(): string {
-    return this.s === "" ? "0" : this.s;
+    return this.s === "" ? "0" : String(this.s);
   }
   /** toJSON is the decimal's text, so JSON.stringify never throws. */
   toJSON(): string {
@@ -57,6 +67,13 @@ export class Decimal {
 /** DecimalError is a decimal that does not read, or past its limits. */
 export class DecimalError extends Error {}
 
+/** canonical is the Decimal of canonical text, unchecked (the runtime's own results). */
+function canonical(s: string): Decimal {
+  const d = Object.create(Decimal.prototype) as { s: string };
+  d.s = s;
+  return d as Decimal;
+}
+
 function digitsOnly(s: string): boolean {
   for (let i = 0; i < s.length; i++) {
     const c = s.charCodeAt(i);
@@ -76,7 +93,7 @@ function atoi(s: string): number | undefined {
 export function decFromParts(c0: bigint, places0: number): Decimal {
   let c = c0;
   let places = places0;
-  if (c === 0n) return new Decimal("");
+  if (c === 0n) return canonical("");
   if (places < 0) {
     c *= 10n ** BigInt(-places);
     places = 0;
@@ -91,14 +108,16 @@ export function decFromParts(c0: bigint, places0: number): Decimal {
     throw new DecimalError("decimal overflow: the exact result needs more than 38 digits");
   }
   const sign = neg ? "-" : "";
-  if (places === 0) return new Decimal(sign + abs);
+  if (places === 0) return canonical(sign + abs);
   if (abs.length <= places) abs = "0".repeat(places - abs.length + 1) + abs;
-  return new Decimal(sign + abs.slice(0, abs.length - places) + "." + abs.slice(abs.length - places));
+  return canonical(sign + abs.slice(0, abs.length - places) + "." + abs.slice(abs.length - places));
 }
 
 /** parseDecimal is evalrt's ParseDecimal: it throws a DecimalError when the text is no decimal. */
 export function parseDecimal(text: string): Decimal {
-  if (utf8Len(text) > DEC_MAX_TEXT) throw new DecimalError("not a decimal: it is too long");
+  // Its UTF-16 length bounds its UTF-8 length from below: a long text is
+  // refused before it is walked.
+  if (text.length > DEC_MAX_TEXT || utf8Len(text) > DEC_MAX_TEXT) throw new DecimalError("not a decimal: it is too long");
   let s = text;
   let neg = false;
   if (s.startsWith("-")) {
@@ -136,12 +155,6 @@ export function parseDecimal(text: string): Decimal {
 
 export function decFromInt(i: bigint): Decimal {
   return decFromParts(i, 0);
-}
-
-/** decFromFloat is the shortest decimal that reads back as f. */
-export function decFromFloat(f: number): Decimal {
-  if (!Number.isFinite(f)) throw new DecimalError(`${formatG(f)} is not a decimal`);
-  return parseDecimal(formatG(f));
 }
 
 /** decimal reads decimal text as an exact decimal input value (a payload's decimal). */

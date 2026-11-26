@@ -3,8 +3,8 @@
 // the map a payload or a map literal becomes (evalrt's value.go, line for
 // line; docs/project-behaviour.md, Evaluating outside DomainForge).
 
+import { isDuration, isTimestamp, type DurationValue, type TimestampValue } from "./brand.ts";
 import { Decimal, decFromInt } from "./decimal.ts";
-import { Duration, Timestamp } from "./time.ts";
 import { MAX_INT64, cmpCodePoint } from "./text.ts";
 
 /** Error kinds. */
@@ -56,7 +56,7 @@ export class Uint {
 }
 
 /** Value is a value at run time: null, a boolean, an int (bigint), a Uint, a double (number), a string, a Decimal, a Timestamp, a Duration, a list, a CelMap, or an EvalErr. */
-export type Value = null | boolean | bigint | Uint | number | string | Decimal | Timestamp | Duration | Value[] | CelMap | EvalErr;
+export type Value = null | boolean | bigint | Uint | number | string | Decimal | TimestampValue | DurationValue | Value[] | CelMap | EvalErr;
 
 function keyTag(k: Value): string | undefined {
   switch (typeof k) {
@@ -177,8 +177,8 @@ export function typeName(v: Value): string {
   }
   if (v instanceof Uint) return "uint";
   if (v instanceof Decimal) return "decimal";
-  if (v instanceof Timestamp) return "timestamp";
-  if (v instanceof Duration) return "duration";
+  if (isTimestamp(v)) return "timestamp";
+  if (isDuration(v)) return "duration";
   if (Array.isArray(v)) return "list";
   if (v instanceof CelMap) return "map";
   return "error";
@@ -196,7 +196,7 @@ export const eqTrue = 1;
 export const eqErr = 2;
 export type Eq = 0 | 1 | 2;
 
-function eqOf(b: boolean): Eq {
+export function eqOf(b: boolean): Eq {
   return b ? eqTrue : eqFalse;
 }
 
@@ -207,7 +207,7 @@ export function celEqual(r: Meter, a: Value, b: Value): Eq {
 }
 
 /** celEqualPair is celEqual of a pair already charged. */
-function celEqualPair(r: Meter, a: Value, b: Value): Eq {
+export function celEqualPair(r: Meter, a: Value, b: Value): Eq {
   if (a === null || b === null) return eqOf(a === null && b === null);
   return valEqual(r, a, b);
 }
@@ -237,12 +237,12 @@ export function valEqual(r: Meter, a: Value, b: Value): Eq {
     return eqFalse;
   }
   if (a instanceof Decimal) return decValEqual(a, b);
-  if (a instanceof Timestamp) return eqOf(b instanceof Timestamp && a.ns === b.ns);
-  if (a instanceof Duration) return eqOf(b instanceof Duration && a.ns === b.ns);
+  if (isTimestamp(a)) return eqOf(isTimestamp(b) && a.ns === b.ns);
+  if (isDuration(a)) return eqOf(isDuration(b) && a.ns === b.ns);
   if (Array.isArray(a)) {
     if (!Array.isArray(b) || a.length !== b.length) return eqFalse;
     for (let i = 0; i < a.length; i++) {
-      const e = celEqual(r, a[i], b[i]);
+      const e = celEqual(r, a[i] as Value, b[i] as Value);
       if (e === eqFalse) return eqFalse;
       if (e === eqErr && r.over) return eqErr;
     }
@@ -251,9 +251,9 @@ export function valEqual(r: Meter, a: Value, b: Value): Eq {
   if (a instanceof CelMap) {
     if (!(b instanceof CelMap) || a.len() !== b.len()) return eqFalse;
     for (let i = 0; i < a.keys.length; i++) {
-      const ov = b.find(a.keys[i]);
+      const ov = b.find(a.keys[i] as Value);
       if (ov === undefined) return eqFalse;
-      const e = celEqual(r, a.vals[i], ov);
+      const e = celEqual(r, a.vals[i] as Value, ov);
       if (e === eqFalse) return eqFalse;
       if (e === eqErr && r.over) return eqErr;
     }
@@ -269,50 +269,6 @@ export function decValEqual(d: Decimal, b: Value): Eq {
   if (b instanceof Uint) return eqOf(d.cmp(decFromInt(b.u)) === 0);
   if (typeof b === "number") return eqErr;
   return eqFalse;
-}
-
-const maxEqualDepth = 64;
-
-const decDoubleErr = () => errorf(KindNoOverload, "a decimal compares only with a decimal, not a double");
-
-/** decDeepEqual is DomainForge's decimal equality (@dec.eq). */
-export function decDeepEqual(r: Meter, a0: Value, b0: Value, depth: number): Eq | EvalErr {
-  if (r.charge(1)) return costly();
-  if (depth > maxEqualDepth) return errorf(KindTooLarge, `values nest more than ${maxEqualDepth} levels deep`);
-  let a = a0;
-  let b = b0;
-  if (b instanceof Decimal && !(a instanceof Decimal)) [a, b] = [b, a];
-  if (a instanceof Decimal) {
-    const e = decValEqual(a, b);
-    return e === eqErr ? decDoubleErr() : e;
-  }
-  if (Array.isArray(a) && Array.isArray(b)) {
-    if (a.length !== b.length) return eqFalse;
-    let out: Eq = eqTrue;
-    for (let i = 0; i < a.length; i++) {
-      const e = decDeepEqual(r, a[i], b[i], depth + 1);
-      if (e instanceof EvalErr) return e;
-      if (e !== eqTrue) out = eqFalse;
-    }
-    return out;
-  }
-  if (a instanceof CelMap && b instanceof CelMap) {
-    if (a.len() !== b.len()) return eqFalse;
-    let out: Eq = eqTrue;
-    for (let i = 0; i < a.keys.length; i++) {
-      const vb = b.find(a.keys[i]);
-      if (vb === undefined) {
-        out = eqFalse;
-        continue;
-      }
-      const e = decDeepEqual(r, a.vals[i], vb, depth + 1);
-      if (e instanceof EvalErr) return e;
-      if (e !== eqTrue) out = eqFalse;
-    }
-    return out;
-  }
-  const e = celEqualPair(r, a, b);
-  return e === eqErr ? decDoubleErr() : e;
 }
 
 function compareNum(a: number, b: number): number {

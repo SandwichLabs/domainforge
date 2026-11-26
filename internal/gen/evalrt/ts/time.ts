@@ -1,12 +1,19 @@
-// Timestamps and durations as Go's time package reads them: time.Parse
-// with the layouts a payload's date-time takes, and time.ParseDuration,
-// each written from the Go source (time/format.go).
+// The time part (parts.ts): timestamps and durations as Go's time package
+// reads them: time.Parse with the layouts a payload's date-time takes, and
+// time.ParseDuration, each written from the Go source (time/format.go).
+// A bundle with no timestamp or duration field has no use for it.
+
+import { BRAND, type DurationValue, type TimestampValue } from "./brand.ts";
+import type { Part } from "./parts.ts";
 
 /** Timestamp is an instant: nanoseconds since the Unix epoch. */
-export class Timestamp {
+export class Timestamp implements TimestampValue {
   readonly ns: bigint;
   constructor(ns: bigint) {
     this.ns = ns;
+  }
+  get [BRAND](): "Timestamp" {
+    return "Timestamp";
   }
   /** toString is the instant in UTC, RFC 3339 with nanoseconds as needed (time.RFC3339Nano). */
   toString(): string {
@@ -31,10 +38,13 @@ export class Timestamp {
 }
 
 /** Duration is a span: nanoseconds, an int64. */
-export class Duration {
+export class Duration implements DurationValue {
   readonly ns: bigint;
   constructor(ns: bigint) {
     this.ns = ns;
+  }
+  get [BRAND](): "Duration" {
+    return "Duration";
   }
   toString(): string {
     return this.ns.toString() + "ns";
@@ -67,7 +77,7 @@ function civilFromDays(z0: number): [number, number, number] {
 
 function daysIn(month: number, year: number): number {
   if (month === 2) return year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0) ? 29 : 28;
-  return [31, 0, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month - 1];
+  return [31, 0, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month - 1] ?? 0;
 }
 
 function isDigit(s: string, i: number): boolean {
@@ -120,7 +130,7 @@ function parse(layout: Chunk[], value0: string): Timestamp | undefined {
   let nsec = 0;
   let offset = 0;
   for (let i = 0; i < layout.length; i++) {
-    const c = layout[i];
+    const c = layout[i] as Chunk;
     switch (c) {
       case "year": {
         if (value.length < 4 || !isDigit(value, 0)) return undefined;
@@ -220,7 +230,7 @@ export function parseDateTime(s: string): Timestamp | undefined {
 }
 
 /** isMidnight reports whether t is a UTC midnight. */
-export function isMidnight(t: Timestamp): boolean {
+export function isMidnight(t: TimestampValue): boolean {
   return t.ns % (86400n * 1000000000n) === 0n;
 }
 
@@ -309,3 +319,10 @@ export function parseDuration(s0: string): Duration | undefined {
   if (d > TWO63 - 1n) return undefined;
   return new Duration(d);
 }
+
+/** timePart is the time part, for load. */
+export const timePart: Part = {
+  name: "time",
+  overloads: [],
+  time: { parseDateTime, parseRFC3339Nano, parseDuration, duration: (ns) => new Duration(ns), isMidnight },
+};

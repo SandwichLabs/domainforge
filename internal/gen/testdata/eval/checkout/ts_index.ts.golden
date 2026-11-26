@@ -4,15 +4,26 @@
 // "object check", testRule is "rule test", cases lists every rule case.
 
 import { bundle } from "./bundle.ts";
-import { load, type Case, type ObjectCheck, type RuleResult } from "./runtime/object.ts";
+import { load as loadWith, type Case, type Evaluator, type ObjectCheck, type RuleResult } from "./runtime/object.ts";
 import type { Decimal } from "./runtime/decimal.ts";
+import type { Part } from "./runtime/parts.ts";
 import type { Double, JsonNumber } from "./runtime/payload.ts";
+import { timePart } from "./runtime/time.ts";
+import { decimalPart } from "./runtime/decfield.ts";
 
-export { Evaluator, EvaluationError, load, type Case, type ErrorInfo, type FieldIssue, type ObjectCheck, type RuleResult } from "./runtime/object.ts";
+export { Evaluator, EvaluationError, type Case, type ErrorInfo, type FieldIssue, type ObjectCheck, type RuleResult } from "./runtime/object.ts";
 export { Decimal, decimal } from "./runtime/decimal.ts";
 export { Double, JsonNumber, double } from "./runtime/payload.ts";
 export { readJSON } from "./runtime/json.ts";
 export { bundle } from "./bundle.ts";
+
+/** parts are the runtime's optional parts this module was generated with (the ones its bundle uses). */
+const parts: readonly Part[] = [timePart, decimalPart];
+
+/** load reads and checks a bundle document with this module's runtime; it throws when the document is refused (one that needs a part this module lacks included). */
+export function load(data: string): Evaluator {
+  return loadWith(data, parts);
+}
 
 /** Scalar is a value a state's field may hold: a number that is a safe integer is an int, any other a double. */
 export type Scalar = string | number | bigint | boolean | Decimal | Double | JsonNumber | null;
