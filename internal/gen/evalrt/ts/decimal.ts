@@ -1,0 +1,150 @@
+// The exact decimal of a decimal field (evalrt's decimal.go): what a
+// payload's decimal converts to and what an instance check compares.
+
+import { MAX_INT64, MIN_INT64, formatG, utf8Len } from "./text.ts";
+
+export const DEC_MAX_DIGITS = 38;
+export const DEC_MAX_PLACES = 38;
+const DEC_MAX_TEXT = 256;
+
+/** Decimal is an exact decimal in canonical text: no exponent, no trailing zeros, no "-0"; "" is 0. */
+export class Decimal {
+  readonly s: string;
+  constructor(s: string) {
+    this.s = s;
+  }
+  toString(): string {
+    return this.s === "" ? "0" : this.s;
+  }
+  /** toJSON is the decimal's text, so JSON.stringify never throws. */
+  toJSON(): string {
+    return this.toString();
+  }
+  places(): number {
+    const i = this.s.indexOf(".");
+    return i >= 0 ? this.s.length - i - 1 : 0;
+  }
+  isInt(): boolean {
+    return this.places() === 0;
+  }
+  parts(): [bigint, number] {
+    if (this.s === "") return [0n, 0];
+    const i = this.s.indexOf(".");
+    if (i < 0) return [BigInt(this.s), 0];
+    return [BigInt(this.s.slice(0, i) + this.s.slice(i + 1)), this.s.length - i - 1];
+  }
+  cmp(e: Decimal): number {
+    if (this.s === e.s) return 0;
+    const [a, pa] = this.parts();
+    const [b, pb] = e.parts();
+    const p = Math.max(pa, pb);
+    const x = a * 10n ** BigInt(p - pa);
+    const y = b * 10n ** BigInt(p - pb);
+    return x < y ? -1 : x > y ? 1 : 0;
+  }
+  /** int64 is the decimal truncated toward zero, or undefined past int64. */
+  int64(): bigint | undefined {
+    const [c, p] = this.parts();
+    const q = c / 10n ** BigInt(p);
+    return q < MIN_INT64 || q > MAX_INT64 ? undefined : q;
+  }
+  /** float64 is the double nearest the decimal. */
+  float64(): number {
+    return Number(this.toString());
+  }
+}
+
+/** DecimalError is a decimal that does not read, or past its limits. */
+export class DecimalError extends Error {}
+
+function digitsOnly(s: string): boolean {
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    if (c < 48 || c > 57) return false;
+  }
+  return true;
+}
+
+function atoi(s: string): number | undefined {
+  let body = s;
+  if (body.startsWith("+") || body.startsWith("-")) body = body.slice(1);
+  if (body === "" || !digitsOnly(body)) return undefined;
+  return Number(s);
+}
+
+/** fromParts is c × 10^-places, canonical; it throws past 38 digits or places. */
+export function decFromParts(c0: bigint, places0: number): Decimal {
+  let c = c0;
+  let places = places0;
+  if (c === 0n) return new Decimal("");
+  if (places < 0) {
+    c *= 10n ** BigInt(-places);
+    places = 0;
+  }
+  while (places > 0 && c % 10n === 0n) {
+    c /= 10n;
+    places--;
+  }
+  const neg = c < 0n;
+  let abs = (neg ? -c : c).toString();
+  if (abs.length > DEC_MAX_DIGITS || places > DEC_MAX_PLACES) {
+    throw new DecimalError("decimal overflow: the exact result needs more than 38 digits");
+  }
+  const sign = neg ? "-" : "";
+  if (places === 0) return new Decimal(sign + abs);
+  if (abs.length <= places) abs = "0".repeat(places - abs.length + 1) + abs;
+  return new Decimal(sign + abs.slice(0, abs.length - places) + "." + abs.slice(abs.length - places));
+}
+
+/** parseDecimal is evalrt's ParseDecimal: it throws a DecimalError when the text is no decimal. */
+export function parseDecimal(text: string): Decimal {
+  if (utf8Len(text) > DEC_MAX_TEXT) throw new DecimalError("not a decimal: it is too long");
+  let s = text;
+  let neg = false;
+  if (s.startsWith("-")) {
+    neg = true;
+    s = s.slice(1);
+  } else if (s.startsWith("+")) s = s.slice(1);
+  let mant = s;
+  let exp = 0;
+  const ei = s.search(/[eE]/);
+  if (ei >= 0) {
+    mant = s.slice(0, ei);
+    const es = s.slice(ei + 1);
+    const e = atoi(es);
+    if (e === undefined || es.length > 5 || es.startsWith("+-")) throw new DecimalError(`${JSON.stringify(text)} is not a decimal`);
+    exp = e;
+  }
+  let intPart = mant;
+  let frac = "";
+  const di = mant.indexOf(".");
+  if (di >= 0) {
+    intPart = mant.slice(0, di);
+    frac = mant.slice(di + 1);
+  }
+  if ((intPart === "" && frac === "") || !digitsOnly(intPart) || !digitsOnly(frac)) {
+    throw new DecimalError(`${JSON.stringify(text)} is not a decimal`);
+  }
+  let c = BigInt("0" + intPart + frac);
+  if (neg) c = -c;
+  const places = frac.length - exp;
+  if (places < -2 * DEC_MAX_DIGITS || places > 4 * DEC_MAX_PLACES) {
+    throw new DecimalError("decimal overflow: the exact result needs more than 38 digits");
+  }
+  return decFromParts(c, places);
+}
+
+export function decFromInt(i: bigint): Decimal {
+  return decFromParts(i, 0);
+}
+
+/** decFromFloat is the shortest decimal that reads back as f. */
+export function decFromFloat(f: number): Decimal {
+  if (!Number.isFinite(f)) throw new DecimalError(`${formatG(f)} is not a decimal`);
+  return parseDecimal(formatG(f));
+}
+
+/** decimal reads decimal text as an exact decimal input value (a payload's decimal). */
+export function decimal(text: string): Decimal {
+  return parseDecimal(text);
+}
