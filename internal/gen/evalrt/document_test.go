@@ -1,0 +1,157 @@
+package evalrt
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// golden is the checkout example's bundle (internal/gen's golden).
+func golden(t testing.TB) []byte {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join("..", "testdata", "eval", "checkout", "bundle.json.golden"))
+	require.NoError(t, err)
+	return data
+}
+
+const head = `{"format":1,"generator":"domainforge","domainforge":"dev","model":"m","fingerprint":"f","objects":[`
+
+func doc(objects string) []byte { return []byte(head + objects + "]}") }
+
+func obj(rules string) string {
+	return `{"name":"C.O","kind":"aggregate","fields":[{"name":"s","type":{"kind":"string"}},{"name":"q","type":{"kind":"int"}}],"rules":[` + rules + `]}`
+}
+
+func ruleWith(node string) string {
+	return `{"id":"R-1","severity":"error","message":"","requirements":[],"expr":{"src":"x","node":` + node + `}}`
+}
+
+func TestLoad_ReadsTheGolden(t *testing.T) {
+	ev, err := Load(golden(t))
+	require.NoError(t, err)
+	assert.NotEmpty(t, ev.Objects())
+	assert.NotEmpty(t, ev.Cases())
+}
+
+// A malformed document is refused whole, whatever is wrong with it.
+func TestLoad_RefusesMalformed(t *testing.T) {
+	deep := `{"k":"var","name":"q"}`
+	for range MaxDepth + 2 {
+		deep = `{"k":"call","fn":"-_","ov":["negate_int64"],"args":[` + deep + `]}`
+	}
+	wide := `{"k":"list","args":[` + strings.TrimSuffix(strings.Repeat(`{"k":"lit","t":"int","v":"1"},`, MaxNodes+1), ",") + `]}`
+	cases := map[string][]byte{
+		"format 2":            []byte(strings.Replace(head, `"format":1`, `"format":2`, 1) + "]}"),
+		"another generator":   []byte(strings.Replace(head, `domainforge","domainforge"`, `x","domainforge"`, 1) + "]}"),
+		"unknown key":         []byte(strings.Replace(head, `"model"`, `"zz":1,"model"`, 1) + "]}"),
+		"trailing text":       append(doc(""), []byte(" {}")...),
+		"an object twice":     doc(obj("") + "," + obj("")),
+		"a field twice":       doc(`{"name":"C.O","kind":"x","fields":[{"name":"a","type":{"kind":"int"}},{"name":"a","type":{"kind":"int"}}],"rules":[]}`),
+		"a type kind":         doc(`{"name":"C.O","kind":"x","fields":[{"name":"a","type":{"kind":"bytes"}}],"rules":[]}`),
+		"a list without elem": doc(`{"name":"C.O","kind":"x","fields":[{"name":"a","type":{"kind":"list"}}],"rules":[]}`),
+		"an unknown object":   doc(`{"name":"C.O","kind":"x","fields":[{"name":"a","type":{"kind":"object","object":"C.P"}}],"rules":[]}`),
+		"a bad scale":         doc(`{"name":"C.O","kind":"x","fields":[{"name":"a","type":{"kind":"int","scale":2}}],"rules":[]}`),
+		"a severity":          doc(obj(`{"id":"R-1","severity":"fatal","message":"","requirements":[]}`)),
+		"an expectation":      doc(obj(`{"id":"R-1","severity":"error","message":"","requirements":[],"cases":[{"expect":"maybe","payload":{"map":{}}}]}`)),
+		"a bare number":       doc(obj(`{"id":"R-1","severity":"error","message":"","requirements":[],"cases":[{"expect":"pass","payload":{"map":{"q":5}}}]}`)),
+		"a payload list":      doc(obj(`{"id":"R-1","severity":"error","message":"","requirements":[],"cases":[{"expect":"pass","payload":[]}]}`)),
+		"node and why":        doc(obj(`{"id":"R-1","severity":"error","message":"","requirements":[],"expr":{"src":"x","node":{"k":"var","name":"q"},"unsupported":"no"}}`)),
+		"nothing":             doc(obj(`{"id":"R-1","severity":"error","message":"","requirements":[],"expr":{"src":"x"}}`)),
+		"a node kind":         doc(obj(ruleWith(`{"k":"comp"}`))),
+		"an int literal":      doc(obj(ruleWith(`{"k":"lit","t":"int","v":"1.5"}`))),
+		"a decimal literal":   doc(obj(ruleWith(`{"k":"lit","t":"decimal","v":"1.5"}`))),
+		"a double literal":    doc(obj(ruleWith(`{"k":"lit","t":"double","v":"Infinity"}`))),
+		"a call's arguments":  doc(obj(ruleWith(`{"k":"call","fn":"_&&_","args":[{"k":"lit","t":"bool","v":true}]}`))),
+		"no overload":         doc(obj(ruleWith(`{"k":"call","fn":"f","args":[]}`))),
+		"a map's entries":     doc(obj(ruleWith(`{"k":"map","keys":[{"k":"lit","t":"int","v":"1"}],"args":[]}`))),
+		"a select's operand":  doc(obj(ruleWith(`{"k":"sel","name":"f"}`))),
+		"too deep":            doc(obj(ruleWith(deep))),
+		"too many nodes":      doc(obj(ruleWith(wide))),
+		"too large":           []byte(head + strings.Repeat(" ", MaxDocument) + "]}"),
+	}
+	for name, data := range cases {
+		_, err := Load(data)
+		assert.Error(t, err, name)
+	}
+}
+
+// An overload the table lacks loads, and evaluates as unsupported.
+func TestLoad_UnknownOverloadIsUnsupported(t *testing.T) {
+	ev, err := Load(doc(obj(ruleWith(`{"k":"call","fn":"f","ov":["no_such"],"args":[]}`))))
+	require.NoError(t, err)
+	res, err := ev.TestRule("R-1", nil)
+	require.NoError(t, err)
+	assert.Equal(t, ResultUnsupported, res.Result)
+}
+
+// A concatenation that doubles stops at the step budget, before it is
+// built (too_costly), and a bool on && is not absorbed past it.
+func TestEval_BudgetStopsGrowth(t *testing.T) {
+	n := `{"k":"var","name":"s"}`
+	for range 10 {
+		n = `{"k":"call","fn":"_+_","ov":["add_string"],"args":[` + n + `,` + n + `]}`
+	}
+	n = `{"k":"call","fn":"_==_","args":[` + n + `,{"k":"lit","t":"string","v":"x"}]}`
+	n = `{"k":"call","fn":"_||_","args":[` + n + `,{"k":"lit","t":"bool","v":true}]}`
+	ev, err := Load(doc(obj(ruleWith(n))))
+	require.NoError(t, err)
+	res, err := ev.TestRule("R-1", map[string]any{"s": strings.Repeat("a", 60000)})
+	require.NoError(t, err)
+	assert.Equal(t, ResultError, res.Result)
+	require.NotNil(t, res.Error)
+	assert.Equal(t, KindTooCostly, res.Error.Kind)
+	res, err = ev.TestRule("R-1", map[string]any{"s": "a"})
+	require.NoError(t, err)
+	assert.Equal(t, ResultPass, res.Result)
+}
+
+// Hostile payloads fail fast: too deep, too wide, too large, a cycle, a
+// type no payload holds.
+func TestEval_HostilePayloads(t *testing.T) {
+	ev, err := Load(doc(obj(ruleWith(`{"k":"lit","t":"bool","v":true}`))))
+	require.NoError(t, err)
+	deep := map[string]any{}
+	cur := deep
+	for range 40 {
+		next := map[string]any{}
+		cur["x"] = next
+		cur = next
+	}
+	cyc := map[string]any{}
+	cyc["c"] = cyc
+	wide := make([]any, MaxPayloadItems+1)
+	for name, pl := range map[string]map[string]any{
+		"deep": deep, "cycle": cyc, "wide": {"w": wide}, "large": {"s": strings.Repeat("x", MaxPayloadBytes+1)},
+		"a channel": {"c": make(chan int)},
+	} {
+		_, err := ev.CheckObject("C.O", pl)
+		assert.Error(t, err, name)
+		res, err := ev.TestRule("R-1", pl)
+		require.NoError(t, err)
+		assert.Equal(t, ResultError, res.Result, name)
+	}
+}
+
+// FuzzLoad: any document either loads or is refused, never a panic, and
+// whatever loads evaluates on an empty state without one.
+func FuzzLoad(f *testing.F) {
+	f.Add(golden(f))
+	f.Add(doc(obj(ruleWith(`{"k":"call","fn":"_[_]","args":[{"k":"var","name":"q"},{"k":"lit","t":"int","v":"0"}]}`))))
+	f.Add(doc(obj(ruleWith(`{"k":"map","keys":[{"k":"var","name":"s"}],"args":[{"k":"lit","t":"null"}]}`))))
+	f.Fuzz(func(t *testing.T, data []byte) {
+		ev, err := Load(data)
+		if err != nil {
+			return
+		}
+		for _, o := range ev.Objects() {
+			_, _ = ev.CheckObject(o, map[string]any{"q": int64(1), "s": "x"})
+		}
+		for _, c := range ev.Cases() {
+			_, _ = ev.TestRule(c.Rule, c.Payload)
+		}
+	})
+}

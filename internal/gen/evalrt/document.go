@@ -22,8 +22,8 @@ const Format = 1
 // TestEval_CapsFitTheWorstCase measures them).
 const (
 	MaxDocument    = 4 << 20 // bytes
-	MaxDepth       = 512     // levels of one expression
-	MaxNodes       = 16384   // nodes of one expression
+	MaxDepth       = 256     // levels of one expression
+	MaxNodes       = 8192    // nodes of one expression
 	maxObjects     = 4096
 	maxFields      = 1024 // fields of one object
 	maxRules       = 4096 // rules of one object

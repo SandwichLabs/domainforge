@@ -324,16 +324,23 @@ func (r *run) apply(o *overload, args []Value) Value {
 	if len(args) != o.arity {
 		return noOverload(o.id, args...)
 	}
+	// What a call builds is charged before it is built: a concatenation
+	// that doubles each time stops at the budget, not at memory.
+	if len(args) == 2 && (strings.HasPrefix(o.id, "add_") || o.id == "@dec.add") {
+		switch x := args[0].(type) {
+		case string:
+			if y, ok := args[1].(string); ok && r.charge(len(x)+len(y)) {
+				return errCostly
+			}
+		case []Value:
+			if y, ok := args[1].([]Value); ok && r.charge(len(x)+len(y)) {
+				return errCostly
+			}
+		}
+	}
 	v := o.fn(args)
-	switch x := v.(type) {
-	case string:
-		if r.charge(len(x)) {
-			return errCostly
-		}
-	case []Value:
-		if r.charge(len(x)) {
-			return errCostly
-		}
+	if s, ok := v.(string); ok && len(args) == 1 && r.charge(len(s)) {
+		return errCostly
 	}
 	return v
 }
