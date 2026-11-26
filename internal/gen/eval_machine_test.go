@@ -416,7 +416,9 @@ func TestEval_SimulateEdges(t *testing.T) {
 	acct := model.ObjectNamed(c, "Account")
 	full := map[string]any{"balance": int64(5), "limit": int64(2), "a": "x", "b": "y", "tags": []any{"t"},
 		"total": map[string]any{"amount": int64(5), "cur": "EUR"}, "big": int64(1) << 61, "x": 1.5, "s": strings.Repeat("é", 60)}
-	pay := func(n int64) evalrt.SimEvent { return evalrt.SimEvent{Name: "Pay", Payload: map[string]any{"amount": n}} }
+	pay := func(n int64) evalrt.SimEvent {
+		return evalrt.SimEvent{Name: "Pay", Payload: map[string]any{"amount": n}}
+	}
 	ev0 := func(name string) evalrt.SimEvent { return evalrt.SimEvent{Name: name} }
 	cases := []struct {
 		name    string

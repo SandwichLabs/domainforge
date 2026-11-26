@@ -132,8 +132,8 @@ type evalObject struct {
 	Names    map[string]string `json:"names,omitempty"`
 	Machines []evalMachine     `json:"machines,omitempty"`
 	src      *Source
-	c      *model.Context
-	o      *model.Object
+	c        *model.Context
+	o        *model.Object
 }
 
 type evalField struct {
