@@ -64,10 +64,27 @@ type RuleInfo struct {
 	File         string   `json:"file" jsonschema:"the file that holds it"`
 }
 
-// ConstraintExpression writes a field's constraints as CEL (format, which
-// CEL cannot check, is left out); empty when it has none to write.
-func ConstraintExpression(f *Field) string {
-	var parts []string
+// ConstraintPart is one of a field's constraints as CEL: its kind (min,
+// max, min_length, max_length or pattern) and its expression.
+type ConstraintPart struct {
+	Kind string
+	Expr string
+}
+
+// The constraint kinds, in the order ConstraintParts lists them.
+const (
+	ConstraintMin       = "min"
+	ConstraintMax       = "max"
+	ConstraintMinLength = "min_length"
+	ConstraintMaxLength = "max_length"
+	ConstraintPattern   = "pattern"
+)
+
+// ConstraintParts writes each of a field's constraints as CEL (format,
+// which CEL cannot check, is left out), in a fixed order: min, max,
+// min_length, max_length, pattern.
+func ConstraintParts(f *Field) []ConstraintPart {
+	var parts []ConstraintPart
 	num := func(v float64) string {
 		if f.Type == "integer" && v == float64(int64(v)) {
 			return strconv.FormatInt(int64(v), 10)
@@ -75,21 +92,38 @@ func ConstraintExpression(f *Field) string {
 		return formatFloat(v)
 	}
 	if f.Min != nil {
-		parts = append(parts, f.Name+" >= "+num(*f.Min))
+		parts = append(parts, ConstraintPart{ConstraintMin, f.Name + " >= " + num(*f.Min)})
 	}
 	if f.Max != nil {
-		parts = append(parts, f.Name+" <= "+num(*f.Max))
+		parts = append(parts, ConstraintPart{ConstraintMax, f.Name + " <= " + num(*f.Max)})
 	}
 	if f.MinLength != nil {
-		parts = append(parts, "size("+f.Name+") >= "+strconv.Itoa(*f.MinLength))
+		parts = append(parts, ConstraintPart{ConstraintMinLength, "size(" + f.Name + ") >= " + strconv.Itoa(*f.MinLength)})
 	}
 	if f.MaxLength != nil {
-		parts = append(parts, "size("+f.Name+") <= "+strconv.Itoa(*f.MaxLength))
+		parts = append(parts, ConstraintPart{ConstraintMaxLength, "size(" + f.Name + ") <= " + strconv.Itoa(*f.MaxLength)})
 	}
 	if f.Pattern != "" {
-		parts = append(parts, f.Name+".matches("+strconv.Quote(f.Pattern)+")")
+		parts = append(parts, ConstraintPart{ConstraintPattern, f.Name + ".matches(" + strconv.Quote(f.Pattern) + ")"})
 	}
-	return strings.Join(parts, " && ")
+	return parts
+}
+
+// ConstraintExpression writes a field's constraints as CEL, joined with
+// &&; empty when it has none to write.
+func ConstraintExpression(f *Field) string {
+	parts := ConstraintParts(f)
+	exprs := make([]string, len(parts))
+	for i, p := range parts {
+		exprs[i] = p.Expr
+	}
+	return strings.Join(exprs, " && ")
+}
+
+// ConstraintCheck is a constraint's expression as rule test evaluates it:
+// holding when the field is absent (required is a separate matter).
+func ConstraintCheck(f *Field, expr string) string {
+	return "!has(" + VarSelf + "." + f.Name + ") || (" + expr + ")"
 }
 
 // constraintCheck is what rule test evaluates for a field: its constraints,
@@ -99,7 +133,7 @@ func constraintCheck(f *Field) string {
 	if e == "" {
 		return ""
 	}
-	return "!has(" + VarSelf + "." + f.Name + ") || (" + e + ")"
+	return ConstraintCheck(f, e)
 }
 
 func constraintMessage(f *Field) string {

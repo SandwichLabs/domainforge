@@ -640,6 +640,21 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 		cmd.Flags().BoolVar(&in.Source, "source", false, "also return the object's file as it is on disk (source)")
 		group(root, "object").AddCommand(cmd)
 	}
+	{ // object.check
+		var in core.ObjectCheckIn
+		cmd := &cobra.Command{
+			Use:         "check <object>",
+			Short:       "Check a state against an object: required fields, types, enums, constraints and its rules",
+			Args:        usageArgs(cobra.ExactArgs(1)),
+			Annotations: map[string]string{"operation": "object.check", "read_only": "true"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				in.Object = args[0]
+				return runOp(cmd, a, core.ObjectCheck(), in)
+			},
+		}
+		cmd.Flags().StringVar(&in.Payload, "payload", "", "the state to check, as JSON or YAML: the object's fields ({} for none)")
+		group(root, "object").AddCommand(cmd)
+	}
 	{ // object.edit
 		var in core.ObjectEditIn
 		var flagKind string

@@ -241,6 +241,12 @@ func Args(op string, in any) ([]string, error) {
 			return nil, fmt.Errorf("operation %s takes core.ObjectShowIn, not %T", op, in)
 		}
 		return argsObjectShow(v), nil
+	case "object.check":
+		v, ok := in.(core.ObjectCheckIn)
+		if !ok {
+			return nil, fmt.Errorf("operation %s takes core.ObjectCheckIn, not %T", op, in)
+		}
+		return argsObjectCheck(v), nil
 	case "object.edit":
 		v, ok := in.(core.ObjectEditIn)
 		if !ok {
@@ -1120,6 +1126,14 @@ func argsObjectShow(in core.ObjectShowIn) []string {
 	b := builder{path: []string{"object", "show"}}
 	b.arg(in.Object)
 	b.boolean("source", in.Source)
+	return b.done()
+}
+
+// argsObjectCheck renders a object.check input.
+func argsObjectCheck(in core.ObjectCheckIn) []string {
+	b := builder{path: []string{"object", "check"}}
+	b.arg(in.Object)
+	b.str("payload", in.Payload)
 	return b.done()
 }
 

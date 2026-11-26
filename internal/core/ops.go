@@ -43,6 +43,7 @@ func Operations() []Describer {
 		ObjectAdd(),
 		ObjectList(),
 		ObjectShow(),
+		ObjectCheck(),
 		ObjectEdit(),
 		ObjectRename(),
 		ObjectMv(),

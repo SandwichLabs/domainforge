@@ -17,7 +17,7 @@ import (
 
 // The checkout example, with its lifecycle, rules and flow, checked with
 // CEL.
-func example(t *testing.T) *model.Project {
+func example(t testing.TB) *model.Project {
 	t.Helper()
 	p, err := model.Load(os.DirFS("../../examples/checkout"))
 	require.NoError(t, err)

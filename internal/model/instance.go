@@ -1,0 +1,471 @@
+package model
+
+// CheckInstance: whether a state is a valid instance of an object
+// (docs/project-behaviour.md, Checking an instance), and the object's
+// rules on it as the simulator's baseline evaluates them.
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/SandwichLabs/domainforge/internal/decimal"
+)
+
+// The kinds of an instance issue.
+const (
+	IssueRequired   = "required"
+	IssueNull       = "null"
+	IssueType       = "type"
+	IssueScale      = "scale"
+	IssueEnum       = "enum"
+	IssueConstraint = "constraint" // a constraint whose CEL does not type-check
+	// IssueConstraintError is a constraint whose evaluation erred on the
+	// value (too costly): neither held nor broken.
+	IssueConstraintError = "constraint_error"
+	// min, max, min_length, max_length and pattern are the Constraint* kinds.
+)
+
+// MaxInstanceIssues is the most issues CheckInstance lists.
+const MaxInstanceIssues = 1000
+
+// maxIssueMessage bounds one issue's message, and maxIssueQuote the model
+// text (a compile error, an evaluation error) a message quotes: with up to
+// MaxInstanceIssues issues, model text must not be repeated whole.
+const (
+	maxIssueMessage = 1024
+	maxIssueQuote   = 256
+)
+
+// InstanceIssue is one way a state is not a valid instance.
+type InstanceIssue struct {
+	Path    string `json:"path" jsonschema:"where: a field (quantity), a field of an embedded object (total.amount), a list element (lines[0].price)"`
+	Kind    string `json:"kind" jsonschema:"required, null, type, scale, enum, min, max, min_length, max_length, pattern, constraint (a constraint that does not type-check) or constraint_error (its evaluation erred on the value: neither held nor broken)"`
+	Message string `json:"message" jsonschema:"what is wrong, for people"`
+}
+
+// InstanceFields is CheckInstance's result.
+type InstanceFields struct {
+	Issues []InstanceIssue
+	// Truncated says issues past MaxInstanceIssues were left out.
+	Truncated bool
+	// Unconverted are the top-level fields holding a value that does not
+	// convert (a type or scale issue anywhere inside), sorted.
+	Unconverted []string
+}
+
+// CheckInstance checks payload against o's fields: presence of required
+// and identity fields, null, conversion to the declared types, enum and
+// the constraints (as rule test's CEL), at every level. The payload must be
+// within the payload limits (a *LimitError otherwise).
+func CheckInstance(ctx context.Context, p *Project, sc *Scope, o *Object, payload map[string]any) (InstanceFields, error) {
+	if err := CheckPayload(PayloadOrEmpty(payload), "the payload"); err != nil {
+		return InstanceFields{}, &LimitError{err.Error()}
+	}
+	ic := &instanceChecker{ctx: ctx, r: Resolve(p), sc: sc, checks: map[*Field][]compiledPart{}, bad: map[string]bool{}}
+	ic.object(o, PayloadOrEmpty(payload), "", "")
+	out := InstanceFields{Issues: ic.issues, Truncated: ic.truncated, Unconverted: []string{}}
+	if out.Issues == nil {
+		out.Issues = []InstanceIssue{}
+	}
+	for k := range ic.bad {
+		out.Unconverted = append(out.Unconverted, k)
+	}
+	slices.Sort(out.Unconverted)
+	return out, nil
+}
+
+type compiledPart struct {
+	kind  string
+	check *Check
+	why   string // why it does not compile
+}
+
+type instanceChecker struct {
+	ctx       context.Context
+	r         *Resolution
+	sc        *Scope
+	checks    map[*Field][]compiledPart
+	issues    []InstanceIssue
+	truncated bool
+	// bad are the top-level fields with a value that does not convert;
+	// unconverted counts such values (listed or not).
+	bad         map[string]bool
+	unconverted int
+}
+
+func (ic *instanceChecker) add(path, kind, format string, args ...any) {
+	if len(ic.issues) >= MaxInstanceIssues {
+		ic.truncated = true
+		return
+	}
+	ic.issues = append(ic.issues, InstanceIssue{Path: path, Kind: kind, Message: ClipAt(fmt.Sprintf(format, args...), maxIssueMessage)})
+}
+
+// object checks m's fields as o's; top is the top-level field m is inside
+// ("" for the instance itself).
+func (ic *instanceChecker) object(o *Object, m map[string]any, prefix, top string) {
+	for _, f := range o.Fields {
+		path := f.Name
+		if prefix != "" {
+			path = prefix + "." + f.Name
+		}
+		t := top
+		if t == "" {
+			t = f.Name
+		}
+		x, present := m[f.Name]
+		if !present {
+			if f.Required || f.Identity {
+				what := "required"
+				if !f.Required {
+					what = "an identity field"
+				}
+				ic.add(path, IssueRequired, "%s is %s and absent", path, what)
+			}
+			continue
+		}
+		ic.field(o, f, x, path, t)
+	}
+}
+
+// field checks x, the value of field f of o.
+func (ic *instanceChecker) field(o *Object, f *Field, x any, path, top string) {
+	if x == nil {
+		ic.add(path, IssueNull, "%s is null: null is no value; leave the field out", path)
+		return
+	}
+	t := FieldExpr(ic.r, o, f)
+	converted := true
+	switch t.Kind {
+	case ExprList:
+		xs, ok := x.([]any)
+		if !ok {
+			ic.typeIssue(t, x, path, top)
+			return
+		}
+		for i, e := range xs {
+			if !ic.value(o, f, *t.Elem, e, fmt.Sprintf("%s[%d]", path, i), top) {
+				converted = false
+			}
+		}
+	default:
+		converted = ic.value(o, f, t, x, path, top)
+	}
+	if converted {
+		ic.constraints(o, f, x, path)
+	}
+}
+
+// value checks one value (a field's, or a list element's) of type t,
+// reporting null, conversion and enum issues and recursing into an
+// embedded object; it reports whether the value converted.
+func (ic *instanceChecker) value(o *Object, f *Field, t ExprType, x any, path, top string) bool {
+	if x == nil {
+		ic.add(path, IssueNull, "%s is null: null is no value; leave the field out", path)
+		return true
+	}
+	switch t.Kind {
+	case ExprDyn:
+		return true
+	case ExprObject:
+		m, ok := x.(map[string]any)
+		if !ok {
+			ic.typeIssue(t, x, path, top)
+			return false
+		}
+		target := ic.embedded(o, f)
+		if target == nil {
+			return true
+		}
+		before := ic.unconverted
+		ic.object(target, m, path, top)
+		return ic.unconverted == before
+	case ExprList:
+		// A list of lists cannot be written as a field type.
+		return true
+	}
+	cv, ok := ic.scalar(t, x, path, top)
+	if ok && len(f.Enum) > 0 && !enumHas(t, f.Enum, cv) {
+		ic.add(path, IssueEnum, "%s is %s, which is not one of its values (%s)", path, describeConverted(f, cv), enumList(f.Enum))
+	}
+	return ok
+}
+
+// embedded is the object an embedded field f of o holds.
+func (ic *instanceChecker) embedded(o *Object, f *Field) *Object {
+	ft, err := ParseType(f.Type)
+	if err != nil || ft.Primitive != "" || ft.Ref {
+		return nil
+	}
+	return ic.r.Object(o, ft.Target())
+}
+
+// scalar converts a scalar value, reporting a type or scale issue.
+func (ic *instanceChecker) scalar(t ExprType, x any, path, top string) (any, bool) {
+	loose := t
+	loose.Scale = nil
+	cv, err := ic.sc.Coerce(loose, x, path)
+	if err != nil {
+		ic.typeIssue(t, x, path, top)
+		return nil, false
+	}
+	if t.Scale != nil {
+		if d, isDec := cv.(decimal.Decimal); isDec && d.Places() > *t.Scale {
+			_, err := ic.sc.Coerce(t, x, path)
+			msg := fmt.Sprintf("%s: %s has more places than its scale %d", path, d, *t.Scale)
+			if err != nil {
+				msg = err.Error()
+			}
+			ic.add(path, IssueScale, "%s", msg)
+			ic.bad[top] = true
+			ic.unconverted++
+			return nil, false
+		}
+	}
+	return cv, true
+}
+
+func (ic *instanceChecker) typeIssue(t ExprType, x any, path, top string) {
+	msg := fmt.Sprintf("%s: the payload gives %s, which is not of its type", path, describeValue(x))
+	if _, err := ic.sc.Coerce(t, x, path); err != nil {
+		msg = err.Error()
+	}
+	ic.add(path, IssueType, "%s", msg)
+	ic.bad[top] = true
+	ic.unconverted++
+}
+
+// constraints evaluates f's constraints, one at a time, on {f: x}: the
+// CEL rule test runs, less its !has(self.f) guard (x is present).
+func (ic *instanceChecker) constraints(o *Object, f *Field, x any, path string) {
+	parts := ic.compiled(o, f)
+	if len(parts) == 0 {
+		return
+	}
+	vars := map[string]any{f.Name: x}
+	for _, part := range parts {
+		if part.check == nil {
+			ic.add(path, IssueConstraint, "%s: its %s constraint cannot be checked: %s", path, part.kind, ClipAt(part.why, maxIssueQuote))
+			continue
+		}
+		ok, err := part.check.Eval(ic.ctx, vars)
+		switch {
+		case err != nil:
+			ic.add(path, IssueConstraintError, "%s: its %s constraint could not be evaluated, so it is neither held nor broken: %s",
+				path, part.kind, ClipAt(err.Error(), maxIssueQuote))
+		case !ok:
+			ic.add(path, part.kind, "%s: %s", path, constraintBroken(f, part.kind))
+		}
+	}
+}
+
+func constraintBroken(f *Field, kind string) string {
+	switch kind {
+	case ConstraintMin:
+		return "it is below its min " + formatBound(*f.Min)
+	case ConstraintMax:
+		return "it is above its max " + formatBound(*f.Max)
+	case ConstraintMinLength:
+		return "it is shorter than its min_length " + strconv.Itoa(*f.MinLength)
+	case ConstraintMaxLength:
+		return "it is longer than its max_length " + strconv.Itoa(*f.MaxLength)
+	}
+	return "it does not match its pattern " + strconv.Quote(Clip(f.Pattern))
+}
+
+func formatBound(v float64) string { return strconv.FormatFloat(v, 'g', -1, 64) }
+
+// compiled compiles f's constraints once, each over o's fields. Not as
+// ConstraintCheck: its !has(self.f) holds for an absent field, which is
+// never evaluated here, and a field named self would break it.
+func (ic *instanceChecker) compiled(o *Object, f *Field) []compiledPart {
+	if parts, ok := ic.checks[f]; ok {
+		return parts
+	}
+	var parts []compiledPart
+	vars := instanceVars(ic.r, o)
+	for _, part := range ConstraintParts(f) {
+		cp := compiledPart{kind: part.Kind}
+		if ic.sc == nil {
+			cp.why = "constraints cannot be evaluated here"
+		} else if e, iss := ic.sc.Compile(vars, part.Expr); len(iss) > 0 {
+			cp.why = iss[0].Message
+		} else {
+			cp.check = e
+		}
+		parts = append(parts, cp)
+	}
+	ic.checks[f] = parts
+	return parts
+}
+
+// instanceVars are the variables a constraint of o's fields sees: the
+// fields (a field's constraint reads only its own).
+func instanceVars(r *Resolution, o *Object) []ExprVar {
+	vars := make([]ExprVar, 0, len(o.Fields))
+	for _, f := range o.Fields {
+		vars = append(vars, ExprVar{Name: f.Name, Type: FieldExpr(r, o, f)})
+	}
+	return vars
+}
+
+// enumList writes an enum for a message: its first five values, each
+// clipped and quoted, and how many more.
+func enumList(enum []string) string {
+	var out []string
+	for i, e := range enum {
+		if i == 5 {
+			out = append(out, fmt.Sprintf("and %d more", len(enum)-i))
+			break
+		}
+		out = append(out, strconv.Quote(Clip(e)))
+	}
+	return strings.Join(out, ", ")
+}
+
+// describeConverted says a converted value for a message, by f's type:
+// the decimal 0.05, the date 2024-03-01, the duration 1h30m0s.
+func describeConverted(f *Field, v any) string {
+	switch x := v.(type) {
+	case string:
+		return describeValue(x)
+	case int64:
+		return "the integer " + strconv.FormatInt(x, 10)
+	case float64:
+		return "the number " + strconv.FormatFloat(x, 'g', -1, 64)
+	case decimal.Decimal:
+		return "the decimal " + ClipAt(x.String(), 40)
+	case bool:
+		return "the boolean " + strconv.FormatBool(x)
+	case time.Time:
+		if strings.HasSuffix(f.Type, "date") {
+			return "the date " + x.UTC().Format(time.DateOnly)
+		}
+		return "the datetime " + x.UTC().Format(time.RFC3339Nano)
+	case time.Duration:
+		return "the duration " + x.String()
+	}
+	return describeValue(v)
+}
+
+// enumHas reports whether the converted value v equals one of enum's
+// values read as t's type (EnumValueFits's parsers; a value that does not
+// read matches nothing).
+func enumHas(t ExprType, enum []string, v any) bool {
+	for _, e := range enum {
+		if enumEqual(t, e, v) {
+			return true
+		}
+	}
+	return false
+}
+
+func enumEqual(t ExprType, e string, v any) bool {
+	switch t.Kind {
+	case ExprString:
+		s, ok := v.(string)
+		return ok && s == e
+	case ExprInt:
+		if !EnumValueFits("integer", e) {
+			return false
+		}
+		n, err := strconv.ParseInt(e, 10, 64)
+		x, ok := v.(int64)
+		return err == nil && ok && x == n
+	case ExprDouble:
+		if !EnumValueFits("number", e) {
+			return false
+		}
+		f, err := strconv.ParseFloat(e, 64)
+		x, ok := v.(float64)
+		return err == nil && ok && x == f
+	case ExprDecimal:
+		if !EnumValueFits("decimal", e) {
+			return false
+		}
+		d, err := decimal.Parse(e)
+		x, ok := v.(decimal.Decimal)
+		return err == nil && ok && x.Cmp(d) == 0
+	case ExprBool:
+		b, err := strconv.ParseBool(e)
+		x, ok := v.(bool)
+		return err == nil && ok && x == b
+	case ExprTimestamp:
+		ts, err := coerceTime(e, "")
+		x, ok := v.(time.Time)
+		y, isTime := ts.(time.Time)
+		return err == nil && ok && isTime && x.Equal(y)
+	case ExprDuration:
+		d, err := time.ParseDuration(e)
+		x, ok := v.(time.Duration)
+		return err == nil && ok && x == d
+	}
+	return false
+}
+
+// InstanceRule is one of the object's rules on a state, as the
+// simulator's baseline evaluates it (evalRule).
+type InstanceRule struct {
+	ID           string   `json:"id" jsonschema:"the rule's ID: R-001"`
+	Severity     string   `json:"severity" jsonschema:"error, warning or info"`
+	Message      string   `json:"message" jsonschema:"what the rule says"`
+	Requirements []string `json:"requirements" jsonschema:"the requirements it links"`
+	Result       string   `json:"result" jsonschema:"pass, fail, error (it could not be evaluated, or does not type-check), unchecked (it reads a field the state leaves out) or prose (it has no expression)"`
+	Error        string   `json:"error,omitempty" jsonschema:"with error: why"`
+	Missing      []string `json:"missing,omitempty" jsonschema:"with unchecked: the fields it reads that the state leaves out, sorted"`
+}
+
+// Rule results beyond pass, fail and error.
+const (
+	ResultUnchecked = "unchecked"
+	ResultProse     = "prose"
+)
+
+// InstanceRules evaluates o's rules on payload as the simulator's baseline
+// does (unchecked when a declared field a rule reads is absent), with the
+// top-level fields in drop left out (they do not convert). The payload
+// must be within the payload limits.
+func InstanceRules(ctx context.Context, p *Project, sc *Scope, c *Context, o *Object, payload map[string]any, drop []string) ([]InstanceRule, error) {
+	state := make(map[string]any, len(payload))
+	for k, v := range payload {
+		if !slices.Contains(drop, k) {
+			state[k] = v
+		}
+	}
+	s := newSimulator(ctx, Resolve(p), sc, c, o, nil, &simBudget{})
+	out := []InstanceRule{}
+	var obj map[string]any
+	if sc != nil {
+		var err error
+		if obj, err = s.bindObject(state); err != nil {
+			return nil, err
+		}
+	}
+	for _, rl := range o.Rules {
+		ir := InstanceRule{ID: rl.ID, Severity: rl.Severity, Message: rl.Message, Requirements: slices.Clone(rl.Requirements)}
+		if ir.Severity == "" {
+			ir.Severity = "error"
+		}
+		if ir.Requirements == nil {
+			ir.Requirements = []string{}
+		}
+		switch {
+		case strings.TrimSpace(rl.Expression) == "":
+			ir.Result = ResultProse
+		case sc == nil:
+			ir.Result, ir.Error = ResultError, "rules cannot be evaluated here"
+		default:
+			res, why := s.evalRule(rl, obj)
+			ir.Result, ir.Error = res, why
+			if res == "" {
+				ir.Result, ir.Missing = ResultUnchecked, slices.Clone(s.unchecked[rl])
+			}
+		}
+		out = append(out, ir)
+	}
+	return out, nil
+}

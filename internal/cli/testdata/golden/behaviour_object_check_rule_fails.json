@@ -1,0 +1,30 @@
+{
+  "ok": true,
+  "data": {
+    "object": "Ordering.Order",
+    "ok": false,
+    "fields": [],
+    "rules": [
+      {
+        "id": "R-001",
+        "severity": "error",
+        "message": "The order total equals the sum of its lines.",
+        "requirements": [
+          "REQ-001"
+        ],
+        "result": "fail"
+      },
+      {
+        "id": "R-002",
+        "severity": "warning",
+        "message": "Every line is priced in the order's currency.",
+        "requirements": [],
+        "result": "fail"
+      }
+    ]
+  },
+  "problems": [],
+  "next": [
+    "domainforge object show Ordering.Order"
+  ]
+}

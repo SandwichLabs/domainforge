@@ -1,0 +1,13 @@
+{
+  "ok": false,
+  "data": null,
+  "problems": [
+    {
+      "code": "model.bad_value",
+      "severity": "error",
+      "message": "give the state to check as payload ({} for an empty one)",
+      "hint": "domainforge object check Ordering.Order --payload '{…}'"
+    }
+  ],
+  "next": []
+}

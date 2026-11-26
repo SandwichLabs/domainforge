@@ -1,0 +1,35 @@
+fields:
+  - kind: required
+    message: id is an identity field and absent
+    path: id
+  - kind: required
+    message: customer is required and absent
+    path: customer
+  - kind: required
+    message: lines[0].id is an identity field and absent
+    path: lines[0].id
+  - kind: required
+    message: lines[0].sku is required and absent
+    path: lines[0].sku
+  - kind: max
+    message: 'lines[0].quantity: it is above its max 99'
+    path: lines[0].quantity
+  - kind: required
+    message: lines[0].price is required and absent
+    path: lines[0].price
+object: Ordering.Order
+ok: false
+rules:
+  - error: 'evaluating it failed: the payload does not set a value it reads (CEL: no such key: price)'
+    id: R-001
+    message: The order total equals the sum of its lines.
+    requirements:
+      - REQ-001
+    result: error
+    severity: error
+  - error: 'evaluating it failed: the payload does not set a value it reads (CEL: no such key: price)'
+    id: R-002
+    message: Every line is priced in the order's currency.
+    requirements: []
+    result: error
+    severity: warning

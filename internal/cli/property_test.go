@@ -225,6 +225,7 @@ var fixtures = map[string][]fixture{
 	"object.add":          {{in: map[string]any{"object": "Ordering.Coupon", "kind": "value_object", "description": "A discount."}}},
 	"object.list":         {{in: map[string]any{"context": "Ordering"}}},
 	"object.show":         {{in: map[string]any{"object": "Ordering.Order"}}},
+	"object.check":        {{in: map[string]any{"object": "Ordering.Order", "payload": `{"lines": [], "total": {"amount": 0, "currency": "EUR"}}`}}},
 	"object.edit":         {{in: map[string]any{"object": "Ordering.Customer", "description": "Someone who buys."}}},
 	"object.rename":       {{in: map[string]any{"object": "Ordering.Customer", "new_name": "Client"}}},
 	"object.mv":           {{in: map[string]any{"object": "Ordering.Money", "context": "Payments"}}},
