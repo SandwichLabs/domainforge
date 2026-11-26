@@ -173,7 +173,7 @@ func (b *evalBuild) examples(c *model.Context, o *model.Object, m *model.Machine
 		}
 		seen[k] = true
 		res, err := model.Simulate(context.Background(), b.g.p, b.sc, c, o, m, model.SimInput{From: t.From, Events: []model.SimEvent{{Name: t.Event}}})
-		if err != nil || len(res.Steps) != 1 || evalNotAuthoritative(res.Steps[0]) {
+		if err != nil || len(res.Steps) != 1 || b.notAuthoritative(c, o, m, t.From, t.Event, res.Steps[0]) {
 			continue
 		}
 		out = append(out, evalExample{From: t.From, Event: t.Event, Outcome: res.Steps[0].Outcome, To: res.Final})
@@ -181,10 +181,33 @@ func (b *evalBuild) examples(c *model.Context, o *model.Object, m *model.Machine
 	return out
 }
 
-// evalNotAuthoritative reports a step DomainForge decided past a cost or
+// notAuthoritative reports an example step (m from from on event) that
+// DomainForge decided past a cost or time limit: a candidate of m's, or
+// of another machine's that took part (the others' candidates are not in
+// the step, and their notes never carry the error: each is stepped again,
+// followed, from the same states).
+func (b *evalBuild) notAuthoritative(c *model.Context, o *model.Object, m *model.Machine, from, event string, s model.SimStep) bool {
+	if evalCostly(s.Candidates) {
+		return true
+	}
+	for _, other := range s.Others {
+		i := slices.IndexFunc(o.Machines, func(x *model.Machine) bool { return c.Name+"."+model.MachineRef(o, x) == other.Machine })
+		if i < 0 {
+			return true
+		}
+		res, err := model.Simulate(context.Background(), b.g.p, b.sc, c, o, o.Machines[i],
+			model.SimInput{From: other.From, Starts: map[string]string{m.Name: from}, Events: []model.SimEvent{{Name: event}}})
+		if err != nil || len(res.Steps) != 1 || evalCostly(res.Steps[0].Candidates) {
+			return true
+		}
+	}
+	return false
+}
+
+// evalCostly reports a candidate DomainForge evaluated past its cost or
 // time limit.
-func evalNotAuthoritative(s model.SimStep) bool {
-	return slices.ContainsFunc(s.Candidates, func(c model.SimCandidate) bool {
+func evalCostly(cs []model.SimCandidate) bool {
+	return slices.ContainsFunc(cs, func(c model.SimCandidate) bool {
 		return strings.Contains(c.Error, "too costly") || strings.Contains(c.Error, "took too long")
 	})
 }

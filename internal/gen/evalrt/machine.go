@@ -427,6 +427,9 @@ func (e *Evaluator) newSim(o *object, in SimInput) (*sim, *Error) {
 		if err != nil {
 			return nil, err
 		}
+		if !finitePayload(v) {
+			return nil, errorf(KindBadValue, "the state holds a NaN or an infinity: not a finite number")
+		}
 		raw, _ = v.(map[string]any)
 	}
 	payloads := make([]map[string]any, len(in.Events))
@@ -439,6 +442,9 @@ func (e *Evaluator) newSim(o *object, in SimInput) (*sim, *Error) {
 			v, err := readPayload(ev.Payload)
 			if err != nil {
 				return nil, err
+			}
+			if !finitePayload(v) {
+				return nil, errorf(KindBadValue, "the payload of event %d (%s) holds a NaN or an infinity: not a finite number", i+1, clip(ev.Name))
 			}
 			payloads[i], _ = v.(map[string]any)
 		}
@@ -790,6 +796,26 @@ func native(v Value, depth int) (any, *Error) {
 		return out, nil
 	}
 	return nil, errorf(KindBadValue, "a value of type %s cannot be stored in a field", typeName(v))
+}
+
+// finitePayload reports whether a read payload value holds no NaN and no
+// infinite double, at any depth and under any key (declared or not): a
+// state or an event's payload with one is refused, as DomainForge's JSON
+// reader refuses one and the result could not be written as JSON.
+func finitePayload(v any) bool {
+	switch x := v.(type) {
+	case float64:
+		return !math.IsNaN(x) && !math.IsInf(x, 0)
+	case []any:
+		return !slices.ContainsFunc(x, func(e any) bool { return !finitePayload(e) })
+	case map[string]any:
+		for _, e := range x {
+			if !finitePayload(e) {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // nonFinite reports whether v is or holds a NaN or an infinite double.

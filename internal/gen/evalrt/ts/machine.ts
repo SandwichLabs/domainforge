@@ -10,7 +10,7 @@ import { Decimal } from "./decimal.ts";
 import { EvaluationError, isDuration, isTimestamp } from "./brand.ts";
 import type { Expression, Field, Machine, MachineExample, Obj, Rule, Transition } from "./document.ts";
 import { Run } from "./expr.ts";
-import { baselineSteps, info, objectVars, type ErrorInfo, type Evaluator, type RuleResult } from "./object.ts";
+import { baselineSteps, info, objectVars, type ErrorInfo, type Evaluator, type RuleOutcome, type RuleResult } from "./object.ts";
 import { checkPayload, coerce, readPayload, value, type DocType, type P, type PMap } from "./payload.ts";
 import { MAX_INT64, clipText, sortCodePoint, utf8Len } from "./text.ts";
 import { CelMap, EvalErr, KindBadValue, KindNoOverload, KindTooCostly, KindTooLarge, KindTypeError, KindUnsupported, Uint, errorf, typeName, type Value } from "./value.ts";
@@ -28,6 +28,12 @@ const maxNative = 64;
 
 export type Outcome = "fired" | "rejected" | "blocked" | "unknown";
 
+/** Reason is the stable code for a machine's outcome (docs/project-behaviour.md, Machines outside DomainForge, Results). */
+export type Reason = "fired" | "no_transition" | "unknown_event" | "no_guard_passed" | "guard_error" | "effect_error" | "unsupported" | "machine_refused" | "too_large";
+
+/** RuleNow is a rule's result after a step, or at the start: one that is unchecked is never listed. */
+export type RuleNow = "pass" | "fail" | "error" | "unsupported";
+
 /** Candidate is one transition that could take an event, with its guard's result (or its effects' error). */
 export type Candidate = { transition: string; to: string; result: "pass" | "fail" | "error"; error?: ErrorInfo };
 
@@ -39,8 +45,7 @@ export type MachineStep = {
   outcome: Outcome;
   fired?: string;
   candidates: Candidate[];
-  /** fired, no_transition, unknown_event, no_guard_passed, guard_error, effect_error, unsupported, machine_refused or too_large */
-  reason: string;
+  reason: Reason;
   refused_by?: string;
 };
 
@@ -48,7 +53,7 @@ export type MachineStep = {
 export type Change = { path: string; before: unknown; after: unknown; truncated?: boolean; clipped?: { before?: string; after?: string } };
 
 /** RuleChange is a rule whose result changed with a step, or one that does not hold at the start. */
-export type RuleChange = { id: string; result: string; was?: string; error?: ErrorInfo };
+export type RuleChange = { id: string; result: RuleNow; was?: RuleNow | "unchecked"; error?: ErrorInfo };
 
 /** Unchecked is a rule not checked: the object leaves out a field it reads. */
 export type Unchecked = { id: string; missing: string[] };
@@ -101,6 +106,10 @@ class CallCostly {}
  * EvaluationError for a call that cannot run (its kind says why).
  */
 export function simulate(ev: Evaluator, input: SimInput): SimResult {
+  // What a JSON caller cannot give (Go's SimInput is a struct and its
+  // events a slice): checked first, before the object is looked up.
+  if (input === null || typeof input !== "object") fail(errorf(KindBadValue, "the input is not a simulation: give {object, events, ...}"));
+  if (input.events !== undefined && input.events !== null && !Array.isArray(input.events)) fail(errorf(KindBadValue, "events is not a list of events"));
   const o = ev.d.objects.get(input.object);
   if (o === undefined) throw new Error(`the bundle has no object ${JSON.stringify(clipText(String(input.object)))}`);
   try {
@@ -121,12 +130,24 @@ const fail = (e: EvalErr): never => {
 
 const objType = (name: string): DocType => ({ kind: "object", elem: null, object: name, scale: null, date: false });
 
-function readMap(v: unknown): PMap {
+/** readMap reads a state or an event's payload (what: how the refusal names it): a mapping, within the limits, holding no NaN and no infinity. */
+function readMap(v: unknown, what: string): PMap {
   if (v === null || v === undefined) return new Map();
   const r = readPayload(v);
   if (r instanceof EvalErr) fail(r);
   if (!(r instanceof Map)) fail(errorf(KindBadValue, "a payload is not a mapping of field names to values"));
+  if (!finitePayload(r as PMap)) fail(errorf(KindBadValue, `${what} holds a NaN or an infinity: not a finite number`));
   return r as PMap;
+}
+
+/** finitePayload reports whether a read payload value holds no NaN and no infinite double, at any depth and under any key (evalrt's finitePayload). */
+function finitePayload(v: P): boolean {
+  if (typeof v === "number") return Number.isFinite(v);
+  if (Array.isArray(v)) return v.every(finitePayload);
+  if (v instanceof Map) {
+    for (const e of v.values()) if (!finitePayload(e)) return false;
+  }
+  return true;
 }
 
 /** Sim is one call. */
@@ -138,7 +159,7 @@ class Sim {
   private obj: CelMap = new CelMap();
   private readonly events: BoundEvent[] = [];
   private steps = 0;
-  private readonly ruleWas = new Map<Rule, string>();
+  private readonly ruleWas = new Map<Rule, RuleNow | "">();
   private readonly unchecked = new Map<Rule, string[]>();
 
   constructor(ev: Evaluator, o: Obj, input: SimInput) {
@@ -152,11 +173,11 @@ class Sim {
     }
     const events = input.events ?? [];
     if (events.length > MAX_SIM_EVENTS) fail(errorf(KindTooLarge, `a simulation takes at most ${MAX_SIM_EVENTS} events; this one has ${events.length}`));
-    const raw = readMap(input.state);
+    const raw = readMap(input.state, "the state");
     const payloads: PMap[] = [];
     events.forEach((e, i) => {
       if (e === undefined || e === null || typeof e.name !== "string" || e.name === "") fail(errorf(KindBadValue, `event ${i + 1} has no name`));
-      payloads.push(readMap(e.payload));
+      payloads.push(readMap(e.payload, `the payload of event ${i + 1} (${clipText(e.name)})`));
     });
     this.m = o.machines[0] as Machine;
     this.starts(input, raw);
@@ -249,8 +270,9 @@ class Sim {
     const startRules: RuleChange[] = [];
     for (const rl of this.exprRules()) {
       const res = this.evalRule(rl);
-      this.ruleWas.set(rl, was(res.result));
-      if (res.result === "fail" || res.result === "error" || res.result === "unsupported") startRules.push(ruleChange(rl.id, res.result, "", res.error));
+      const now = was(res.result);
+      this.ruleWas.set(rl, now);
+      if (now === "fail" || now === "error" || now === "unsupported") startRules.push(ruleChange(rl.id, now, "", res.error));
     }
     const start = this.states.get(this.m) as string;
     const steps: StepResult[] = [];
@@ -267,7 +289,8 @@ class Sim {
       if (missing !== undefined) unchecked.push({ id: rl.id, missing: [...missing] });
     }
     const states: Record<string, string> = {};
-    for (const [m, st] of this.states) states[m.name] = st;
+    // Defined, not assigned: a machine named __proto__ (a hand-made bundle) is a key like any other.
+    for (const [m, st] of this.states) Object.defineProperty(states, m.name, { value: st, enumerable: true, writable: true, configurable: true });
     return {
       machine: this.m.name,
       start,
@@ -326,10 +349,10 @@ class Sim {
 
   private deliver(m: Machine, e: BoundEvent, vars: Map<string, Value>): MPart {
     const state = this.states.get(m) as string;
-    const st: MachineStep = { machine: m.name, from: state, to: state, outcome: "rejected", candidates: [], reason: "" };
+    const st: MachineStep = { machine: m.name, from: state, to: state, outcome: "rejected", candidates: [], reason: "no_transition" };
     const p: MPart = { m, step: st, set: null, listen: m.transitions.some((t) => this.on(t, e)) };
     let stopped = false;
-    let reason = "";
+    let reason: Reason = "guard_error";
     let fired = "";
     for (const t of m.transitions) {
       if (t.from !== state || !this.on(t, e)) continue;
@@ -445,29 +468,29 @@ class Sim {
       const ex = rl.ex as Expression;
       if (ex.typeError === "" && !ex.reads.some((f) => changed.has(f)) && !(ex.deep && ex.reads.length === 0)) continue;
       const res = this.evalRule(rl);
-      let before = this.ruleWas.get(rl) ?? "";
+      const before = this.ruleWas.get(rl) ?? "";
       const now = was(res.result);
       this.ruleWas.set(rl, now);
       if (now === "" || now === before) continue;
-      if (before === "") before = "unchecked";
-      out.push(ruleChange(rl.id, res.result, before, res.error));
+      out.push(ruleChange(rl.id, now, before === "" ? "unchecked" : before, res.error));
     }
     return out;
   }
 }
 
-function ruleChange(id: string, result: string, was0: string, error: ErrorInfo | undefined): RuleChange {
+function ruleChange(id: string, result: RuleNow, was0: RuleNow | "unchecked" | "", error: ErrorInfo | undefined): RuleChange {
   const r: RuleChange = { id, result };
   if (was0 !== "") r.was = was0;
   if (error !== undefined) r.error = error;
   return r;
 }
 
-function was(res: string): string {
-  return res === "unchecked" ? "" : res;
+/** was is a rule's result as a step compares it: "" when unchecked (a rule with an expression is never prose). */
+function was(res: RuleOutcome): RuleNow | "" {
+  return res === "unchecked" || res === "prose" ? "" : res;
 }
 
-function block(parts: MPart[], reason: string, by: string): void {
+function block(parts: MPart[], reason: Reason, by: string): void {
   for (const p of parts) {
     const st = p.step;
     if (st.outcome !== "fired") continue;
@@ -589,7 +612,7 @@ function payloadValue(v: Value | undefined): P {
 
 const hex = "0123456789abcdef";
 
-/** goQuote is s as Go's encoding/json writes a string: HTML-escaped, U+2028 and U+2029 escaped, a lone surrogate as U+FFFD. */
+/** goQuote is s as Go's encoding/json writes a string: HTML-escaped, U+2028 and U+2029 escaped, a lone surrogate as U+FFFD itself (3 bytes, unescaped), as Go writes the U+FFFD its decoder reads one as, and invalid UTF-8. */
 function goQuote(s: string): string {
   let out = '"';
   for (const ch of s) {
@@ -604,7 +627,7 @@ function goQuote(s: string): string {
       else if (c === 0x0d) out += "\\r";
       else if (c === 0x09) out += "\\t";
       else out += "\\u00" + hex[c >> 4] + hex[c & 0xf];
-    } else if (c >= 0xd800 && c <= 0xdfff) out += "\\ufffd";
+    } else if (c >= 0xd800 && c <= 0xdfff) out += "\ufffd";
     else if (c === 0x2028 || c === 0x2029) out += "\\u202" + hex[c & 0xf];
     else out += ch;
   }

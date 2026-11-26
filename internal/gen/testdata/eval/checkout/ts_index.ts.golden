@@ -130,7 +130,7 @@ import { machineExamples as examplesOf, simulate as simulateOn, step as stepOn, 
 import type { MachineExample } from "./runtime/document.ts";
 
 export { goDuration, simulate as simulateWith, step as stepWith, CALL_BUDGET, MAX_SIM_EVENTS } from "./runtime/machine.ts";
-export type { Candidate, Change, MachineStep, Outcome, RuleChange, SimEvent, SimInput, SimResult, StepOptions, StepOutput, StepResult, Unchecked } from "./runtime/machine.ts";
+export type { Candidate, Change, MachineStep, Outcome, Reason, RuleChange, RuleNow, SimEvent, SimInput, SimResult, StepOptions, StepOutput, StepResult, Unchecked } from "./runtime/machine.ts";
 export type { MachineExample } from "./runtime/document.ts";
 
 /** Machines names each object's machines, by the object's qualified name. */

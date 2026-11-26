@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"math"
 	"math/rand/v2"
 	"os"
 	"slices"
@@ -534,6 +535,22 @@ func TestEval_SimulateEdges(t *testing.T) {
 		{evalrt.SimInput{Object: "Mx.Account", State: map[string]any{"balance": "x"}}, evalrt.KindBadValue},
 		{evalrt.SimInput{Object: "Mx.Account", State: map[string]any{"s": strings.Repeat("x", 70_000)}}, evalrt.KindTooLarge},
 		{evalrt.SimInput{Object: "Mx.Account", State: map[string]any{"balance": int64(1), "s": strings.Repeat("x", 30_000)}, Events: heavy(1000)}, evalrt.KindTooCostly},
+		// No JSON holds a NaN or an infinity, so no state or payload
+		// DomainForge reads does: refused under any key, at any depth.
+		{evalrt.SimInput{Object: "Mx.Account", State: map[string]any{"x": math.NaN()}, Events: []evalrt.SimEvent{ev0("Tick")}}, evalrt.KindBadValue},
+		{evalrt.SimInput{Object: "Mx.Account", State: map[string]any{"zz": []any{map[string]any{"k": math.Inf(1)}}}}, evalrt.KindBadValue},
+		{evalrt.SimInput{Object: "Mx.Account", Events: []evalrt.SimEvent{{Name: "Nope", Payload: map[string]any{"q": math.Inf(-1)}}}}, evalrt.KindBadValue},
+		{evalrt.SimInput{Object: "Mx.Account", Events: []evalrt.SimEvent{{Name: "Pay", Payload: map[string]any{"amount": int64(1), "zz": []any{float32(math.NaN())}}}}}, evalrt.KindBadValue},
+		// The order of the whole-call refusals (docs/project-behaviour.md,
+		// Machines outside DomainForge): each pair below is two faults.
+		{evalrt.SimInput{Object: "Mx.Shared", Events: make([]evalrt.SimEvent, 1001)}, evalrt.KindUnsupported},
+		{evalrt.SimInput{Object: "Mx.Account", State: map[string]any{"x": math.NaN()}, Events: make([]evalrt.SimEvent, 1001)}, evalrt.KindTooLarge},
+		{evalrt.SimInput{Object: "Mx.Account", Machine: "nope", Events: make([]evalrt.SimEvent, 1001)}, evalrt.KindTooLarge},
+		{evalrt.SimInput{Object: "Mx.Account", State: map[string]any{"s": strings.Repeat("x", 70_000)}, Events: []evalrt.SimEvent{ev0("")}}, evalrt.KindTooLarge},
+		{evalrt.SimInput{Object: "Mx.Account", Events: []evalrt.SimEvent{ev0(""), {Name: "Note", Payload: map[string]any{"text": strings.Repeat("x", 70_000)}}}}, evalrt.KindBadValue},
+		{evalrt.SimInput{Object: "Mx.Account", Events: []evalrt.SimEvent{{Name: "Note", Payload: map[string]any{"text": strings.Repeat("x", 70_000)}}, ev0("")}}, evalrt.KindTooLarge},
+		{evalrt.SimInput{Object: "Mx.Account", Machine: "nope", Events: []evalrt.SimEvent{ev0("")}}, evalrt.KindBadValue},
+		{evalrt.SimInput{Object: "Mx.Account", Machine: "nope", State: map[string]any{"x": math.Inf(1)}}, evalrt.KindBadValue},
 	} {
 		_, err := ev.Simulate(tc.in)
 		var xe *evalrt.Error
@@ -564,4 +581,48 @@ func TestEval_SimulateLeavesInputs(t *testing.T) {
 	assert.False(t, st2.Taken)
 	assert.Equal(t, "rejected", st2.Machines[1].Outcome)
 	assert.Equal(t, int64(15), st2.State["balance"])
+}
+
+// An example is emitted only when DomainForge's step is authoritative:
+// not when the machine followed, or another machine that takes part in
+// the event, has a candidate DomainForge decided past its cost or time
+// limit (the others' notes never carry the error).
+func TestEval_ExamplesSkipCostlyOthers(t *testing.T) {
+	ten := "[0, 1, 2, 3, 4, 5, 6, 7, 8, 9]"
+	costly := "true"
+	for _, v := range []string{"a", "b", "c", "d", "e", "f"} {
+		costly = ten + ".all(" + v + ", " + costly + ")"
+	}
+	p := projectFrom(t, `contexts:
+  - name: Cx
+    objects:
+      - {name: Tick, kind: event}
+      - {name: Tock, kind: event}
+      - name: Thing
+        kind: aggregate
+        fields:
+          - {name: id, type: uuid, identity: true}
+          - {name: sa, type: string}
+          - {name: sb, type: string}
+        machines:
+          - name: a
+            field: sa
+            states: [{name: A0, initial: true}, {name: A1}]
+            transitions:
+              - {from: A0, to: A1, event: Tick}
+              - {from: A0, to: A1, event: Tock}
+          - name: b
+            field: sb
+            states: [{name: B0, initial: true}, {name: B1}]
+            transitions:
+              - {from: B0, to: B1, event: Tick, guard: "`+costly+`"}
+`)
+	ev, _ := evalBundle(t, p)
+	var got []string
+	for _, x := range ev.MachineExamples() {
+		got = append(got, x.Machine+" "+x.From+" "+x.Event)
+	}
+	// a on Tick is decided by b's costly guard; b's own is costly; a on
+	// Tock is DomainForge's own answer.
+	assert.Equal(t, []string{"a A0 Tock"}, got)
 }
