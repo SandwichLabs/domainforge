@@ -247,7 +247,7 @@ func TestEval_ManifestSubdirectories(t *testing.T) {
 func TestEval_Settings(t *testing.T) {
 	bad := []map[string]string{
 		{"languages": "rust"}, {"languages": "go,go"}, {"languages": ""}, {"go_package": "9x"}, {"go_package": "func"},
-		{"go_package": "_"}, {"go_package": "é"}, {"tests": "yes"}, {"strict": "1"},
+		{"go_package": "_"}, {"go_package": "é"}, {"go_package": "main"}, {"tests": "yes"}, {"strict": "1"},
 	}
 	for _, s := range bad {
 		p := evalFixtureProject(t)

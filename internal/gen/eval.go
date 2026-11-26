@@ -35,6 +35,7 @@ import (
 const (
 	CodeEvalUnsupported = "gen.eval_unsupported" // an expression the evaluator refuses (warning; error under strict)
 	CodeEvalTooLarge    = "gen.eval_too_large"   // the bundle over 4 MiB: nothing is written (warning)
+	CodeEvalUnloadable  = "gen.eval_unloadable"  // the bundle does not load in its runtime: nothing is written (warning)
 )
 
 // evalMaxFile caps each file the target writes.
@@ -44,9 +45,10 @@ const evalMaxFile = 4 << 20
 var evalLanguages = []string{"ts", "go"}
 
 // evalRuntime is the Go runtime's source, written into the generated
-// package.
+// package: its files by name, so no test file is embedded
+// (TestEval_EmbedsEveryRuntimeFile keeps the list whole).
 //
-//go:embed evalrt/*.go
+//go:embed evalrt/decimal.go evalrt/document.go evalrt/eval.go evalrt/expr.go evalrt/object.go evalrt/payload.go evalrt/value.go
 var evalRuntime embed.FS
 
 func evalTarget() *Target {
@@ -82,6 +84,11 @@ func checkLanguages(v string) error {
 func checkGoPackage(v string) error {
 	if !token.IsIdentifier(v) || v == "_" || len(v) > MaxText || !isASCII(v) {
 		return fmt.Errorf("give a Go identifier (letters, digits and _, not starting with a digit, not a keyword)")
+	}
+	if v == "main" {
+		// A package main without func main does not build (go build:
+		// "function main is undeclared"); every other identifier does.
+		return fmt.Errorf("give a library package's name: a package main does not build without a func main")
 	}
 	return nil
 }
@@ -194,7 +201,10 @@ func genEval(g *generator, cfg *Config) []*File {
 	objs := b.objects()
 	data := b.render(objs)
 	if b.strict && b.unsupported > 0 {
-		return nil // each is an error finding: nothing is written
+		// Each is an error finding: nothing is written, the target's files
+		// are removed, and the run fails (Output.Failed).
+		g.failed = append(g.failed, TargetEval)
+		return nil
 	}
 	limit := evalMaxFile
 	if g.evalCap > 0 {
@@ -203,6 +213,14 @@ func genEval(g *generator, cfg *Config) []*File {
 	if len(data) > limit {
 		g.find(CodeEvalTooLarge, contract.SeverityWarning, g.src.project, fmt.Sprintf(
 			"the eval bundle would be %d bytes, over the cap of %d bytes, so the eval target writes nothing", len(data), limit))
+		return nil
+	}
+	// What is written loads: the runtime's checks are the bundle's
+	// contract, and a model past one of its caps gets no bundle rather
+	// than one every runtime refuses.
+	if _, err := evalrt.Load(data); err != nil {
+		g.find(CodeEvalUnloadable, contract.SeverityWarning, g.src.project,
+			"the eval bundle would not load in the evaluator's runtime ("+err.Error()+"), so the eval target writes nothing")
 		return nil
 	}
 	out := []*File{b.file("bundle.json", data, objs)}
@@ -404,11 +422,11 @@ func (b *evalBuild) lower(vars []model.ExprVar, src string, want *model.ExprType
 
 func (b *evalBuild) refused(src *Source, what, why string) {
 	b.unsupported++
-	sev := contract.SeverityWarning
+	sev, then := contract.SeverityWarning, "it evaluates as unsupported"
 	if b.strict {
-		sev = contract.SeverityError
+		sev, then = contract.SeverityError, "under strict the eval target writes nothing (its files are removed) and the run fails"
 	}
-	b.g.find(CodeEvalUnsupported, sev, src, what+" is not supported by the evaluator ("+why+"): it evaluates as unsupported")
+	b.g.find(CodeEvalUnsupported, sev, src, what+" is not supported by the evaluator ("+why+"): "+then)
 }
 
 // evalTyped writes a payload value losslessly: null, booleans, strings

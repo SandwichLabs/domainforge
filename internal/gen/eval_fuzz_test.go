@@ -3,6 +3,7 @@ package gen
 import (
 	"context"
 	"fmt"
+	"math"
 	"math/rand/v2"
 	"strings"
 	"testing"
@@ -69,7 +70,9 @@ func (g evalExprGen) of(kind string, d int) string {
 		return "(" + g.of("list", d-1) + " + " + g.of("list", d-1) + ")"
 	}
 	// bool
-	switch g.r.IntN(9) {
+	switch g.r.IntN(10) {
+	case 8:
+		return g.mapLit(d - 1)
 	case 0, 1:
 		return "(" + g.of("bool", d-1) + " " + g.pick("&&", "||") + " " + g.of("bool", d-1) + ")"
 	case 2:
@@ -96,6 +99,29 @@ func (g evalExprGen) of(kind string, d int) string {
 		return "(dyn(" + g.of(a, d-1) + ") " + g.pick("==", "!=", "<", ">=") + " dyn(" + g.of(b, d-1) + "))"
 	}
 	return "(" + g.of("bool", d-1) + " ? " + g.of("bool", d-1) + " : " + g.of("bool", d-1) + ")"
+}
+
+// mapLit is a bool over a map literal: keys of one type (string, int or
+// bool, from fields as well as literals, so duplicates happen at run
+// time), int values; indexed, tested with in, sized or compared.
+func (g evalExprGen) mapLit(d int) string {
+	kind := g.pick("string", "int", "bool")
+	lit := func() string {
+		var parts []string
+		for range 1 + g.r.IntN(3) {
+			parts = append(parts, g.of(kind, d)+": "+g.of("int", d))
+		}
+		return "{" + strings.Join(parts, ", ") + "}"
+	}
+	switch g.r.IntN(4) {
+	case 0:
+		return "(" + lit() + "[" + g.of(kind, d) + "] == " + g.of("int", d) + ")"
+	case 1:
+		return "(" + g.of(kind, d) + " in " + lit() + ")"
+	case 2:
+		return "(size(" + lit() + ") == " + g.pick("1", "2", "3") + ")"
+	}
+	return "(" + lit() + " " + g.pick("==", "!=") + " " + lit() + ")"
 }
 
 func (g evalExprGen) leaf(kind string) string {
@@ -170,8 +196,52 @@ func evalFuzzPayload(r *rand.Rand) map[string]any {
 	return out
 }
 
+// evalNative is v as a Go caller might hand it over (native) and as the
+// same values reach model.Check.Bind (oracle): an int64 as an int64, int,
+// int32, uint8 or uint64 (int64 for the oracle unless int), a decimal as
+// its nearest float64 on both sides.
+func evalNative(r *rand.Rand, v any) (native, oracle any) {
+	switch x := v.(type) {
+	case int64:
+		switch r.IntN(5) {
+		case 0:
+			return int(x), int(x)
+		case 1:
+			if x >= math.MinInt32 && x <= math.MaxInt32 {
+				return int32(x), x
+			}
+		case 2:
+			if x >= 0 && x <= math.MaxUint8 {
+				return uint8(x), x
+			}
+		case 3:
+			if x >= 0 {
+				return uint64(x), x
+			}
+		}
+		return x, x
+	case decimal.Decimal:
+		f := x.Float64()
+		return f, f
+	case []any:
+		n, o := make([]any, len(x)), make([]any, len(x))
+		for i, e := range x {
+			n[i], o[i] = evalNative(r, e)
+		}
+		return n, o
+	case map[string]any:
+		n, o := make(map[string]any, len(x)), make(map[string]any, len(x))
+		for _, k := range sortedKeysOf(x) {
+			n[k], o[k] = evalNative(r, x[k])
+		}
+		return n, o
+	}
+	return v, v
+}
+
 // Random expressions over the supported overloads, times random payloads
-// with nulls, absent fields and values of the wrong type: the evaluator
+// with nulls, absent fields and values of the wrong type, as JSON and as Go
+// values, with map literals among the expressions: the evaluator
 // gives DomainForge's result (pass, fail, or that it erred), or says
 // unsupported. The expressions stay far below cel-go's cost limit.
 func TestEval_ExpressionFuzzAgreesWithCEL(t *testing.T) {
@@ -181,7 +251,7 @@ func TestEval_ExpressionFuzzAgreesWithCEL(t *testing.T) {
 	if testing.Short() {
 		rounds = 2
 	}
-	compared, unsupported, typeErrors := 0, 0, 0
+	compared, unsupported, typeErrors, natives := 0, 0, 0, 0
 	results := map[string]int{}
 	for round := range rounds {
 		p := projectFrom(t, evalFuzzObject)
@@ -198,14 +268,24 @@ func TestEval_ExpressionFuzzAgreesWithCEL(t *testing.T) {
 				typeErrors++
 				continue
 			}
-			for range 12 {
+			for i := range 12 {
 				pl := evalFuzzPayload(rnd)
-				got, err := ev.TestRule(rl.ID, evalWire(t, pl))
-				require.NoError(t, err)
+				in := evalWire(t, pl)
 				mp := pl
 				if _, big := pl["big"]; !big {
 					mp = evalWireModel(t, pl)
 				}
+				if i%3 == 2 {
+					// Go values, not JSON: Go's int kinds and doubles, each
+					// side given the values it takes (model.Check.Bind takes
+					// int and int64; evalrt takes every int kind as an int).
+					nat, orc := evalNative(rnd, mp)
+					in, _ = nat.(map[string]any)
+					mp, _ = orc.(map[string]any)
+					natives++
+				}
+				got, err := ev.TestRule(rl.ID, in)
+				require.NoError(t, err)
 				want := model.Evaluate(context.Background(), chk, model.ObjectVars(mp))
 				if got.Result == evalrt.ResultUnsupported || skipped(want.Error) {
 					unsupported++
@@ -217,7 +297,8 @@ func TestEval_ExpressionFuzzAgreesWithCEL(t *testing.T) {
 			}
 		}
 	}
-	t.Logf("%d compared %v, %d unsupported, %d expressions that do not type-check", compared, results, unsupported, typeErrors)
+	t.Logf("%d compared %v (%d of Go values), %d unsupported, %d expressions that do not type-check", compared, results, natives, unsupported, typeErrors)
+	assert.Positive(t, natives)
 	for _, r := range []string{model.ResultPass, model.ResultFail, model.ResultError} {
 		assert.Positive(t, results[r], r)
 	}

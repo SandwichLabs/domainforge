@@ -1,0 +1,21 @@
+{
+  "ok": false,
+  "data": null,
+  "problems": [
+    {
+      "code": "gen.eval_unsupported",
+      "severity": "error",
+      "message": "rule R-001 is not supported by the evaluator (decimal values are not supported yet): under strict the eval target writes nothing (its files are removed) and the run fails",
+      "location": "contexts/ordering/objects/order.yaml:<n> (R-001)",
+      "uri": "df://com.example.checkout/ordering/Order/rule:R-001#01M7NQ08S4RNXJPKS0VYP8EZSA"
+    },
+    {
+      "code": "gen.eval_unsupported",
+      "severity": "error",
+      "message": "rule R-002 is not supported by the evaluator (comprehensions (all, exists, exists_one, map, filter) are not supported yet): under strict the eval target writes nothing (its files are removed) and the run fails",
+      "location": "contexts/ordering/objects/order.yaml:<n> (R-002)",
+      "uri": "df://com.example.checkout/ordering/Order/rule:R-002#01M7NQ08TBEDACEFWH7A1M54VH"
+    }
+  ],
+  "next": []
+}

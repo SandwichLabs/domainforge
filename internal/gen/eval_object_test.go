@@ -93,7 +93,7 @@ func TestEval_CheckObjectAgreesWithCheckInstance(t *testing.T) {
 			ev, _ := evalBundle(t, fx.p)
 			or := newEvalOracle(t, fx.p)
 			rnd := rand.New(rand.NewPCG(1, 2))
-			compared, rulesCompared, skippedRules, issues := 0, 0, 0, 0
+			compared, rulesCompared, skippedRules, issues, okCompared := 0, 0, 0, 0, 0
 			for _, c := range fx.p.Contexts {
 				for _, o := range c.Objects {
 					bases := []map[string]any{{}}
@@ -120,12 +120,17 @@ func TestEval_CheckObjectAgreesWithCheckInstance(t *testing.T) {
 						}
 						compared++
 						unsup := map[string]bool{}
+						// excluded: something left out of the comparison, so
+						// ok is not compared either.
+						excluded := false
 						var mine []evalIssue
 						for _, is := range got.Fields {
 							switch is.Kind {
 							case "unsupported":
 								unsup[is.Path+"\x00"+is.Constraint] = true
+								excluded = true
 							case model.IssueConstraintError:
+								excluded = true
 							default:
 								mine = append(mine, evalIssue{is.Path, is.Kind})
 							}
@@ -133,6 +138,7 @@ func TestEval_CheckObjectAgreesWithCheckInstance(t *testing.T) {
 						var theirs []evalIssue
 						for _, is := range fields.Issues {
 							if is.Kind == model.IssueConstraintError || unsup[is.Path+"\x00"+is.Kind] {
+								excluded = true
 								continue
 							}
 							theirs = append(theirs, evalIssue{is.Path, is.Kind})
@@ -141,10 +147,16 @@ func TestEval_CheckObjectAgreesWithCheckInstance(t *testing.T) {
 						require.Equal(t, theirs, mine, "%s %v", o.Name, pl)
 						assert.Equal(t, fields.Truncated, got.Truncated)
 						require.Len(t, got.Rules, len(rules))
+						// ok as object check computes it (core's ObjectCheck).
+						ok := len(fields.Issues) == 0
 						for i, r := range rules {
+							if r.Severity == "error" && (r.Result == model.ResultFail || r.Result == model.ResultError) {
+								ok = false
+							}
 							g := got.Rules[i]
 							if g.Result == evalrt.ResultUnsupported || skipped(r.Error) {
 								skippedRules++
+								excluded = true
 								continue
 							}
 							rulesCompared++
@@ -153,11 +165,16 @@ func TestEval_CheckObjectAgreesWithCheckInstance(t *testing.T) {
 								require.Equal(t, r.Missing, g.Missing, r.ID)
 							}
 						}
+						if !excluded {
+							okCompared++
+							require.Equal(t, ok, got.OK, "%s %v", o.Name, pl)
+						}
 					}
 				}
 			}
-			t.Logf("%s: %d states (%d issues), %d rule results compared, %d unsupported", fx.name, compared, issues, rulesCompared, skippedRules)
+			t.Logf("%s: %d states (%d issues, %d ok compared), %d rule results compared, %d unsupported", fx.name, compared, issues, okCompared, rulesCompared, skippedRules)
 			assert.Positive(t, compared)
+			assert.Positive(t, okCompared)
 		})
 	}
 }

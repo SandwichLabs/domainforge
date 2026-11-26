@@ -250,9 +250,10 @@ the generator's findings (below).
 
 `gen targets` reports each target's `state`: `up_to_date` (generating
 changes nothing), `stale` (it would create, change or remove files),
-`edited` (a generated file was edited by hand) or `never` (nothing
-generated yet), with `files`, `changes` and `hash` (a fingerprint of what
-the manifest records for it).
+`edited` (a generated file was edited by hand), `never` (nothing
+generated yet) or `failing` (generating it fails: `eval` under `strict`
+with an expression it refuses, [eval](#eval)), with `files`, `changes` and
+`hash` (a fingerprint of what the manifest records for it).
 
 ## The JSON Schema mapping
 
@@ -760,7 +761,7 @@ gen/eval/
 | `languages` | `ts,go` | the runtimes, comma-separated. The TypeScript runtime is not written yet (slice E0c): with `ts` alone only `bundle.json` is written |
 | `go_package` | `domaineval` | the Go package's name, an ASCII Go identifier, not a keyword |
 | `tests` | `true` | write `go/eval_test.go` |
-| `strict` | `false` | an expression the evaluator refuses is an error (`gen.eval_unsupported`) and the target writes nothing |
+| `strict` | `false` | a gate: an expression the evaluator refuses is an error (`gen.eval_unsupported`, one each), the target writes nothing and removes the files it wrote, and the run fails: `gen eval`, `gen all` and `gen diff --dry-run=false` exit 1 (the other targets written first), `gen diff --check` fails (exit 1) even with nothing left to remove, a dry run reports `up_to_date: false` with the errors (exit 0, as a dry run of a model with errors does), and `gen targets` shows the target `failing` |
 
 **The Go API** (`internal/gen/evalrt`, standard library only):
 `New()`/`Load(data)` reads and checks the document (format, caps, that
@@ -794,7 +795,14 @@ numbers (`{"int": "…"}`, `{"dec": "…"}`, `{"double": …}`) and a mapping
 twice the deepest and largest validate accepts
 (`TestEval_CapsFitTheWorstCase`: 60 nested comprehensions are 122 levels),
 and the document at most 4 MiB (past it, `gen.eval_too_large`, nothing is
-written).
+written). The document's size is the only cap on how many objects,
+fields, rules, cases, enum values and requirements it holds and on how
+long a message or enum value is, since the model caps none of them; what
+the model does cap the runtime caps with room (names 1024 bytes, an
+expression's text 64 KiB, 8 constraints a field). Generation loads the
+document it would write with the runtime's own `Load`, and writes nothing
+if that refuses it (`gen.eval_unloadable`, a warning saying why), so every
+bundle written loads.
 
 **Exact or refused.** A call lowers by its overload IDs, which the
 runtime's table (`evalrt.Overloads`) must implement; operators behave as

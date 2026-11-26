@@ -17,7 +17,8 @@ import (
 // The eval target on a real disk: enabled, gen all writes bundle.json and
 // the Go package in gen/eval/go, a second run changes nothing, the check
 // passes; tests off removes eval_test.go; strict, with the checkout's
-// unsupported rules, writes nothing and removes the files it wrote.
+// unsupported rules, removes the files it wrote and fails (exit 1), every
+// run and check after it too, until strict is off.
 func TestGenEval_EnableRoundTrip(t *testing.T) {
 	ctx := context.Background()
 	dir := copyTree(t)
@@ -47,15 +48,52 @@ func TestGenEval_EnableRoundTrip(t *testing.T) {
 
 	_, err = GenSet().Run(ctx, d, GenSetIn{Target: gen.TargetEval, Key: "strict", Value: "true"})
 	require.NoError(t, err)
-	run, err = GenAll().Run(ctx, d, GenAllIn{})
-	require.NoError(t, err, "strict refusals are error findings, not a failed run")
-	assert.Equal(t, 10, run.Data.Totals.Removed)
-	assert.True(t, slices.ContainsFunc(run.Problems, func(p contract.Problem) bool {
-		return p.Code == gen.CodeEvalUnsupported && p.Severity == contract.SeverityError
-	}))
+	strictFails(t, func() error { _, err := GenAll().Run(ctx, d, GenAllIn{}); return err }, 10)
 	_, err = os.Stat(filepath.Join(dir, "gen", "eval"))
 	if err == nil {
 		entries, _ := os.ReadDir(filepath.Join(dir, "gen", "eval", "go"))
 		assert.Empty(t, entries)
 	}
+	// Again, with nothing left to remove: it still fails, and nothing
+	// calls it up to date.
+	strictFails(t, func() error { _, err := GenAll().Run(ctx, d, GenAllIn{}); return err }, 0)
+	strictFails(t, func() error { _, err := GenEval().Run(ctx, d, GenTargetIn{}); return err }, 0)
+	strictFails(t, func() error { _, err := GenDiff().Run(ctx, d, GenerateIn{Check: true}); return err }, 0)
+	dry, err := GenDiff().Run(ctx, d, GenerateIn{})
+	require.NoError(t, err, "a dry run reports, as with a model that has errors")
+	assert.False(t, dry.Data.UpToDate)
+	assert.True(t, slices.ContainsFunc(dry.Problems, func(p contract.Problem) bool {
+		return p.Code == gen.CodeEvalUnsupported && p.Severity == contract.SeverityError
+	}))
+	tg, err := GenTargets().Run(ctx, d, EmptyIn{})
+	require.NoError(t, err)
+	i := slices.IndexFunc(tg.Data.Targets, func(ti GenTargetInfo) bool { return ti.Name == gen.TargetEval })
+	require.GreaterOrEqual(t, i, 0)
+	assert.Equal(t, StateFailing, tg.Data.Targets[i].State)
+
+	// strict off: written again, up to date.
+	_, err = GenSet().Run(ctx, d, GenSetIn{Target: gen.TargetEval, Key: "strict", Value: "false"})
+	require.NoError(t, err)
+	_, err = GenAll().Run(ctx, d, GenAllIn{})
+	require.NoError(t, err)
+	chk, err = GenDiff().Run(ctx, d, GenerateIn{Check: true})
+	require.NoError(t, err)
+	assert.True(t, chk.Data.UpToDate)
+}
+
+// strictFails runs a generation under strict: exit 1, the refusals as
+// error findings, the report saying what it removed and not up to date.
+func strictFails(t *testing.T, run func() error, removed int) {
+	t.Helper()
+	err := run()
+	var cf *CheckFailure
+	require.ErrorAs(t, err, &cf)
+	assert.Equal(t, contract.ExitInvalid, cf.Err.Exit)
+	assert.True(t, slices.ContainsFunc(cf.Err.Problems, func(p contract.Problem) bool {
+		return p.Code == gen.CodeEvalUnsupported && p.Severity == contract.SeverityError
+	}))
+	rep, ok := cf.Report.(GenOut)
+	require.True(t, ok)
+	assert.False(t, rep.UpToDate)
+	assert.Equal(t, removed, rep.Totals.Removed)
 }

@@ -137,6 +137,8 @@ func (m *Model) stateWord(state string, cur bool) string {
 		return st.on(st.warning, cur).Render("stale")
 	case "edited":
 		return st.on(st.warning, cur).Render(m.g.warn + " edited")
+	case "failing":
+		return st.on(st.er, cur).Render(m.g.errG + " failing")
 	}
 	return st.on(st.muted, cur).Render(oneLine(state))
 }

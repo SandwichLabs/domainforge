@@ -4,7 +4,7 @@ import { h, put, fill, oneLine, cell, $, windowed, pageFrom } from "./dom.js";
 import { problemText } from "./forms.js";
 import { WIN, plural, windowStart } from "./session.js";
 
-const STATE = new Map([["up_to_date", ["✓", "up to date"]], ["stale", ["~", "stale"]], ["edited", ["✎", "edited by hand"]], ["never", ["·", "never generated"]]]);
+const STATE = new Map([["up_to_date", ["✓", "up to date"]], ["stale", ["~", "stale"]], ["edited", ["✎", "edited by hand"]], ["never", ["·", "never generated"]], ["failing", ["✖", "failing: generating it fails"]]]);
 const stateOf = (s) => STATE.get(s) || ["?", String(s || "")];
 
 export function genViewOf(host) {
