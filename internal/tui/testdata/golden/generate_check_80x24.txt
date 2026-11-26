@@ -1,13 +1,13 @@
  DomainForge · Checkout · main ●                                       ⚠ 0  ✖ 0 
    Projects   Domain   Schema   Flows   Rules   Generate                        
-╭─ [1] Targets ─ 3 of 4 on ╮╭──────────────────────────────────────────────────╮
+╭─ [1] Targets ─ 3 of 5 on ╮╭──────────────────────────────────────────────────╮
 │ [x] OpenAPI … up to date ││ TLA+ check  the tla target's modules, as the mod…│
 │ [x] JSON Sch… up to date ││  Diff  Preview  Trace  Lint  Settings  Check     │
 │ [x] TLA+ · gen/tla never ││──────────────────────────────────────────────────│
 │ [ ] Markdown docs… never ││ ✓ passed  22 checks · 9 hold · 0 violated · 13   │
-╰──────────────────────────╯│           reached · 0 unreached · 0 errors       │
-╭─ [2] Outputs · d…─ 14/23 ╮│ caps per check: 5,000,000 states · 2048 MiB · 3… │
-│ = gen/schemas/OrderDeli… ││ ⚠ gen/tla is not what the model generates now: … │
+│ [ ] Evaluator · g… never ││           reached · 0 unreached · 0 errors       │
+╰──────────────────────────╯│ caps per check: 5,000,000 states · 2048 MiB · 3… │
+╭─ [2] Outputs · d…─ 14/23 ╮│ ⚠ gen/tla is not what the model generates now: … │
 │ = gen/schemas/OrderLine… ││ ✓ NoDeadEnd  Ordering_… holds · trusted · 864 st │
 │ = gen/schemas/OrderPlac… ││ ✓ NoTrap  Ordering_Ord… holds · trusted · 864 st │
 │ = gen/schemas/OrderRefu… ││ ✓ AlwaysTerminates  Or… holds · trusted · 864 st │

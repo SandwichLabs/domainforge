@@ -187,6 +187,40 @@
         "files": 0,
         "changes": 0,
         "hash": ""
+      },
+      {
+        "name": "eval",
+        "summary": "Evaluator: the rules and field constraints as one expression document and a Go runtime that checks a state as DomainForge does (off unless enabled)",
+        "enabled": false,
+        "output": "gen/eval",
+        "output_source": "default",
+        "dir": true,
+        "settings": [
+          {
+            "key": "languages",
+            "value": "ts,go",
+            "source": "default"
+          },
+          {
+            "key": "go_package",
+            "value": "domaineval",
+            "source": "default"
+          },
+          {
+            "key": "tests",
+            "value": "true",
+            "source": "default"
+          },
+          {
+            "key": "strict",
+            "value": "false",
+            "source": "default"
+          }
+        ],
+        "state": "never",
+        "files": 0,
+        "changes": 0,
+        "hash": ""
       }
     ],
     "generated": [

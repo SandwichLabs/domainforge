@@ -103,7 +103,7 @@ type ProjectGeneration struct {
 
 // ProjectGenerator is a generator target and whether gen all runs it.
 type ProjectGenerator struct {
-	Name    string `json:"name" jsonschema:"the target: openapi, jsonschema or tla"`
+	Name    string `json:"name" jsonschema:"the target: openapi, jsonschema, tla, docs or eval"`
 	Enabled bool   `json:"enabled" jsonschema:"gen all runs it"`
 }
 

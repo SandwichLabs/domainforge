@@ -1,0 +1,306 @@
+package gen
+
+import (
+	"context"
+	"fmt"
+	"math"
+	"math/rand/v2"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/SandwichLabs/domainforge/internal/decimal"
+	"github.com/SandwichLabs/domainforge/internal/gen/evalrt"
+	"github.com/SandwichLabs/domainforge/internal/model"
+)
+
+// evalExprGen writes random typed CEL over the fuzz object's fields: the
+// operators, conversions and functions the evaluator supports, with
+// overflows, NaN, nulls, absent fields and mixed numbers among them.
+type evalExprGen struct{ r *rand.Rand }
+
+func (g evalExprGen) pick(xs ...string) string { return xs[g.r.IntN(len(xs))] }
+
+func (g evalExprGen) of(kind string, d int) string {
+	if d <= 0 || g.r.IntN(3) == 0 {
+		return g.leaf(kind)
+	}
+	switch kind {
+	case "int":
+		switch g.r.IntN(7) {
+		case 0, 1:
+			return "(" + g.of("int", d-1) + " " + g.pick("+", "-", "*", "/", "%") + " " + g.of("int", d-1) + ")"
+		case 2:
+			return "-" + g.of("int", d-1)
+		case 3:
+			return "int(" + g.of(g.pick("double", "uint", "string", "int"), d-1) + ")"
+		case 4:
+			return "(" + g.of("bool", d-1) + " ? " + g.of("int", d-1) + " : " + g.of("int", d-1) + ")"
+		case 5:
+			return "size(" + g.of(g.pick("string", "list"), d-1) + ")"
+		}
+		return g.of("list", d-1) + "[" + g.of("int", d-1) + "]"
+	case "uint":
+		switch g.r.IntN(3) {
+		case 0:
+			return "(" + g.of("uint", d-1) + " " + g.pick("+", "-", "*", "/", "%") + " " + g.of("uint", d-1) + ")"
+		case 1:
+			return "uint(" + g.of(g.pick("int", "double", "string"), d-1) + ")"
+		}
+		return "(" + g.of("bool", d-1) + " ? " + g.of("uint", d-1) + " : " + g.of("uint", d-1) + ")"
+	case "double":
+		switch g.r.IntN(4) {
+		case 0, 1:
+			return "(" + g.of("double", d-1) + " " + g.pick("+", "-", "*", "/") + " " + g.of("double", d-1) + ")"
+		case 2:
+			return "-" + g.of("double", d-1)
+		}
+		return "double(" + g.of(g.pick("int", "uint", "string"), d-1) + ")"
+	case "string":
+		switch g.r.IntN(3) {
+		case 0:
+			return "(" + g.of("string", d-1) + " + " + g.of("string", d-1) + ")"
+		case 1:
+			return "string(" + g.of(g.pick("int", "uint", "double", "bool", "string"), d-1) + ")"
+		}
+		return "(" + g.of("bool", d-1) + " ? " + g.of("string", d-1) + " : " + g.of("string", d-1) + ")"
+	case "list":
+		return "(" + g.of("list", d-1) + " + " + g.of("list", d-1) + ")"
+	}
+	// bool
+	switch g.r.IntN(10) {
+	case 8:
+		return g.mapLit(d - 1)
+	case 0, 1:
+		return "(" + g.of("bool", d-1) + " " + g.pick("&&", "||") + " " + g.of("bool", d-1) + ")"
+	case 2:
+		return "!" + g.of("bool", d-1)
+	case 3:
+		k := g.pick("int", "uint", "double", "string", "bool", "list")
+		op := g.pick("==", "!=")
+		if k != "list" {
+			op = g.pick("<", "<=", ">", ">=", "==", "!=")
+		}
+		if k == "bool" {
+			op = g.pick("<", "==", "!=")
+		}
+		return "(" + g.of(k, d-1) + " " + op + " " + g.of(k, d-1) + ")"
+	case 4:
+		a, b := g.pick("int", "uint", "double"), g.pick("int", "uint", "double")
+		return "(" + g.of(a, d-1) + " " + g.pick("<", "<=", ">", ">=") + " " + g.of(b, d-1) + ")"
+	case 5:
+		return "(" + g.of("int", d-1) + " in " + g.of("list", d-1) + ")"
+	case 6:
+		return g.of("string", d-1) + "." + g.pick("contains", "startsWith", "endsWith") + "(" + g.of("string", d-1) + ")"
+	case 7:
+		a, b := g.pick("int", "uint", "double", "string", "bool", "list"), g.pick("int", "uint", "double", "string", "list")
+		return "(dyn(" + g.of(a, d-1) + ") " + g.pick("==", "!=", "<", ">=") + " dyn(" + g.of(b, d-1) + "))"
+	}
+	return "(" + g.of("bool", d-1) + " ? " + g.of("bool", d-1) + " : " + g.of("bool", d-1) + ")"
+}
+
+// mapLit is a bool over a map literal: keys of one type (string, int or
+// bool, from fields as well as literals, so duplicates happen at run
+// time), int values; indexed, tested with in, sized or compared.
+func (g evalExprGen) mapLit(d int) string {
+	kind := g.pick("string", "int", "bool")
+	lit := func() string {
+		var parts []string
+		for range 1 + g.r.IntN(3) {
+			parts = append(parts, g.of(kind, d)+": "+g.of("int", d))
+		}
+		return "{" + strings.Join(parts, ", ") + "}"
+	}
+	switch g.r.IntN(4) {
+	case 0:
+		return "(" + lit() + "[" + g.of(kind, d) + "] == " + g.of("int", d) + ")"
+	case 1:
+		return "(" + g.of(kind, d) + " in " + lit() + ")"
+	case 2:
+		return "(size(" + lit() + ") == " + g.pick("1", "2", "3") + ")"
+	}
+	return "(" + lit() + " " + g.pick("==", "!=") + " " + lit() + ")"
+}
+
+func (g evalExprGen) leaf(kind string) string {
+	switch kind {
+	case "int":
+		return g.pick("q", "self.q", "0", "1", "-1", "2", "7", "9223372036854775807", "(-9223372036854775807 - 1)", "total.amount", "xs[0]", "size(xs)")
+	case "uint":
+		return g.pick("0u", "1u", "3u", "18446744073709551615u", "uint(q)")
+	case "double":
+		return g.pick("n", "self.n", "0.5", "2.0", "1e308", "-0.0", "double(q)", "double('NaN')", "double('-inf')", "(n / 0.0)")
+	case "string":
+		return g.pick("s", "self.s", "''", "'a'", "'héllo'", "'1'", "'-5'", "'1.5'", "'true'", "total.cur", "ss[0]")
+	case "list":
+		return g.pick("xs", "[1, 2]", "[]", "[q]", "self.xs")
+	}
+	return g.pick("b", "true", "false", "has(self.q)", "has(self.total.cur)", "has(self.total)")
+}
+
+const evalFuzzObject = `
+contexts:
+  - name: Fz
+    objects:
+      - name: Money
+        kind: value_object
+        fields:
+          - {name: amount, type: integer}
+          - {name: cur, type: string}
+      - name: Thing
+        kind: aggregate
+        fields:
+          - {name: q, type: integer}
+          - {name: n, type: number}
+          - {name: s, type: string}
+          - {name: b, type: boolean}
+          - {name: xs, type: list integer}
+          - {name: ss, type: list string}
+          - {name: total, type: Money}
+`
+
+func evalFuzzPayload(r *rand.Rand) map[string]any {
+	vals := map[string][]any{
+		"q":     {int64(0), int64(1), int64(-1), int64(2), int64(9223372036854775807), int64(-9223372036854775808), int64(3), nil},
+		"n":     {int64(0), int64(2), decimal.MustParse("0.5"), decimal.MustParse("-1.25"), decimal.MustParse("1e30"), nil},
+		"s":     {"", "a", "héllo", "1", "-5", "1.5", "true", "NaN", nil},
+		"b":     {true, false, nil},
+		"xs":    {[]any{}, []any{int64(1)}, []any{int64(0), int64(2)}, []any{nil}, nil},
+		"ss":    {[]any{}, []any{"a"}, []any{nil, "b"}, nil},
+		"total": {map[string]any{"amount": int64(5), "cur": "EUR"}, map[string]any{"amount": nil}, map[string]any{}, nil},
+	}
+	out := map[string]any{}
+	for _, k := range sortedKeysOf(map[string]any{"q": 0, "n": 0, "s": 0, "b": 0, "xs": 0, "ss": 0, "total": 0}) {
+		if r.IntN(8) == 0 {
+			continue // absent
+		}
+		vs := vals[k]
+		v := vs[r.IntN(len(vs))]
+		if r.IntN(60) == 0 {
+			v = []any{"x", decimal.MustParse("2.5"), int64(3), map[string]any{}}[r.IntN(4)] // of the wrong type
+		}
+		out[k] = model.ClonePayload(v)
+	}
+	switch r.IntN(30) {
+	case 0:
+		out["self"] = map[string]any{"q": int64(1)} // self is this, not the payload
+	case 1:
+		out["self"] = int64(3)
+	case 2:
+		out["zz"] = []any{decimal.MustParse("0.5")} // undeclared: dropped, kept in self
+	case 3:
+		out["big"] = strings.Repeat("x", model.MaxPayloadBytes) // over the limits
+	}
+	return out
+}
+
+// evalNative is v as a Go caller might hand it over (native) and as the
+// same values reach model.Check.Bind (oracle): an int64 as an int64, int,
+// int32, uint8 or uint64 (int64 for the oracle unless int), a decimal as
+// its nearest float64 on both sides.
+func evalNative(r *rand.Rand, v any) (native, oracle any) {
+	switch x := v.(type) {
+	case int64:
+		switch r.IntN(5) {
+		case 0:
+			return int(x), int(x)
+		case 1:
+			if x >= math.MinInt32 && x <= math.MaxInt32 {
+				return int32(x), x
+			}
+		case 2:
+			if x >= 0 && x <= math.MaxUint8 {
+				return uint8(x), x
+			}
+		case 3:
+			if x >= 0 {
+				return uint64(x), x
+			}
+		}
+		return x, x
+	case decimal.Decimal:
+		f := x.Float64()
+		return f, f
+	case []any:
+		n, o := make([]any, len(x)), make([]any, len(x))
+		for i, e := range x {
+			n[i], o[i] = evalNative(r, e)
+		}
+		return n, o
+	case map[string]any:
+		n, o := make(map[string]any, len(x)), make(map[string]any, len(x))
+		for _, k := range sortedKeysOf(x) {
+			n[k], o[k] = evalNative(r, x[k])
+		}
+		return n, o
+	}
+	return v, v
+}
+
+// Random expressions over the supported overloads, times random payloads
+// with nulls, absent fields and values of the wrong type, as JSON and as Go
+// values, with map literals among the expressions: the evaluator
+// gives DomainForge's result (pass, fail, or that it erred), or says
+// unsupported. The expressions stay far below cel-go's cost limit.
+func TestEval_ExpressionFuzzAgreesWithCEL(t *testing.T) {
+	rnd := rand.New(rand.NewPCG(54, 2026))
+	g := evalExprGen{r: rnd}
+	rounds := 6
+	if testing.Short() {
+		rounds = 2
+	}
+	compared, unsupported, typeErrors, natives := 0, 0, 0, 0
+	results := map[string]int{}
+	for round := range rounds {
+		p := projectFrom(t, evalFuzzObject)
+		c, o := p.Contexts[0], p.Contexts[0].Objects[1]
+		for i := range 150 {
+			o.Rules = append(o.Rules, &model.Rule{ID: fmt.Sprintf("R-%d-%d", round, i), Expression: g.of("bool", 4)})
+		}
+		ev, _ := evalBundle(t, p)
+		or := newEvalOracle(t, p)
+		vars := model.RuleVars(or.r, c, o)
+		for _, rl := range o.Rules {
+			chk, iss := or.sc.Compile(vars, rl.Expression)
+			if len(iss) > 0 {
+				typeErrors++
+				continue
+			}
+			for i := range 12 {
+				pl := evalFuzzPayload(rnd)
+				in := evalWire(t, pl)
+				mp := pl
+				if _, big := pl["big"]; !big {
+					mp = evalWireModel(t, pl)
+				}
+				if i%3 == 2 {
+					// Go values, not JSON: Go's int kinds and doubles, each
+					// side given the values it takes (model.Check.Bind takes
+					// int and int64; evalrt takes every int kind as an int).
+					nat, orc := evalNative(rnd, mp)
+					in, _ = nat.(map[string]any)
+					mp, _ = orc.(map[string]any)
+					natives++
+				}
+				got, err := ev.TestRule(rl.ID, in)
+				require.NoError(t, err)
+				want := model.Evaluate(context.Background(), chk, model.ObjectVars(mp))
+				if got.Result == evalrt.ResultUnsupported || skipped(want.Error) {
+					unsupported++
+					continue
+				}
+				compared++
+				results[want.Result]++
+				require.Equal(t, want.Result, got.Result, "%s\npayload %v\nDomainForge: %s\nevaluator: %v", rl.Expression, pl, want.Error, got.Error)
+			}
+		}
+	}
+	t.Logf("%d compared %v (%d of Go values), %d unsupported, %d expressions that do not type-check", compared, results, natives, unsupported, typeErrors)
+	assert.Positive(t, natives)
+	for _, r := range []string{model.ResultPass, model.ResultFail, model.ResultError} {
+		assert.Positive(t, results[r], r)
+	}
+	assert.Greater(t, compared, unsupported, "most expressions lower")
+}

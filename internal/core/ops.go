@@ -115,6 +115,7 @@ func Operations() []Describer {
 		GenJsonschema(),
 		GenTla(),
 		GenDocs(),
+		GenEval(),
 		GenAll(),
 		GenDiff(),
 		GenTrace(),

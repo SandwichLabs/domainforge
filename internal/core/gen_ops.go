@@ -61,7 +61,7 @@ const MaxGenDiff = 8 << 10
 
 // GenRun is one target as it ran.
 type GenRun struct {
-	Name     string      `json:"name" jsonschema:"the target: openapi, jsonschema or tla"`
+	Name     string      `json:"name" jsonschema:"the target: openapi, jsonschema, tla, docs or eval"`
 	Output   string      `json:"output" jsonschema:"where it writes: a file (openapi) or a directory (jsonschema)"`
 	Settings []gen.Value `json:"settings" jsonschema:"its settings for this run, each with where it came from"`
 }
@@ -101,7 +101,7 @@ type GenAllIn struct {
 
 // GenerateIn is the input to gen diff, the MCP tool generate.
 type GenerateIn struct {
-	Targets []string `json:"targets,omitempty" flag:"target" split:"," jsonschema:"the targets to run (default: every enabled one): openapi, jsonschema, tla, docs"`
+	Targets []string `json:"targets,omitempty" flag:"target" split:"," jsonschema:"the targets to run (default: every enabled one): openapi, jsonschema, tla, docs, eval"`
 	DryRun  *bool    `json:"dry_run,omitempty" flag:"dry-run" jsonschema:"report each file's diff without writing (the default); false writes"`
 	Yes     bool     `json:"yes,omitempty" flag:"yes" jsonschema:"when writing, replace or remove generated files edited by hand since"`
 	Check   bool     `json:"check,omitempty" flag:"check" jsonschema:"a gate: fail (exit 1, gen.out_of_date per file) unless a real run would write or remove nothing and the model has no errors; a dry run"`
@@ -120,6 +120,10 @@ func GenTla() Op[GenTargetIn, GenOut] { return genTargetOp(gen.TargetTLA) }
 
 // GenDocs generates Markdown and Mermaid documentation of the model.
 func GenDocs() Op[GenTargetIn, GenOut] { return genTargetOp(gen.TargetDocs) }
+
+// GenEval generates an evaluator of the rules and field constraints: an
+// expression document and a Go runtime.
+func GenEval() Op[GenTargetIn, GenOut] { return genTargetOp(gen.TargetEval) }
 
 // GenTargetOp is gen <target> for a target name (the TUI runs one by
 // name); nil for no such target.
@@ -156,7 +160,7 @@ func genTargetOp(name string) Op[GenTargetIn, GenOut] {
 func GenAll() Op[GenAllIn, GenOut] {
 	return Op[GenAllIn, GenOut]{
 		Meta: Meta{Name: "gen.all", Path: []string{"gen", "all"}, Destructive: genDestructive,
-			Summary: "Generate every enabled target (openapi, jsonschema; tla and docs when enabled) into gen/"},
+			Summary: "Generate every enabled target (openapi, jsonschema; tla, docs and eval when enabled) into gen/"},
 		Run: func(ctx context.Context, d Deps, in GenAllIn) (Result[GenOut], error) {
 			return runGen(ctx, d, genRequest{dryRun: in.DryRun, yes: in.Yes, again: "domainforge gen all"})
 		},
@@ -314,22 +318,10 @@ func runGen(ctx context.Context, d Deps, req genRequest) (Result[GenOut], error)
 	for _, c := range run {
 		res.Targets = append(res.Targets, GenRun{Name: c.Target.Name, Output: c.Output, Settings: c.Settings})
 	}
-	for _, f := range pl.Files {
-		res.Files = append(res.Files, genFile(f, req.dryRun))
-		switch f.Status {
-		case gen.StatusNew:
-			res.Totals.New++
-		case gen.StatusChanged:
-			res.Totals.Changed++
-		case gen.StatusUnchanged:
-			res.Totals.Unchanged++
-		case gen.StatusRemoved:
-			res.Totals.Removed++
-		case gen.StatusStale:
-			res.Totals.Stale++
-		}
-	}
-	res.UpToDate = res.Totals.New+res.Totals.Changed+res.Totals.Removed == 0
+	res.addFiles(pl, req.dryRun)
+	// A target whose run failed (eval under strict) is never up to date,
+	// whatever is on disk: its error findings say why.
+	res.UpToDate = res.Totals.New+res.Totals.Changed+res.Totals.Removed == 0 && len(out.Failed) == 0
 	if req.check && byImport {
 		// What a run here would write is not what the imports say: no
 		// file is called out of date for it.
@@ -346,11 +338,36 @@ func runGen(ctx context.Context, d Deps, req genRequest) (Result[GenOut], error)
 	}
 	probs = append(probs, pl.Problems...)
 	probs = append(probs, out.Findings...)
+	if len(out.Failed) > 0 && !req.dryRun {
+		// Written (the failed target's files removed), then exit 1 with
+		// the findings, the error ones among them saying why.
+		return Result[GenOut]{}, checkFailed(res, nil, probs)
+	}
 	next := []string{"domainforge gen targets"}
 	if req.dryRun {
 		next = []string{req.again}
 	}
 	return Result[GenOut]{Data: res, Problems: probs, Next: next}, nil
+}
+
+// addFiles lists the plan's files, with their diffs on a dry run, and
+// counts them by status.
+func (res *GenOut) addFiles(pl *gen.Plan, dryRun bool) {
+	for _, f := range pl.Files {
+		res.Files = append(res.Files, genFile(f, dryRun))
+		switch f.Status {
+		case gen.StatusNew:
+			res.Totals.New++
+		case gen.StatusChanged:
+			res.Totals.Changed++
+		case gen.StatusUnchanged:
+			res.Totals.Unchanged++
+		case gen.StatusRemoved:
+			res.Totals.Removed++
+		case gen.StatusStale:
+			res.Totals.Stale++
+		}
+	}
 }
 
 // genCheckFailed is gen diff's failed check: the model's errors
@@ -427,6 +444,7 @@ const (
 	StateStale    = "stale"      // generating would change, add or remove files
 	StateEdited   = "edited"     // a generated file was edited by hand since
 	StateNever    = "never"      // nothing generated yet
+	StateFailing  = "failing"    // generating fails (eval under strict): its error findings say why
 )
 
 // GenTargetInfo is one target's configuration and state.
@@ -438,7 +456,7 @@ type GenTargetInfo struct {
 	OutputSource string      `json:"output_source" jsonschema:"default or project (domainforge.yaml)"`
 	Dir          bool        `json:"dir" jsonschema:"true when the output is a directory of files"`
 	Settings     []gen.Value `json:"settings" jsonschema:"its settings, each with its value and where it came from"`
-	State        string      `json:"state" jsonschema:"up_to_date, stale (generating would change files), edited (a generated file was edited by hand) or never (nothing generated yet)"`
+	State        string      `json:"state" jsonschema:"up_to_date, stale (generating would change files), edited (a generated file was edited by hand), never (nothing generated yet) or failing (generating it fails: eval under strict with an expression it refuses)"`
 	Files        int         `json:"files" jsonschema:"how many files it generates now"`
 	Changes      int         `json:"changes" jsonschema:"how many of them generating would create, replace or remove"`
 	Hash         string      `json:"hash" jsonschema:"a fingerprint of the files it last wrote, from gen/.manifest; empty when never"`
@@ -464,7 +482,7 @@ func GenTargets() Op[EmptyIn, GenTargetsOut] {
 			}
 			// gen set and gen unset refuse a change after which this fails
 			// (targetPlans), so a value they take never breaks it.
-			cfgs, plans, err := targetPlans(d, p, files)
+			cfgs, plans, failed, err := targetPlans(d, p, files)
 			if err != nil {
 				return Result[GenTargetsOut]{}, err
 			}
@@ -476,6 +494,9 @@ func GenTargets() Op[EmptyIn, GenTargetsOut] {
 				info := GenTargetInfo{Name: c.Target.Name, Summary: c.Target.Summary, Enabled: c.Enabled, Output: c.Output,
 					OutputSource: c.OutputSource, Dir: c.Target.Dir, Settings: c.Settings, Hash: man.Hash(c.Target.Name)}
 				targetState(&info, pl)
+				if slices.Contains(failed, c.Target.Name) {
+					info.State = StateFailing
+				}
 				for _, pr := range pl.Problems {
 					if !slices.ContainsFunc(probs, func(q contract.Problem) bool { return q.Message == pr.Message }) {
 						probs = append(probs, pr)

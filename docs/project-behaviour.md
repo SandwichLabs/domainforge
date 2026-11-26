@@ -44,6 +44,7 @@ are there; how the tla target translates what is here is in
   - [Expressions](#expressions)
   - [Effects outside DomainForge](#effects-outside-domainforge)
   - [Limits and errors](#limits-and-errors)
+  - [What the evaluator's results add](#what-the-evaluators-results-add)
   - [Checking an instance](#checking-an-instance)
 
 ## Where things live, and why
@@ -1300,13 +1301,29 @@ converted in the model*):
    exact decimal from its text (`0.1` is 0.1; a whole number past int64 is
    a decimal); one past 38 digits or places is refused where it is read
    ([Decimal payloads](#decimal-payloads)). A lone surrogate in a JSON
-   string reads as U+FFFD, as Go's decoder reads it.
+   string reads as U+FFFD, as Go's decoder reads it, as does each byte of
+   JSON text that is not UTF-8. A Go string given to the Go runtime that
+   is not UTF-8 is kept as it is, as `model.Check.Bind` keeps it: `size`
+   counts each invalid byte as one code point and orderings compare bytes
+   (`TestEval_InvalidUTF8AgreesWithBind`); JavaScript strings cannot hold
+   one.
 2. **Bound.** The whole payload (`self`) is checked against the payload
    limits before anything converts: at most 64 KiB (each string and key
    counted in UTF-8 bytes, 8 bytes per list, mapping and other value), at
    most 1024 items in one list or keys in one mapping, and at most 32
    levels of nesting (the payload itself is level 0). Over any of them is
-   `model.too_large`.
+   `model.too_large`. An evaluator counts the value it is given before it
+   reads or copies any of it, as `model.CheckPayload` counts: a string is
+   its length, a list 8 plus its items, a mapping 8 plus each key's length
+   and its value, anything else 8; a value that appears in several places
+   (a Go slice shared by many items) counts at each, and one running count
+   is kept across the whole walk (in UTF-8 byte order of each mapping's
+   keys), which stops at the first byte over, so a payload built to be
+   large without its text being large is refused at once. The limits are
+   checked before any value converts or is refused as `bad_value`. The
+   whole payload is bounded, even when it has a key `self` (as
+   `model.ParsePayload` bounds what `rule test --payload` reads;
+   `Check.Bind` alone bounds only `self`).
 3. **Convert.** Each declared field converts to its type, recursively
    through embedded objects and lists:
 
@@ -1540,11 +1557,39 @@ step, the 256-byte clip of a change) is the simulator's
 - **Step budget, not CEL cost.** DomainForge stops an evaluation past a
   CEL cost of 1,000,000 or two seconds ([CEL](#cel), Limits). The
   evaluators do not reproduce cel-go's cost model: each counts evaluation
-  steps (one per expression node evaluated, one per comprehension
-  iteration, plus the length of every string or list it builds, plus each
-  regular-expression step), at most 1,000,000 per evaluation, and past it
-  the evaluation errs `too_costly`. That is what bounds time in both
-  (JavaScript cannot be interrupted). The two limits are not the same
+  steps, at most 1,000,000 per evaluation, and past it the evaluation errs
+  `too_costly` (once past, nothing more is counted and the result is
+  `too_costly` whatever the terms around it give). That is what bounds
+  time in both (JavaScript cannot be interrupted). The steps, exactly
+  (`evalrt`'s `TestSteps_ExactCounts` holds vectors both runtimes must
+  give):
+  - one per expression node evaluated (a node not evaluated, the other
+    branch of `?:` or a term after `&&` settles, costs nothing), and one
+    per comprehension iteration;
+  - the length of every list or map a literal builds (its entries, after
+    duplicate keys merge), and of every string or list `+` builds (the two
+    operands' lengths, in bytes for a string, charged before it is built)
+    or a one-argument call returns (a string, in bytes);
+  - **an equality is charged per pair of values it compares**, the pair
+    it starts from included: comparing two lists, or two maps, of the
+    same size compares their elements pair by pair (a list in order, a map
+    in the left one's key order, each key looked up in the right one; a
+    key the right one lacks is no pair and no step), each pair one step
+    and its own elements' pairs more. `==` and `!=` stop at the first
+    unequal pair or missing key (an erring pair does not stop them);
+    `@dec.eq` and `@dec.ne` walk every pair until one errs. Values of different types
+    or sizes, a null, and two scalars are one step. `in` on a list is a
+    step per element compared, from the first until one equals, plus its
+    elements' pairs (`@dec.in` the same, by `@dec.eq`; on a map with a
+    decimal operand, per key);
+  - a map lookup (an index, a field, `in` on a map, `has`) is a hash
+    lookup and costs nothing beyond its node; a string comparison or a
+    string function is one step whatever the length (each is bounded by
+    the strings' sizes, themselves charged when built);
+  - a map's keys iterate in the order they were first set: a payload's
+    mapping in its keys' code-point order (byte order of UTF-8, not
+    JavaScript's UTF-16 order), a literal's in the order written;
+  - each regular-expression step. The two limits are not the same
   limit: results are defined to agree only for evaluations well below
   both, and a `too_costly` (or DomainForge's "too costly" and "took too
   long") is never an authoritative answer; an input near a limit may err
@@ -1570,8 +1615,12 @@ step, the 256-byte clip of a change) is the simulator's
   | `type_error` | an expression that does not type-check in the model (`rule.type_error`, `machine.effect_type`) |
 
 - **The wire form.** Inputs take an int as a JSON number when it is a safe
-  integer (|n| ≤ 2^53 − 1), a `bigint` (TypeScript) or a string of
-  decimal digits; a double as a number; a decimal as a string of decimal
+  integer (|n| ≤ 2^53 − 1), or a `bigint` (TypeScript), never a string
+  (an `integer` field refuses one, in `rule test` too, so the same JSON
+  gives the same result through both); in Go, a Go integer or a
+  `json.Number` (JSON read with `UseNumber`, a whole number that fits
+  int64 an int, any other an exact decimal, as a payload number reads); a
+  double as a number; a decimal as a string of decimal
   text, or a number where a decimal is declared. Outputs are JSON-safe:
   every decimal is its text, an int outside the safe range is a string of
   its digits, a timestamp UTC RFC 3339 (`time.RFC3339Nano`), a duration
@@ -1589,6 +1638,36 @@ step, the 256-byte clip of a change) is the simulator's
   `dyn` field or event; `dyn(x)` itself is supported); and any overload
   the runtimes' tables lack. cel-go's two-variable comprehensions are not
   enabled in DomainForge, so none can occur.
+
+### What the evaluator's results add
+
+The evaluator's results are DomainForge's, with these additions (both
+runtimes; the bundle's format is [generation.md,
+eval](generation.md#eval)):
+
+- **`unsupported`.** A rule whose expression the evaluator refuses (at
+  generation, or at run time when a decimal, timestamp or duration
+  reaches an operator through `dyn`) has the result `unsupported`, never
+  `pass`, `fail` or `error`, in `testRule` and in `checkObject`. `&&` and
+  `||` give `unsupported` only when no term settles them (`false &&
+  X` is `false` whatever `X` is). A field constraint the evaluator
+  refuses (`pattern`, until regular expressions land) is a field issue
+  of kind `unsupported` at each value it would apply to, never no issue;
+  a constraint issue (`min` … `pattern`, `constraint`, `constraint_error`,
+  `unsupported`) names its constraint in `constraint`. `unchecked` is
+  decided before anything evaluates, so an unsupported rule missing a
+  field it reads is `unchecked`, as DomainForge says.
+- **`ok`** is false on any field issue (an `unsupported` one too), and
+  on a rule of severity `error` that fails, errs or is `unsupported`.
+- **`testRule`** of a rule with no expression is the result `prose`
+  (`rule test` refuses it); of one that does not type-check, `error` with
+  kind `type_error` (`rule test` fails with `rule.type_error`). A payload
+  that does not bind is the result `error` (kind `bad_value`,
+  `too_large`, `scale`), as `rule test` gives.
+- **A null state** is refused by `checkObject` (`bad_value`), as `object
+  check --payload null` is; `{}` is the empty state. `testRule` takes a
+  null payload as `{}`, as a rule case without one is.
+- **`too_costly`** is never authoritative, nor `constraint_error`.
 
 ### Checking an instance
 

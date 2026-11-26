@@ -1,21 +1,21 @@
  DomainForge · Checkout · main ●                                       ⚠ 0  ✖ 0 
    Projects   Domain   Schema   Flows   Rules   Generate                        
-╭─ [1] Targets ─ 2 of 4 on ╮╭──────────────────────────────────────────────────╮
+╭─ [1] Targets ─ 2 of 5 on ╮╭──────────────────────────────────────────────────╮
 │ [x] OpenAPI … up to date ││ Settings of openapi                              │
 │ [x] JSON Sch… up to date ││  Diff  Preview  Trace  Lint  Settings  Check     │
 │ [ ] TLA+ · gen/tla never ││──────────────────────────────────────────────────│
 │ [ ] Markdown docs… never ││ openapi  OpenAPI 3.1: schemas, and paths for ev… │
-╰──────────────────────────╯│                                                  │
-╭─ [2] Outputs · dr…─ 1/14 ╮│   enabled           [✓] true                     │
-│▸= gen/openapi.yaml       ││   output            gen/openapi.yaml     default │
-│ = gen/schemas/Customer.… ││   version           3.1.0                default │
-│ = gen/schemas/Money.json ││   api_version       0.1.0                default │
-│ = gen/schemas/Order.json ││ ▸ server            ftp://nope                   │
-│ = gen/schemas/OrderCanc… ││                     ✖ openapi setting server is  │
-│ = gen/schemas/OrderDeli… ││                       "ftp://nope": give an      │
-│ = gen/schemas/OrderLine… ││                       http(s) URL with a host, no│
-│ = gen/schemas/OrderPlac… ││                       spaces, no query, no user  │
-│ = gen/schemas/OrderRefu… ││                       and no trailing /          │
+│ [ ] Evaluator · g… never ││                                                  │
+╰──────────────────────────╯│   enabled           [✓] true                     │
+╭─ [2] Outputs · dr…─ 1/14 ╮│   output            gen/openapi.yaml     default │
+│▸= gen/openapi.yaml       ││   version           3.1.0                default │
+│ = gen/schemas/Customer.… ││   api_version       0.1.0                default │
+│ = gen/schemas/Money.json ││ ▸ server            ftp://nope                   │
+│ = gen/schemas/Order.json ││                     ✖ openapi setting server is  │
+│ = gen/schemas/OrderCanc… ││                       "ftp://nope": give an      │
+│ = gen/schemas/OrderDeli… ││                       http(s) URL with a host, no│
+│ = gen/schemas/OrderLine… ││                       spaces, no query, no user  │
+│ = gen/schemas/OrderPlac… ││                       and no trailing /          │
 │ ~ changed + new = unchan…││                     enter set · esc cancel       │
 ╰──────────────────────────╯│   path_style        kebab                default │
 ╭─ [3] History ────────────╮│   errors            problem              default │

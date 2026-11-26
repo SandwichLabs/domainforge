@@ -1,27 +1,27 @@
  DomainForge · Checkout · main ●                                                                                                             ⚠ 0  ✖ 0 
    Projects   Domain   Schema   Flows   Rules   Generate                                                                                              
-╭─ [1] Targets ───────────────────── 2 of 4 on ╮╭────────────────────────────────────────────────────────────────────────────────────────────────────╮
+╭─ [1] Targets ───────────────────── 2 of 5 on ╮╭────────────────────────────────────────────────────────────────────────────────────────────────────╮
 │ [x] OpenAPI 3.1 · gen/openapi.yaml     stale ││ ~ gen/openapi.yaml  openapi  +8 −0                                                                 │
 │ [x] JSON Schema 2020-12 · gen/schemas  stale ││  Diff   Preview   Trace   Lint   Settings   Check    side by side · s unified                      │
 │ [ ] TLA+ · gen/tla                     never ││────────────────────────────────────────────────────────────────────────────────────────────────────│
 │ [ ] Markdown docs · gen/docs           never ││ @@ -936,6 +936,8 @@  field Ordering.Order.notes                                                    │
-╰──────────────────────────────────────────────╯│   936             type: string                  │   936             type: string                   │
-╭─ [2] Outputs · dry run ──────────────── 1/14 ╮│   937             format: date-time             │   937             format: date-time              │
-│▸~ gen/openapi.yaml                        +8 ││   938             x-schema-org: "https://schema…│   938             x-schema-org: "https://schem…  │
-│ = gen/schemas/Customer.json                  ││                                                 │   939 +         notes:                           │
-│ = gen/schemas/Money.json                     ││                                                 │   940 +           type: string                   │
-│ ~ gen/schemas/Order.json                  +3 ││   939         required:                         │   941         required:                          │
-│ = gen/schemas/OrderCancelled.json            ││   940           - id                            │   942           - id                             │
-│ = gen/schemas/OrderDelivered.json            ││   941           - customer                      │   943           - customer                       │
-│ = gen/schemas/OrderLine.json                 ││ @@ -1152,6 +1154,8 @@  field Ordering.Order.notes                                                  │
-│ = gen/schemas/OrderPlaced.json               ││  1152             type: string                  │  1154             type: string                   │
-│ = gen/schemas/OrderRefunded.json             ││  1153             format: date-time             │  1155             format: date-time              │
-│ = gen/schemas/OrderShipped.json              ││  1154             x-schema-org: "https://schema…│  1156             x-schema-org: "https://schem…  │
-│ = gen/schemas/Payment.json                   ││                                                 │  1157 +         notes:                           │
-│ = gen/schemas/PaymentDeclined.json           ││                                                 │  1158 +           type: string                   │
-│ = gen/schemas/PaymentReceived.json           ││  1155         required:                         │  1159         required:                          │
-│ ~ gen/.manifest                        +2 −2 ││  1156           - customer                      │  1160           - customer                       │
-│                                              ││  1157           - lines                         │  1161           - lines                          │
+│ [ ] Evaluator · gen/eval               never ││   936             type: string                  │   936             type: string                   │
+╰──────────────────────────────────────────────╯│   937             format: date-time             │   937             format: date-time              │
+╭─ [2] Outputs · dry run ──────────────── 1/14 ╮│   938             x-schema-org: "https://schema…│   938             x-schema-org: "https://schem…  │
+│▸~ gen/openapi.yaml                        +8 ││                                                 │   939 +         notes:                           │
+│ = gen/schemas/Customer.json                  ││                                                 │   940 +           type: string                   │
+│ = gen/schemas/Money.json                     ││   939         required:                         │   941         required:                          │
+│ ~ gen/schemas/Order.json                  +3 ││   940           - id                            │   942           - id                             │
+│ = gen/schemas/OrderCancelled.json            ││   941           - customer                      │   943           - customer                       │
+│ = gen/schemas/OrderDelivered.json            ││ @@ -1152,6 +1154,8 @@  field Ordering.Order.notes                                                  │
+│ = gen/schemas/OrderLine.json                 ││  1152             type: string                  │  1154             type: string                   │
+│ = gen/schemas/OrderPlaced.json               ││  1153             format: date-time             │  1155             format: date-time              │
+│ = gen/schemas/OrderRefunded.json             ││  1154             x-schema-org: "https://schema…│  1156             x-schema-org: "https://schem…  │
+│ = gen/schemas/OrderShipped.json              ││                                                 │  1157 +         notes:                           │
+│ = gen/schemas/Payment.json                   ││                                                 │  1158 +           type: string                   │
+│ = gen/schemas/PaymentDeclined.json           ││  1155         required:                         │  1159         required:                          │
+│ = gen/schemas/PaymentReceived.json           ││  1156           - customer                      │  1160           - customer                       │
+│ ~ gen/.manifest                        +2 −2 ││  1157           - lines                         │  1161           - lines                          │
 │                                              ││ @@ -1180,6 +1184,10 @@  field Ordering.Order.notes                                                 │
 │                                              ││  1180               - "null"                    │  1184               - "null"                     │
 │                                              ││  1181             format: date-time             │  1185             format: date-time              │

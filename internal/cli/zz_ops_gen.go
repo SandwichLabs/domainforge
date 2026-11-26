@@ -2239,11 +2239,28 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 		cmd.Flags().BoolVar(&in.Yes, "yes", false, "replace or remove generated files edited by hand since")
 		group(root, "gen").AddCommand(cmd)
 	}
+	{ // gen.eval
+		var in core.GenTargetIn
+		cmd := &cobra.Command{
+			Use:         "eval",
+			Short:       "Generate Evaluator: the rules and field constraints as one expression document and a Go runtime that checks a state as DomainForge does (off unless enabled) (default gen/eval)",
+			Args:        usageArgs(cobra.ExactArgs(0)),
+			Annotations: map[string]string{"operation": "gen.eval", "read_only": "false"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				return runOp(cmd, a, core.GenEval(), in)
+			},
+		}
+		cmd.Flags().StringVar(&in.Output, "output", "", "write here instead (a path in the project; a directory for jsonschema, tla and docs)")
+		cmd.Flags().StringArrayVar(&in.Set, "set", nil, "a setting for this run, KEY=VALUE (repeat; see gen targets)")
+		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show each file's diff without writing")
+		cmd.Flags().BoolVar(&in.Yes, "yes", false, "replace or remove generated files edited by hand since")
+		group(root, "gen").AddCommand(cmd)
+	}
 	{ // gen.all
 		var in core.GenAllIn
 		cmd := &cobra.Command{
 			Use:         "all",
-			Short:       "Generate every enabled target (openapi, jsonschema; tla and docs when enabled) into gen/",
+			Short:       "Generate every enabled target (openapi, jsonschema; tla, docs and eval when enabled) into gen/",
 			Args:        usageArgs(cobra.ExactArgs(0)),
 			Annotations: map[string]string{"operation": "gen.all", "read_only": "false"},
 			RunE: func(cmd *cobra.Command, args []string) error {
@@ -2269,7 +2286,7 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 				return runOp(cmd, a, core.GenDiff(), in)
 			},
 		}
-		cmd.Flags().StringSliceVar(&in.Targets, "target", nil, "the targets to run (default: every enabled one): openapi, jsonschema, tla, docs")
+		cmd.Flags().StringSliceVar(&in.Targets, "target", nil, "the targets to run (default: every enabled one): openapi, jsonschema, tla, docs, eval")
 		cmd.Flags().BoolVar(&flagDryRun, "dry-run", false, "report each file's diff without writing (the default); false writes")
 		cmd.Flags().BoolVar(&in.Yes, "yes", false, "when writing, replace or remove generated files edited by hand since")
 		cmd.Flags().BoolVar(&in.Check, "check", false, "a gate: fail (exit 1, gen.out_of_date per file) unless a real run would write or remove nothing and the model has no errors; a dry run")
