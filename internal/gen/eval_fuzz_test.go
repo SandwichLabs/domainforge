@@ -157,6 +157,16 @@ func evalFuzzPayload(r *rand.Rand) map[string]any {
 		}
 		out[k] = model.ClonePayload(v)
 	}
+	switch r.IntN(30) {
+	case 0:
+		out["self"] = map[string]any{"q": int64(1)} // self is this, not the payload
+	case 1:
+		out["self"] = int64(3)
+	case 2:
+		out["zz"] = []any{decimal.MustParse("0.5")} // undeclared: dropped, kept in self
+	case 3:
+		out["big"] = strings.Repeat("x", model.MaxPayloadBytes) // over the limits
+	}
 	return out
 }
 
@@ -192,7 +202,11 @@ func TestEval_ExpressionFuzzAgreesWithCEL(t *testing.T) {
 				pl := evalFuzzPayload(rnd)
 				got, err := ev.TestRule(rl.ID, evalWire(t, pl))
 				require.NoError(t, err)
-				want := model.Evaluate(context.Background(), chk, model.ObjectVars(evalWireModel(t, pl)))
+				mp := pl
+				if _, big := pl["big"]; !big {
+					mp = evalWireModel(t, pl)
+				}
+				want := model.Evaluate(context.Background(), chk, model.ObjectVars(mp))
 				if got.Result == evalrt.ResultUnsupported || skipped(want.Error) {
 					unsupported++
 					continue
@@ -208,5 +222,4 @@ func TestEval_ExpressionFuzzAgreesWithCEL(t *testing.T) {
 		assert.Positive(t, results[r], r)
 	}
 	assert.Greater(t, compared, unsupported, "most expressions lower")
-	_ = strings.TrimSpace
 }

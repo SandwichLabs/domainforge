@@ -172,6 +172,7 @@ type evalBuild struct {
 	g   *generator
 	ck  *expr.Checker
 	sc  *model.Scope
+	vc  model.ValueCompiler // an effect's check (CompileValue), for lower's want
 	cfg *Config
 	// unsupported counts the expressions refused.
 	unsupported int
@@ -187,14 +188,21 @@ func genEval(g *generator, cfg *Config) []*File {
 	if sc, err := model.NewScopeFor(expr.New(), objects); err == nil {
 		b.sc = sc
 	}
+	if es, err := expr.New().NewScope(objects); err == nil {
+		b.vc, _ = es.(model.ValueCompiler)
+	}
 	objs := b.objects()
 	data := b.render(objs)
 	if b.strict && b.unsupported > 0 {
 		return nil // each is an error finding: nothing is written
 	}
-	if len(data) > evalMaxFile {
+	limit := evalMaxFile
+	if g.evalCap > 0 {
+		limit = g.evalCap
+	}
+	if len(data) > limit {
 		g.find(CodeEvalTooLarge, contract.SeverityWarning, g.src.project, fmt.Sprintf(
-			"the eval bundle would be %d bytes, over the %d MiB cap, so the eval target writes nothing", len(data), evalMaxFile>>20))
+			"the eval bundle would be %d bytes, over the cap of %d bytes, so the eval target writes nothing", len(data), limit))
 		return nil
 	}
 	out := []*File{b.file("bundle.json", data, objs)}
@@ -261,7 +269,7 @@ func (b *evalBuild) field(eo *evalObject, o *model.Object, f *model.Field, vars 
 		ef.EnumValues = evalEnumValues(et, f.Enum)
 	}
 	for _, part := range model.ConstraintParts(f) {
-		ex := b.lower(vars, part.Expr, false, o)
+		ex := b.lower(vars, part.Expr, nil, false, o)
 		if ex.Unsupported != "" {
 			b.refused(eo.src, fmt.Sprintf("the %s constraint of %s.%s", part.Kind, eo.Name, f.Name), ex.Unsupported)
 		}
@@ -325,7 +333,7 @@ func (b *evalBuild) rule(c *model.Context, o *model.Object, rl *model.Rule) eval
 		er.Requirements = []string{}
 	}
 	if strings.TrimSpace(rl.Expression) != "" {
-		ex := b.lower(model.RuleVars(b.g.r, c, o), rl.Expression, true, o)
+		ex := b.lower(model.RuleVars(b.g.r, c, o), rl.Expression, nil, true, o)
 		if ex.Unsupported != "" {
 			b.refused(er.src, "rule "+rl.ID, ex.Unsupported)
 		}
@@ -339,20 +347,33 @@ func (b *evalBuild) rule(c *model.Context, o *model.Object, rl *model.Rule) eval
 
 // lower lowers one expression over vars: its node, why it is refused, or
 // why it does not type-check; with reads, the declared fields it reads
-// (Check.Fields, as evalRule tests them).
-func (b *evalBuild) lower(vars []model.ExprVar, src string, reads bool, o *model.Object) evalExpr {
+// (Check.Fields, as evalRule tests them). want nil is a boolean (a rule,
+// a constraint, a guard); else a value assignable to a field of type
+// *want (an effect), checked as CompileValue checks it (Checker.CheckValue).
+func (b *evalBuild) lower(vars []model.ExprVar, src string, want *model.ExprType, reads bool, o *model.Object) evalExpr {
 	ex := evalExpr{Src: src}
-	if b.sc == nil || b.ck == nil {
+	if b.sc == nil || b.ck == nil || (want != nil && b.vc == nil) {
 		ex.Unsupported = "expressions cannot be checked here"
 		return ex
 	}
-	chk, issues := b.sc.Compile(vars, src)
-	if len(issues) > 0 {
-		ex.TypeError = issues[0].Message
-		return ex
+	var fields []string
+	if want == nil {
+		chk, issues := b.sc.Compile(vars, src)
+		if len(issues) > 0 {
+			ex.TypeError = issues[0].Message
+			return ex
+		}
+		fields = chk.Fields()
+	} else {
+		ve, issues := b.vc.CompileValue(vars, src, *want)
+		if len(issues) > 0 {
+			ex.TypeError = issues[0].Message
+			return ex
+		}
+		fields = ve.Fields()
 	}
 	if reads {
-		for _, f := range chk.Fields() {
+		for _, f := range fields {
 			if model.FieldNamed(o, f) != nil {
 				ex.Reads = append(ex.Reads, f)
 			}
@@ -365,6 +386,9 @@ func (b *evalBuild) lower(vars []model.ExprVar, src string, reads bool, o *model
 		}
 	}
 	a, iss := b.ck.Check(vars, src)
+	if want != nil {
+		a, iss = b.ck.CheckValue(vars, src, *want)
+	}
 	if len(iss) > 0 {
 		ex.TypeError = iss[0].Message
 		return ex

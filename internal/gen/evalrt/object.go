@@ -106,10 +106,12 @@ func (e *Evaluator) CheckObject(name string, state map[string]any) (ObjectCheck,
 	return out, nil
 }
 
-// read reads and bounds a state.
+// read reads and bounds a state. A nil state (JSON's null) is no state
+// and refused, as object check refuses --payload null; {} is the empty
+// one.
 func (e *Evaluator) read(state map[string]any) (map[string]any, *Error) {
 	if state == nil {
-		state = map[string]any{}
+		return nil, errorf(KindBadValue, "the state is null: give a mapping of field names to values ({} is an empty one)")
 	}
 	v, err := readPayload(state, 0)
 	if err != nil {

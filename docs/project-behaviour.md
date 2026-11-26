@@ -44,6 +44,7 @@ are there; how the tla target translates what is here is in
   - [Expressions](#expressions)
   - [Effects outside DomainForge](#effects-outside-domainforge)
   - [Limits and errors](#limits-and-errors)
+  - [What the evaluator's results add](#what-the-evaluators-results-add)
   - [Checking an instance](#checking-an-instance)
 
 ## Where things live, and why
@@ -1593,6 +1594,36 @@ step, the 256-byte clip of a change) is the simulator's
   `dyn` field or event; `dyn(x)` itself is supported); and any overload
   the runtimes' tables lack. cel-go's two-variable comprehensions are not
   enabled in DomainForge, so none can occur.
+
+### What the evaluator's results add
+
+The evaluator's results are DomainForge's, with these additions (both
+runtimes; the bundle's format is [generation.md,
+eval](generation.md#eval)):
+
+- **`unsupported`.** A rule whose expression the evaluator refuses (at
+  generation, or at run time when a decimal, timestamp or duration
+  reaches an operator through `dyn`) has the result `unsupported`, never
+  `pass`, `fail` or `error`, in `testRule` and in `checkObject`. `&&` and
+  `||` give `unsupported` only when no term settles them (`false &&
+  X` is `false` whatever `X` is). A field constraint the evaluator
+  refuses (`pattern`, until regular expressions land) is a field issue
+  of kind `unsupported` at each value it would apply to, never no issue;
+  a constraint issue (`min` … `pattern`, `constraint`, `constraint_error`,
+  `unsupported`) names its constraint in `constraint`. `unchecked` is
+  decided before anything evaluates, so an unsupported rule missing a
+  field it reads is `unchecked`, as DomainForge says.
+- **`ok`** is false on any field issue (an `unsupported` one too), and
+  on a rule of severity `error` that fails, errs or is `unsupported`.
+- **`testRule`** of a rule with no expression is the result `prose`
+  (`rule test` refuses it); of one that does not type-check, `error` with
+  kind `type_error` (`rule test` fails with `rule.type_error`). A payload
+  that does not bind is the result `error` (kind `bad_value`,
+  `too_large`, `scale`), as `rule test` gives.
+- **A null state** is refused by `checkObject` (`bad_value`), as `object
+  check --payload null` is; `{}` is the empty state. `testRule` takes a
+  null payload as `{}`, as a rule case without one is.
+- **`too_costly`** is never authoritative, nor `constraint_error`.
 
 ### Checking an instance
 

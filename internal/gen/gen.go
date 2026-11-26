@@ -191,6 +191,7 @@ type generator struct {
 	reads   map[*model.Object]map[string]bool
 	tlaCap  int       // a module's byte cap (tests); 0 is tlaMaxModule
 	docsCap int       // a docs page's byte cap (tests); 0 is docsMaxPage
+	evalCap int       // the eval bundle's byte cap (tests); 0 is evalMaxFile
 	rules   rulesOpts // the rules modules' test switches
 	// tlaRefused are the tla modules not written, by name.
 	tlaRefused []TLARefusal

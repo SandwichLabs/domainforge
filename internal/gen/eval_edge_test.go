@@ -40,7 +40,8 @@ func TestEval_EdgeCasesAgreeWithCEL(t *testing.T) {
 		"dyn(q) > dyn(s)", "dyn(n) < dyn(n)", "dyn(n / n) < dyn(1.0)", "-dyn(q) < 0", "dyn(total) == dyn(total)",
 		"total == total", "[1, 'a'] == [1, 'a']", "[1, 'a'] == [1, 'b']", "{'a': 1} == {'a': dyn(n)}",
 		"{'a': 1, 'b': 2}.size() == 2", "size({'a': 1, 'a': 2}) == 1", "null == null", "[null] == [null]",
-		"(q > 0 ? s : 'x') == 'a'", "(b ? dyn(q) : dyn(n)) > 0",
+		"(q > 0 ? s : 'x') == 'a'", "dyn(n) in {1: 'x'}", "dyn(1u) in {1: 'x'}", "dyn(q) in {1u: 'x'}", "dyn({1: 'a'}) == dyn({1u: 'a'})",
+		"{1: 'a'} == {1: 'a'}", "dyn({'a': 1}) == dyn({'a': 1u})", "(b ? dyn(q) : dyn(n)) > 0",
 	}
 	payloads := []map[string]any{
 		{}, {"q": int64(-9223372036854775808)}, {"q": int64(9223372036854775807)}, {"q": int64(-1), "n": decimal.MustParse("1e6")},
