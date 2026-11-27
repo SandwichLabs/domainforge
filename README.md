@@ -362,11 +362,19 @@ flags on top.
 
 ## Layout
 
-See [CLAUDE.md](CLAUDE.md) for the architecture and conventions, and for
-each area's internals [docs/model-internals.md](docs/model-internals.md),
-[docs/generation.md](docs/generation.md), [docs/tui.md](docs/tui.md) and
-[docs/playground.md](docs/playground.md). The JSON contract is
-[docs/contract.md](docs/contract.md).
+[docs/README.md](docs/README.md) lists every doc with an order to read
+them in. See [CLAUDE.md](CLAUDE.md) for the architecture and conventions;
+the project format is [docs/project-format.md](docs/project-format.md)
+with [docs/project-behaviour.md](docs/project-behaviour.md) and
+[docs/project-federation.md](docs/project-federation.md), the JSON
+contract [docs/contract.md](docs/contract.md), generation
+[docs/generation.md](docs/generation.md) with a page per off-by-default
+target ([tla.md](docs/tla.md), [tla-checking.md](docs/tla-checking.md),
+[eval.md](docs/eval.md)), and each area's internals
+[docs/model-internals.md](docs/model-internals.md),
+[docs/tui.md](docs/tui.md) and [docs/playground.md](docs/playground.md);
+DomainForge's own protocols in TLA+ are in
+[docs/specs/README.md](docs/specs/README.md).
 
 ## Licences
 

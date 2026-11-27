@@ -28,6 +28,29 @@ format, the commands and what an edit does as a user sees it are the spec,
   `internal/model/edit.go`; removal never rewrites references, it leaves them for validation to
   report.
 
+## Input struct tags
+
+An operation's input struct is the one source of both front ends: `tools/opgen` generates the Cobra command and
+the MCP tool from its tags.
+
+- `json` is the MCP argument name; no `omitempty` means required.
+- `jsonschema` is the description, reused as the CLI flag usage.
+- `arg` binds a positional argument (strings only). An `arg` field whose json tag has `omitempty` is
+  optional (`[dir]` in usage, `cobra.RangeArgs`, `cliform` leaves it out when empty); optional ones come
+  last (opgen checks).
+- `flag` and `short` bind a flag.
+- `file` (strings only) binds a flag that takes a path: the generated command reads that file, or stdin for
+  `-`, into the field (`readFileFlag` in `internal/cli/file.go`), while MCP takes the content itself.
+  `apply -f` is the example. Core never reads the OS filesystem or stdin.
+- Input pointers (`*string`, `*bool`, `*[]string`) mean "set only if given": opgen sets them when the flag
+  `Changed`, so `--description ''` clears. `[]string` flags repeat without splitting (`StringArrayVar`); tag
+  `split:","` for comma lists (`--enum a,b`).
+- `deprecated:"NEW"` keeps an old flag (and its MCP argument name) working as an alias of `NEW`, hidden
+  from help and the playground's completion (`--strict`, `--check-unchanged`, `--expr`); gates use
+  `--check` ([contract.md, Checks](contract.md#checks)).
+
+Every field needs `arg`, `flag` or `file`, so the CLI and MCP surfaces cannot drift apart.
+
 ## Every write goes through edit
 
 - **Every model write goes through `edit` (`internal/core/edit.go`)**, except the [writes below](#writes-that-skip-edit): load, normalise in memory (`RefreshURIs`, `AssignIDs`) and validate (the "before"), run a mutation closure, refuse overlong names and patterns at once (`model.Oversized`, exit 1: names ≤ 128 bytes, patterns ≤ 4 KiB), `RefreshURIs`, `AssignIDs`, validate, refuse structural errors, Plan (conflicts surface here).
@@ -107,7 +130,27 @@ This is the complete list; anything else that writes a project goes through `edi
 
 ## Core seams in detail
 
-The seams in `core.Deps` that need more than the line [CLAUDE.md](../CLAUDE.md) gives them:
+Platform differences come in through seams in `core.Deps`:
+
+- `Schema`: the local SQLite database natively, the hosted API in the browser. Opened lazily.
+- `Assets`: installs the database and model natively; nil in the browser. Schema and Assets come from one
+  `cli.Options.Seams` factory, built only through `(*app).seams(env)`.
+- `Files`: `os.Root` natively, OPFS in the browser. Opened lazily, on first use.
+- `Config`: the resolved settings with their sources, and the user config file (`config get|set|list|path`);
+  nil in the browser. The config commands run even when the configuration does not load, to repair it.
+- `Expressions`: checks and evaluates rule and guard expressions (`model.Expressions`); nil is CEL
+  (`internal/expr`), natively and in the browser.
+- `IDs`: mints ULIDs for new model elements; nil is the system clock and crypto/rand. Tests pass a seeded
+  source (`cli.Options.IDs`), shared by every command in one test or two runs mint the same IDs.
+- `Imports`: reads an imported project read-only (federation): natively `store.Imports`, only under the
+  user-only `import_roots`, never through a link; in the browser `store.HTTPImports` for a disk project
+  (serve's `GET /{id}/import`, resolved by serve's `store.Imports`), nil for an OPFS project (every import
+  `import.unavailable`).
+- `RealPath` (a directory's canonical name), `ProjectDir` (the directory `Files` opens), `OpenFiles`
+  (another directory's files; nil in the browser) and `Projects` (the user's list of projects, user data,
+  never a config key; nil in the browser and in tests that do not set `cli.Options.Projects`).
+
+More on some of them:
 
 - `RealPath`: a directory's canonical name (natively `projects.Canon` from `cli.Options.RealPath`; nil is a lexical clean). Duplicate's nesting check and the TUI's `absDir` use it, so an alias of a project is that project.
 - `ProjectDir`: the directory `Files` opens, as given (cwd or `--project`); `init` registers it, and the project commands without a directory act on it.

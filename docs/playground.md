@@ -8,6 +8,7 @@ worker protocol and the schema API are specified in
 [contract.md](contract.md#browser-playground).
 
 - [The wasm build](#the-wasm-build)
+- [The page's files](#the-pages-files)
 - [Worker protocol and the engine](#worker-protocol-and-the-engine)
   - [The bridge](#the-bridge)
   - [The worker protocol](#the-worker-protocol)
@@ -133,6 +134,20 @@ The playground (a command bar; the Projects, Domain, Schema, Flows, Rules and Ge
 The browser build compiles the real Cobra and Viper tree, and CEL (about +24 MB raw, +4 MB gzip: 37.5 MB raw, 7.3 MB gzip, 4.9 MB brotli when CEL was added; `model.Expressions` is the seam to swap it for a hosted or no checker, but `core/load.go` defaults to `expr.New()` unconditionally, so leaving CEL out of the browser means moving that default into `!js`/`js` files). Anything that cannot run in a browser goes behind `//go:build !js`: the MCP SDK (about 14 MB), the TUI (Charm), `os.Root` and `serve`.
 
 The embeddings client and `schemaapi.Client` are plain `net/http` (fetch in the browser) and build for js; with the schema client, OPFS and the bridge the bundle was 46.2 MB raw, 9.1 MB gzip, 6.2 MB brotli when the playground first shipped (40.3 / 7.8 / 5.3 MB before it: net/http's client is most of the difference). The Flows Diagram's layout (`internal/diagram`, with `charmbracelet/x/ansi` for cell widths, and `internal/textsafe`) added 0.33 MB raw, 66 KB gzip, 18 KB brotli (48.65 → 48.98 MB raw, 9.52 → 9.59 MB gzip, 6.47 → 6.49 MB brotli). The browser build runs as the playground: `domainforge.run` returns a Promise. The browser has no filesystem, so config file reads are skipped there (`Options.NoConfigFiles`). `task wasm:smoke` runs with Go's browser `wasm_exec.js` and no fs; `wasm_exec_node.js` would hide such bugs.
+
+## The page's files
+
+The playground page is `web/` (package web embeds it), one module a concern:
+
+- app.js (shell, registry, keys, bar), projects.js, transfer.js, bridge.js, worker.js with worker-lock.js (its projects channel, Web Locks, open, consistent reads, claim), opfs.js, disk.js (the worker's files API calls: disk projects), session.js (shared state, lazyRead), workspace.js (shared frame, write gate), layout.js (simple/drill, the Simplified views' host contract), limits.js (Go's caps), shell.js (the Simplified layout: breakpoints, toggle, bottom bar/rail, command sheet), boot.js (layout, theme and the files token before first paint), cmdassist.js (the command sheet's completion and dry-run preview)
+- domain.js with domain-fields.js, domain-lifecycle.js, domain-forms.js, domain-simple.js (Simplified Domain), problems.js (!, every workspace)
+- projects-ws.js with projects-simple.js (Simplified Projects' cards) and imports.js (the read-only imports view, marks)
+- schema.js with schema-map.js (its writes) and schema-batch.js, generate.js with generate-view.js (its drawing)
+- sources.js (every element's sources)
+- dom.js (windowed), forms.js, palette.js, undo.js, lifecycle.js, picker.js, expr.js
+- flows.js (the Flows workspace) with flows-edit.js (its verbs), flows-view.js (Diagram, Table, Swimlane), flows-sim.js (Simulate), flows-run.js (Run flow)
+- rules.js (the Rules workspace) with rules-view.js, rules-edit.js (its verbs) and rules-trace.js (x: a case's trace)
+- Simplified Schema, Generate, Flows, Rules and Log: schema-simple.js, generate-simple.js, flows-simple.js, rules-simple.js, log-simple.js
 
 ## Worker protocol and the engine
 

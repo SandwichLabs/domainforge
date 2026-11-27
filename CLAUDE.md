@@ -7,6 +7,7 @@ and "SpecForge TUI — UX Brief" docs); every name in code is `domainforge`.
 ## Required reading by area
 
 Read the area's doc before changing it: it holds the rules that area's reviews kept finding broken.
+[docs/README.md](docs/README.md) lists every doc with a reading order for a newcomer.
 
 | Working in | Read first |
 |---|---|
@@ -18,6 +19,7 @@ Read the area's doc before changing it: it holds the rules that area's reviews k
 | `internal/tlacheck`, `tools/tlacheck`, `tools/tlarun`, `internal/core/gen_check.go`, `scripts/tla-check.sh`, `scripts/tla-expect.txt` | [docs/tla-checking.md](docs/tla-checking.md), and [docs/tla.md](docs/tla.md#rules-for-changing-the-target) |
 | `scripts/` (the gates, smoke runs, the checkout build) | `scripts/gate.sh`'s header, and [Working in this repo](#working-in-this-repo-agents) below |
 | `internal/contract`, problem codes, MCP, config, the worker protocol, the schema API | [docs/contract.md](docs/contract.md) |
+| `internal/schemadb`, `internal/schemaorg`, `internal/embed`, `internal/embed/openai`, `internal/assets`, `internal/config`, `tools/dbbuild` | [docs/schema-db.md](docs/schema-db.md) |
 | `docs/specs/` (TLA+), and any change to the OPFS project protocol (`web/worker.js`, `web/worker-lock.js`, `web/opfs.js`, `web/session.js`'s load), the TUI's session switch (`switchTo`, epochs, held input, the executor) or the disk projects' `/api/files` protocol (`internal/filesapi`, `store.HTTPBackend`) | [docs/specs/README.md](docs/specs/README.md): change the protocol's spec with it |
 
 ## Build commands
@@ -59,18 +61,8 @@ task hooks        # use .githooks (pre-commit runs the blob check)
 
 ```
 cmd/domainforge/      main.go (native, !js) and main_js.go (browser: exposes internal/bridge to the worker): wiring only
-web/                  the playground page (package web embeds it): app.js (shell, registry, keys, bar), projects.js, transfer.js,
-                      bridge.js, worker.js with worker-lock.js (its projects channel, Web Locks, open, consistent reads, claim), opfs.js, disk.js (the worker's files API calls: disk projects), session.js (shared state, lazyRead), workspace.js (shared frame, write
-                      gate), layout.js (simple/drill, the Simplified views' host contract), limits.js (Go's caps), shell.js (the
-                      Simplified layout: breakpoints, toggle, bottom bar/rail, command sheet), boot.js (layout, theme and the files token before first paint),
-                      cmdassist.js (the command sheet's completion and dry-run preview); domain.js with domain-fields.js,
-                      domain-lifecycle.js, domain-forms.js, domain-simple.js (Simplified Domain), problems.js (!, every workspace);
-                      projects-ws.js with projects-simple.js (Simplified Projects' cards) and imports.js (the read-only imports view, marks); schema.js with schema-map.js
-                      (its writes) and schema-batch.js, generate.js with generate-view.js (its drawing); sources.js (every element's sources); dom.js (windowed), forms.js, palette.js, undo.js, lifecycle.js, picker.js, expr.js;
-                      flows.js (the Flows workspace) with flows-edit.js (its verbs), flows-view.js (Diagram, Table, Swimlane), flows-sim.js (Simulate),
-                      flows-run.js (Run flow); rules.js (the Rules workspace) with rules-view.js, rules-edit.js (its verbs) and rules-trace.js (x: a case's trace);
-                      Simplified Schema, Generate, Flows, Rules and Log: schema-simple.js, generate-simple.js, flows-simple.js,
-                      rules-simple.js, log-simple.js
+web/                  the playground page (package web embeds it): the shell, the worker and its storage, the shared
+                      layer, a module per workspace with its Simplified view; each file in docs/playground.md, The page's files
 internal/
   contract/           envelope, problems, exit codes: the wire contract (docs/contract.md)
   core/               the service layer and the operation table; plain Go, builds for js
@@ -146,24 +138,10 @@ scripts/              gate.sh (the gates, fast and full), tla-check.sh (execs to
   `core.GroupSummaries()`, beside the table: opgen emits it and fails on a group without one.
 - `Meta.Destructive` marks removals; an input with a `Yes` field must set it (opgen checks). MCP tools carry
   it as `destructiveHint`.
-- Input struct tags drive both front ends:
-  - `json` is the MCP argument name; no `omitempty` means required.
-  - `jsonschema` is the description, reused as the CLI flag usage.
-  - `arg` binds a positional argument (strings only). An `arg` field whose json tag has `omitempty` is
-    optional (`[dir]` in usage, `cobra.RangeArgs`, `cliform` leaves it out when empty); optional ones come
-    last (opgen checks).
-  - `flag` and `short` bind a flag.
-  - `file` (strings only) binds a flag that takes a path: the generated command reads that file, or stdin for
-    `-`, into the field (`readFileFlag` in `internal/cli/file.go`), while MCP takes the content itself.
-    `apply -f` is the example. Core never reads the OS filesystem or stdin.
-
-  Every field needs `arg`, `flag` or `file`, so the CLI and MCP surfaces cannot drift apart.
-- Input pointers (`*string`, `*bool`, `*[]string`) mean "set only if given": opgen sets them when the flag
-  `Changed`, so `--description ''` clears. `[]string` flags repeat without splitting (`StringArrayVar`); tag
-  `split:","` for comma lists (`--enum a,b`).
-- `deprecated:"NEW"` keeps an old flag (and its MCP argument name) working as an alias of `NEW`, hidden
-  from help and the playground's completion (`--strict`, `--check-unchanged`, `--expr`); gates use
-  `--check` ([contract.md, Checks](docs/contract.md)).
+- Input struct tags drive both front ends (`json`, `jsonschema`, `arg`, `flag`, `short`, `file`, `split`,
+  `deprecated`; pointers mean "set only if given"): every field needs `arg`, `flag` or `file`, so the CLI and
+  MCP surfaces cannot drift apart. The rules: [model-internals.md, Input struct
+  tags](docs/model-internals.md#input-struct-tags).
 - Defaults and validation live in core, not in tags, so the CLI and MCP agree. Zero means unset; a field whose
   zero value is meaningful must be a pointer.
 - Every model write goes through `edit` (`internal/core/edit.go`): give it a closure, never write another
@@ -178,25 +156,10 @@ scripts/              gate.sh (the gates, fast and full), tla-check.sh (execs to
   commands have `Tool: ""` (CLI only); agents use `model_apply` to add and change, and `model_rm`,
   `model_rename`, `schema_map`, `schema_unmap`, `schema_suggest`, `rule_test`, `machine_simulate`. A new op is
   CLI only unless an agent cannot do the job with those.
-- Platform differences come in through seams in `core.Deps` (details of Assets and Projects:
-  [model-internals.md](docs/model-internals.md#core-seams-in-detail)):
-  - `Schema`: the local SQLite database natively, the hosted API in the browser. Opened lazily.
-  - `Assets`: installs the database and model natively; nil in the browser. Schema and Assets come from one
-    `cli.Options.Seams` factory, built only through `(*app).seams(env)`.
-  - `Files`: `os.Root` natively, OPFS in the browser. Opened lazily, on first use.
-  - `Config`: the resolved settings with their sources, and the user config file (`config get|set|list|path`);
-    nil in the browser. The config commands run even when the configuration does not load, to repair it.
-  - `Expressions`: checks and evaluates rule and guard expressions (`model.Expressions`); nil is CEL
-    (`internal/expr`), natively and in the browser.
-  - `IDs`: mints ULIDs for new model elements; nil is the system clock and crypto/rand. Tests pass a seeded
-    source (`cli.Options.IDs`), shared by every command in one test or two runs mint the same IDs.
-  - `Imports`: reads an imported project read-only (federation): natively `store.Imports`, only under the
-    user-only `import_roots`, never through a link; in the browser `store.HTTPImports` for a disk project
-    (serve's `GET /{id}/import`, resolved by serve's `store.Imports`), nil for an OPFS project (every import
-    `import.unavailable`).
-  - `RealPath` (a directory's canonical name), `ProjectDir` (the directory `Files` opens), `OpenFiles`
-    (another directory's files; nil in the browser) and `Projects` (the user's list of projects, user data,
-    never a config key; nil in the browser and in tests that do not set `cli.Options.Projects`).
+- Platform differences come in through seams in `core.Deps` (`Schema`, `Assets`, `Files`, `Config`,
+  `Expressions`, `IDs`, `Imports`, `RealPath`, `ProjectDir`, `OpenFiles`, `Projects`): what each is natively, in
+  the browser and in tests is in [model-internals.md, Core seams in
+  detail](docs/model-internals.md#core-seams-in-detail).
 - `internal/cli/parity_test.go` runs each case through the CLI (`--json`) and MCP; the JSON must be identical.
 - **Wasm** ([playground.md](docs/playground.md#the-wasm-build)): what cannot run in a browser goes behind
   `//go:build !js` (the MCP SDK, the TUI, `os.Root`, `serve`); `task wasm:smoke` uses Go's browser
@@ -225,21 +188,6 @@ These follow Slaw (`../vibe`) and deli:
   `task check`, CI (every commit of a PR) and the pre-commit hook. Databases go to `dist/` or `./data`.
 - Secrets (the Cloudflare account ID and token) live in `.env`, which is git-ignored. They are never config
   keys.
-
-## Schema database
-
-- The prompt formats in `internal/embed` (`QueryFormat`, `DocumentFormat`) are part of the database contract
-  and are stored in its meta table. Workers AI must use the same ones.
-- The model a database needs (ID, SHA-256, URL, dims) lives in the database's meta table, not the manifest.
-- Tests never need the real model: `embed.Fake` plus `internal/schemaorg/testdata/mini.jsonld` build a fixture
-  database. `internal/schemadb/schemadbtest/testdata/checkout-30.1.jsonld` (embedded;
-  `schemadbtest.BuildCheckout` builds it) is a subset of the real 30.1 vocabulary (the terms the checkout
-  example touches, comments cut to 160 characters), extracted from a built database, for tests that need real
-  domains and labels (suggest, `schema.out_of_domain`). Use `embed.Fake{Dims: 1024}` with it: at 64 dimensions
-  word collisions rank noise.
-- MCP output schemas cannot be recursive, so tree output is a flat list with `parent` and `depth`.
-- Schema checks go through `SchemaDB.Lookup`, one batch per validation, which never pulls a database. Never
-  use `Show` or `Search` for a check: on the lazy native DB they may auto-pull.
 
 ## The `tla` target
 
@@ -324,27 +272,8 @@ defaults) in the spec or the area's doc before building on them, not in review.
 - Editing `zz_*_gen.go` by hand: change `tools/opgen` or the operation table instead.
 - Opening project files or the database in `PersistentPreRunE`: `version` must work outside any project and
   without a database.
-- No model runtime is linked: embedding goes to an external OpenAI-compatible server (`embed.url`). Linking
-  one (Kronk, yzma) pulled in libffi at init and broke the binary on slim and Alpine images; keep
-  `CGO_ENABLED=0` and the binary static.
-- A server must pass the parity check (`schemadb.ParityMin`: its vectors for three stored terms against the
-  stored ones) before its query vectors are used. A failed check is reused for 30 s; an embedder that fails
-  mid-session is dropped and checked again. Tests serve `embed.Fake` over `httptest` so the check passes.
-- A new `Config` field must be added to `config.Keys` (and to the table in `TestLoad_EveryKeyFromEachSource`),
-  or its `DOMAINFORGE_*` variable is silently ignored; `TestKeysCoverEveryField` fails until it is.
-- `tools/dbbuild` resolves `embed.*` through `config.Load` too, so one `DOMAINFORGE_EMBED_URL` serves builds
-  and queries.
-- `embed.url`, `embed.api_key_env`, `db.url`, `db.auto_pull` and `import_roots` are `config.UserOnlyKeys`: a project file that
-  sets them is a config error (a clone must not route queries, keys or downloads, nor turn downloading on,
-  nor choose what is read as an import).
-  Print `openai.Redact(url)`, never the raw URL (it can hold credentials or a Cloudflare account ID).
-- API keys come from the variable `embed.api_key_env` names, never from config. A Workers AI `embed.url`
-  contains the account ID, so it belongs in the environment, not a committed `domainforge.yaml`.
-- `db.url` is empty by default until the distribution pass; internally, point it at a mirror with the
-  `<url>/v1/manifest.json` layout. With a URL set and `db.auto_pull` on, an `assets.Manager` built in a test
-  reaches the network, so set `DB.URL` explicitly in tests.
-- Published database files are named by hash (`schemaorg-<v>-<sha12>.db.zst`) and cached for a year. Never
-  overwrite one; `task db:publish` merges the live manifest and uploads it last.
 - Treating a nil slice in an envelope as fine: problems and next must be `[]`, and data is `null` only on
   failure.
 - The plan's `specforge` names: use `domainforge`, `DOMAINFORGE_*` and `domainforge.yaml`.
+
+The schema database, embeddings, assets and configuration have their own list: [docs/schema-db.md](docs/schema-db.md).
