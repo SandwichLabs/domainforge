@@ -13,6 +13,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/SandwichLabs/domainforge/internal/core"
+	"github.com/SandwichLabs/domainforge/internal/model"
 )
 
 // The command palette (: or ctrl+p) is one fuzzy box over every TUI
@@ -787,6 +788,34 @@ func (m *Model) selectTarget(t target) {
 	m.scroll = 0
 }
 
+// caseCommands are the Tests tab's verbs on rule r: add, and on the case
+// under the cursor explain, edit and delete.
+func (m *Model) caseCommands(r *model.DocRule) []palCmd {
+	cli := m.cliLine
+	var out []palCmd
+	add := func(label, key, c string) { out = append(out, palCmd{label, key, wsRules, c}) }
+	add("Add a test case to "+r.ID, "n", cli("rule.case.add", core.RuleCaseAddIn{Rule: r.ID, Payload: "{…}", Expect: "pass"}))
+	if m.traceUnderCursor() != nil {
+		add("Show every node of the trace, or the deciding ones", "z", "")
+	}
+	i := m.rw.caseCur.row
+	if i >= len(r.Tests) {
+		return out
+	}
+	// Left out when the number would name another case (the keys refuse
+	// it too; x, which names no case, still explains it).
+	ref, _, ok := caseRefOf(r.Tests, i)
+	if !ok {
+		return out
+	}
+	if deref(r.Expression) != "" {
+		add(explainLabel(r, i), "x", cli("rule.report", core.RuleReportIn{Rule: r.ID, Trace: true}))
+	}
+	add("Edit case "+ref+" of "+r.ID, "e", cli("rule.case.edit", core.RuleCaseEditIn{Rule: r.ID, Case: ref, Payload: strPtr("{…}")}))
+	add("Delete case "+ref+" of "+r.ID, "d", cli("rule.case.rm", core.RuleCaseRmIn{Rule: r.ID, Case: ref, Yes: true}))
+	return out
+}
+
 // rulesWSCommands are the Rules workspace's verbs for what each key acts
 // on there: the rule under [2]'s cursor (rwRule), and in the main pane's
 // Tests and Links tabs the case or link under theirs.
@@ -808,21 +837,7 @@ func (m *Model) rulesWSCommands() []palCmd {
 	}
 	switch {
 	case inTab(rtTests) && r != nil && r.kind == rkRule:
-		add("Add a test case to "+r.rule.ID, "n", cli("rule.case.add", core.RuleCaseAddIn{Rule: r.rule.ID, Payload: "{…}", Expect: "pass"}))
-		if m.traceUnderCursor() != nil {
-			add("Show every node of the trace, or the deciding ones", "z", "")
-		}
-		if rw.caseCur.row < len(r.rule.Tests) {
-			// Left out when the number would name another case (the keys
-			// refuse it too; x, which names no case, still explains it).
-			if ref, _, ok := caseRefOf(r.rule.Tests, rw.caseCur.row); ok {
-				if deref(r.rule.Expression) != "" {
-					add(explainLabel(r.rule, rw.caseCur.row), "x", cli("rule.report", core.RuleReportIn{Rule: r.rule.ID, Trace: true}))
-				}
-				add("Edit case "+ref+" of "+r.rule.ID, "e", cli("rule.case.edit", core.RuleCaseEditIn{Rule: r.rule.ID, Case: ref, Payload: strPtr("{…}")}))
-				add("Delete case "+ref+" of "+r.rule.ID, "d", cli("rule.case.rm", core.RuleCaseRmIn{Rule: r.rule.ID, Case: ref, Yes: true}))
-			}
-		}
+		out = append(out, m.caseCommands(r.rule)...)
 	case inTab(rtLinks) && r != nil && r.kind == rkRule:
 		add("Link "+r.rule.ID+" to a requirement", "L", cli("rule.link", core.RuleLinkIn{Rule: r.rule.ID, ID: "REQ-nnn"}))
 		if rw.linkCur.row < len(r.rule.Requirements) {
