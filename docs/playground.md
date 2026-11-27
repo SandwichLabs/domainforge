@@ -556,6 +556,8 @@ The dry run is `gen all --dry-run --json` (or `gen <target> --dry-run` after `x`
 
 - Latest wins: a newer run cancels the one in flight and only the latest's reply installs; the `writing` hook cancels the reads in flight (they are asked again after). `gen targets` and `gen settings` (both read-only) load per snapshot for panel 1 and the Settings tab. `current()`: the run shown is the current snapshot's and none is in flight. `w`, `J`, `K`, `t`, enter on a file and a click on an output act only while current; otherwise they are ignored with "The run is updating" (no queue).
 
+- Outputs lists the run's `dirs` after the files, one `role="presentation"` line each (`− gen/eval/go/  empty directory`, `data-dir`): never a cursor row, nor counted in the window (`TestBrowser_GenerateListsRemovedDirs`).
+
 ### A read-only tab has no dry run
 
 `Refuse` rejects every op that is not read-only, dry runs included (the settled rule), so panel 2 says why; targets, settings and Trace's reads still work, the writes are refused by the gate, and Export works.

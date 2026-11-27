@@ -34,6 +34,9 @@ func renderGen(w io.Writer, d core.GenOut) error {
 		}
 		_, _ = fmt.Fprintf(tw, "  %s %s\t+%d -%d%s\n", genMarks[f.Status], printable(f.Path), f.Added, f.Removed, note)
 	}
+	for _, dir := range d.Dirs {
+		_, _ = fmt.Fprintf(tw, "  - %s/\tempty directory\n", printable(dir.Path))
+	}
 	_ = tw.Flush()
 	for _, f := range d.Files {
 		if f.FullDiff != "" {

@@ -116,8 +116,8 @@ func ParentDirs(paths []string, top string) []string {
 
 // RemoveEmptyDirs removes each of dirs that is an empty real directory,
 // deepest first (then by name), so a directory emptied by removing the
-// one below it goes too. One that is a symbolic link (Lstat), a file, not
-// empty or not there is left alone: pruning never removes a link, even
+// one below it goes too. One that is a symbolic link (Lstat), has one on
+// its way (LinkAlong), is a file, not empty or not there is left alone: pruning never removes a link, even
 // one to an empty directory, and never what it cannot list. It goes on
 // past a failure and returns the directories it removed, sorted, and the
 // first failure (a *PruneError naming the directory); callers that
@@ -140,6 +140,9 @@ func RemoveEmptyDirs(fsys FS, dirs []string) ([]string, error) {
 		info, err := Lstat(fsys, d)
 		if err != nil || !info.IsDir() || info.Mode()&fs.ModeSymlink != 0 {
 			continue
+		}
+		if l, err := LinkAlong(fsys, path.Dir(d)); err != nil || l != "" {
+			continue // a link on the way: removing would reach through it
 		}
 		entries, err := fs.ReadDir(fsys, d)
 		if err != nil || len(entries) > 0 {

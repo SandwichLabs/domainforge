@@ -55,6 +55,12 @@ type GenFile struct {
 	Data  []byte      `json:"-" inproc:"data"`
 }
 
+// GenDir is a directory a run removes because its removals left it empty.
+type GenDir struct {
+	Path   string `json:"path" jsonschema:"the directory, relative to the project root"`
+	Target string `json:"target" jsonschema:"the target whose removed files it held"`
+}
+
 // MaxGenDiff caps each file's diff in a generation's result (JSON, MCP),
 // so a first run over a large model stays small enough for an agent.
 const MaxGenDiff = 8 << 10
@@ -81,6 +87,7 @@ type GenOut struct {
 	Targets []GenRun  `json:"targets" jsonschema:"the targets that ran"`
 	Files   []GenFile `json:"files" jsonschema:"every file of those targets, and the manifest, in path order"`
 	Totals  GenTotals `json:"totals" jsonschema:"files by status"`
+	Dirs    []GenDir  `json:"dirs" jsonschema:"the directories the run removes (or a dry run would): left empty by its removals, below a target's output, deepest first"`
 	// UpToDate is the check's verdict, also without the check.
 	UpToDate bool `json:"up_to_date" jsonschema:"true when the run wrote, or a real run would write, or remove nothing (every file unchanged or stale)"`
 }
@@ -314,7 +321,7 @@ func runGen(ctx context.Context, d Deps, req genRequest) (Result[GenOut], error)
 			return Result[GenOut]{}, err
 		}
 	}
-	res := GenOut{DryRun: req.dryRun, Targets: []GenRun{}, Files: []GenFile{}}
+	res := GenOut{DryRun: req.dryRun, Targets: []GenRun{}, Files: []GenFile{}, Dirs: []GenDir{}}
 	for _, c := range run {
 		res.Targets = append(res.Targets, GenRun{Name: c.Target.Name, Output: c.Output, Settings: c.Settings})
 	}
@@ -353,6 +360,9 @@ func runGen(ctx context.Context, d Deps, req genRequest) (Result[GenOut], error)
 // addFiles lists the plan's files, with their diffs on a dry run, and
 // counts them by status.
 func (res *GenOut) addFiles(pl *gen.Plan, dryRun bool) {
+	for _, d := range pl.Dirs {
+		res.Dirs = append(res.Dirs, GenDir{Path: d.Path, Target: d.Target})
+	}
 	for _, f := range pl.Files {
 		res.Files = append(res.Files, genFile(f, dryRun))
 		switch f.Status {

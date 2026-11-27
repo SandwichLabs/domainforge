@@ -160,6 +160,22 @@ func (m *Model) fileGlyph(status string, cur bool) string {
 	return st.on(st.muted, cur).Render("=")
 }
 
+// dirRows are the directories the run's removals leave empty, one line
+// each after the files: not selectable (clicks map to files only), never
+// the cursor's.
+func (m *Model) dirRows(iw int) []string {
+	if m.gw.run == nil {
+		return nil
+	}
+	st, g := m.st, m.g
+	var rows []string
+	for _, d := range m.gw.run.Dirs {
+		left := " " + st.er.Render(g.dropped) + " " + st.text.Render(oneLine(d.Path)+"/")
+		rows = append(rows, m.row(left, st.muted.Render("empty directory"), iw-1, false))
+	}
+	return rows
+}
+
 func (m *Model) outputsPanel(w, h int) []string {
 	st, g := m.st, m.g
 	gw := &m.gw
@@ -195,6 +211,7 @@ func (m *Model) outputsPanel(w, h int) []string {
 		}
 		rows = append(rows, m.row(left, right, iw-1, curBG))
 	}
+	rows = append(rows, m.dirRows(iw)...)
 	vh := h - 3
 	legendText := "~ changed + new = unchanged " + g.dropped + " removed"
 	if slices.ContainsFunc(files, func(f core.GenFile) bool { return f.Status == gen.StatusStale }) {

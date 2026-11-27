@@ -58,15 +58,10 @@ func TestGenEval_EnableRoundTrip(t *testing.T) {
 	_, err = GenSet().Run(ctx, d, GenSetIn{Target: gen.TargetEval, Key: "strict", Value: "true"})
 	require.NoError(t, err)
 	strictFails(t, func() error { _, err := GenAll().Run(ctx, d, GenAllIn{}); return err }, 34)
-	_, err = os.Stat(filepath.Join(dir, "gen", "eval"))
-	if err == nil {
-		for _, sub := range []string{"go", "ts", "ts/runtime"} {
-			entries, _ := os.ReadDir(filepath.Join(dir, "gen", "eval", filepath.FromSlash(sub)))
-			for _, en := range entries {
-				assert.True(t, en.IsDir(), "%s/%s is left", sub, en.Name())
-			}
-		}
-	}
+	// The directories those removals emptied go too; the output stays.
+	entries, err := os.ReadDir(filepath.Join(dir, "gen", "eval"))
+	require.NoError(t, err)
+	assert.Empty(t, entries, "go/, ts/ and ts/runtime/ are removed with their files")
 	// Again, with nothing left to remove: it still fails, and nothing
 	// calls it up to date.
 	strictFails(t, func() error { _, err := GenAll().Run(ctx, d, GenAllIn{}); return err }, 0)

@@ -102,6 +102,7 @@ var Codes = []Code{
 	{Code: "gen.blocked", Area: "gen", Severities: []Severity{SeverityError}, Doc: "contract.md#problems"},
 	{Code: "gen.changed_since_dry_run", Area: "gen", Severities: []Severity{SeverityError}, Doc: "contract.md#playground-worker-protocol"},
 	{Code: "gen.constraint_dropped", Area: "gen", Severities: []Severity{SeverityWarning}, Doc: "contract.md#problems"},
+	{Code: "gen.dir_kept", Area: "gen", Severities: []Severity{SeverityWarning}, Doc: "contract.md#problems"},
 	{Code: "gen.disabled", Area: "gen", Severities: []Severity{SeverityInfo}, Doc: "contract.md#problems"},
 	{Code: "gen.docs_diagram_omitted", Area: "gen", Severities: []Severity{SeverityInfo}, Doc: "contract.md#problems"},
 	{Code: "gen.docs_too_large", Area: "gen", Severities: []Severity{SeverityWarning}, Doc: "contract.md#problems"},

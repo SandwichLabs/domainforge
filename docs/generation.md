@@ -119,6 +119,12 @@ gen:
       decimal_scale: "2"          # gen set tla decimal_scale 2
 ```
 
+Every setting, in this table and in [eval's](#eval), is a key of the
+target's `settings:`, never of the target itself: `gen.<target>.settings.<key>`
+(`gen set` writes it there), so `languages` directly under `gen.eval` is a
+`model.parse_error` ("gen.eval has an unknown key "languages" (expected one
+of enabled, output, settings)") and the project does not load.
+
 | Target | Setting | Values (default first) | What it does |
 |---|---|---|---|
 | openapi | `version` | `3.1.0`, `3.1.1` | the `openapi:` version |
@@ -217,7 +223,26 @@ symbolic link already there, planted to redirect the write, is never
 written through), then renamed over it; a link at the file's own path is
 replaced, not followed, and a directory on the way that is a symbolic link
 is refused. Links are seen through `model.Lstat`/`model.LinkAlong` on every
-FS (the listing where it has no `Lstat`), never through `fs.Stat`. Removals follow, then the manifest. A manifest entry whose
+FS (the listing where it has no `Lstat`), never through `fs.Stat`. Removals follow, then
+the manifest, then the directories the removals left empty. A directory goes only
+when the run's own removals emptied it, and only below the output of the
+target whose file it held (never the output itself, nor anything above it:
+`gen/eval/go/` after `languages: ts`, `ts/runtime/` then `ts/` after
+`languages: go`): a real directory (no link at it or on its way), holding
+nothing once the run is done but the files it removes and the directories
+it removes, deepest first. A hand-added file, a link or a directory made by
+hand inside keeps it, and so does a name the listing spells otherwise than
+the manifest (a case-insensitive disk); a directory emptied before (by hand,
+or by a version that left it) is not the run's to remove. The plan decides
+them from the files as they are, so a dry run lists what the real run
+removes (`dirs`); the real run removes each through `model.RemoveEmptyDirs`,
+only if it is still an empty real directory then with no link on its way,
+with the FS's `Remove` of an empty directory (native `os.Root`, OPFS's
+`removeEntry`, a disk project's `remove {dir: true}`). Pruning is
+best-effort, after the manifest: a directory that cannot go (another writer
+added a file, a read-only parent, a link put on its way) stays, a
+`gen.dir_kept` warning names it, the run succeeds and its `dirs` lists only
+the directories removed. A manifest entry whose
 file is gone is dropped. Commit `gen/` with LF line endings (this
 repository's `.gitattributes` has `gen/** text eol=lf`): a CRLF checkout
 would not match the manifest's hashes and would read as edited. Because the operation removes files
@@ -227,7 +252,11 @@ carries `destructiveHint`.
 ## Results
 
 `gen` returns `targets` (each with its `output` and resolved `settings`),
-`files` in path order with the manifest last, and `totals`:
+`files` in path order with the manifest last, `totals`, and `dirs`: the
+directories the run removes (or a dry run would) because its removals
+left them empty, deepest first, each `{path, target}` (`[]` when none;
+the CLI's text lists each as `- gen/eval/go/  empty directory`; [Files
+edited by hand](#files-edited-by-hand)):
 
 ```json
 {"path": "gen/schemas/Order.json", "target": "jsonschema", "status": "changed",
@@ -767,9 +796,21 @@ gen/eval/
                      simulate and flow example through runFlow, under node:test (tests: true)
 ```
 
+Its settings go under `settings:` ([Output and
+settings](#output-and-settings)), as `gen set eval languages ts` writes
+them:
+
+```yaml
+gen:
+  eval:
+    enabled: true
+    settings:
+      languages: ts               # not gen.eval.languages: an unknown key
+```
+
 | Setting | Default | |
 |---|---|---|
-| `languages` | `ts,go` | the runtimes, comma-separated: `ts` writes `ts/`, `go` writes `go/` (`bundle.json` is always written) |
+| `languages` | `ts,go` | the runtimes, comma-separated: `ts` writes `ts/`, `go` writes `go/` (`bundle.json` is always written); dropping one removes its files and the directories they leave empty (`dirs`) |
 | `go_package` | `domaineval` | the Go package's name, an ASCII Go identifier, not a keyword |
 | `tests` | `true` | write `go/eval_test.go` and `ts/eval.test.ts` |
 | `strict` | `false` | a gate: an expression the evaluator refuses is an error (`gen.eval_unsupported`, one each), the target writes nothing and removes the files it wrote, and the run fails: `gen eval`, `gen all` and `gen diff --dry-run=false` exit 1 (the other targets written first), `gen diff --check` fails (exit 1) even with nothing left to remove, a dry run reports `up_to_date: false` with the errors (exit 0, as a dry run of a model with errors does), and `gen targets` shows the target `failing` |
@@ -886,6 +927,26 @@ and a getter or a proxy that throws makes the value `bad_value` (never
 the getter's own error). Ints are `bigint` inside, strings compare
 and size by code point, and the step budget counts as Go's does (UTF-8
 bytes for what a string builds), so `too_costly` agrees.
+
+**Porting from the CLI's JSON.** Code written against `rule test`,
+`machine simulate` and `flow simulate --json` reads the evaluator's
+results with these changes (checked against the checkout example; the Go
+runtime's JSON names are the same):
+
+| The evaluator | The CLI's `--json` |
+|---|---|
+| `testRule(id, payload)` returns one result: `result` (`pass`, `fail`, `error`, `prose`…), with the rule's `id`, `severity`, `message` and `requirements` | `rule test ID --payload P`: `data.results[0].result`, the rule at `data.rule`, beside `ok` (against `--expect`), `passed` and `failed` |
+| a rule that cannot be evaluated (a value it reads absent, one of the wrong type) is `result: "error"` with `error: {kind, message}` (`absent`, `bad_value`…) | the whole command fails: exit 1, `data` null, one `rule.test_failed` problem with the message |
+| `runFlow`'s `status` (`done`, `failed`, `stuck`, `interrupted`); `at` and `at_step` the same | `flow simulate`'s `data.end` |
+| a machine is named within its object: `lifecycle` (`machines[].machine`, `simulate`'s `machine`, the `states` maps' keys) | qualified: `Ordering.Order#lifecycle` |
+| an instance's `object`: the object's qualified name (`Ordering.Order`) | `aggregate`, as the flow spells it (`Order`, `Payments.Payment`) |
+| the object at the end: `state` (`simulate`, and each of `runFlow`'s `final[]`), with `states`, each machine's state | `object` (`data.object`, `final[].object`) |
+| an unchecked rule: `{id, missing}` | `{rule, missing}` |
+| `simulate`'s step: `outcome` and `taken`, each taking machine's `from`, `to`, `fired` and `candidates` in `machines[]`, with a `reason` code | the followed machine's `from`, `to`, `fired` and `candidates` on the step itself |
+| a candidate's error: `{kind, message}` | a string, worded otherwise |
+| a `note` that is short, beside a `reason` code (`guard_error`) | a `note` in prose, no `reason` |
+| not in the result: display-only text, such as a candidate's `guard` source and a failure path's `compensation` | `guard`, `compensation` |
+| also `terminal` per machine, `implicit` and `start_rules` per instance, `changes`, `rules` and a failure's `deliveries` per step, empty lists included | left out when empty or not given |
 
 **Optional parts.** The runtime's core is always written; these parts
 are written only when the bundle uses them, so a model that needs none
@@ -1268,7 +1329,7 @@ gen/schemas/Order.json:20  "lines": {
 
 ## Internals
 
-- `internal/gen` is plain Go (builds for js) and never touches the filesystem: `Resolve` (settings: flag > `gen:` in `domainforge.yaml` > default), `Generate` (files in memory with their trace), `PlanRun` (compare with the files and `gen/.manifest`), `Apply` (write). The ops are in `internal/core/gen_ops.go`; a new target is one entry in `gen.Targets()` (a `Dir` target lists its file extensions in `Exts`, which the manifest check and removals use; `Off` makes it disabled by default; `relate` checks its settings together, in `Resolve` and `Inspect`).
+- `internal/gen` is plain Go (builds for js) and never touches the filesystem: `Resolve` (settings: flag > `gen:` in `domainforge.yaml` > default), `Generate` (files in memory with their trace), `PlanRun` (compare with the files and `gen/.manifest`; `Plan.Dirs`, the directories its removals leave empty, `emptied`), `Apply` (write, then remove those directories). The ops are in `internal/core/gen_ops.go`; a new target is one entry in `gen.Targets()` (a `Dir` target lists its file extensions in `Exts`, which the manifest check and removals use; `Off` makes it disabled by default; `relate` checks its settings together, in `Resolve` and `Inspect`).
 - The tla target (`tla.go` with `tla_domains.go` and `tla_machine.go`, `tla_flow.go` with `tla_flow_checks.go`, `tla_expr.go` with `tla_arith.go` and `tla_compare.go`, `tla_names.go`) writes modules line by line (`tlaModule`, each line with its `Source`), translating guards and rules from CEL's checked AST (`expr.Checker`, the environment `validate` uses, with macro calls recorded), never from text. Every name in a module goes through its used-set (`tlaNames`), seeded with TLA+'s keywords and standard operators and the generator's fixed names; a record domain is built at the end from the fields the translations read. A target that is off unless enabled, and is not (`Config.Idle`), is not generated by `gen targets`, `gen locate` or `project delete`, and `gen trace FILE` generates only the target that writes FILE (`Deps.generated` lets tests count it); the target must still stay total (no initial state, unknown states or events, a model with errors) and linear in the model. A new construct is translated only with a case in the differential module (`tla_diff_test.go`), which CEL itself decides.
 - The docs target (`docs.go`, its sequence diagrams in `docs_sequence.go`, its escapers in `docs_escape.go`) writes pages line by line through the emitter, each line with its `Source`; page names and anchors are planned first (`docs.plan`), so pages link to each other, and every model string goes through one escaper for its position. A new kind of text on a page takes one of those escapers, and `TestDocs_HostileText` sets it.
 - One JSON Schema mapping (`schema.go`) serves both targets; they differ in how a schema names another (`refTo`). Documents are `Node` trees emitted by `node.go`, never through map iteration, so output is deterministic, and every line records its source element: that is the trace, recomputed by generating again.
