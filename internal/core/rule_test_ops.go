@@ -19,6 +19,7 @@ type RuleTestIn struct {
 	Payload    string `json:"payload,omitempty" flag:"payload" jsonschema:"a sample to evaluate instead of the rule's cases, as JSON or YAML: the object's fields (and, for a guard, event: the event's payload)"`
 	Expect     string `json:"expect,omitempty" flag:"expect" jsonschema:"with payload: pass or fail; a different result is a failure"`
 	Expression string `json:"expression,omitempty" flag:"expression" jsonschema:"an ad-hoc CEL expression to type-check and evaluate on payload, instead of the rule's"`
+	Trace      bool   `json:"trace,omitempty" flag:"trace" jsonschema:"add each result's trace: the sub-expressions' values that decided it (results[].trace); a failure's message then ends with the why. It changes no result and no exit code"`
 }
 
 // RuleTestOut is what rule test found.
@@ -87,29 +88,23 @@ func runRuleTest(ctx context.Context, d Deps, in RuleTestIn) (Result[RuleTestOut
 		}
 		return Result[RuleTestOut]{}, contract.Problems(contract.ExitInvalid, probs)
 	}
-	results, err := ruleTestResults(ctx, el, in, compiled, payload)
+	results, vars, err := ruleTestResults(ctx, el, in, compiled, payload)
 	if err != nil {
 		return Result[RuleTestOut]{}, err
 	}
-	var probs []contract.Problem
-	for i, res := range results {
-		out.Results = append(out.Results, res)
-		if res.OK {
-			out.Passed++
-			continue
+	out.Results = append(out.Results, results...)
+	if in.Trace {
+		items := make([]traceItem, len(out.Results))
+		for i := range out.Results {
+			items[i] = traceItem{check: compiled, vars: vars[i], res: &out.Results[i]}
 		}
-		out.Failed++
-		name := fmt.Sprint(i + 1)
-		if res.Name != "" {
-			name += " (" + res.Name + ")"
-		}
-		msg := fmt.Sprintf("%s: case %s expects %s but %s", out.Rule, name, res.Expect, res.Describe())
-		if res.Expect == "" {
-			msg = fmt.Sprintf("%s: the payload: %s", out.Rule, res.Describe())
-		}
-		probs = append(probs, contract.Problem{Code: model.CodeRuleTestFailed, Severity: contract.SeverityError, Message: msg, URI: el.uri(p)})
+		traceResults(ctx, d, items)
 	}
-	if len(probs) > 0 {
+	if probs := countResults(&out, el.uri(p)); len(probs) > 0 {
+		if in.Trace {
+			// The same envelope; text mode also prints the traces.
+			return Result[RuleTestOut]{}, checkFailed(out, probs, nil)
+		}
 		return Result[RuleTestOut]{}, contract.Problems(contract.ExitInvalid, probs)
 	}
 	warn := []contract.Problem{}
@@ -140,7 +135,7 @@ func runEveryRuleTest(ctx context.Context, d Deps, in RuleTestIn) (Result[RuleTe
 	if err != nil {
 		return Result[RuleTestOut]{}, err
 	}
-	rep, probs, err := runRules(ctx, d, p, nil, func(*model.Context, *model.Object) bool { return true })
+	rep, probs, err := runRules(ctx, d, p, nil, func(*model.Context, *model.Object) bool { return true }, in.Trace)
 	if err != nil {
 		return Result[RuleTestOut]{}, err
 	}
@@ -206,22 +201,49 @@ func compileRuleTest(p *model.Project, sc *model.Scope, el element, adHoc string
 	return src, e, issues, nil
 }
 
-// ruleTestResults evaluates a payload, or a rule's cases.
-func ruleTestResults(ctx context.Context, el element, in RuleTestIn, e *model.Check, payload map[string]any) ([]model.TestResult, error) {
+// countResults counts out's passes and failures, and gives a failure's
+// problem for each result that is not as expected (with its trace's why).
+func countResults(out *RuleTestOut, uri string) []contract.Problem {
+	var probs []contract.Problem
+	for i, res := range out.Results {
+		if res.OK {
+			out.Passed++
+			continue
+		}
+		out.Failed++
+		name := fmt.Sprint(i + 1)
+		if res.Name != "" {
+			name += " (" + res.Name + ")"
+		}
+		msg := fmt.Sprintf("%s: case %s expects %s but %s", out.Rule, name, res.Expect, res.Describe())
+		if res.Expect == "" {
+			msg = fmt.Sprintf("%s: the payload: %s", out.Rule, res.Describe())
+		}
+		probs = append(probs, contract.Problem{Code: model.CodeRuleTestFailed, Severity: contract.SeverityError, Message: withWhy(msg, res.Trace), URI: uri})
+	}
+	return probs
+}
+
+// ruleTestResults evaluates a payload, or a rule's cases, and gives the
+// values each was evaluated on.
+func ruleTestResults(ctx context.Context, el element, in RuleTestIn, e *model.Check, payload map[string]any) ([]model.TestResult, []map[string]any, error) {
 	switch {
 	case in.Payload != "":
-		res := model.Evaluate(ctx, e, model.ObjectVars(payload))
+		vars := model.ObjectVars(payload)
+		res := model.Evaluate(ctx, e, vars)
 		if in.Expect != "" {
 			res.Expect, res.OK = in.Expect, res.Result == in.Expect
 		}
-		return []model.TestResult{res}, nil
+		return []model.TestResult{res}, []map[string]any{vars}, nil
 	case el.kind == KindRule && len(el.rule.Tests) > 0:
 		var out []model.TestResult
+		var vars []map[string]any
 		for _, t := range el.rule.Tests {
 			out = append(out, model.RunTest(ctx, e, t))
+			vars = append(vars, model.ObjectVars(t.Payload))
 		}
-		return out, nil
+		return out, vars, nil
 	}
-	return nil, usage(CodeBadValue, el.label()+" has no test cases; give a payload to evaluate it on",
+	return nil, nil, usage(CodeBadValue, el.label()+" has no test cases; give a payload to evaluate it on",
 		"domainforge rule test "+quote(in.Rule)+" --payload '{…}'")
 }

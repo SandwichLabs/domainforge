@@ -345,6 +345,99 @@ are decimals unless they meet a double: [Exact decimals](#exact-decimals).
   `validate` warns once (`rule.unchecked`), as it does when the time
   budget runs out.
 
+### Why a rule failed: traces
+
+`rule test RULE --payload P --trace`, `rule test RULE --trace` (its cases), `rule test --trace` (every rule)
+and `rule report --trace` (`rule_test` with `trace: true`; there is no other tool) add a trace to each result:
+the expression's sub-expressions, each with the value it had, as a flat list in source order (`id` from 1 in
+pre-order, `parent` 0 for the root, `depth` 0 at the root; MCP output schemas cannot nest). Without the flag the
+output is byte for byte what it was.
+
+```json
+{"name": "small order", "expect": "pass", "result": "fail", "ok": false,
+ "trace": {"source": "order.total >= 10.0 && order.items.size() > 0",
+  "nodes": [
+   {"id": 1, "parent": 0, "depth": 0, "start": 0, "end": 45, "text": "order.total >= 10.0 && order.items.size() > 0", "op": "&&", "state": "value", "value": false, "decided": true},
+   {"id": 2, "parent": 1, "depth": 1, "start": 0, "end": 19, "text": "order.total >= 10.0", "op": ">=", "state": "value", "value": false, "decided": true},
+   {"id": 3, "parent": 2, "depth": 2, "start": 0, "end": 11, "text": "order.total", "state": "value", "value": "7.5", "decided": true},
+   {"id": 4, "parent": 2, "depth": 2, "start": 15, "end": 19, "text": "10.0", "op": "literal", "state": "value", "value": "10", "decided": true},
+   {"id": 5, "parent": 1, "depth": 1, "start": 23, "end": 45, "text": "order.items.size() > 0", "op": ">", "state": "skipped", "decided": false}],
+  "why": ["order.total >= 10.0 is false (order.total = 7.5)"]}}
+```
+
+- **A trace never changes a result.** The result comes from the evaluation every other command runs; the
+  trace is a second evaluation by a program of its own (the same checks and options, the same cost limit and
+  two seconds, plus recording each value), run after every verdict. A trace whose root gives another class of
+  result (pass, fail, error) than the verdict is left out (`omitted`: "the trace's run disagreed with the
+  result"): a comprehension over a map can depend on the map's order. The traces have a time budget of their
+  own, the rule budget again (30 seconds), so `--trace` can at worst double `rule report`'s wall time (60
+  seconds), and never leaves a case unchecked or changes `unchecked`, `--check` or an exit code.
+- **Each node** gives its span (`start` and `end`, half-open, in code points of `source`, the unit `rule
+  check`'s columns use; built from CEL's token anchors and a CEL token scanner, so strings, comments and
+  brackets are read as CEL reads them), its `text` (at most 120 code points: a longer one keeps its first 59
+  and last 60 with `…` between, `text_cut`), the operator or function as written (`op`: `&&`, `>=` even where
+  an exact decimal runs it, `size`, `math.greatest`, `all`, `has`, `in`, `[]`, `?:`, `list`, `object`,
+  `literal`; absent for a field read), its `state` (`value`, `error` with `error`, or `skipped`) and whether
+  it `decided` the result. `source` is the expression evaluated: for a field's constraints, the checked text
+  `!has(self.f) || (…)`, which differs from the reported `expression`.
+- **Short-circuits are kept.** `&&`, `||` and `?:` evaluate as they always do (never exhaustively), so a
+  branch that was not needed is `skipped`, listed once with its span and nothing under it, and an error in it
+  stays hidden, as it is without the trace. A chain `a && b && c` (the parser balances it) is one node with
+  its operands in source order. A read CEL fuses into one step (`order` in `order.total`, `10` in
+  `items[10]`) is part of its parent's text, not a node of its own; so is an argument a strict call's error
+  left unevaluated.
+- **`decided`** follows the values, top down from the root: a false `&&` is decided by its false operands
+  (an error beside a false operand is listed, but CEL absorbs it), and by its errors when none is false; a
+  true `&&` by all; `||` is the mirror image; `?:` by its condition and the branch taken; a node that erred by
+  the operands that erred; anything else by all its operands.
+- **A comprehension (`all`, `exists`, `exists_one`, `map`, `filter`, and `sortBy`) is one node**: its result
+  and the list or map it ranges over. Its inside is not listed: which element was last evaluated is not well
+  defined (a map's order is not fixed). A list a comprehension builds over a map (`m.map(k, k)`) is shown
+  sorted, for the same reason. `has(x.f)` is one node.
+- **`why`** words what decided the result in at most three one-line clauses of at most 160 code points, in
+  source order, walking the decided nodes from the root: a comparison (`==`, `!=`, `<`, `<=`, `>`, `>=`,
+  `in`) with none decided under it is `TEXT is VALUE (OPERAND = VALUE, …)`, constants (literals, calls on
+  literals) left out, and a `!` over one `!(n == 2) is false (n == 2 is true, n = 2)`; a node whose decided
+  children are all reads or constants is worded the same; any other node names the reads that decided it
+  (`a || n > 5 is false (a = false)`), then each other decided child gets its own clause (`n > 5 is false (n =
+  2)`), so a deciding operand is never dropped for not being a comparison; an error nearest the leaves is `TEXT
+  could not be evaluated: ERROR`. Text is put on one line by collapsing whitespace and comments' line breaks
+  outside string literals only; inside one nothing is collapsed and a line break reads `\n`, so strings that
+  differ only in their spaces never read alike (values are JSON, quoted as written).
+- **Values** are written as payloads write them (a decimal or a timestamp as text, a duration as `1h30m0s`,
+  map keys sorted). One over 256 bytes of JSON is cut, as text ending `… (truncated: over 256 bytes)`, with
+  `truncated: true`; the writer stops at that budget, so a large value is never written whole. A double that
+  is not a number is the text `NaN`, `+Inf` or `-Inf`; a value with no payload form (bytes, a type) is
+  `<bytes>` or `<type>` with `opaque: true`. A CEL `null` is `"value": null`.
+- **Caps:** 256 nodes and 32 KiB (text, values and errors) per trace, the decided nodes kept first (a
+  connected tree from the root), then the others in source order (`truncated`: `nodes` or `bytes`; the why
+  survives any cut); 256 KiB per output, counting each trace's JSON and the why a failing case's message
+  repeats, the results that are not as expected traced first (in model order, then case order), so passing
+  cases never spend it before a failure. Past it each result has only the fixed stub `{"omitted": "the
+  output's trace budget is spent"}`, so an output's traces and whys are at most 256 KiB plus that stub per
+  result. A result past the time budget, or whose payload does not bind, has `trace: {"omitted": "…"}` with
+  the reason.
+- **Determinism.** Tracing twice gives the same output, except where CEL's own values depend on a map's
+  order (an error that depends on which key a comprehension met first).
+- **A failing gate** (a case not as expected, or a payload that cannot be evaluated: data is null) ends each
+  `rule.test_failed` message with the why: "R-001: case 1 (small order) expects pass but the rule does not
+  hold: order.total >= 10.0 is false (order.total = 7.5)". For MCP, which gets no data then, that why is the
+  trace; for an error it names the sub-expression that erred. In text mode the CLI also prints the traces on
+  stdout, as a check failure's report. `rule report --trace` (exit 0) gives every trace as data.
+
+In text mode each result is followed by its why and its nodes, indented by depth, literals left out (their
+text is their value), `*` for a decided node, `-` for a skipped one, `!` for an error, values in one column,
+text and values cut to fit 100 columns (the JSON has them whole):
+
+```
+R-002: lines.all(l, l.price.currency == total.currency)
+  1: fail
+    why: lines.all(l, l.price.currency == total.currency) is false (lines = [{"price":{"amount":"5","currency":"USD"},"quantity":1}])
+    * lines.all(l, l.price.currency == total.currency)   false
+    *   lines                                            [{"price":{"amount":"5","currency":"USD"},…
+1 passed, 0 failed.
+```
+
 ## Exact decimals
 
 Issue #59, items 4 and 5: **exact decimals everywhere**. A `decimal` value

@@ -38,6 +38,8 @@ func TestBehaviour_Golden(t *testing.T) {
 		runOrder   = `order={"lines": [{"quantity": 1, "price": {"amount": 10, "currency": "EUR"}}], "total": {"amount": 10, "currency": "EUR"}}`
 		runPayment = `payment={"amount": {"amount": 10, "currency": "EUR"}}`
 		runPaid    = `{"amount": {"amount": 10, "currency": "EUR"}}`
+		// A line in another currency: R-002 fails.
+		usdLine = `{"total": {"amount": 5, "currency": "EUR"}, "lines": [{"quantity": 1, "price": {"amount": 5, "currency": "USD"}}]}`
 	)
 	happyRun := []string{"--object", runOrder, "--object", runPayment, "--payload", "CapturePayment=" + runPaid, "--expect", "done"}
 	cases := []struct {
@@ -189,6 +191,16 @@ func TestBehaviour_Golden(t *testing.T) {
 			"--case", `{"name": "no lines", "expect": "pass", "payload": {"lines": []}}`,
 			"--case", `{"name": "usd line", "expect": "fail", "payload": {"lines": [{"price": {"currency": "USD"}}], "total": {"currency": "EUR"}}}`, "--json"}, contract.ExitOK},
 		{"rule_report_two_filters.json", example, []string{"rule", "report", "--rule", "R-001", "--object", "Ordering.Order", "--json"}, contract.ExitUsage},
+		// L5A: traces (docs/project-behaviour.md, Why a rule failed: traces).
+		{"rule_test_trace.json", example, []string{"rule", "test", "R-002", "--payload", usdLine, "--trace", "--json"}, contract.ExitOK},
+		{"rule_test_trace.txt", example, []string{"rule", "test", "R-002", "--payload", usdLine, "--trace"}, contract.ExitOK},
+		{"rule_test_trace_error.json", example, []string{"rule", "test", "Ordering.Order", "--expression", "lines[0].quantity > 0",
+			"--payload", `{"lines": []}`, "--trace", "--json"}, contract.ExitInvalid},
+		{"rule_test_trace_gate.json", failingCase, []string{"rule", "test", "R-001", "--trace", "--json"}, contract.ExitInvalid},
+		{"rule_test_trace_gate.txt", failingCase, []string{"rule", "test", "R-001", "--trace"}, contract.ExitInvalid},
+		{"rule_test_trace_field.json", example, []string{"rule", "test", "Ordering.OrderLine.quantity", "--payload", `{"quantity": 100}`, "--trace", "--json"}, contract.ExitOK},
+		{"rule_report_trace.txt", failingCase, []string{"rule", "report", "--trace"}, contract.ExitOK},
+		{"rule_report_trace.json", failingCase, []string{"rule", "report", "--rule", "R-001", "--trace", "--json"}, contract.ExitOK},
 		// object check (docs/project-behaviour.md, Checking an instance)
 		{"object_check.json", example, []string{"object", "check", "Ordering.Order", "--json", "--payload",
 			`{"customer": null, "lines": [{"id": "l1", "sku": "S", "quantity": 0, "price": {"amount": 10.005, "currency": "EUR"}}, {"quantity": 1.5}, null], "total": {"amount": 10, "currency": "EUR"}, "status": "Placed", "extra": 1}`}, contract.ExitOK},

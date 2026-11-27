@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"cel.dev/cel-go/cel"
@@ -91,6 +92,10 @@ type scope struct {
 	base    *cel.Env
 	objects map[string][]model.ExprField
 	envs    map[string]*cel.Env
+	// traceScope is the trace programs' scope (trace.go): this one's base
+	// recording macro calls, built on the first trace.
+	traceMu    sync.Mutex
+	traceScope *scope
 }
 
 func (s *scope) env(vars []model.ExprVar) (*cel.Env, error) {
@@ -197,11 +202,17 @@ func checkSrc(env *cel.Env, src string, check func(*types.Type) string, what str
 // program builds the program compile evaluates (the cost limit and
 // trackers); Checker.CheckValue builds it too, so the two refuse alike.
 func program(env *cel.Env, checked *cel.Ast) (cel.Program, error) {
-	return env.Program(checked,
+	return env.Program(checked, programOptions()...)
+}
+
+// programOptions are the program's limits: the trace program (trace.go)
+// adds state tracking to these, so the two never differ in what they allow.
+func programOptions() []cel.ProgramOption {
+	return []cel.ProgramOption{
 		cel.CostLimit(CostLimit),
 		cel.CostTrackerOptions(decimalCostTrackers()...),
 		cel.InterruptCheckFrequency(100),
-	)
+	}
 }
 
 func (s *scope) compile(vars []model.ExprVar, src string, check func(*types.Type) string, what string, rootWant *types.Type) (*compiled, []model.ExprIssue) {
@@ -221,7 +232,7 @@ func (s *scope) compile(vars []model.ExprVar, src string, check func(*types.Type
 	for _, v := range vars {
 		types[v.Name] = v.Type
 	}
-	c := &compiled{prg: prg, doubleEq: doubleEquality(checked.NativeRep())}
+	c := &compiled{prg: prg, doubleEq: doubleEquality(checked.NativeRep()), trace: newTraceProg(s, vars, src, check, what, rootWant)}
 	c.fields, c.deep = analyse(checked.NativeRep(), types)
 	if root := checked.NativeRep().Expr(); root.Kind() == ast.LiteralKind {
 		if v, err := native(root.AsLiteral()); err == nil {
@@ -303,6 +314,7 @@ type compiled struct {
 	constant any
 	isConst  bool
 	doubleEq bool
+	trace    *traceProg // built on the first Trace
 }
 
 // DoubleEquality reports whether the expression compares doubles (a

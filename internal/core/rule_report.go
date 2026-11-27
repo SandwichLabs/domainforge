@@ -21,6 +21,7 @@ type RuleReportIn struct {
 	Object  string `json:"object,omitempty" flag:"object" jsonschema:"only this object's rules: Context.Object; not with rule or context"`
 	Context string `json:"context,omitempty" flag:"context" jsonschema:"only this context's rules; not with rule or object"`
 	Check   bool   `json:"check,omitempty" flag:"check" jsonschema:"a gate (docs/contract.md, Checks): fail (exit 1) if a case fails or errs, a rule does not type-check or the budget left cases unrun, as rule test does; the report is printed in text mode"`
+	Trace   bool   `json:"trace,omitempty" flag:"trace" jsonschema:"add each result's trace: the sub-expressions' values that decided it (rules[].results[].trace), failures first within the output's budget; it changes no result, count or exit code"`
 }
 
 // RuleRun is one rule's run.
@@ -63,7 +64,7 @@ func runRuleReport(ctx context.Context, d Deps, in RuleReportIn) (Result[RuleRep
 	if err != nil {
 		return Result[RuleReportOut]{}, err
 	}
-	out, probs, err := runRules(ctx, d, p, only, keep)
+	out, probs, err := runRules(ctx, d, p, only, keep, in.Trace)
 	if err != nil {
 		return Result[RuleReportOut]{}, err
 	}
@@ -81,8 +82,10 @@ func runRuleReport(ctx context.Context, d Deps, in RuleReportIn) (Result[RuleRep
 
 // runRules runs the cases of one rule (only), or of every rule of the
 // objects keep keeps that has an expression and cases, in model order,
-// within the rule budget (rule report, and rule test with no rule).
-func runRules(ctx context.Context, d Deps, p *model.Project, only *model.Rule, keep func(*model.Context, *model.Object) bool) (RuleReportOut, []contract.Problem, error) {
+// within the rule budget (rule report, and rule test with no rule). With
+// trace, every result that ran then gets its trace (traceResults), and
+// each failed case's problem its why.
+func runRules(ctx context.Context, d Deps, p *model.Project, only *model.Rule, keep func(*model.Context, *model.Object) bool, trace bool) (RuleReportOut, []contract.Problem, error) {
 	sc, err := newScope(d, p)
 	if err != nil {
 		return RuleReportOut{}, nil, err
@@ -97,6 +100,7 @@ func runRules(ctx context.Context, d Deps, p *model.Project, only *model.Rule, k
 	r := model.Resolve(p)
 	out := RuleReportOut{Rules: []RuleRun{}}
 	probs := []contract.Problem{}
+	var refs []caseRef
 	for _, c := range p.Contexts {
 		for _, o := range c.Objects {
 			if !keep(c, o) {
@@ -109,7 +113,8 @@ func runRules(ctx context.Context, d Deps, p *model.Project, only *model.Rule, k
 				case only == nil && (rl.Expression == "" || len(rl.Tests) == 0):
 					continue
 				}
-				run, ps := reportRule(ctx, p, r, sc, c, o, rl)
+				run, ps, cs := reportRule(ctx, p, r, sc, c, o, rl)
+				refs = appendRefs(refs, cs, len(out.Rules), len(probs))
 				out.Rules = append(out.Rules, run)
 				probs = append(probs, ps...)
 				out.Passed += run.Passed
@@ -120,6 +125,9 @@ func runRules(ctx context.Context, d Deps, p *model.Project, only *model.Rule, k
 				}
 			}
 		}
+	}
+	if trace {
+		traceRuns(parent, d, &out, probs, refs)
 	}
 	if out.Unchecked > 0 {
 		why := model.BudgetRanOut
@@ -171,8 +179,44 @@ func reportFilter(p *model.Project, in RuleReportIn) (*model.Rule, func(*model.C
 	return nil, all, nil
 }
 
+// appendRefs adds a rule's case refs, as run number run whose problems
+// start at prob.
+func appendRefs(refs, cs []caseRef, run, prob int) []caseRef {
+	for _, cr := range cs {
+		cr.run = run
+		if cr.prob >= 0 {
+			cr.prob += prob
+		}
+		refs = append(refs, cr)
+	}
+	return refs
+}
+
+// traceRuns traces the cases that ran (refs) and ends each failed one's
+// problem with its why.
+func traceRuns(parent context.Context, d Deps, out *RuleReportOut, probs []contract.Problem, refs []caseRef) {
+	items := make([]traceItem, len(refs))
+	for i, cr := range refs {
+		items[i] = traceItem{check: cr.check, vars: cr.vars, res: &out.Rules[cr.run].Results[cr.result]}
+	}
+	traceResults(parent, d, items)
+	for _, cr := range refs {
+		if cr.prob >= 0 {
+			probs[cr.prob].Message = withWhy(probs[cr.prob].Message, out.Rules[cr.run].Results[cr.result].Trace)
+		}
+	}
+}
+
+// caseRef is a case that ran, for its trace: the check and values it was
+// evaluated on, its run and result, and its problem (-1 for none).
+type caseRef struct {
+	check             *model.Check
+	vars              map[string]any
+	run, result, prob int
+}
+
 // reportRule runs one rule's cases while the budget lasts.
-func reportRule(ctx context.Context, p *model.Project, r *model.Resolution, sc *model.Scope, c *model.Context, o *model.Object, rl *model.Rule) (RuleRun, []contract.Problem) {
+func reportRule(ctx context.Context, p *model.Project, r *model.Resolution, sc *model.Scope, c *model.Context, o *model.Object, rl *model.Rule) (RuleRun, []contract.Problem, []caseRef) {
 	run := RuleRun{Rule: rl.ID, Object: objRef(c, o), URI: model.RuleURI(p, c, o, rl), Expression: rl.Expression,
 		Results: []model.TestResult{}, Issues: []ExprIssueView{}}
 	var probs []contract.Problem
@@ -183,8 +227,9 @@ func reportRule(ctx context.Context, p *model.Project, r *model.Resolution, sc *
 			Message: fmt.Sprintf("%s: %s (line %d, column %d)", rl.ID, is.Message, is.Line, is.Column)})
 	}
 	if len(issues) > 0 {
-		return run, probs
+		return run, probs, nil
 	}
+	var refs []caseRef
 	for i, t := range rl.Tests {
 		if ctx.Err() != nil {
 			run.Unchecked = len(rl.Tests) - i
@@ -197,10 +242,14 @@ func reportRule(ctx context.Context, p *model.Project, r *model.Resolution, sc *
 			break
 		}
 		run.Results = append(run.Results, res)
+		ref := caseRef{check: e, vars: model.ObjectVars(t.Payload), result: len(run.Results) - 1, prob: -1}
 		if res.OK {
 			run.Passed++
+			refs = append(refs, ref)
 			continue
 		}
+		ref.prob = len(probs)
+		refs = append(refs, ref)
 		run.Failed++
 		name := fmt.Sprint(i + 1)
 		if t.Name != "" {
@@ -209,5 +258,5 @@ func reportRule(ctx context.Context, p *model.Project, r *model.Resolution, sc *
 		probs = append(probs, contract.Problem{Code: model.CodeRuleTestFailed, Severity: contract.SeverityError, URI: run.URI,
 			Message: strings.TrimSpace(fmt.Sprintf("%s: case %s expects %s but %s", rl.ID, name, t.Expect, res.Describe()))})
 	}
-	return run, probs
+	return run, probs, refs
 }

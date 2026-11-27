@@ -147,6 +147,8 @@ func discard() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard, ni
 func TestParity_ProjectOperations(t *testing.T) {
 	modelYAML, err := os.ReadFile(filepath.Join(exampleDir, "model.yaml"))
 	require.NoError(t, err)
+	// A line in another currency: R-002 fails (the trace cases).
+	const tracePayload = `{"total": {"amount": 5, "currency": "EUR"}, "lines": [{"quantity": 1, "price": {"amount": 5, "currency": "USD"}}]}`
 	const exactPayload = `{"total": {"amount": 0.3, "currency": "EUR"}, "lines": [{"quantity": 2, "price": {"amount": 0.1, "currency": "EUR"}}, {"quantity": 1, "price": {"amount": 0.1, "currency": "EUR"}}]}`
 	const finePayload = `{"total": {"amount": 0.305, "currency": "EUR"}, "lines": []}`
 	// Past the decimal type (45 places; 1e-400): refused, never rounded.
@@ -343,6 +345,11 @@ func TestParity_ProjectOperations(t *testing.T) {
 			"rule_test", map[string]any{"rule": "R-001", "payload": longPayload}},
 		{"rule test below the decimal type", copyExample, nil, []string{"rule", "test", "R-001", "--payload", tinyPayload}, "",
 			"rule_test", map[string]any{"rule": "R-001", "payload": tinyPayload}},
+		// Traces (L5A): a failing payload's trace, and a failing gate's why.
+		{"rule test trace", copyExample, nil, []string{"rule", "test", "R-002", "--payload", tracePayload, "--trace"}, "",
+			"rule_test", map[string]any{"rule": "R-002", "payload": tracePayload, "trace": true}},
+		{"rule test trace a failing gate", copyExample, nil, []string{"rule", "test", "R-002", "--payload", tracePayload, "--expect", "pass", "--trace"}, "",
+			"rule_test", map[string]any{"rule": "R-002", "payload": tracePayload, "expect": "pass", "trace": true}},
 		{"rm ambiguous", copyExample, nil, []string{"rm", "Order"}, "", "model_rm", map[string]any{"ref": "Order"}},
 		{"rm by uri", copyExample, nil, []string{"rm", "df://com.example.checkout/glossary/Payment#01M7N59SS6W50447GKZ9A93FEV", "--yes"}, "",
 			"model_rm", map[string]any{"ref": "df://com.example.checkout/glossary/Payment#01M7N59SS6W50447GKZ9A93FEV", "yes": true}},

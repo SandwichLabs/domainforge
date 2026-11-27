@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/SandwichLabs/domainforge/internal/core"
 	"github.com/SandwichLabs/domainforge/internal/model"
@@ -44,6 +45,12 @@ func renderBehaviour(w io.Writer, data any) (done bool, err error) {
 		return true, nil
 	case core.RuleTestOut:
 		return true, renderRuleTest(w, d)
+	case core.RuleReportOut:
+		// With traces only: without, the report is the YAML it always was.
+		if !reportTraced(d.Rules) {
+			return false, nil
+		}
+		return true, renderRuleRuns(w, d.Rules, d.Passed, d.Failed)
 	}
 	return false, nil
 }
@@ -149,25 +156,108 @@ func simValue(v any) string {
 func renderRuleTest(w io.Writer, d core.RuleTestOut) error {
 	if d.Rule == "" {
 		// Every rule's cases (rule test with no rule).
-		for _, run := range d.Rules {
-			if err := renderRuleResults(w, run.Rule+" ("+run.Object+")", run.Expression, run.Results); err != nil {
-				return err
-			}
-			for _, is := range run.Issues {
-				_, _ = fmt.Fprintf(w, "  does not type-check: %s (line %d, column %d)\n", printable(is.Message), is.Line, is.Column)
-			}
-			if run.Unchecked > 0 {
-				_, _ = fmt.Fprintf(w, "  %d not run\n", run.Unchecked)
-			}
-		}
-		_, err := fmt.Fprintf(w, "%d %s: %d passed, %d failed.\n", len(d.Rules), plural(len(d.Rules), "rule", "rules"), d.Passed, d.Failed)
-		return err
+		return renderRuleRuns(w, d.Rules, d.Passed, d.Failed)
 	}
 	if err := renderRuleResults(w, d.Rule, d.Expression, d.Results); err != nil {
 		return err
 	}
 	_, err := fmt.Fprintf(w, "%d passed, %d failed.\n", d.Passed, d.Failed)
 	return err
+}
+
+// renderRuleRuns writes rule runs (rule test with no rule, rule report
+// with traces) and the totals.
+func renderRuleRuns(w io.Writer, runs []core.RuleRun, passed, failed int) error {
+	for _, run := range runs {
+		if err := renderRuleResults(w, run.Rule+" ("+run.Object+")", run.Expression, run.Results); err != nil {
+			return err
+		}
+		for _, is := range run.Issues {
+			_, _ = fmt.Fprintf(w, "  does not type-check: %s (line %d, column %d)\n", printable(is.Message), is.Line, is.Column)
+		}
+		if run.Unchecked > 0 {
+			_, _ = fmt.Fprintf(w, "  %d not run\n", run.Unchecked)
+		}
+	}
+	_, err := fmt.Fprintf(w, "%d %s: %d passed, %d failed.\n", len(runs), plural(len(runs), "rule", "rules"), passed, failed)
+	return err
+}
+
+func reportTraced(runs []core.RuleRun) bool {
+	for _, run := range runs {
+		for _, r := range run.Results {
+			if r.Trace != nil {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// traceWidth is the widest line a trace prints, and traceText the widest
+// text column.
+const (
+	traceWidth = 100
+	traceText  = 60
+)
+
+// renderRuleTrace writes a result's trace under it: the why, then each node
+// but literals (their text is their value), indented by depth, * for a
+// decided node, - for a skipped one, ! for an error, its value in one
+// column; text and values cut to fit (the JSON has them whole).
+func renderRuleTrace(w io.Writer, t *model.Trace) {
+	if t.Omitted != "" {
+		_, _ = fmt.Fprintf(w, "    no trace: %s\n", printable(t.Omitted))
+		return
+	}
+	for _, y := range t.Why {
+		_, _ = fmt.Fprintf(w, "    why: %s\n", printable(y))
+	}
+	type line struct{ text, value string }
+	var lines []line
+	col := 0
+	for _, n := range t.Nodes {
+		if n.Op == "literal" {
+			continue
+		}
+		glyph := " "
+		value := n.Shown
+		switch {
+		case n.State == model.TraceSkipped:
+			glyph, value = "-", "not evaluated"
+		case n.State == model.TraceError:
+			glyph, value = "!", "error: "+strings.Join(strings.Fields(n.Error), " ")
+		case n.Decided:
+			glyph = "*"
+		}
+		if n.State == model.TraceError && n.Decided {
+			glyph = "!"
+		}
+		one := n.TextLine
+		if one == "" {
+			one = strings.Join(strings.Fields(n.Text), " ")
+		}
+		text := glyph + " " + strings.Repeat("  ", n.Depth) + one
+		text = clipText(printable(text), traceText)
+		col = max(col, utf8.RuneCountInString(text))
+		lines = append(lines, line{text, printable(value)})
+	}
+	for _, l := range lines {
+		pad := strings.Repeat(" ", col-utf8.RuneCountInString(l.text))
+		_, _ = fmt.Fprintln(w, clipText("    "+l.text+pad+"   "+l.value, traceWidth))
+	}
+	if t.Truncated != "" {
+		_, _ = fmt.Fprintf(w, "    (the trace is cut: %s)\n", t.Truncated)
+	}
+}
+
+// clipText cuts s to n code points, the last one ….
+func clipText(s string, n int) string {
+	if utf8.RuneCountInString(s) <= n {
+		return s
+	}
+	r := []rune(s)
+	return string(r[:n-1]) + "…"
 }
 
 // renderRuleResults writes one rule's (or payload's) results.
@@ -186,6 +276,9 @@ func renderRuleResults(w io.Writer, rule, expr string, results []model.TestResul
 			line += ": " + printable(r.Error)
 		}
 		_, _ = fmt.Fprintln(w, line)
+		if r.Trace != nil {
+			renderRuleTrace(w, r.Trace)
+		}
 	}
 	return nil
 }

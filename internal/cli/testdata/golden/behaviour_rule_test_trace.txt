@@ -1,0 +1,6 @@
+R-002: lines.all(l, l.price.currency == total.currency)
+  1: fail
+    why: lines.all(l, l.price.currency == total.currency) is false (lines = [{"price":{"amount":"5","currency":"USD"},"quantity":1}])
+    * lines.all(l, l.price.currency == total.currency)   false
+    *   lines                                            [{"price":{"amount":"5","currency":"USD"},…
+1 passed, 0 failed.
