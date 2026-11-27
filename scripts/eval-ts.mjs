@@ -205,14 +205,22 @@ function run(l) {
       const lib = bundles.get(l.b);
       const events = (l.in.events ?? []).map((e) => (e.payload === undefined ? { name: e.name } : { name: e.name, payload: input(e.payload, lib) }));
       const state = input(l.in.state, lib);
-      return attempt(() => {
-        const opts = { machine: l.in.machine || undefined, states: l.in.states ?? undefined };
+      const opts = { machine: l.in.machine || undefined, states: l.in.states ?? undefined };
+      const simIn = { object: l.in.object, machine: opts.machine, from: l.in.from || undefined, states: opts.states, state, events };
+      // Neither call changes its inputs (Go's TestEval_SimulateLeavesInputs):
+      // every input deep-frozen, and the same after the call.
+      const before = canon(snapshot(simIn));
+      deepFreeze(simIn);
+      deepFreeze(opts);
+      const got = attempt(() => {
         const r =
           l.call === "simulate"
-            ? lib.simulateWith(lib.evaluator, { object: l.in.object, machine: opts.machine, from: l.in.from || undefined, states: opts.states, state, events })
+            ? lib.simulateWith(lib.evaluator, simIn)
             : lib.stepWith(lib.evaluator, l.in.object, state, events[0].name, events[0].payload, opts);
         return stripMessages(JSON.parse(JSON.stringify(r)));
       });
+      if (canon(snapshot(simIn)) !== before) return { changedInputs: true, got };
+      return got;
     }
     case "runFlow": {
       const lib = bundles.get(l.b);
@@ -270,6 +278,40 @@ function run(l) {
   throw new Error(`a call ${l.call}`);
 }
 
+// deepFreeze freezes v and every object it holds (a Map's entries stay
+// settable: snapshot catches a change to one).
+function deepFreeze(v) {
+  if (v === null || typeof v !== "object" || Object.isFrozen(v)) return v;
+  Object.freeze(v);
+  if (v instanceof Map) {
+    for (const [k, e] of v) {
+      deepFreeze(k);
+      deepFreeze(e);
+    }
+  }
+  for (const k of Reflect.ownKeys(v)) {
+    const d = Object.getOwnPropertyDescriptor(v, k);
+    if (d !== undefined && "value" in d) deepFreeze(d.value);
+  }
+  return v;
+}
+
+// snapshot is a value as plain JSON-safe data, bigints and classes
+// included, to compare an input before and after a call.
+function snapshot(v) {
+  if (typeof v === "bigint") return { bigint: v.toString() };
+  if (typeof v === "number") return { number: Object.is(v, -0) ? "-0" : String(v) };
+  if (v === undefined) return { undefined: true };
+  if (v === null || typeof v !== "object") return v;
+  if (Array.isArray(v)) return v.map(snapshot);
+  if (v instanceof Map) return { map: [...v].map(([k, e]) => [snapshot(k), snapshot(e)]) };
+  const o = { class: v.constructor?.name ?? "" };
+  for (const k of Reflect.ownKeys(v)) {
+    Object.defineProperty(o, "." + String(k), { value: snapshot(v[k]), enumerable: true });
+  }
+  return o;
+}
+
 // canon is a value's JSON with sorted keys (the Go side's maps marshal
 // sorted).
 function canon(v) {
@@ -289,6 +331,35 @@ const check = (what, ok) => {
     console.log(`DIFF ts ${what}`);
   }
 };
+
+// An int past 2^53 in an output state is a JsonNumber (its JSON the
+// digits' text, as Go's wire form writes it), which an int field takes
+// back: state -> step -> state, and into simulate and runFlow.
+{
+  const lib = bundles.get("eval-machines");
+  const big = 2n ** 60n;
+  const st = lib.stepWith(lib.evaluator, "Mx.Account", { balance: 1, big }, "Nope");
+  const again = lib.stepWith(lib.evaluator, "Mx.Account", st.state, "Nope", undefined, { states: st.states });
+  check("an int past 2^53 is a JsonNumber in a state", st.state.big instanceof lib.JsonNumber && JSON.stringify(st.state.big) === JSON.stringify(big.toString()));
+  check("a state with an int past 2^53 goes back to step", canon(again.state) === canon(st.state) && again.state.big.text === big.toString());
+  const sim = lib.simulateWith(lib.evaluator, { object: "Mx.Account", state: st.state, states: st.states, events: [{ name: "Nope" }] });
+  check("and to simulate", sim.state.big.text === big.toString());
+  const fl = bundles.get("eval-flows");
+  const run = fl.runFlowWith(fl.evaluator, { flow: "Fl.Main", objects: { t: { count: big } } });
+  const back = fl.runFlowWith(fl.evaluator, { flow: "Fl.Main", objects: { t: run.final[0].state } });
+  const kindOf = (fn) => {
+    try {
+      fn();
+      return "";
+    } catch (e) {
+      return e.kind ?? "error";
+    }
+  };
+  for (const bad of [null, 5, [], { flow: "Fl.Main", held: "w" }, { flow: "Fl.Main", held: [1] }, { flow: "Fl.Main", objects: [] }, { flow: "Fl.Main", interrupt: 1 }]) {
+    check(`runFlow refuses ${JSON.stringify(bad)}`, kindOf(() => fl.runFlowWith(fl.evaluator, bad)) === "bad_value");
+  }
+  check("and to runFlow", run.final[0].state.count instanceof fl.JsonNumber && back.final[0].state.count.text === big.toString());
+}
 
 // Every bundle's cases are JSON-safe and read back as themselves.
 for (const [id, lib] of bundles) {
@@ -441,6 +512,45 @@ for (const [id, lib] of bundles) {
   const badKey = { toString() { throw new Error("no text"); } };
   check("a Map key that is no string", kind(obj(new Map([[badKey, 1]]))) === "throw:bad_value");
   check("a deep getter recursion is bad_value", kind(() => ev.testRule("R-0-0", { get q() { const f = () => f(); return f(); } })) === "bad_value");
+}
+
+// Machines: inputs only TypeScript can give, Go's JSON text of a lone
+// surrogate, and a machine named __proto__ (a hand-made bundle).
+{
+  const lib = bundles.get("eval-machines");
+  const ev = lib.evaluator;
+  const thrown = (fn) => {
+    try {
+      fn();
+      return "";
+    } catch (e) {
+      return e instanceof lib.EvaluationError ? e.kind : `not an EvaluationError: ${e}`;
+    }
+  };
+  check("simulate(null) is bad_value", thrown(() => lib.simulateWith(ev, null)) === "bad_value");
+  check("simulate(5) is bad_value", thrown(() => lib.simulateWith(ev, 5)) === "bad_value");
+  check("events that are a string", thrown(() => lib.simulateWith(ev, { object: "Mx.Account", events: "Tick" })) === "bad_value");
+  check("events that are an array-like", thrown(() => lib.simulateWith(ev, { object: "Mx.Account", events: { length: 1, 0: { name: "Tick" } } })) === "bad_value");
+  check("events left out is none", thrown(() => lib.simulateWith(ev, { object: "Mx.Account" })) === "");
+  check("events null is none", thrown(() => lib.simulateWith(ev, { object: "Mx.Account", events: null })) === "");
+  check("a null input before an unknown object", thrown(() => lib.simulateWith(ev, null)) === "bad_value");
+  check("NaN in a state", thrown(() => lib.stepWith(ev, "Mx.Account", { x: NaN }, "Tick")) === "bad_value");
+  check("Infinity under an undeclared key", thrown(() => lib.stepWith(ev, "Mx.Account", { zz: { k: [Infinity] } }, "Tick")) === "bad_value");
+  check("a Double(-Infinity) in a payload", thrown(() => lib.stepWith(ev, "Mx.Account", {}, "Nope", { q: new lib.Double(-Infinity) })) === "bad_value");
+  check("NaN in a Map payload", thrown(() => lib.stepWith(ev, "Mx.Account", {}, "Pay", new Map([["amount", 1], ["zz", NaN]]))) === "bad_value");
+  // Go's encoding/json writes U+FFFD itself (3 bytes) for what its
+  // decoder reads a lone surrogate as, and for invalid UTF-8.
+  check("goJSON of a lone surrogate", machineMod.goJSON("a\ud800b") === '"a\ufffdb"' && machineMod.goJSON("\udc00") === '"\ufffd"');
+  check("goJSON keeps a pair", machineMod.goJSON("\ud83d\ude00<\u2028") === '"\ud83d\ude00\\u003c\\u2028"');
+  const head = '{"format":1,"generator":"domainforge","domainforge":"dev","model":"m","fingerprint":"f","objects":[';
+  const proto =
+    head +
+    '{"name":"C.O","kind":"aggregate","fields":[{"name":"st","type":{"kind":"string"}}],"rules":[],"machines":[{"name":"__proto__","field":"st","states":[{"name":"A","value":"a","initial":true},{"name":"B","value":"b"}],"transitions":[{"from":"A","to":"B","event":"Go"}]}]}]}';
+  const pev = load(proto);
+  const r = machineMod.step(pev, "C.O", {}, "Go");
+  check("a machine named __proto__ is a key of states", JSON.stringify(r.states) === '{"__proto__":"B"}' && Object.getPrototypeOf(r.states) === Object.prototype);
+  const again = machineMod.step(pev, "C.O", r.state, "Go", null, { states: r.states });
+  check("and its states read back", again.machines[0].from === "B" && again.machines[0].reason === "no_transition");
 }
 
 // The parts: a module has only those its bundle uses; one given a

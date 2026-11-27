@@ -466,6 +466,10 @@ func TestEvalTS_RuntimeAgreesWithGo(t *testing.T) {
 		"testRule throw=error", "checkObject ok=true", "checkObject ok=false", "checkObject throw=too_large", "checkObject throw=bad_value",
 		"checkObject throw=error", "load ok=true", "load ok=false", "simulate throw=too_costly", "simulate throw=too_large",
 		"simulate throw=unsupported", "simulate throw=bad_value", "simulate throw=error", "step throw=bad_value",
+		"simulate outcome=fired", "simulate outcome=rejected", "simulate outcome=blocked", "simulate outcome=unknown",
+		"simulate reason=fired", "simulate reason=no_transition", "simulate reason=unknown_event", "simulate reason=no_guard_passed",
+		"simulate reason=guard_error", "simulate reason=effect_error", "simulate reason=unsupported", "simulate reason=machine_refused",
+		"simulate reason=too_large", "simulate rule changes",
 		"runFlow status=done", "runFlow status=failed", "runFlow status=stuck", "runFlow status=interrupted",
 		"runFlow throw=bad_value", "runFlow throw=too_large", "runFlow throw=unsupported", "runFlow throw=error"} {
 		assert.Positive(t, c.outcomes[o], "the corpus holds a line with %s", o)
@@ -1117,6 +1121,40 @@ declare module "node:assert/strict" {
 }
 `
 
+// evalTSRoundTrip is a caller of the checkout bundle's module that gives
+// a step's and a simulation's state and states back as input, and reads
+// the reasons and outcomes as their literal unions, with no cast: tsc
+// checks it with the modules.
+const evalTSRoundTrip = `import { simulate, step, type MachineStep, type Reason, type RuleChange } from "./b/checkout/ts/index.ts";
+
+const first = step("Ordering.Order", {}, "OrderPlaced");
+const second = step("Ordering.Order", first.state, "OrderShipped", null, { states: first.states });
+const run = simulate({ object: "Ordering.Order", state: second.state, states: second.states, events: [{ name: "OrderDelivered" }] });
+const again = simulate({ object: "Ordering.Order", from: run.final, state: run.state, states: run.states, events: [] });
+const reason: "fired" | "no_transition" | "unknown_event" | "no_guard_passed" | "guard_error" | "effect_error" | "unsupported" | "machine_refused" | "too_large" | "instance_refused" =
+  first.machines[0]?.reason ?? "fired";
+const outcome: "fired" | "rejected" | "blocked" | "unknown" = again.steps[0]?.outcome ?? first.outcome;
+const result: "pass" | "fail" | "error" | "unsupported" = (run.start_rules[0] as RuleChange | undefined)?.result ?? "pass";
+const was: "pass" | "fail" | "error" | "unsupported" | "unchecked" | undefined = run.steps[0]?.rules[0]?.was;
+// A switch over a reason is exhaustive: a code the union lacks fails here.
+function said(st: MachineStep): Reason {
+  switch (st.reason) {
+    case "fired":
+    case "no_transition":
+    case "unknown_event":
+    case "no_guard_passed":
+    case "guard_error":
+    case "effect_error":
+    case "unsupported":
+    case "machine_refused":
+    case "too_large":
+    case "instance_refused": // a flow run's: the instance's step did not take the event together
+      return st.reason;
+  }
+}
+export { reason, outcome, result, was, said };
+`
+
 // tsc type-checks every emitted module with the pinned TypeScript
 // (DOMAINFORGE_TSC: its lib/tsc.js), strict and erasable syntax only.
 func (c *tsCorpus) tsc(t *testing.T, node []string) {
@@ -1130,7 +1168,9 @@ func (c *tsCorpus) tsc(t *testing.T, node []string) {
 	}
 	shim := filepath.Join(c.dir, "node-test.d.ts")
 	require.NoError(t, os.WriteFile(shim, []byte(evalTSShim), 0o644))
-	files := []string{shim}
+	roundTrip := filepath.Join(c.dir, "roundtrip.ts")
+	require.NoError(t, os.WriteFile(roundTrip, []byte(evalTSRoundTrip), 0o644))
+	files := []string{shim, roundTrip}
 	for _, id := range c.ids {
 		ts := filepath.Join(c.dir, "b", id, "ts")
 		files = append(files, filepath.Join(ts, "index.ts"), filepath.Join(ts, "eval.test.ts"))

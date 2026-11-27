@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -92,6 +93,17 @@ func (c *tsCorpus) simulate(id, obj string, sc evalSimCase) {
 		want = projThrow(err)
 	} else {
 		want = evalProjMachine(c.t, res)
+		// What the steps hold, so the corpus is known to cover each
+		// outcome, reason and rule changes.
+		for _, st := range res.Steps {
+			for _, p := range st.Machines {
+				c.outcomes["simulate outcome="+p.Outcome]++
+				c.outcomes["simulate reason="+p.Reason]++
+			}
+			if len(st.Rules) > 0 {
+				c.outcomes["simulate rule changes"]++
+			}
+		}
 	}
 	c.line(map[string]any{"b": id, "call": "simulate", "name": obj, "in": typedIn, "want": want})
 	if len(sc.events) == 0 {
@@ -111,19 +123,15 @@ func (c *tsCorpus) simulate(id, obj string, sc evalSimCase) {
 func (c *tsCorpus) machines(id string, p *model.Project, n int) {
 	c.t.Helper()
 	r := model.Resolve(p)
+	imported := evalImportedNames(p)
 	for _, cx := range p.Contexts {
 		for _, o := range cx.Objects {
 			if len(o.Machines) == 0 {
 				continue
 			}
-			bases := []map[string]any{{}}
-			for _, rl := range o.Rules {
-				for _, tc := range rl.Tests {
-					bases = append(bases, model.PayloadOrEmpty(tc.Payload))
-				}
-			}
+			bases := evalSimBases(o)
 			for range n * len(o.Machines) {
-				c.simulate(id, cx.Name+"."+o.Name, evalRandomSim(r, cx, o, bases, c.rnd))
+				c.simulate(id, cx.Name+"."+o.Name, evalRandomSim(r, cx, o, bases, imported, c.rnd))
 			}
 		}
 	}
@@ -179,6 +187,28 @@ func (c *tsCorpus) machineEdges(id string) {
 		many[i] = evalrt.SimEvent{Name: "Tick"}
 	}
 	c.simulate(id, "Mx.Account", evalSimCase{events: many})
+	// A NaN or an infinity in a state or a payload, under any key and at
+	// any depth, is bad_value; and the order of the whole-call refusals,
+	// two faults a line.
+	long70 := strings.Repeat("x", 70_000)
+	for _, tc := range []struct {
+		obj string
+		sc  evalSimCase
+	}{
+		{"Mx.Account", evalSimCase{state: map[string]any{"x": math.NaN()}, events: ev("Tick")}},
+		{"Mx.Account", evalSimCase{state: map[string]any{"zz": []any{map[string]any{"k": math.Inf(1)}}}, events: ev("Tick")}},
+		{"Mx.Account", evalSimCase{events: []evalrt.SimEvent{{Name: "Nope", Payload: map[string]any{"q": math.Inf(-1)}}}}},
+		{"Mx.Account", evalSimCase{events: []evalrt.SimEvent{{Name: "Pay", Payload: map[string]any{"amount": int64(1), "zz": []any{math.NaN()}}}}}},
+		{"Mx.Shared", evalSimCase{events: many}},
+		{"Mx.Account", evalSimCase{state: map[string]any{"x": math.NaN()}, events: many}},
+		{"Mx.Account", evalSimCase{machine: "nope", events: many}},
+		{"Mx.Account", evalSimCase{state: map[string]any{"s": long70}, events: ev("")}},
+		{"Mx.Account", evalSimCase{events: []evalrt.SimEvent{{Name: ""}, {Name: "Note", Payload: map[string]any{"text": long70}}}}},
+		{"Mx.Account", evalSimCase{events: []evalrt.SimEvent{{Name: "Note", Payload: map[string]any{"text": long70}}, {Name: ""}}}},
+		{"Mx.Account", evalSimCase{machine: "nope", state: map[string]any{"x": math.Inf(1)}, events: ev("Tick")}},
+	} {
+		c.simulate(id, tc.obj, tc.sc)
+	}
 	// The call's budget: a guard that builds a long string, on every one
 	// of 1000 events, passes 10,000,000 steps in all.
 	heavy := make([]evalrt.SimEvent, 1000)

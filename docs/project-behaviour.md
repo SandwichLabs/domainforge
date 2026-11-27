@@ -1606,22 +1606,43 @@ any other non-mapping is `bad_value`). `from: ""` is `from` left out.
   `Starts` key and never reads a status value: a name in `states` that
   is no machine of the object; a status value that is not a string; one
   that is the `StateValue` of no state, or of several (two states one
-  value, `machine.state_mismatch`: tell them apart with `states`).
+  value, `machine.state_mismatch`: tell them apart with `states`); a NaN
+  or an infinity anywhere in `state` or an event's payload, under any key
+  (declared or not) and at any depth (no JSON holds one, so no state or
+  payload DomainForge reads does, and a result holding one could not be
+  written as JSON; `checkObject` and `testRule`, whose results hold no
+  payload value, take one as `model.Check.Bind` does).
 - **Two machines bound to one status field** (`machine.shared_field`, a
   warning) are refused: `step` and `simulate` on such an object fail
   `unsupported`, since the value DomainForge writes when both move
   depends on map order.
-- **Checks before anything runs**, each failing the whole call, in the
-  evaluator's own order (DomainForge's differs, and error kinds are
-  compared between the two runtimes only): more than 1000 events
-  (`too_large`); the state over the payload limits (`too_large`), then
-  each event's payload in order (`too_large`); the machine and the
-  states above (`bad_value`); each event's payload converted to the
-  fields of the object its name resolves to, in order (`bad_value`,
-  `scale`; a name that resolves to nothing, or to an imported object,
-  converts nothing); the state converted to the object's fields
-  (`bad_value`, `scale`). Keys a payload does not declare are kept
-  (DomainForge warns of them; the evaluator does not).
+- **Checks before anything runs**, each failing the whole call, in this
+  order, the first that fails deciding the error (both runtimes; DomainForge's
+  order differs, and error kinds are compared between the two runtimes
+  only):
+  1. (TypeScript only, what a JSON caller cannot give) an input that is
+     not an object, or `events` that is neither a list nor left out or
+     null (`bad_value`);
+  2. an unknown object (a plain error, not an evaluation error);
+  3. an object with no machine, then two machines bound to one status
+     field (`unsupported`);
+  4. more than 1000 events (`too_large`);
+  5. the state read: over the payload limits (`too_large`), a value no
+     payload holds (`bad_value`), not a mapping (`bad_value`), then a NaN
+     or an infinity in it (`bad_value`);
+  6. each event in order: an empty name (`bad_value`), then its payload
+     read as the state is in 5 (so event 1's empty name is refused before
+     event 2's payload over the limits, and event 1's payload over them
+     before event 2's empty name);
+  7. the machine followed (`bad_value`), the names in `states`, then each
+     machine's state in declaration order, as above (`bad_value`);
+  8. each event's payload converted to the fields of the object its name
+     resolves to, in order (`bad_value`, `scale`; a name that resolves to
+     nothing, or to an imported object, converts nothing);
+  9. the state converted to the object's fields (`bad_value`, `scale`).
+
+  Keys a payload does not declare are kept (DomainForge warns of them;
+  the evaluator does not).
 
 **Event names.** A name resolves as the object resolves it
 (`Resolution.Object`): a name the object writes (a transition's event, a
@@ -1707,7 +1728,8 @@ object and states the one before left):
    evaluated again when a field it reads (`reads`) is one of the object's
    keys whose JSON text changed (status fields and undeclared keys
    included), or when it reaches below its fields and reads none by name
-   (`deep` with no `reads`: `self['q'] > 0`), or when it does not
+   (`deep` with no `reads`: `[self][0].q > 0`, as `self['q']` does not
+   type-check on a typed `self`), or when it does not
    type-check. Its result is `evalRule`'s ([Expressions](#expressions),
    *Rule results*), in this order: `error` when it does not type-check;
    else `unchecked` when a declared field it reads is absent (before any
@@ -1801,8 +1823,12 @@ for interruptions).
   any step), with its event's `payload`. `held` lists held instances
   whose lock another run holds throughout (`--held`).
 - A payload or object that is null or left out is `{}`; any other
-  non-mapping is `bad_value`. A key present, null included, is a payload
-  given. Each is `bad_value` (the whole call): a key of `objects` that
+  non-mapping, and one that holds a NaN or an infinity, is `bad_value`
+  (as for `step`). In TypeScript an input that is no object, an
+  `objects`, `payloads`, `failures`, `failurePayloads` or `interrupt` that
+  is no mapping, or a `held` that is no list of strings, is `bad_value`
+  first (Go's input is a struct). A key present, null included, is a
+  payload given. Each is `bad_value` (the whole call): a key of `objects` that
   names no instance of the run; a key of `payloads`, `failures` or
   `failurePayloads` that names no step; a payload given for a step with
   no event; a `when` string that names none of the step's failure paths,
@@ -2085,7 +2111,7 @@ anything past a `too_costly` or DomainForge's time limit.
   | `divide_by_zero` | int or uint `/` or `%` by zero; `decimals.divide` by zero |
   | `index` | a list index out of range |
   | `no_such_key` | a mapping read with a key it lacks, inside an expression (not a payload's field) |
-  | `bad_value` | a payload value that does not convert (the whole call), a conversion function given text it cannot read (`int("x")`, `decimal("x")`, `timestamp("x")`); an effect's value that does not fit its field (a type, a bytes value, a non-string map key, a `uint` past int64, a `date` with a time of day), is null, or is or holds a NaN or an infinity; a status value or state name that names no state, a machine `states` names that the object lacks; a name `runFlow` is given that names no instance, step, failure path, interruption or lock of the flow, and its other input refusals ([Flows outside DomainForge](#flows-outside-domainforge)) |
+  | `bad_value` | a payload value that does not convert (the whole call), a conversion function given text it cannot read (`int("x")`, `decimal("x")`, `timestamp("x")`); an effect's value that does not fit its field (a type, a bytes value, a non-string map key, a `uint` past int64, a `date` with a time of day), is null, or is or holds a NaN or an infinity; a NaN or an infinity in a `step` or `simulate` state or payload (the whole call); a status value or state name that names no state, a machine `states` names that the object lacks; a NaN or an infinity in a `runFlow` object or payload; a name `runFlow` is given that names no instance, step, failure path, interruption or lock of the flow, and its other input refusals ([Flows outside DomainForge](#flows-outside-domainforge)) |
   | `too_large` | a payload over the payload limits (the whole call, before anything runs); an effect's value nested past 64 levels; the object after an event's effects over the payload limits (the event is blocked); more than 1000 events in a call; a flow of more than 1000 steps or declared instances, or more than 1000 entries in one of `runFlow`'s inputs |
   | `range` | a timestamp or duration out of its range |
   | `scale` | a decimal past 38 digits or places, or past a field's `scale` |
@@ -2112,12 +2138,16 @@ anything past a `too_costly` or DomainForge's time limit.
   object or a `Map` with string keys is a mapping; `undefined` in a list,
   a `Date`, a function or any other object is `bad_value`, as a Go value
   no payload holds is. Outputs are JSON-safe:
-  every decimal is its text, an int outside the safe range is a string of
-  its digits, a timestamp UTC RFC 3339 (`time.RFC3339Nano`), a duration
-  Go's `Duration.String` (`1h30m0s`). (Core's
-  `PayloadValue` writes decimals, timestamps and durations so; it writes
-  large ints as JSON numbers, which Go reads exactly. The string form of
-  a large int is the evaluator's, so `JSON.stringify` never throws.)
+  every decimal is its text, an int outside the safe range is its digits'
+  text (in Go a string; in TypeScript a `JsonNumber` whose `toJSON` is
+  that text, so `JSON.stringify` writes the same string, and which an int
+  field takes back: a state `step`, `simulate` or `runFlow` returns can be
+  given to any of them again), a timestamp UTC RFC 3339
+  (`time.RFC3339Nano`), a duration Go's `Duration.String` (`1h30m0s`).
+  (Core's `PayloadValue` writes decimals, timestamps and durations so; it
+  writes large ints as JSON numbers, which Go reads exactly. The text form
+  of a large int is the evaluator's, so `JSON.stringify` never throws. Go
+  is unaffected: an int64 output goes back as it is.)
 - **Refused by name** (`unsupported`, at generation a `gen.eval_unsupported`
   warning, or an error under `strict`): timestamp getters with an IANA zone
   name (`getHours('America/Chicago')`: the answer depends on a tz database;

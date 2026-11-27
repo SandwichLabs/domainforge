@@ -203,11 +203,13 @@ func TestEval_EmittedPackageBuildsAndPasses(t *testing.T) {
 	assert.Equal(t, 6, strings.Count(log, "--- SKIP:"), "the cases of R-150 to R-155 (and none else) are unsupported: %s", log)
 	assert.Positive(t, strings.Count(log, "--- PASS: TestRuleCases/"))
 	assert.NotContains(t, log, "--- FAIL")
-	// The machine examples replay, the shared-field object's skipped.
+	// The machine examples replay, the shared-field object's and the one
+	// whose guard the evaluator refuses (Account on Odd) skipped.
 	log = evalGoTest(t, gobin, evalMachinesFixture(t), "machineeval")
 	assert.Contains(t, log, "--- PASS: TestMachineExamples")
 	assert.GreaterOrEqual(t, strings.Count(log, "--- PASS: TestMachineExamples/"), 10, log)
-	assert.Equal(t, 2, strings.Count(log, "--- SKIP: TestMachineExamples/"), "the Shared object's two: %s", log)
+	assert.Equal(t, 3, strings.Count(log, "--- SKIP: TestMachineExamples/"), "the Shared object's two and Odd's: %s", log)
+	assert.Contains(t, log, "--- SKIP: TestMachineExamples/16_lifecycle_Odd")
 	assert.NotContains(t, log, "--- FAIL")
 }
 

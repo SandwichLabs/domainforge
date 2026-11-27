@@ -8,7 +8,7 @@
 
 import { EvaluationError } from "./brand.ts";
 import type { Flow, FlowEvent, FlowExample, FlowInstance, FlowStep as DocStep, Machine } from "./document.ts";
-import { Budget, CallCostly, CALL_BUDGET, Engine, block, fail, objType, ruleChange, was, wire, type BoundEvent, type Change, type MachineStep, type MPart, type Prepared, type RuleChange, type Unchecked } from "./machine.ts";
+import { Budget, CallCostly, CALL_BUDGET, Engine, block, fail, finitePayload, objType, ruleChange, was, wire, type BoundEvent, type Change, type MachineStep, type MPart, type Prepared, type RuleChange, type Unchecked } from "./machine.ts";
 import type { Evaluator } from "./object.ts";
 import { JsonNumber, checkPayload, coerce, readPayload, value, type P, type PMap } from "./payload.ts";
 import type { Part } from "./parts.ts";
@@ -88,6 +88,16 @@ export function flows(ev: Evaluator): string[] {
  * kind says why). The input is never changed.
  */
 export function runFlow(ev: Evaluator, input: FlowInput): FlowRun {
+  // What a JSON caller cannot give (Go's FlowInput is a struct of maps
+  // and a slice): checked first, before the flow is looked up.
+  if (input === null || typeof input !== "object" || Array.isArray(input)) fail(errorf(KindBadValue, "the input is not a flow run: give {flow, ...}"));
+  for (const k of ["objects", "payloads", "failures", "failurePayloads", "interrupt"] as const) {
+    const v: unknown = input[k];
+    if (v !== undefined && v !== null && (typeof v !== "object" || Array.isArray(v))) fail(errorf(KindBadValue, `${k} is not a mapping`));
+  }
+  if (input.held !== undefined && input.held !== null && (!Array.isArray(input.held) || input.held.some((n) => typeof n !== "string"))) {
+    fail(errorf(KindBadValue, "held is not a list of instance names"));
+  }
   const f = ev.d.flows.get(input.flow);
   if (f === undefined) throw new Error(`the bundle has no flow ${JSON.stringify(clipText(String(input.flow)))}`);
   try {
@@ -140,6 +150,7 @@ function readFlowPayload(v: unknown, what: string): PMap {
   const r = readPayload(v);
   if (r instanceof EvalErr) return fail(errorf(r.kind, `${what}: ${r.message}`));
   if (!(r instanceof Map)) return fail(errorf(KindBadValue, `${what} is not a mapping of field names to values`));
+  if (!finitePayload(r)) return fail(errorf(KindBadValue, `${what} holds a NaN or an infinity: not a finite number`));
   return r;
 }
 
@@ -309,8 +320,9 @@ class Run {
       fs.machines = flowStates(s);
       for (const rl of s.exprRules()) {
         const res = s.evalRule(rl);
-        s.ruleWas.set(rl, was(res.result));
-        if (res.result === "fail" || res.result === "error" || res.result === "unsupported") fs.start_rules.push(ruleChange(rl.id, res.result, "", res.error));
+        const now = was(res.result);
+        s.ruleWas.set(rl, now);
+        if (now === "fail" || now === "error" || now === "unsupported") fs.start_rules.push(ruleChange(rl.id, now, "", res.error));
       }
       out.instances.push(fs);
     }

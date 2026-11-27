@@ -563,6 +563,9 @@ func readFlowPayload(v any, what string) (any, *Error) {
 	if _, ok := r.(map[string]any); !ok {
 		return nil, errorf(KindBadValue, "%s is not a mapping of field names to values", what)
 	}
+	if !finitePayload(r) {
+		return nil, errorf(KindBadValue, "%s holds a NaN or an infinity: not a finite number", what)
+	}
 	return r, nil
 }
 

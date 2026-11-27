@@ -425,27 +425,9 @@ func (e *Evaluator) newSim(o *object, in SimInput) (*sim, *Error) {
 	if len(in.Events) > MaxSimEvents {
 		return nil, errorf(KindTooLarge, "a simulation takes at most %d events; this one has %d", MaxSimEvents, len(in.Events))
 	}
-	raw := map[string]any{}
-	if in.State != nil {
-		v, err := readPayload(in.State)
-		if err != nil {
-			return nil, err
-		}
-		raw, _ = v.(map[string]any)
-	}
-	payloads := make([]map[string]any, len(in.Events))
-	for i, ev := range in.Events {
-		if ev.Name == "" {
-			return nil, errorf(KindBadValue, "event %d has no name", i+1)
-		}
-		payloads[i] = map[string]any{}
-		if ev.Payload != nil {
-			v, err := readPayload(ev.Payload)
-			if err != nil {
-				return nil, err
-			}
-			payloads[i], _ = v.(map[string]any)
-		}
+	raw, payloads, err := readSim(in)
+	if err != nil {
+		return nil, err
 	}
 	s := &sim{e: e, o: o, states: map[*machine]string{}, ruleWas: map[*rule]string{}, unchecked: map[*rule][]string{}, steps: new(int)}
 	if err := s.starts(in, raw); err != nil {
@@ -470,6 +452,41 @@ func (e *Evaluator) newSim(o *object, in SimInput) (*sim, *Error) {
 	}
 	s.obj, _ = bound.(*Map)
 	return s, nil
+}
+
+// readSim reads a simulation's state and then each event's payload in
+// order (an empty name refused first): within the limits, holding values
+// a payload holds and no NaN or infinity.
+func readSim(in SimInput) (map[string]any, []map[string]any, *Error) {
+	raw := map[string]any{}
+	if in.State != nil {
+		v, err := readPayload(in.State)
+		if err != nil {
+			return nil, nil, err
+		}
+		if !finitePayload(v) {
+			return nil, nil, errorf(KindBadValue, "the state holds a NaN or an infinity: not a finite number")
+		}
+		raw, _ = v.(map[string]any)
+	}
+	payloads := make([]map[string]any, len(in.Events))
+	for i, ev := range in.Events {
+		if ev.Name == "" {
+			return nil, nil, errorf(KindBadValue, "event %d has no name", i+1)
+		}
+		payloads[i] = map[string]any{}
+		if ev.Payload != nil {
+			v, err := readPayload(ev.Payload)
+			if err != nil {
+				return nil, nil, err
+			}
+			if !finitePayload(v) {
+				return nil, nil, errorf(KindBadValue, "the payload of event %d (%s) holds a NaN or an infinity: not a finite number", i+1, clip(ev.Name))
+			}
+			payloads[i], _ = v.(map[string]any)
+		}
+	}
+	return raw, payloads, nil
 }
 
 // starts sets every machine's state: the followed one's from from or
@@ -800,6 +817,26 @@ func native(v Value, depth int) (any, *Error) {
 		return out, nil
 	}
 	return nil, errorf(KindBadValue, "a value of type %s cannot be stored in a field", typeName(v))
+}
+
+// finitePayload reports whether a read payload value holds no NaN and no
+// infinite double, at any depth and under any key (declared or not): a
+// state or an event's payload with one is refused, as DomainForge's JSON
+// reader refuses one and the result could not be written as JSON.
+func finitePayload(v any) bool {
+	switch x := v.(type) {
+	case float64:
+		return !math.IsNaN(x) && !math.IsInf(x, 0)
+	case []any:
+		return !slices.ContainsFunc(x, func(e any) bool { return !finitePayload(e) })
+	case map[string]any:
+		for _, e := range x {
+			if !finitePayload(e) {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // nonFinite reports whether v is or holds a NaN or an infinite double.

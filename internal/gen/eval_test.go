@@ -61,7 +61,7 @@ func evalFixtures(t *testing.T) []evalFixture {
 		require.NoError(t, err)
 		out = append(out, evalFixture{name, projectFrom(t, string(data))})
 	}
-	return out
+	return append(out, evalFixture{"eval/imports", evalMachineImportProject(t)}, evalFixture{"eval/stale-refs", evalStaleRefsProject(t)})
 }
 
 // evalOracle compiles p's rules as validate does.
