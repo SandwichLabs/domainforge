@@ -58,3 +58,62 @@ func TestMachineExamples(t *testing.T) {
 		})
 	}
 }
+
+// TestFlowExamples replays every flow example (a run with no inputs, or
+// with an interruption before the first step) through RunFlow: the end
+// DomainForge gave.
+func TestFlowExamples(t *testing.T) {
+	ev, err := New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, x := range ev.FlowExamples() {
+		t.Run(fmt.Sprintf("%d_%s", i+1, x.Flow), func(t *testing.T) {
+			in := FlowInput{Flow: x.Flow}
+			if x.Interrupt > 0 {
+				in.Interrupt = &FlowInterrupt{When: x.Interrupt, At: x.InterruptAt}
+			}
+			res, err := ev.RunFlow(in)
+			if xe, ok := err.(*Error); ok && xe.Kind == KindUnsupported {
+				t.Skipf("%s: unsupported: %v", x.Flow, xe)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if flowUnsupported(res) {
+				t.Skipf("%s: a guard or effect is unsupported", x.Flow)
+			}
+			if res.Status != x.Status || res.At != x.At {
+				t.Errorf("%s expects %s at %d but gives %s at %d", x.Flow, x.Status, x.At, res.Status, res.At)
+			}
+		})
+	}
+}
+
+// flowUnsupported reports a run where the evaluator refused a guard or
+// an effect.
+func flowUnsupported(res FlowRun) bool {
+	var ms []MachineStep
+	for _, s := range res.Steps {
+		ms = append(ms, s.Machines...)
+		for _, p := range s.Instances {
+			ms = append(ms, p.Machines...)
+		}
+		if s.Failure != nil {
+			for _, d := range s.Failure.Deliveries {
+				ms = append(ms, d.Machines...)
+			}
+		}
+	}
+	if res.Interruption != nil {
+		for _, d := range res.Interruption.Deliveries {
+			ms = append(ms, d.Machines...)
+		}
+	}
+	for _, m := range ms {
+		if m.Reason == ReasonUnsupported {
+			return true
+		}
+	}
+	return false
+}

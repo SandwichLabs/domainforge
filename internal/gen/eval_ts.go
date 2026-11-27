@@ -31,7 +31,12 @@ var evalTSParts = []struct{ name, file, export string }{
 	{"decimal", "decfield.ts", "decimalPart"},
 	{"float", "strconv.ts", "floatPart"},
 	{"machine", "machine.ts", "machinePart"},
+	{"flow", "flow.ts", "flowPart"},
 }
+
+// evalTSPartNeeds are the parts a part runs on (its file imports
+// theirs): wherever it is written, they are too.
+var evalTSPartNeeds = map[string][]string{"flow": {"machine"}}
 
 // evalTSPartFile reports whether a runtime file is an optional part's.
 func evalTSPartFile(name string) bool {
@@ -184,6 +189,14 @@ func tsString(s string) string {
 // runtime (the core, and the parts the bundle uses) and the test.
 func (b *evalBuild) tsPackage(data []byte, objs []*evalObject) []*File {
 	use := evalTSUses(objs)
+	if len(b.flowList) > 0 {
+		use["flow"] = true
+	}
+	for p, needs := range evalTSPartNeeds {
+		for _, n := range needs {
+			use[n] = use[n] || use[p]
+		}
+	}
 	out := []*File{b.bundleTS(data, objs), b.file("ts/index.ts", b.indexTS(objs, use), objs)}
 	for _, rf := range evalTSRuntimeFiles() {
 		if evalTSPartFile(rf.name) && !use[evalTSPartName(rf.name)] {
@@ -195,6 +208,9 @@ func (b *evalBuild) tsPackage(data []byte, objs []*evalObject) []*File {
 		body := evalTSTestBody
 		if slices.ContainsFunc(objs, func(o *evalObject) bool { return len(o.Machines) > 0 }) {
 			body += evalTSMachineTestBody
+		}
+		if len(b.flowList) > 0 {
+			body += evalTSFlowTestBody
 		}
 		out = append(out, b.file("ts/eval.test.ts", []byte(b.tsHeader()+"\n"+body), objs))
 	}
@@ -217,8 +233,8 @@ func (b *evalBuild) bundleTS(data []byte, objs []*evalObject) *File {
 			continue
 		}
 		src := proj
-		if i >= 1 && i <= len(objs) {
-			src = objs[i-1].src
+		if i < len(b.lineSrc) {
+			src = b.lineSrc[i]
 		}
 		e.line(src, "", "  "+tsString(l)+",")
 	}
@@ -359,6 +375,7 @@ export function cases(): Case[] {
 }
 `)
 	b.indexTSMachines(&sb, objs)
+	b.indexTSFlows(&sb)
 	return []byte(sb.String())
 }
 
@@ -505,6 +522,127 @@ for (const [i, x] of machineExamples().entries()) {
       return;
     }
     assert.deepEqual([st.outcome, res.final], [x.outcome, x.to]);
+  });
+}
+`
+
+// indexTSFlows is index.ts's flow API, when the model has flows: Flows
+// names each flow's instances (with their objects), steps, failure paths
+// by step, interruptions and held instances, and runFlow is typed by
+// them.
+func (b *evalBuild) indexTSFlows(sb *strings.Builder) {
+	if len(b.flowList) == 0 {
+		return
+	}
+	union := func(names []string) string {
+		if len(names) == 0 {
+			return "never"
+		}
+		slices.Sort(names)
+		names = slices.Compact(names)
+		quoted := make([]string, len(names))
+		for i, n := range names {
+			quoted[i] = tsString(n)
+		}
+		return strings.Join(quoted, " | ")
+	}
+	sb.WriteString(`
+import { flowExamples as flowExamplesOf, flows as flowsOf, runFlow as runFlowOn, type FlowRun } from "./runtime/flow.ts";
+import type { FlowExample } from "./runtime/document.ts";
+
+export { runFlow as runFlowWith } from "./runtime/flow.ts";
+export type { DeliveryReason, FlowDelivery, FlowFailure, FlowFinal, FlowInput, FlowInterruption, FlowPart, FlowRun, FlowStart, FlowState, FlowStatus, FlowStepResult, NothingReason, PartReason, StepOutcome, StepReason } from "./runtime/flow.ts";
+export type { FlowExample } from "./runtime/document.ts";
+
+/** Flows names each flow's instances (by name, with their objects), steps, steps with an event, failure paths (by step), interruptions and held instances. */
+export interface Flows {
+`)
+	for _, f := range b.flowList {
+		sb.WriteString("  " + tsString(f.Name) + ": {\n    instances: {")
+		for i, in := range f.Instances {
+			if i > 0 {
+				sb.WriteString(";")
+			}
+			sb.WriteString(" " + tsString(in.Name) + ": " + tsString(in.Object))
+		}
+		sb.WriteString(" };\n")
+		var steps, evSteps, its []string
+		var fails strings.Builder
+		for _, s := range f.Steps {
+			steps = append(steps, s.Command)
+			if s.Event != "" {
+				evSteps = append(evSteps, s.Command)
+			}
+			if len(s.Failures) > 0 {
+				var whens []string
+				for _, fp := range s.Failures {
+					whens = append(whens, fp.When)
+				}
+				fails.WriteString(" " + tsString(s.Command) + ": " + union(whens) + ";")
+			}
+		}
+		for _, it := range f.Interruptions {
+			its = append(its, it.When)
+		}
+		sb.WriteString("    steps: " + union(steps) + ";\n    eventSteps: " + union(evSteps) + ";\n")
+		sb.WriteString("    failures: {" + fails.String() + " };\n")
+		sb.WriteString("    interruptions: " + union(its) + ";\n    held: " + union(slices.Clone(f.Held)) + ";\n  };\n")
+	}
+	sb.WriteString(`}
+
+export type FlowName = keyof Flows;
+
+/** flowNames are the model's flows, in model order. */
+export const flowNames: readonly FlowName[] = flowsOf(evaluator) as FlowName[];
+
+type Payload = Record<string, unknown> | null;
+
+/** runFlow runs a flow with sample inputs, as "flow simulate" does; every name is exact, a failure path or an interruption is its when or its number (1 the first). */
+export function runFlow<F extends FlowName>(input: {
+  flow: F;
+  objects?: { [I in keyof Flows[F]["instances"]]?: (Flows[F]["instances"][I] extends keyof States ? States[Flows[F]["instances"][I]] : never) | null };
+  payloads?: Partial<Record<Flows[F]["eventSteps"], Payload>>;
+  failures?: { [S in keyof Flows[F]["failures"]]?: Flows[F]["failures"][S] | number };
+  failurePayloads?: { [S in keyof Flows[F]["failures"]]?: Payload };
+  interrupt?: { when: Flows[F]["interruptions"] | number; at: Flows[F]["steps"]; payload?: Payload };
+  held?: Flows[F]["held"][];
+}): FlowRun {
+  return runFlowOn(evaluator, input as Parameters<typeof runFlowOn>[1]);
+}
+
+/** flowExamples lists every flow's examples: a run DomainForge made at generation, with no inputs or with an interruption before the first step. */
+export function flowExamples(): FlowExample[] {
+  return flowExamplesOf(evaluator);
+}
+`)
+}
+
+// evalTSFlowTestBody follows the others when the model has flows: every
+// flow example through runFlow.
+const evalTSFlowTestBody = `
+// Every flow example (a run DomainForge made at generation) through
+// runFlow: the end it gave.
+
+import { evaluator as flowEvaluator, flowExamples, runFlowWith } from "./index.ts";
+
+for (const [i, x] of flowExamples().entries()) {
+  test(` + "`flow ${i + 1} ${x.flow}`" + `, (t) => {
+    let res;
+    try {
+      res = runFlowWith(flowEvaluator, { flow: x.flow, ...(x.interrupt !== undefined ? { interrupt: { when: x.interrupt, at: x.interrupt_at ?? "" } } : {}) });
+    } catch (e) {
+      if ((e as { kind?: string }).kind === "unsupported") {
+        t.skip(` + "`${x.flow}: unsupported`" + `);
+        return;
+      }
+      throw e;
+    }
+    const all = [...res.steps.flatMap((s) => [...s.machines, ...(s.instances ?? []).flatMap((p) => p.machines), ...(s.failure?.deliveries ?? []).flatMap((d) => d.machines)]), ...(res.interruption?.deliveries ?? []).flatMap((d) => d.machines)];
+    if (all.some((m) => m.reason === "unsupported")) {
+      t.skip(` + "`${x.flow}: a guard or effect is unsupported`" + `);
+      return;
+    }
+    assert.deepEqual([res.status, res.at ?? 0], [x.status, x.at ?? 0]);
   });
 }
 `

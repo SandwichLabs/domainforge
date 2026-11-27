@@ -56,7 +56,7 @@ func TestEval_CheckoutGolden(t *testing.T) {
 		assert.NotContains(t, body, "package evalrt")
 		n++
 	}
-	assert.Equal(t, 8, n, "eval, document, expr, machine, value, payload, object, decimal")
+	assert.Equal(t, 9, n, "eval, document, expr, machine, flow, value, payload, object, decimal")
 	assert.Equal(t, files["gen/eval/bundle.json"], files["gen/eval/go/bundle.json"], "one document for every language")
 	m := 0
 	for _, rf := range evalTSRuntimeFiles() {
@@ -72,7 +72,7 @@ func TestEval_CheckoutGolden(t *testing.T) {
 		assert.Equal(t, rf.src, body, rf.name)
 		m++
 	}
-	assert.Equal(t, 13, m, "brand, decimal, document, expr, json, object, parts, payload, text, value; the parts time, decimal (decfield) and machine")
+	assert.Equal(t, 14, m, "brand, decimal, document, expr, json, object, parts, payload, text, value; the parts time, decimal (decfield), machine and flow")
 	assert.Equal(t, string(files["gen/eval/bundle.json"]), evalTSBundleText(t, files["gen/eval/ts/bundle.ts"]), "bundle.ts exports bundle.json's text")
 	assert.Len(t, files, 3+n+1+3+m, "bundle.json, go/bundle.json, the Go runtime, bundle.go, eval_test.go, bundle.ts, index.ts, the TS runtime, eval.test.ts")
 	for _, f := range out.Files {
@@ -385,6 +385,7 @@ func TestEvalTS_PartsByUse(t *testing.T) {
 		{"a machine's guard", object("{name: st, type: string}, {name: s, type: string}", "") +
 			"        machines: [{name: m, field: st, states: [{name: A, initial: true}], transitions: [{from: A, to: A, event: E, guard: \"double(s) > 1.0\"}]}]\n      - {name: E, kind: event}\n",
 			[]string{"float", "machine"}},
+		{"a flow", object("{name: st, type: string}", "") + "    flows: [{name: F, steps: [{command: Go}]}]\n", []string{"flow", "machine"}},
 		{"every part", object("{name: at, type: datetime}, {name: d, type: decimal}, {name: s, type: string}", `{id: R-1, expression: "double(s) > 1.0"}`),
 			[]string{"decimal", "float", "time"}},
 	} {
@@ -395,7 +396,7 @@ func TestEvalTS_PartsByUse(t *testing.T) {
 	for _, rf := range evalTSRuntimeFiles() {
 		for _, m := range imports.FindAllStringSubmatch(rf.src, -1) {
 			n++
-			if m[1] == "" && evalTSPartFile(m[2]) {
+			if m[1] == "" && evalTSPartFile(m[2]) && !slices.Contains(evalTSPartNeeds[evalTSPartName(rf.name)], evalTSPartName(m[2])) {
 				t.Errorf("%s imports the part %s: a module without it would not load", rf.name, m[2])
 			}
 		}

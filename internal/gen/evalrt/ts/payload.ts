@@ -45,6 +45,10 @@ export class JsonNumber {
   toJSON(): string {
     return this.text;
   }
+  /** toString is its text, so String(x) and a template give the digits. */
+  toString(): string {
+    return this.text;
+  }
 }
 
 /** P is a payload value: null, a boolean, a string, an int (bigint), a double (number), a Decimal, a Timestamp, a Duration, a list or a mapping. */

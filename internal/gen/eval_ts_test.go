@@ -119,7 +119,7 @@ func (c *tsCorpus) line(v map[string]any) {
 	c.written[call]++
 	// What the lines say, so the corpus is known to cover each outcome.
 	if w, ok := v["want"].(map[string]any); ok {
-		for _, k := range []string{"result", "kind", "throw", "ok"} {
+		for _, k := range []string{"result", "kind", "throw", "ok", "status"} {
 			if x, ok := w[k]; ok && x != "" {
 				c.outcomes[fmt.Sprintf("%s %s=%v", call, k, x)]++
 			}
@@ -415,7 +415,15 @@ func TestEvalTS_RuntimeAgreesWithGo(t *testing.T) {
 		if fx.name == "eval/machines.yaml" {
 			c.machineEdges(id)
 		}
+		c.flows(id, fx.p, 12)
 	}
+	for _, fx := range []evalFixture{{"eval/flows.yaml", evalFlowsFixture(t)}, {"tla/locks.yaml", evalLocksFixture(t)}} {
+		id := strings.NewReplacer("/", "-", ".yaml", "").Replace(fx.name)
+		c.fixture(id, fx.p)
+		c.machines(id, fx.p, 4)
+		c.flows(id, fx.p, 40)
+	}
+	c.flowEdges(t, "eval-flows")
 	c.fixture("names", projectFrom(t, evalTSHostileNames))
 	c.fixture("full", projectFrom(t, evalTSFull))
 	c.fixture("minimal", projectFrom(t, evalTSMinimal))
@@ -426,6 +434,7 @@ func TestEvalTS_RuntimeAgreesWithGo(t *testing.T) {
 	c.budget(t)
 	c.loads(t)
 	c.machineLoads(t)
+	c.flowLoads(t)
 	c.prims()
 	c.steps(t)
 	c.meta()
@@ -460,7 +469,9 @@ func TestEvalTS_RuntimeAgreesWithGo(t *testing.T) {
 		"simulate outcome=fired", "simulate outcome=rejected", "simulate outcome=blocked", "simulate outcome=unknown",
 		"simulate reason=fired", "simulate reason=no_transition", "simulate reason=unknown_event", "simulate reason=no_guard_passed",
 		"simulate reason=guard_error", "simulate reason=effect_error", "simulate reason=unsupported", "simulate reason=machine_refused",
-		"simulate reason=too_large", "simulate rule changes"} {
+		"simulate reason=too_large", "simulate rule changes",
+		"runFlow status=done", "runFlow status=failed", "runFlow status=stuck", "runFlow status=interrupted",
+		"runFlow throw=bad_value", "runFlow throw=too_large", "runFlow throw=unsupported", "runFlow throw=error"} {
 		assert.Positive(t, c.outcomes[o], "the corpus holds a line with %s", o)
 	}
 
@@ -697,6 +708,8 @@ contexts:
             states: [{name: Open, initial: true}, {name: Done, terminal: true}]
             transitions: [{from: Open, to: Done, event: Close, guard: "n > 0.0", effects: {dur: "duration('1h')"}}]
       - {name: Close, kind: event}
+    flows:
+      - {name: Shut, steps: [{command: Close, aggregate: Thing, event: Close}]}
 `
 
 // evalTSMinimal uses none of the optional parts: its emitted runtime is
@@ -1069,6 +1082,12 @@ func (c *tsCorpus) nodeTests(t *testing.T, node []string) {
 				unsupported++
 			}
 		}
+		for _, x := range ev.FlowExamples() {
+			tests++
+			if evalFlowExampleUnsupported(ev, x) {
+				unsupported++
+			}
+		}
 		test := filepath.Join(c.dir, "b", id, "ts", "eval.test.ts")
 		cmd := exec.Command(node[0], append(node[1:], "--test", "--test-reporter=tap", test)...) //nolint:gosec // the test's own files
 		var out bytes.Buffer
@@ -1106,13 +1125,13 @@ declare module "node:assert/strict" {
 // a step's and a simulation's state and states back as input, and reads
 // the reasons and outcomes as their literal unions, with no cast: tsc
 // checks it with the modules.
-const evalTSRoundTrip = `import { simulate, step, type MachineStep, type Reason, type RuleChange } from "./b/checkout/ts/index.ts";
+const evalTSRoundTrip = `import { runFlow, simulate, step, type DeliveryReason, type MachineStep, type Reason, type RuleChange, type StepReason } from "./b/checkout/ts/index.ts";
 
 const first = step("Ordering.Order", {}, "OrderPlaced");
 const second = step("Ordering.Order", first.state, "OrderShipped", null, { states: first.states });
 const run = simulate({ object: "Ordering.Order", state: second.state, states: second.states, events: [{ name: "OrderDelivered" }] });
 const again = simulate({ object: "Ordering.Order", from: run.final, state: run.state, states: run.states, events: [] });
-const reason: "fired" | "no_transition" | "unknown_event" | "no_guard_passed" | "guard_error" | "effect_error" | "unsupported" | "machine_refused" | "too_large" =
+const reason: "fired" | "no_transition" | "unknown_event" | "no_guard_passed" | "guard_error" | "effect_error" | "unsupported" | "machine_refused" | "too_large" | "instance_refused" =
   first.machines[0]?.reason ?? "fired";
 const outcome: "fired" | "rejected" | "blocked" | "unknown" = again.steps[0]?.outcome ?? first.outcome;
 const result: "pass" | "fail" | "error" | "unsupported" = (run.start_rules[0] as RuleChange | undefined)?.result ?? "pass";
@@ -1129,10 +1148,26 @@ function said(st: MachineStep): Reason {
     case "unsupported":
     case "machine_refused":
     case "too_large":
+    case "instance_refused": // a flow run's: the instance's step did not take the event together
       return st.reason;
   }
 }
-export { reason, outcome, result, was, said };
+// A flow run, typed by the model's names: objects by instance, a failure
+// path by its when and by its number; its final state goes back to
+// runFlow and to step.
+const flow = runFlow({
+  flow: "Ordering.PlaceOrder",
+  objects: { order: { lines: [] }, payment: null },
+  failures: { PlaceOrder: "The order has no lines", CapturePayment: 1 },
+  payloads: { CapturePayment: { amount: { amount: 10, currency: "EUR" } } },
+});
+const order = flow.final[0];
+const back = order === undefined ? flow : runFlow({ flow: "Ordering.PlaceOrder", objects: { order: order.state } });
+const stepped = order === undefined ? first : step("Ordering.Order", order.state, "OrderCancelled", null, { states: order.states });
+const status: "done" | "failed" | "stuck" | "interrupted" = back.status;
+const stepReason: StepReason = flow.steps[0]?.reason ?? "fired";
+const delivered: DeliveryReason | undefined = flow.steps[0]?.failure?.deliveries[0]?.reason;
+export { reason, outcome, result, was, said, status, stepReason, delivered, stepped };
 `
 
 // tsc type-checks every emitted module with the pinned TypeScript

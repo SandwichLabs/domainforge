@@ -40,7 +40,7 @@ for (const id of ids) {
 // the bundle "full", which has every optional part (parts.ts); every
 // bundle's own calls run through its own module, whose runtime has only
 // the parts its bundle uses.
-const partFiles = { time: "time.ts", decimal: "decfield.ts", float: "strconv.ts", machine: "machine.ts" };
+const partFiles = { time: "time.ts", decimal: "decfield.ts", float: "strconv.ts", machine: "machine.ts", flow: "flow.ts" };
 const rt = join(dir, "b", "full", "ts", "runtime");
 for (const f of Object.values(partFiles)) {
   if (!existsSync(join(rt, f))) {
@@ -60,7 +60,8 @@ const objectMod = await mod(join(rt, "object.ts"));
 const payloadMod = await mod(join(rt, "payload.ts"));
 const { mergeParts } = await mod(join(rt, "parts.ts"));
 const machineMod = await mod(join(rt, "machine.ts"));
-const allParts = [time.timePart, decfield.decimalPart, strconv.floatPart, machineMod.machinePart];
+const flowMod = await mod(join(rt, "flow.ts"));
+const allParts = [time.timePart, decfield.decimalPart, strconv.floatPart, machineMod.machinePart, flowMod.flowPart];
 const load = (text) => loadWith(text, allParts);
 const decFromFloat = decfield.decFromFloat;
 
@@ -221,6 +222,22 @@ function run(l) {
       if (canon(snapshot(simIn)) !== before) return { changedInputs: true, got };
       return got;
     }
+    case "runFlow": {
+      const lib = bundles.get(l.b);
+      const rec = (r) => (r === undefined ? undefined : Object.fromEntries(Object.entries(r).map(([k, v]) => [k, input(v, lib)])));
+      const it = l.in.interrupt;
+      const fin = {
+        flow: l.in.flow,
+        objects: rec(l.in.objects),
+        payloads: rec(l.in.payloads),
+        failures: rec(l.in.failures),
+        failurePayloads: rec(l.in.failurePayloads),
+        held: l.in.held,
+        interrupt:
+          it === undefined ? undefined : { when: input(it.when, lib), at: it.at, ...(Object.prototype.hasOwnProperty.call(it, "payload") ? { payload: input(it.payload, lib) } : {}) },
+      };
+      return attempt(() => stripMessages(JSON.parse(JSON.stringify(lib.runFlowWith(lib.evaluator, fin)))));
+    }
     case "load": {
       try {
         const ev = load(l.doc);
@@ -314,6 +331,36 @@ const check = (what, ok) => {
     console.log(`DIFF ts ${what}`);
   }
 };
+
+// An int past 2^53 in an output state is a JsonNumber (its JSON the
+// digits' text, as Go's wire form writes it), which an int field takes
+// back: state -> step -> state, and into simulate and runFlow.
+{
+  const lib = bundles.get("eval-machines");
+  const big = 2n ** 60n;
+  const st = lib.stepWith(lib.evaluator, "Mx.Account", { balance: 1, big }, "Nope");
+  const again = lib.stepWith(lib.evaluator, "Mx.Account", st.state, "Nope", undefined, { states: st.states });
+  check("an int past 2^53 is a JsonNumber in a state", st.state.big instanceof lib.JsonNumber && JSON.stringify(st.state.big) === JSON.stringify(big.toString()));
+  check("String of a JsonNumber is its digits", String(st.state.big) === big.toString() && `${st.state.big}` === big.toString());
+  check("a state with an int past 2^53 goes back to step", canon(again.state) === canon(st.state) && again.state.big.text === big.toString());
+  const sim = lib.simulateWith(lib.evaluator, { object: "Mx.Account", state: st.state, states: st.states, events: [{ name: "Nope" }] });
+  check("and to simulate", sim.state.big.text === big.toString());
+  const fl = bundles.get("eval-flows");
+  const run = fl.runFlowWith(fl.evaluator, { flow: "Fl.Main", objects: { t: { count: big } } });
+  const back = fl.runFlowWith(fl.evaluator, { flow: "Fl.Main", objects: { t: run.final[0].state } });
+  const kindOf = (fn) => {
+    try {
+      fn();
+      return "";
+    } catch (e) {
+      return e.kind ?? "error";
+    }
+  };
+  for (const bad of [null, 5, [], { flow: "Fl.Main", held: "w" }, { flow: "Fl.Main", held: [1] }, { flow: "Fl.Main", objects: [] }, { flow: "Fl.Main", interrupt: 1 }]) {
+    check(`runFlow refuses ${JSON.stringify(bad)}`, kindOf(() => fl.runFlowWith(fl.evaluator, bad)) === "bad_value");
+  }
+  check("and to runFlow", run.final[0].state.count instanceof fl.JsonNumber && back.final[0].state.count.text === big.toString());
+}
 
 // Every bundle's cases are JSON-safe and read back as themselves.
 for (const [id, lib] of bundles) {

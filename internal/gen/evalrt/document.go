@@ -51,6 +51,7 @@ type document struct {
 	Fingerprint string      `json:"fingerprint"`
 	Imported    []string    `json:"imported,omitempty"`
 	Objects     []docObject `json:"objects"`
+	Flows       []docFlow   `json:"flows,omitempty"`
 }
 
 type docObject struct {
@@ -154,6 +155,10 @@ type Evaluator struct {
 	// imported are the names of a loaded import's objects (machine.go).
 	imported map[string]bool
 	examples []MachineExample
+	// flows are flow.go's.
+	flows        map[string]*flow
+	flowOrder    []*flow
+	flowExamples []FlowExample
 }
 
 type object struct {
@@ -203,10 +208,10 @@ type expression struct {
 
 // Case is one of a rule's test cases.
 type Case struct {
-	Rule    string
-	Name    string
-	Expect  string
-	Payload map[string]any
+	Rule    string         `json:"rule"`
+	Name    string         `json:"name"`
+	Expect  string         `json:"expect"`
+	Payload map[string]any `json:"payload"`
 }
 
 // Load reads a bundle document and checks it: its format, its caps and
@@ -250,6 +255,9 @@ func Load(data []byte) (*Evaluator, error) {
 		}
 	}
 	if err := e.loadMachines(); err != nil {
+		return nil, err
+	}
+	if err := e.loadFlows(); err != nil {
 		return nil, err
 	}
 	return e, nil

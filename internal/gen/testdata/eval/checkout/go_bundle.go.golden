@@ -28,6 +28,11 @@ const (
 	ObjectPaymentsPayment = "Payments.Payment"
 )
 
+// The model's flows, by qualified name.
+const (
+	FlowOrderingPlaceOrder = "Ordering.PlaceOrder"
+)
+
 // The model's rules, by ID.
 const (
 	RuleR001 = "R-001"

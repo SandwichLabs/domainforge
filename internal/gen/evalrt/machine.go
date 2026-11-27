@@ -349,8 +349,8 @@ type SimResult struct {
 // StepOptions are Step's options: the machine followed (default the
 // object's first) and machines' states by name.
 type StepOptions struct {
-	Machine string
-	States  map[string]string
+	Machine string            `json:"machine,omitempty"`
+	States  map[string]string `json:"states,omitempty"`
 }
 
 // Step delivers one event to the object's machines, on the state given
@@ -397,14 +397,18 @@ type sim struct {
 	states    map[*machine]string
 	obj       *Map
 	events    []boundEvent
-	steps     int
+	steps     *int // the call's, shared by a flow run's instances
 	ruleWas   map[*rule]string
 	unchecked map[*rule][]string
+	// evErr is why the event being delivered does not bind to its
+	// object (flow.go): each guard and effect evaluated on it errs so.
+	evErr *Error
 }
 
 type boundEvent struct {
 	name, target string
 	value        Value
+	err          *Error // the payload does not convert to target's fields
 }
 
 func (e *Evaluator) newSim(o *object, in SimInput) (*sim, *Error) {
@@ -425,7 +429,7 @@ func (e *Evaluator) newSim(o *object, in SimInput) (*sim, *Error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &sim{e: e, o: o, states: map[*machine]string{}, ruleWas: map[*rule]string{}, unchecked: map[*rule][]string{}}
+	s := &sim{e: e, o: o, states: map[*machine]string{}, ruleWas: map[*rule]string{}, unchecked: map[*rule][]string{}, steps: new(int)}
 	if err := s.starts(in, raw); err != nil {
 		return nil, err
 	}
@@ -590,8 +594,8 @@ func (e *Evaluator) resolve(o *object, name string) string {
 
 // spend adds an evaluation's steps to the call's.
 func (s *sim) spend(n int) {
-	s.steps += n
-	if s.steps > CallBudget {
+	*s.steps += n
+	if *s.steps > CallBudget {
 		panic(callCostly{})
 	}
 }
@@ -720,6 +724,9 @@ func (s *sim) evaluate(ex *expression, vars map[string]Value) Value {
 }
 
 func (s *sim) guard(t *transition, vars map[string]Value) (string, *Error) {
+	if s.evErr != nil && t.guard.typeError == "" && t.guard.unsupported == "" {
+		return ResultError, s.evErr
+	}
 	switch v := s.evaluate(t.guard, vars).(type) {
 	case bool:
 		if v {
@@ -737,6 +744,9 @@ func (s *sim) guard(t *transition, vars map[string]Value) (string, *Error) {
 // values they set, converted to their fields, or the first error.
 func (s *sim) effects(t *transition, vars map[string]Value) (map[*field]Value, *Error) {
 	set := make(map[*field]Value, len(t.effects))
+	if s.evErr != nil && !slices.ContainsFunc(t.effects, func(ef *effect) bool { return ef.ex.typeError != "" || ef.ex.unsupported != "" }) {
+		return nil, s.evErr
+	}
 	for _, ef := range t.effects {
 		v := s.evaluate(ef.ex, vars)
 		if err, ok := v.(*Error); ok {
@@ -931,8 +941,32 @@ func block(parts []part, reason, by string) {
 // transition on it must take it, else none moves; then every fired
 // transition's effects apply at once.
 func (s *sim) event(ev boundEvent) StepResult {
+	parts, ok := s.decide(ev)
+	out := StepResult{Event: ev.name, Changes: []Change{}, Rules: []RuleChange{}}
+	if ok {
+		if pre := s.prepare(parts); pre != nil {
+			s.commit(pre, &out)
+			out.Taken = true
+		}
+	}
+	for _, p := range parts {
+		out.Machines = append(out.Machines, p.step)
+	}
+	out.Outcome = parts[0].step.Outcome
+	return out
+}
+
+// parts works out each machine's part of ev on the object before it,
+// applying nothing: the followed machine's first (when there is one),
+// then each other with a transition on the event.
+func (s *sim) parts(ev boundEvent) []part {
 	vars := s.vars(ev)
-	parts := []part{s.deliver(s.m, ev, vars)}
+	s.evErr = ev.err
+	defer func() { s.evErr = nil }()
+	var parts []part
+	if s.m != nil {
+		parts = append(parts, s.deliver(s.m, ev, vars))
+	}
 	for _, m := range s.o.machines {
 		if m == s.m {
 			continue
@@ -944,6 +978,14 @@ func (s *sim) event(ev boundEvent) StepResult {
 			parts = append(parts, p)
 		}
 	}
+	return parts
+}
+
+// decide works out what every machine does with ev: ok when they take it
+// together (some machine fired and none with a transition on it did
+// not); else those that fired are blocked, naming the first that did not.
+func (s *sim) decide(ev boundEvent) ([]part, bool) {
+	parts := s.parts(ev)
 	refuser, anyFired := -1, false
 	for i, p := range parts {
 		if p.listen && p.step.Outcome != OutcomeFired && refuser < 0 {
@@ -951,24 +993,25 @@ func (s *sim) event(ev boundEvent) StepResult {
 		}
 		anyFired = anyFired || p.step.Outcome == OutcomeFired
 	}
-	out := StepResult{Event: ev.name, Changes: []Change{}, Rules: []RuleChange{}}
 	if refuser >= 0 && anyFired {
 		block(parts, ReasonMachineRefused, parts[refuser].m.name)
 	}
-	if refuser < 0 && anyFired {
-		out.Taken = s.apply(parts, &out)
-	}
-	for _, p := range parts {
-		out.Machines = append(out.Machines, p.step)
-	}
-	out.Outcome = parts[0].step.Outcome
-	return out
+	return parts, refuser < 0 && anyFired
 }
 
-// apply sets the fired transitions' values and status fields at once, if
-// the object stays within the payload limits, and lists the changes and
-// the rules whose result changed; else it blocks the event.
-func (s *sim) apply(parts []part, out *StepResult) bool {
+// prepared is an event's fired transitions worked out and checked, not
+// yet applied.
+type prepared struct {
+	next         *Map
+	effectFields []*field
+	moved        map[*machine]string
+}
+
+// prepare works out the object after the fired transitions of parts
+// (their values and status fields at once) and checks it against the
+// payload limits: nil when it would pass them (every part that fired is
+// then blocked).
+func (s *sim) prepare(parts []part) *prepared {
 	next := newMap(s.obj.Len())
 	for i, k := range s.obj.keys {
 		next.set(k, s.obj.vals[i])
@@ -995,8 +1038,15 @@ func (s *sim) apply(parts []part, out *StepResult) bool {
 	next = sortedMap(next)
 	if err := checkPayload(payloadValue(next)); err != nil {
 		block(parts, ReasonTooLarge, "")
-		return false
+		return nil
 	}
+	return &prepared{next: next, effectFields: effectFields, moved: moved}
+}
+
+// commit applies a prepared event, and lists the changes and the rules
+// whose result changed.
+func (s *sim) commit(pre *prepared, out *StepResult) {
+	next := pre.next
 	changed := map[string]bool{}
 	for i, k := range next.keys {
 		ks, _ := k.(string)
@@ -1006,7 +1056,7 @@ func (s *sim) apply(parts []part, out *StepResult) bool {
 		}
 	}
 	for _, f := range s.o.fields {
-		if !slices.Contains(effectFields, f) {
+		if !slices.Contains(pre.effectFields, f) {
 			continue
 		}
 		before, _ := s.obj.Get(f.name)
@@ -1014,11 +1064,10 @@ func (s *sim) apply(parts []part, out *StepResult) bool {
 		out.Changes = append(out.Changes, changes(f.name, before, after)...)
 	}
 	s.obj = next
-	for m, to := range moved {
+	for m, to := range pre.moved {
 		s.states[m] = to
 	}
 	out.Rules = s.ruleChanges(changed)
-	return true
 }
 
 // ruleChanges evaluates again the rules that read a changed field (or
@@ -1148,17 +1197,18 @@ func goJSON(v Value) string {
 const maxSafe = 1<<53 - 1
 
 // wire is a value in the wire form: PayloadValue's, with an int outside
-// ±(2^53 − 1) as the string of its digits.
+// ±(2^53 − 1) as a JSONNumber of its digits (JSON writes it as their
+// string, readPayload reads it back as the int).
 func wire(v Value) any {
 	switch x := v.(type) {
 	case int64:
 		if x > maxSafe || x < -maxSafe {
-			return strconv.FormatInt(x, 10)
+			return JSONNumber(strconv.FormatInt(x, 10))
 		}
 		return x
 	case Uint:
 		if uint64(x) > maxSafe {
-			return strconv.FormatUint(uint64(x), 10)
+			return JSONNumber(strconv.FormatUint(uint64(x), 10))
 		}
 		return int64(x)
 	case []Value:

@@ -159,6 +159,16 @@ func FuzzLoad(f *testing.F) {
 		for _, x := range ev.MachineExamples() {
 			_, _ = ev.Simulate(SimInput{Object: x.Object, Machine: x.Machine, From: x.From, Events: []SimEvent{{Name: x.Event}, {Name: "x"}}})
 		}
+		for _, x := range ev.FlowExamples() {
+			in := FlowInput{Flow: x.Flow}
+			if x.Interrupt > 0 {
+				in.Interrupt = &FlowInterrupt{When: x.Interrupt, At: x.InterruptAt}
+			}
+			_, _ = ev.RunFlow(in)
+		}
+		for _, f := range ev.Flows() {
+			_, _ = ev.RunFlow(FlowInput{Flow: f, Objects: map[string]any{"x": nil}})
+		}
 	})
 }
 
