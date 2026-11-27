@@ -4,7 +4,7 @@ package evalrt
 // equality (CEL's own and DomainForge's decimal equality), ordering, and
 // the map a payload or a map literal becomes. Each follows cel-go's own
 // implementation (common/types) for the types the evaluator supports;
-// docs/project-behaviour.md, Evaluating outside DomainForge, says what
+// docs/eval.md, Evaluating outside DomainForge, says what
 // they are.
 
 import (

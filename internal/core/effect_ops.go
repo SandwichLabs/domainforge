@@ -10,7 +10,7 @@ import (
 	"github.com/SandwichLabs/domainforge/internal/model"
 )
 
-// Effects (docs/project-format.md, Effects) and an instance's with:
+// Effects (docs/project-behaviour.md, Effects) and an instance's with:
 // values, as the commands take them: FIELD=EXPR and FIELD=VALUE, split at
 // the first =; FIELD= alone removes it.
 

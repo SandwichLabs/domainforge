@@ -12,7 +12,7 @@ import (
 	"github.com/SandwichLabs/domainforge/internal/contract"
 )
 
-// REQ-044: a step's holds and releases (docs/project-format.md, Locks).
+// REQ-044: a step's holds and releases (docs/project-behaviour.md, Locks).
 
 // lockFlow is g3Flow (order shared) with PlaceOrder holding the order.
 func lockFlow(t *testing.T, edit func(string) string) (*Project, *Flow) {

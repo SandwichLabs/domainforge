@@ -1,6 +1,6 @@
 package evalrt
 
-// Timestamps and durations (docs/project-behaviour.md, Timestamps and
+// Timestamps and durations (docs/eval.md, Timestamps and
 // durations): a datetime's text in its three strict shapes, a location
 // that is never the host's zone, years 1 to 9999, and cel-go's
 // arithmetic (common/types/overflow.go), conversions and getters.

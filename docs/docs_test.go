@@ -1,0 +1,404 @@
+// Package docs_test pins the docs' cross-references: every link to a
+// docs anchor and every prose citation of a docs section, in the docs and
+// in the code, names a heading that exists, and a doc with a table of
+// contents lists every ## and ### heading. A split of a doc that leaves a
+// citation behind fails here, not in a review.
+package docs_test
+
+import (
+	"fmt"
+	"io/fs"
+	"os"
+	"path"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+	"unicode"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// A doc's headings: each GitHub anchor (duplicates suffixed -1, -2, as
+// GitHub does), each heading's text, and the ## and ### anchors in order.
+type doc struct {
+	anchors  map[string]bool
+	titles   []string // normalised heading and run-in texts, what a citation may name
+	sections []string // ## and ### anchors, in order
+	toc      map[string]bool
+	hasTOC   bool
+}
+
+var (
+	headingRE = regexp.MustCompile(`^(#{1,6}) +(.*?) *#*$`)
+	notSlug   = regexp.MustCompile(`[^\p{L}\p{M}\p{N}_\- ]`)
+	tocItem   = regexp.MustCompile(`^\s*[-*] \[.*\]\(#([^)\s]+)\)`)
+	selfLink  = regexp.MustCompile(`\]\(#([^)\s]+)\)`)
+	// A link or reference to a doc's anchor: x.md#a, ../x.md#a, docs/x.md#a.
+	anchorRef = regexp.MustCompile(`([A-Za-z0-9_./-]*[A-Za-z0-9_-]\.md)#([\p{L}\p{N}_%-]+)`)
+	// A prose citation: x.md, Section (the file named as the docs name it).
+	citeRef = regexp.MustCompile(`((?:docs/)?(?:specs/)?[a-z][a-z-]*\.md), +`)
+	// A heading's trailing parenthetical, which a citation may leave out:
+	// "The Go checker" for "The Go checker (`internal/tlacheck`)".
+	trailingParen = regexp.MustCompile(` +\([^()]*\)$`)
+	// A run-in, which a citation may name below its section: a paragraph
+	// or a list item that starts with bold text, or a list item that
+	// starts with italic text ("**Names are at most 128 bytes**",
+	// "- *The workspace frame* (`web/workspace.js`)").
+	runIn = regexp.MustCompile(`^\s*(?:[-*] |\d+\. )?(?:\*\*([^*]+)\*\*|\*([^*\s][^*]*)\*[ :(.,])`)
+)
+
+// slug is GitHub's anchor for a heading's text.
+func slug(h string) string {
+	h = strings.ToLower(strings.TrimSpace(h))
+	return strings.ReplaceAll(notSlug.ReplaceAllString(h, ""), " ", "-")
+}
+
+// norm is a heading or a citation as compared: no markup, one space,
+// lower case.
+func norm(s string) string {
+	s = strings.NewReplacer("`", "", "*", "", "\\", "", `"`, "").Replace(s)
+	return strings.ToLower(strings.Join(strings.Fields(s), " "))
+}
+
+func parseDoc(text string) *doc {
+	d := &doc{anchors: map[string]bool{}, toc: map[string]bool{}}
+	seen := map[string]int{}
+	fence, inTOC, pastFirstH2 := false, false, false
+	for l := range strings.SplitSeq(text, "\n") {
+		if strings.HasPrefix(strings.TrimSpace(l), "```") {
+			fence = !fence
+			continue
+		}
+		if fence {
+			continue
+		}
+		if m := headingRE.FindStringSubmatch(l); m != nil {
+			s := slug(m[2])
+			if n := seen[s]; n > 0 {
+				seen[s] = n + 1
+				s = fmt.Sprintf("%s-%d", s, n)
+			} else {
+				seen[s] = 1
+			}
+			d.anchors[s] = true
+			d.titles = append(d.titles, norm(m[2]))
+			if short := trailingParen.ReplaceAllString(m[2], ""); short != m[2] {
+				d.titles = append(d.titles, norm(short))
+			}
+			// "Locks" for "Locks: `holds:` and `releases:`".
+			if short, _, ok := strings.Cut(m[2], ": "); ok {
+				d.titles = append(d.titles, norm(short))
+			}
+			if lvl := len(m[1]); lvl == 2 || lvl == 3 {
+				d.sections = append(d.sections, s)
+			}
+			if len(m[1]) == 2 {
+				pastFirstH2 = true
+			}
+			inTOC = false
+			continue
+		}
+		if m := runIn.FindStringSubmatch(l); m != nil {
+			d.titles = append(d.titles, norm(strings.TrimSuffix(m[1]+m[2], ".")))
+		}
+		if !pastFirstH2 {
+			if m := tocItem.FindStringSubmatch(l); m != nil {
+				d.hasTOC, inTOC = true, true
+				d.toc[m[1]] = true
+				continue
+			}
+			if inTOC && strings.TrimSpace(l) != "" {
+				inTOC = false
+			}
+		}
+	}
+	return d
+}
+
+// cites says whether rest, the text after "x.md, ", starts with one of
+// d's headings or run-ins followed by the end of the name: punctuation,
+// the end, " (" (what in it), or " and " (two sections cited at once).
+func (d *doc) cites(rest string) bool {
+	line, _, _ := strings.Cut(rest, "\n")
+	r, first := norm(strings.ReplaceAll(rest, "\n", " ")), norm(line)
+	for _, t := range d.titles {
+		if t == first {
+			return true // a name that ends its line, as a YAML value does
+		}
+		if t == "" || !strings.HasPrefix(r, t) {
+			continue
+		}
+		after := r[len(t):]
+		if after == "" || strings.HasPrefix(after, " and ") || strings.HasPrefix(after, " (") {
+			return true
+		}
+		c := rune(after[0])
+		if !unicode.IsLetter(c) && !unicode.IsDigit(c) && c != ' ' && c != '-' && c != '_' {
+			return true
+		}
+	}
+	return false
+}
+
+// The repository's root, from this package's directory.
+const root = ".."
+
+// Directories never read: other trees, build output, data, caches.
+var skipDirs = map[string]bool{".git": true, ".claude": true, "dist": true, "data": true, "node_modules": true, ".cache": true}
+
+var textExt = map[string]bool{".go": true, ".md": true, ".js": true, ".mjs": true, ".ts": true, ".tla": true, ".cfg": true, ".yaml": true, ".yml": true, ".txt": true, ".sh": true, ".json": true, ".html": true, ".css": true}
+
+// A finding: where, and what is wrong.
+type finding struct{ at, what string }
+
+// checker holds the docs (by path from the root, slash-separated) and
+// counts what it checked.
+type checker struct {
+	docs           map[string]*doc
+	links, cites   int
+	findings       []finding
+	tocDocsChecked int
+}
+
+func newChecker(docs map[string]string) *checker {
+	c := &checker{docs: map[string]*doc{}}
+	for p, t := range docs {
+		c.docs[p] = parseDoc(t)
+	}
+	return c
+}
+
+// resolve names the doc a reference in file from means, or "" for a
+// file that is not one of the docs (a generated page, a test fixture).
+func (c *checker) resolve(from, ref string) string {
+	if strings.HasSuffix(from, ".md") {
+		if p := path.Clean(path.Join(path.Dir(from), ref)); c.docs[p] != nil {
+			return p
+		}
+	}
+	if p := path.Clean(ref); c.docs[p] != nil {
+		return p
+	}
+	if strings.Contains(ref, "/") || ref == "README.md" {
+		return ""
+	}
+	if c.docs["docs/"+ref] != nil {
+		return "docs/" + ref
+	}
+	return ""
+}
+
+// lineOf is the 1-based line of offset i in text.
+func lineOf(text string, i int) int { return strings.Count(text[:i], "\n") + 1 }
+
+// commentPrefix strips what a continuation line of a comment starts with.
+var commentPrefix = regexp.MustCompile(`^\s*(?://+|#+|\(\*|\*+|--|;+)?\s*`)
+
+// following is the text after offset i in text: the rest of its line and
+// the next two lines, comment markers dropped, joined by spaces.
+func following(text string, i int) string {
+	rest := text[i:]
+	lines := strings.SplitN(rest, "\n", 4)
+	if len(lines) > 3 {
+		lines = lines[:3]
+	}
+	for k := range lines {
+		if k > 0 {
+			lines[k] = commentPrefix.ReplaceAllString(lines[k], "")
+		}
+		lines[k] = strings.TrimSuffix(strings.TrimSpace(lines[k]), "*)")
+	}
+	return strings.Join(lines, "\n")
+}
+
+func (c *checker) check(file, text string) {
+	isDoc := c.docs[file] != nil
+	for _, m := range anchorRef.FindAllStringSubmatchIndex(text, -1) {
+		ref, anchor := text[m[2]:m[3]], text[m[4]:m[5]]
+		target := c.resolve(file, ref)
+		if target == "" {
+			if isDoc && !strings.HasPrefix(ref, "http") && !strings.Contains(text[max(0, m[0]-30):m[0]], "://") {
+				c.findings = append(c.findings, finding{fmt.Sprintf("%s:%d", file, lineOf(text, m[0])), "no such doc: " + ref})
+			}
+			continue
+		}
+		c.links++
+		if !c.docs[target].anchors[anchor] {
+			c.findings = append(c.findings, finding{fmt.Sprintf("%s:%d", file, lineOf(text, m[0])), fmt.Sprintf("%s has no heading #%s", target, anchor)})
+		}
+	}
+	if isDoc {
+		for _, m := range selfLink.FindAllStringSubmatchIndex(text, -1) {
+			c.links++
+			if a := text[m[2]:m[3]]; !c.docs[file].anchors[a] {
+				c.findings = append(c.findings, finding{fmt.Sprintf("%s:%d", file, lineOf(text, m[0])), "no heading #" + a})
+			}
+		}
+	}
+	for _, m := range citeRef.FindAllStringSubmatchIndex(text, -1) {
+		target := c.resolve(file, text[m[2]:m[3]])
+		if target == "" {
+			continue
+		}
+		c.cites++
+		if rest := following(text, m[1]); !c.docs[target].cites(rest) {
+			c.findings = append(c.findings, finding{fmt.Sprintf("%s:%d", file, lineOf(text, m[0])), fmt.Sprintf("%s has no section %q", target, firstWords(rest))})
+		}
+	}
+}
+
+// checkTOCs: a doc whose table of contents comes before its first ##
+// lists every ## and ### heading.
+func (c *checker) checkTOCs() {
+	for p, d := range c.docs {
+		if !d.hasTOC {
+			continue
+		}
+		c.tocDocsChecked++
+		for _, s := range d.sections {
+			if !d.toc[s] {
+				c.findings = append(c.findings, finding{p, "its contents do not list #" + s})
+			}
+		}
+	}
+}
+
+func firstWords(s string) string {
+	f := strings.Fields(s)
+	return strings.Join(f[:min(len(f), 6)], " ")
+}
+
+// readDocs reads every doc: docs/**/*.md, README.md
+// and CLAUDE.md, by slash path from the root.
+func readDocs(t *testing.T) map[string]string {
+	t.Helper()
+	out := map[string]string{}
+	for _, p := range []string{"README.md", "CLAUDE.md"} {
+		b, err := os.ReadFile(filepath.Join(root, p))
+		require.NoError(t, err)
+		out[p] = string(b)
+	}
+	err := filepath.WalkDir(filepath.Join(root, "docs"), func(p string, e fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if e.IsDir() && skipDirs[e.Name()] {
+			return filepath.SkipDir
+		}
+		if !e.IsDir() && strings.HasSuffix(p, ".md") {
+			b, err := os.ReadFile(p)
+			if err != nil {
+				return err
+			}
+			rel, _ := filepath.Rel(root, p)
+			out[filepath.ToSlash(rel)] = string(b)
+		}
+		return nil
+	})
+	require.NoError(t, err)
+	return out
+}
+
+func TestDocs_ReferencesResolve(t *testing.T) {
+	docs := readDocs(t)
+	c := newChecker(docs)
+	err := filepath.WalkDir(root, func(p string, e fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if e.IsDir() {
+			if p != root && (skipDirs[e.Name()] || strings.HasPrefix(e.Name(), ".")) {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		rel, _ := filepath.Rel(root, p)
+		rel = filepath.ToSlash(rel)
+		if strings.HasPrefix(rel, "docs/archive/") {
+			return nil // history: what it cites is as it was
+		}
+		if !textExt[filepath.Ext(p)] || (strings.HasSuffix(rel, ".md") && docs[rel] == "" && !strings.HasPrefix(rel, "docs/")) {
+			// A markdown file that is not one of the docs (a generated
+			// page, a fixture) links within its own tree; not ours.
+			return nil
+		}
+		if info, err := e.Info(); err != nil || info.Size() > 4<<20 {
+			return err
+		}
+		b, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		c.check(rel, string(b))
+		return nil
+	})
+	require.NoError(t, err)
+	c.checkTOCs()
+	slices.SortFunc(c.findings, func(a, b finding) int { return strings.Compare(a.at, b.at) })
+	for _, f := range c.findings {
+		t.Errorf("%s: %s", f.at, f.what)
+	}
+	// Floors, so a pattern that matches nothing cannot pass.
+	assert.Greater(t, c.links, 500, "anchor links checked")
+	assert.Greater(t, c.cites, 200, "prose citations checked")
+	assert.GreaterOrEqual(t, c.tocDocsChecked, 8, "docs with contents checked")
+}
+
+// The checker itself: each kind of break it must catch, and what it must
+// let through.
+func TestDocs_CheckerFindsBreaks(t *testing.T) {
+	docs := map[string]string{
+		"docs/a.md": "# A\n\n- [One](#one)\n- [Two](#two)\n  - [Sub](#sub)\n\n## One\n\n```\n## Not a heading\n```\n\n## Two\n\n### Sub\n\n## Two\n",
+		"docs/b.md": "# B\n\n## Running a flow\n\n## Checking the TLA+: `gen check`\n\nSee [one](a.md#one) and [here](#running-a-flow).\n",
+	}
+	cases := []struct {
+		name, file, text string
+		bad              bool
+	}{
+		{"a link to a heading", "x.go", "// docs/a.md#one", false},
+		{"a duplicate heading's -1 anchor", "x.go", "// docs/a.md#two-1", false},
+		{"a link to a heading in a fence", "x.go", "// docs/a.md#not-a-heading", true},
+		{"a link to no heading", "x.go", "// docs/a.md#three", true},
+		{"a bare name in code", "x.go", "// see b.md#running-a-flow", false},
+		{"a citation", "x.go", "// (docs/b.md, Running a flow)", false},
+		{"a citation wrapped over comment lines", "x.go", "// (docs/b.md, Running a\n// flow): the rest", false},
+		{"a citation with markup", "x.go", "// (b.md, *Checking the TLA+: `gen check`*)", false},
+		{"a citation of a moved section", "x.go", "// (docs/a.md, Running a flow)", true},
+		{"a longer name that begins with a heading", "x.go", "// (docs/b.md, Running a flowchart)", true},
+		{"a longer name, a word more", "x.go", "// (docs/b.md, Running a flow outside)", true},
+		{"two sections at once", "x.go", "// (docs/b.md, Running a flow and Sub)", false},
+		{"a file that is not a doc", "x.go", "// glossary.md#order and glossary.md, Order", false},
+		{"a self link in a doc", "docs/c.md", "[x](#nowhere)", true},
+		{"a relative link in a doc", "docs/specs/c.md", "[x](../a.md#sub)", false},
+		{"a link to a missing doc", "docs/c.md", "[x](missing.md#a)", true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			all := map[string]string{tc.file: tc.text}
+			for k, v := range docs {
+				all[k] = v
+			}
+			if !strings.HasSuffix(tc.file, ".md") {
+				delete(all, tc.file)
+			}
+			c := newChecker(all)
+			c.check(tc.file, tc.text)
+			assert.Equal(t, tc.bad, len(c.findings) > 0, "%v", c.findings)
+		})
+	}
+	t.Run("contents miss a section", func(t *testing.T) {
+		c := newChecker(map[string]string{"docs/a.md": docs["docs/a.md"]})
+		c.checkTOCs()
+		require.Len(t, c.findings, 1)
+		assert.Contains(t, c.findings[0].what, "#two-1")
+	})
+	t.Run("the docs' own links resolve", func(t *testing.T) {
+		c := newChecker(docs)
+		c.check("docs/b.md", docs["docs/b.md"])
+		assert.Empty(t, c.findings)
+		assert.Equal(t, 2, c.links)
+	})
+}

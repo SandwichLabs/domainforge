@@ -15,7 +15,7 @@
 # event, ends the flow or satisfies the rule. In a module with unknowns,
 # "holds" and witnesses are optimistic (docs/generation.md, TLA+).
 #
-# The numbers (issue #50, phase 0; docs/generation.md, Running TLC):
+# The numbers (issue #50, phase 0; docs/tla-checking.md, Running TLC):
 #   - states=N is TLC's "distinct states found". For holds, finishes and a
 #     violated PROPERTY (TLC checks liveness over the whole state space) it
 #     is the number of reachable states, which no exploration order or

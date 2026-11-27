@@ -7,7 +7,7 @@ import (
 	"strings"
 )
 
-// Rule kinds (docs/project-format.md, Rules).
+// Rule kinds (docs/project-behaviour.md, Rules).
 const (
 	RuleKindField      = "field"       // a field constraint, or an expression that reads one field
 	RuleKindCrossField = "cross_field" // an expression over several fields: endDate > startDate

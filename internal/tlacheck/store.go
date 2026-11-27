@@ -14,7 +14,7 @@ import (
 // open-addressing table from a 64-bit fingerprint of those bytes to the
 // state's id. A fingerprint match is confirmed by comparing the bytes, so
 // unlike TLC's fingerprint set no collision can merge two distinct states
-// (docs/generation.md, The Go checker: Fingerprints). Values are decoded
+// (docs/tla-checking.md, The Go checker: Fingerprints). Values are decoded
 // from the bytes only to expand a state, evaluate liveness or print a
 // trace, so memory is bytes per state, not a tree of Go values the garbage
 // collector walks.

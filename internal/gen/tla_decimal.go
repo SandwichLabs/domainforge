@@ -14,7 +14,7 @@ import (
 	"github.com/SandwichLabs/domainforge/internal/model"
 )
 
-// Exact decimals in TLA+ (generation.md, Exact decimals and time ticks).
+// Exact decimals in TLA+ (tla.md, Exact decimals and time ticks).
 // The module has one scale (decimalScale): every decimal field is an
 // integer in units of 10^-scale, a field whose declared scale is smaller
 // ranging over the multiples it can hold. An expression's units are a

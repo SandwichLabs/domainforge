@@ -1,7 +1,7 @@
 # DomainForge
 
 A Go CLI, MCP server, TUI and browser playground for modelling a domain in DDD terms and generating OpenAPI,
-JSON Schema, TLA+ (for model checking) and Markdown documentation from it. The product was called SpecForge in the planning docs (the "SpecForge — Project Plan"
+JSON Schema, TLA+ (for model checking), Markdown documentation and an evaluator (TypeScript and Go) from it. The product was called SpecForge in the planning docs (the "SpecForge — Project Plan"
 and "SpecForge TUI — UX Brief" docs); every name in code is `domainforge`.
 
 ## Required reading by area
@@ -14,6 +14,7 @@ Read the area's doc before changing it: it holds the rules that area's reviews k
 | `web/`, `internal/playground`, `internal/bridge`, `cmd/domainforge/main_js.go`, `internal/store/browser.go`, `internal/store/httpbackend.go`, `internal/schemaapi`, `internal/filesapi`, `internal/apiguard`, `internal/bundle`, `internal/exprlex`, `internal/cliform` | [docs/playground.md](docs/playground.md), [docs/playground-guide.md](docs/playground-guide.md) |
 | `internal/model`, `internal/expr`, `internal/decimal`, `internal/core/edit.go`, `load.go`, `internal/core/templates`, `examples/checkout`, `internal/projects`, any op that writes | [docs/model-internals.md](docs/model-internals.md), [docs/project-format.md](docs/project-format.md) (the spec), with [docs/project-behaviour.md](docs/project-behaviour.md) (machines, rules, decimals, flows) and [docs/project-federation.md](docs/project-federation.md) (imports) |
 | `internal/gen`, `internal/core/gen_*.go` | [docs/generation.md](docs/generation.md); the `tla` target (`internal/gen/tla*.go`): [docs/tla.md](docs/tla.md) |
+| the `eval` target: `internal/gen/eval*.go`, `internal/gen/evalrt` (Go and `ts/`), `scripts/eval-ts.mjs` | [docs/eval.md](docs/eval.md) ([Rules for changing the target](docs/eval.md#rules-for-changing-the-target) first) |
 | `internal/tlacheck`, `tools/tlacheck`, `tools/tlarun`, `internal/core/gen_check.go`, `scripts/tla-check.sh`, `scripts/tla-expect.txt` | [docs/tla-checking.md](docs/tla-checking.md), and [docs/tla.md](docs/tla.md#rules-for-changing-the-target) |
 | `scripts/` (the gates, smoke runs, the checkout build) | `scripts/gate.sh`'s header, and [Working in this repo](#working-in-this-repo-agents) below |
 | `internal/contract`, problem codes, MCP, config, the worker protocol, the schema API | [docs/contract.md](docs/contract.md) |
@@ -110,7 +111,7 @@ internal/
   bundle/             the playground's zip export and import (caps, path checks, deterministic zips), Fingerprint
   gen/                OpenAPI 3.1, JSON Schema 2020-12, TLA+, Markdown docs and the eval evaluator (tla, docs and eval off unless enabled) generators, their trace, gen/.manifest; plain Go
   gen/evalrt/         the eval target's Go runtime (standard library only), written into the generated package with its clause replaced
-  gen/evalrt/ts/      the eval target's TypeScript runtime, a port of evalrt file for file (erasable syntax, no dependencies),
+  gen/evalrt/ts/      the eval target's TypeScript runtime, a port of evalrt split by optional part (docs/eval.md maps each file; erasable syntax, no dependencies),
                       written to gen/eval/ts/runtime; eval_ts.go writes index.ts, bundle.ts and eval.test.ts beside it
   tlacheck/           the Go model checker for the TLA+ the tla target emits and docs/specs (issue #50): lexer, parser, .cfg,
                       values, actions, a parallel level-synchronous BFS over a compact exact store, <>P under WF by SCC, caps;

@@ -1,7 +1,7 @@
 package evalrt
 
 // Flows: runFlow, one run of a flow, as DomainForge's flow simulate runs
-// it (docs/project-behaviour.md, Flows outside DomainForge): each step's
+// it (docs/eval.md, Flows outside DomainForge): each step's
 // event to its instances' machines (all or none), a blocked step's
 // failure path and its compensation, an interruption in place of a step,
 // and the locks another run holds. Each instance is a sim (machine.go)
@@ -352,7 +352,7 @@ func (e *Evaluator) Flows() []string {
 // FlowExamples lists every flow's examples, in model order.
 func (e *Evaluator) FlowExamples() []FlowExample { return slices.Clone(e.flowExamples) }
 
-// FlowInput is a flow run's input (docs/project-behaviour.md, Flows
+// FlowInput is a flow run's input (docs/eval.md, Flows
 // outside DomainForge). A key present, with a nil value included, is an
 // input given; a nil value (or Null{}) is null.
 type FlowInput struct {

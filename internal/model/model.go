@@ -170,13 +170,13 @@ type Field struct {
 	Schema      string   `json:"schema,omitempty"`
 	Custom      bool     `json:"custom,omitempty"`
 	Enum        []string `json:"enum,omitempty"`
-	// Field constraints (docs/project-format.md, Rules): bounds for numbers,
+	// Field constraints (docs/project-behaviour.md, Rules): bounds for numbers,
 	// lengths for strings and lists, a pattern and a format for strings.
 	// Nil means unset; zero is a bound.
 	Min *float64 `json:"min,omitempty"`
 	Max *float64 `json:"max,omitempty"`
 	// Scale is a decimal field's places (0 to 18): a value with more is
-	// refused, never rounded (project-format.md, Exact decimals).
+	// refused, never rounded (project-behaviour.md, Exact decimals).
 	Scale     *int     `json:"scale,omitempty"`
 	MinLength *int     `json:"min_length,omitempty"`
 	MaxLength *int     `json:"max_length,omitempty"`
@@ -270,7 +270,7 @@ func Kebab(name string) string {
 	return strings.TrimSuffix(b.String(), "-")
 }
 
-// Limits on names (docs/project-format.md, Names). A name becomes a file
+// Limits on names (docs/project-format.md, Layout). A name becomes a file
 // name (Kebab: at most 5/3 as long, ABcABc… giving a-bc-a-bc-…, plus .yaml
 // and a temporary write's .name.<16 hex>.tmp), and file systems cap those
 // at 255 bytes.

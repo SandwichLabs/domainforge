@@ -14,7 +14,7 @@ import (
 
 // REQ-039 G3: a step's several instances, compensation targets on
 // failure paths and interruptions, and shared instances
-// (docs/project-format.md, Instances and interruptions, What a flow
+// (docs/project-behaviour.md, Instances and interruptions, What a flow
 // means).
 
 // g3Flow is the checkout example (CapturePayment on [payment, order],

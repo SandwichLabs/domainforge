@@ -11,7 +11,7 @@ import (
 	"github.com/SandwichLabs/domainforge/internal/model"
 )
 
-// Flows (docs/project-format.md, Flows): a context's use cases, one file
+// Flows (docs/project-behaviour.md, Flows): a context's use cases, one file
 // each, as ordered steps that name real objects.
 
 // FlowSummary is one flow in a list.

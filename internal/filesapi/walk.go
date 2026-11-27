@@ -60,7 +60,7 @@ type walker struct {
 // other entry is left out entirely: not listed, not read, not in the
 // stamp), and the stamp counts a file by its metadata (size, times,
 // inode), never its bytes, so a stamp check reads none
-// (docs/playground.md, Imports (C)).
+// (docs/playground.md, A disk project's imports).
 type importWalk struct {
 	fold bool // the import's disk folds case
 }

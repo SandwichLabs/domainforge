@@ -5,6 +5,32 @@ changing anything under `internal/tui`. The keys and workspaces as a user sees
 them are in [tui-guide.md](tui-guide.md); the operations it runs are the CLI's
 ([contract.md](contract.md), [project-format.md](project-format.md)).
 
+- [What it runs](#what-it-runs)
+  - [Every workspace](#every-workspace)
+  - [Schema](#schema)
+  - [Generate](#generate)
+  - [Flows](#flows)
+  - [Rules](#rules)
+  - [Undo](#undo)
+  - [Projects](#projects)
+- [Frame and snapshot](#frame-and-snapshot)
+- [Operations: runOp and readOp](#operations-runop-and-readop)
+- [Busy rule and ownership](#busy-rule-and-ownership)
+- [Changes on disk](#changes-on-disk)
+- [Switching projects](#switching-projects)
+- [Workspaces](#workspaces)
+  - [Projects](#projects-1)
+  - [Domain: the Lifecycle and Rules tabs](#domain-the-lifecycle-and-rules-tabs)
+  - [Sources, shards and external IDs](#sources-shards-and-external-ids)
+  - [Shared editors and expressions](#shared-editors-and-expressions)
+  - [Schema](#schema-1)
+  - [Generate](#generate-1)
+  - [Flows](#flows-1)
+  - [Rules](#rules-1)
+- [Palette, problems and undo](#palette-problems-and-undo)
+- [Mouse, layout, themes and forms](#mouse-layout-themes-and-forms)
+- [Test seams, goldens and the exit test](#test-seams-goldens-and-the-exit-test)
+
 ## What it runs
 
 ### Every workspace

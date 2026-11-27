@@ -1,5 +1,5 @@
 // Flows (evalrt's flow.go): runFlow, one run of a flow, as DomainForge's
-// flow simulate runs it (docs/project-behaviour.md, Flows outside
+// flow simulate runs it (docs/eval.md, Flows outside
 // DomainForge): each step's event to its instances' machines (all or
 // none), a blocked step's failure path and its compensation, an
 // interruption in place of a step, and the locks another run holds. Each
@@ -25,7 +25,7 @@ export type FlowStatus = "done" | "failed" | "stuck" | "interrupted";
 
 /** NothingReason is why a target drives nothing (the step just completes). */
 export type NothingReason = "no_machine" | "no_event" | "unknown_event";
-/** PartReason is the stable code for one target's part of a step (docs/project-behaviour.md, Flows outside DomainForge, the reason table). */
+/** PartReason is the stable code for one target's part of a step (docs/eval.md, Flows outside DomainForge, the reason table). */
 export type PartReason = NothingReason | Reason | "no_listener";
 /** StepReason is the stable code for a step's outcome. */
 export type StepReason = PartReason | "no_target" | "locked";

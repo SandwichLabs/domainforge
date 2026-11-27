@@ -4,6 +4,25 @@ This is the stable contract agents and scripts depend on. `internal/contract`
 implements it; change the two together, and treat any change here as a
 breaking change unless it only adds fields.
 
+- [Output](#output)
+- [Problems](#problems)
+  - [Renamed codes](#renamed-codes)
+- [Exit codes](#exit-codes)
+- [Checks](#checks)
+- [Using DomainForge in CI](#using-domainforge-in-ci)
+- [MCP](#mcp)
+- [Agents](#agents)
+- [Configuration commands](#configuration-commands)
+- [Edits](#edits)
+- [TUI](#tui)
+- [Projects](#projects)
+- [project restore](#project-restore)
+- [Schema search](#schema-search)
+- [Browser playground](#browser-playground)
+  - [Playground worker protocol](#playground-worker-protocol)
+  - [Schema API](#schema-api)
+  - [Files API](#files-api)
+
 ## Output
 
 `--json` (an alias for `-o json`), `-o yaml`, or `DOMAINFORGE_OUTPUT=json`

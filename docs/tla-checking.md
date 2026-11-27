@@ -9,6 +9,7 @@ DomainForge's own protocols are in [specs/README.md](specs/README.md).
 - [Checking the TLA+: `gen check`](#checking-the-tla-gen-check)
 - [Running TLC](#running-tlc)
 - [`task tla:check` and the checker seam](#task-tlacheck-and-the-checker-seam)
+  - [Updating the expect file](#updating-the-expect-file)
   - [Jobs and scopes](#jobs-and-scopes)
 - [The Go checker (`internal/tlacheck`)](#the-go-checker-internaltlacheck)
   - [How it was built, and measured](#how-it-was-built-and-measured)

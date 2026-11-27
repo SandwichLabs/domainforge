@@ -2,7 +2,7 @@ package evalrt
 
 // Payloads: reading a caller's values, the payload limits, and converting
 // each declared field to its type, as DomainForge's model.Check.Bind does
-// (docs/project-behaviour.md, Payload values).
+// (docs/eval.md, Payload values).
 
 import (
 	"encoding/json"

@@ -28,6 +28,6 @@
 //
 // Anything outside the subset is refused by name (CodeUnsupported), never
 // checked approximately; every input and every run is capped (Limits).
-// docs/generation.md, The Go checker, lists the subset, the semantics and
+// docs/tla-checking.md, The Go checker, lists the subset, the semantics and
 // the caps.
 package tlacheck

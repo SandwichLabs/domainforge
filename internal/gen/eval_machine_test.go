@@ -264,7 +264,7 @@ func evalStepUnsure(ws model.SimStep, gs evalrt.StepResult) bool {
 // over random states, start states and event sequences with random
 // payloads (absent fields, nulls, wrong types): the same whole-call
 // failures, and the same steps, changes, rules and end, through the
-// projection of docs/project-behaviour.md, Machines outside DomainForge.
+// projection of docs/eval.md, Machines outside DomainForge.
 // Across the fixtures the runs reach every outcome and reason, and rule
 // changes in several fixtures.
 func TestEval_SimulateAgreesWithModel(t *testing.T) {

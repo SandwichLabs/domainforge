@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-// A flow run (flow simulate, docs/project-format.md, Analysis and
+// A flow run (flow simulate, docs/project-behaviour.md, Analysis and
 // simulation): the flow's steps in order, each step's event delivered to
 // its instance's machines by the rules of What a flow means, with the
 // simulator machine simulate uses (one per instance), so the two never
@@ -121,7 +121,7 @@ type FlowRunInput struct {
 	// a step.
 	Interrupt *FlowRunInterrupt
 	// Held are held instances (Held) whose lock another run holds
-	// throughout (docs/project-format.md, Locks): a step that names one is
+	// throughout (docs/project-behaviour.md, Locks): a step that names one is
 	// blocked, and a compensation skips it.
 	Held []string
 }
@@ -252,7 +252,7 @@ type runInstance struct {
 	obj map[string]any
 }
 
-// RunFlow runs f's steps in order (docs/project-format.md, What a flow
+// RunFlow runs f's steps in order (docs/project-behaviour.md, What a flow
 // means): each step's event goes to its instance's machines, which take
 // it together (machine simulate's delivery); a blocked step takes its
 // failure path (in.Failures, default its first), whose event goes to the

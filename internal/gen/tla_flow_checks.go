@@ -43,7 +43,7 @@ func (fg *flowGen) runsNote() {
 		}
 		held = append(held, l.in.Name+" ("+l.v+"; "+strings.Join(by, ", ")+")")
 	}
-	fg.m.header = append(fg.m.header, tlaComment("Locks (docs/project-format.md, Locks): "+strings.Join(held, "; "))+".",
+	fg.m.header = append(fg.m.header, tlaComment("Locks (docs/project-behaviour.md, Locks): "+strings.Join(held, "; "))+".",
 		"Each lock is 0 when free, else the run that holds it. A run's step that names a held instance while another run holds its lock is blocked.",
 		"A run lets go of its locks when it ends done, failed or interrupted (a stuck run keeps them), never of another run's.",
 		"Declaring holds asserts that every writer of a held instance respects its lock: another run's failure path or interruption skips it",

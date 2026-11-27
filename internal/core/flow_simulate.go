@@ -12,7 +12,7 @@ import (
 	"github.com/SandwichLabs/domainforge/internal/model"
 )
 
-// flow simulate (docs/project-format.md, Analysis and simulation): run a
+// flow simulate (docs/project-behaviour.md, Analysis and simulation): run a
 // flow's steps end to end with model.RunFlow, the simulator machine
 // simulate uses. Over MCP it is machine_simulate with a flow and no
 // machine (the tool policy: docs/contract.md, MCP).

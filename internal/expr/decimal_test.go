@@ -45,7 +45,7 @@ func decVars() map[string]any {
 	}
 }
 
-// The decision table of project-format.md, Exact decimals: each row as a
+// The decision table of project-behaviour.md, Exact decimals: each row as a
 // rule (d = 0.2, e = 0.1, i = 3, x = 0.5).
 func TestDecimal_DecisionTable(t *testing.T) {
 	sc, vars := decScope(t)
@@ -198,7 +198,7 @@ func TestDecimal_Cost(t *testing.T) {
 
 // An effect that grows a value's places (balance * 1.5 at scale 2)
 // compounds: 1 → 1.5 → 2.25 → 3.375, and the third step errs, blocking
-// the event, rather than rounding the balance (project-format.md, Exact
+// the event, rather than rounding the balance (project-behaviour.md, Exact
 // decimals). A date field holds a UTC midnight only.
 func TestDecimal_PlacesGrowthErrs(t *testing.T) {
 	doc := `

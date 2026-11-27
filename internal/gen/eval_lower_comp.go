@@ -1,7 +1,7 @@
 package gen
 
 // The eval target's lowering of comprehensions and of matches' literal
-// patterns (docs/project-behaviour.md, Comprehensions and Regular
+// patterns (docs/eval.md, Comprehensions and Regular
 // expressions).
 
 import (

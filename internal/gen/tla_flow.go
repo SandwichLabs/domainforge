@@ -11,7 +11,7 @@ import (
 	"github.com/SandwichLabs/domainforge/internal/model"
 )
 
-// A flow's module (docs/project-format.md, What a flow means): the
+// A flow's module (docs/project-behaviour.md, What a flow means): the
 // machines of each instance it drives are inlined, one state variable
 // each, with one record variable per instance for the fields their guards
 // read, and pc over the steps, then done, failed, stuck or interrupted.
@@ -76,7 +76,7 @@ type flowGen struct {
 	end   map[string]string
 	label map[*model.Step]string
 	insts []*flowInst // every instance of every run, run 1's first
-	// Runs (docs/generation.md, Several runs): runs copies of the flow;
+	// Runs (docs/tla.md, Several runs): runs copies of the flow;
 	// run is the one being built (0 the first), pcs each one's pc,
 	// runInsts each one's instances (a shared one in every run), and
 	// implicit and declared each run's instances by object and by

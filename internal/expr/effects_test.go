@@ -17,7 +17,7 @@ import (
 	"github.com/SandwichLabs/domainforge/internal/model"
 )
 
-// Effects (docs/project-format.md, Effects), checked and evaluated with CEL.
+// Effects (docs/project-behaviour.md, Effects), checked and evaluated with CEL.
 
 func TestCompileValue_Assignable(t *testing.T) {
 	money := []model.ExprField{{Name: "amount", Type: model.ExprType{Kind: model.ExprDouble}}, {Name: "currency", Type: model.ExprType{Kind: model.ExprString}}}

@@ -69,7 +69,7 @@ func defaultConfig(t *Target, p *model.Project) *Config {
 }
 
 // jsonSchemas is the eval target's ts/schemas.json (json_schema: true;
-// docs/generation.md, Standard Schema): one JSON Schema 2020-12 document
+// docs/eval.md, Standard Schema): one JSON Schema 2020-12 document
 // whose $defs hold, keyed by the bundle's object names, the schema the
 // jsonschema target writes for every object it writes one for and every
 // imported object they embed, with that target's default settings;

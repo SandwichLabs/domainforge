@@ -19,7 +19,7 @@ import (
 	"github.com/SandwichLabs/domainforge/internal/model"
 )
 
-// E4: decimals, timestamps and durations (project-behaviour.md, Decimals
+// E4: decimals, timestamps and durations (eval.md, Decimals
 // and Timestamps and durations), fuzzed against CEL over an object with
 // every such field, and the edges the doc names one by one.
 

@@ -15,7 +15,7 @@ import (
 	"github.com/SandwichLabs/domainforge/internal/model"
 )
 
-// Effects in TLA+ (docs/generation.md, Effects in TLA+): a transition's
+// Effects in TLA+ (docs/tla.md, Effects in TLA+): a transition's
 // effects update its instance's record in the same action, from the
 // values before it. An effect that cannot be translated exactly makes its
 // field take any value of its domain (\E n \in F : …), never a guess; an
