@@ -435,6 +435,7 @@ func TestEvalTS_RuntimeAgreesWithGo(t *testing.T) {
 	c.hostile(t)
 	c.budget(t)
 	c.budgetE3(t)
+	c.budgetE4(t)
 	c.loads(t)
 	c.machineLoads(t)
 	c.flowLoads(t)
@@ -864,7 +865,12 @@ func (c *tsCorpus) loads(t *testing.T) {
 	ignored := func(n int) string {
 		return strings.Repeat(`{"k":"lit","t":"null","args":[`, n) + `null` + strings.Repeat(`]}`, n)
 	}
+	zoned := func(fn, z string) string {
+		return rule(`{"k":"call","fn":"` + fn + `","ov":["timestamp_to_hours_with_tz"],"zone":` + z + `,"args":[{"k":"lit","t":"string","v":"a"},{"k":"lit","t":"string","v":"UTC"}]}`)
+	}
 	docs := []string{
+		doc(obj(zoned("_==_", `{"off":0}`))), doc(obj(zoned("getHours", `{"off":90000}`))), doc(obj(zoned("getHours", `{"off":3600}`))),
+		doc(obj(zoned("getHours", `{"off":0,"err":"bad"}`))), doc(obj(zoned("matches", `{"off":0}`))),
 		g, g + " ]", g + " }", g + " x", g + " ,", g + "\n\n", " \t" + g, "\ufeff" + g, "", "null", "[]", "{}",
 		strings.Replace(g, `"format":1`, `"format":1.0`, 1), strings.Replace(g, `"format":1`, `"format":1e0`, 1),
 		strings.Replace(g, `"format":1`, `"format":"1"`, 1), strings.Replace(g, `"format":1`, `"format":null`, 1),

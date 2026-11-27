@@ -142,6 +142,9 @@ func (c *tsCorpus) machines(id string, p *model.Project, n int) {
 // whole-call refusals.
 func (c *tsCorpus) machineEdges(id string) {
 	c.t.Helper()
+	for _, sc := range evalClockCases() {
+		c.simulate(id, "Mx.Clock", sc)
+	}
 	full := map[string]any{"balance": int64(5), "limit": int64(2), "a": "x", "b": "y", "tags": []any{"t"},
 		"total": map[string]any{"amount": int64(5), "cur": "EUR"}, "big": int64(1) << 61, "x": 1.5}
 	s := "éé<&> \x01\b" // Go's JSON escapes, and multi-byte text at the clip

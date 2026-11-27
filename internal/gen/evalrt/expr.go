@@ -133,7 +133,7 @@ func compileNode(n *Node, depth int, count *int) (*enode, error) { //nolint:goco
 			e.re = re
 		}
 		if n.Zone != nil {
-			if len(n.Ov) != 1 || !ZonedGetter(n.Ov[0]) || len(args) != 2 {
+			if _, special := specialArgs[n.Fn]; special || len(n.Ov) != 1 || !ZonedGetter(n.Ov[0]) || len(args) != 2 {
 				return nil, fmt.Errorf("a zone on a call of %s", clip(n.Fn))
 			}
 			if len(n.Zone.Err) > maxText {

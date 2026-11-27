@@ -6,6 +6,7 @@ import (
 	"math/rand/v2"
 	"os"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -414,6 +415,184 @@ func TestEval_DecimalTimeEdgesAgreeWithCEL(t *testing.T) {
 	n, results := evalE4Compare(t, p, evalE4EdgePayloads, nil)
 	t.Logf("%d compared %v", n, results)
 	assert.Equal(t, checked*len(evalE4EdgePayloads()), n)
+}
+
+// Decimal and time effects through Simulate and model.Simulate, directed
+// (machines.yaml's Clock): a charge past the balance's scale and a date
+// moved off midnight block, a decimal and a number swap, a stored offset
+// timestamp is read by the next event's guard through string(), and an
+// overflow blocks.
+func TestEval_SimulateDecimalTime(t *testing.T) {
+	p := evalMachinesFixture(t)
+	ev, _ := evalBundle(t, p)
+	or := newEvalOracle(t, p)
+	var c *model.Context
+	var o *model.Object
+	for _, cc := range p.Contexts {
+		for _, oo := range cc.Objects {
+			if oo.Name == "Clock" {
+				c, o = cc, oo
+			}
+		}
+	}
+	require.NotNil(t, o)
+	reasons := map[string]int{}
+	steps, unsure, changes, rules := 0, 0, 0, 0
+	for i, sc := range evalClockCases() {
+		want, werr := evalOracleSim(t, or, c, o, sc)
+		require.NoError(t, werr)
+		in := evalrt.SimInput{Object: c.Name + "." + o.Name, Machine: sc.machine, State: evalWire(t, sc.state)}
+		for _, e := range sc.events {
+			var pl map[string]any
+			if e.Payload != nil {
+				pl = evalWire(t, e.Payload)
+			}
+			in.Events = append(in.Events, evalrt.SimEvent{Name: e.Name, Payload: pl})
+		}
+		got, gerr := ev.Simulate(in)
+		require.NoError(t, gerr, "run %d", i)
+		evalCompareSim(t, o, sc, want, got, &steps, &unsure, &changes, &rules)
+		for _, s := range got.Steps {
+			for _, m := range s.Machines {
+				reasons[m.Reason]++
+			}
+		}
+	}
+	assert.Zero(t, unsure)
+	assert.Positive(t, reasons[evalrt.ReasonFired])
+	assert.Positive(t, reasons["effect_error"])
+	assert.Positive(t, changes)
+	t.Logf("%d steps, %d changes, %d rule changes, %v", steps, changes, rules, reasons)
+}
+
+// CheckObject against CheckInstance on E4's object (a decimal of scale 2 in
+// an embedded object, decimals, dates, datetimes, durations and their
+// lists) over E4's random payloads and mutations of them: the same issues
+// (path and kind).
+func TestEval_CheckObjectDecimalTimeAgrees(t *testing.T) {
+	p := projectFrom(t, evalE4Object)
+	c, o := p.Contexts[0], p.Contexts[0].Objects[1]
+	ev, _ := evalBundle(t, p)
+	or := newEvalOracle(t, p)
+	rnd := rand.New(rand.NewPCG(4, 4))
+	compared, issues := 0, 0
+	for range 200 {
+		for _, pl := range evalMutations(o, evalE4Payload(rnd), rnd, 2) {
+			got, gerr := ev.CheckObject(c.Name+"."+o.Name, evalWire(t, pl))
+			fields, werr := model.CheckInstance(context.Background(), p, or.sc, o, evalWireModel(t, pl))
+			require.Equal(t, werr != nil, gerr != nil, "%v: %v / %v", pl, werr, gerr)
+			if werr != nil {
+				continue
+			}
+			var mine, theirs []evalIssue
+			for _, is := range got.Fields {
+				require.NotEqual(t, "unsupported", is.Kind, "%v", pl)
+				mine = append(mine, evalIssue{is.Path, is.Kind})
+			}
+			for _, is := range fields.Issues {
+				theirs = append(theirs, evalIssue{is.Path, is.Kind})
+			}
+			require.Equal(t, theirs, mine, "%v", pl)
+			compared++
+			issues += len(theirs)
+		}
+	}
+	t.Logf("%d states, %d issues", compared, issues)
+	assert.Positive(t, issues)
+}
+
+// evalE4Bombs are string conversions of a long string (non-ASCII, so its
+// UTF-8 bytes are what is charged) inside nested comprehensions, and a
+// nest of decimal sums: each would scan or add far past the budget.
+var evalE4Bombs = [][2]string{
+	{"B-1", "ss.all(a, ss.all(b, duration(s) > duration('0s')))"},
+	{"B-2", "ss.all(a, ss.all(b, timestamp(s) > timestamp(0)))"},
+	{"B-3", "ss.all(a, ss.all(b, int(s) > 0 || double(s) > 0.0 || uint(s) > 0u))"},
+	{"B-4", "ss.all(a, ss.all(b, decimal(s) > 0.0))"},
+	{"B-5", "ds.map(a, ds.map(b, ds.map(c, [a, b, c].sum()).sum()).sum()).sum() > 0.0"},
+}
+
+// evalE4BombPayload is a bomb's payload: a string of k copies of a
+// multi-byte text, a list of k strings and a list of k decimals.
+func evalE4BombPayload(k int) map[string]any {
+	ss, ds := make([]any, k), make([]any, k)
+	for i := range ss {
+		ss[i], ds[i] = "x", decimal.MustParse("1.5")
+	}
+	return map[string]any{"s": strings.Repeat("é😀", k), "ss": ss, "ds": ds}
+}
+
+// The E4 bombs are stopped by the step budget (too_costly).
+func TestEval_DecimalTimeBombsAreCostly(t *testing.T) {
+	p := projectFrom(t, evalE4Object)
+	o := p.Contexts[0].Objects[1]
+	for _, b := range evalE4Bombs {
+		o.Rules = append(o.Rules, &model.Rule{ID: b[0], Expression: b[1]})
+	}
+	ev, _ := evalBundle(t, p)
+	for _, b := range evalE4Bombs {
+		res, err := ev.TestRule(b[0], evalWire(t, evalE4BombPayload(1000)))
+		require.NoError(t, err)
+		require.NotNil(t, res.Error, b[1])
+		assert.Equal(t, evalrt.KindTooCostly, res.Error.Kind, "%s: %s", b[1], res.Error.Message)
+	}
+}
+
+// budgetE4: each E4 bomb at the sizes either side of where it turns
+// too_costly, so both runtimes turn on the same input.
+func (c *tsCorpus) budgetE4(t *testing.T) {
+	p := projectFrom(t, evalE4Object)
+	o := p.Contexts[0].Objects[1]
+	for _, b := range evalE4Bombs {
+		o.Rules = append(o.Rules, &model.Rule{ID: b[0], Expression: b[1]})
+	}
+	ev := c.bundle("budget-e4", p)
+	for _, b := range evalE4Bombs {
+		costly := func(k int) bool {
+			res, err := ev.TestRule(b[0], evalWire(t, evalE4BombPayload(k)))
+			require.NoError(t, err)
+			require.NotEqual(t, evalrt.ResultUnsupported, res.Result, "%s: %v", b[0], res.Error)
+			return res.Error != nil && res.Error.Kind == evalrt.KindTooCostly
+		}
+		lo, hi := 1, 1000
+		require.False(t, costly(lo), b[0])
+		require.True(t, costly(hi), b[0])
+		for hi-lo > 1 {
+			mid := (lo + hi) / 2
+			if costly(mid) {
+				hi = mid
+			} else {
+				lo = mid
+			}
+		}
+		for _, k := range []int{lo - 1, lo, hi, hi + 1} {
+			c.testRule("budget-e4", b[0], evalE4BombPayload(k))
+		}
+	}
+}
+
+// evalClockCases are the directed runs of machines.yaml's Clock, each
+// sequence from three durations (a day, an hour: off midnight, and one
+// that overflows a timestamp).
+func evalClockCases() []evalSimCase {
+	dec := decimal.MustParse
+	ev0 := func(name string) evalrt.SimEvent { return evalrt.SimEvent{Name: name} }
+	charge := func(a string) evalrt.SimEvent {
+		return evalrt.SimEvent{Name: "Charge", Payload: map[string]any{"amount": dec(a)}}
+	}
+	runs := [][]evalrt.SimEvent{
+		{charge("0.125"), charge("0.5"), ev0("Rate"), ev0("Stamp"), ev0("Shift"), ev0("Zone"), ev0("Check")},
+		{ev0("Zone"), ev0("Stamp"), ev0("Check")},
+		{ev0("Far"), ev0("Rate"), ev0("Rate"), charge("-10")},
+	}
+	var out []evalSimCase
+	for _, events := range runs {
+		for _, du := range []string{"24h", "1h", "-2562047h"} {
+			st := map[string]any{"bal": dec("1.25"), "rate": dec("2.5"), "at": "2024-01-01T00:00:00Z", "day": "2024-02-29", "dur": du}
+			out = append(out, evalSimCase{machine: "clock", states: map[string]string{}, state: st, events: events})
+		}
+	}
+	return out
 }
 
 // The checkout example lowers whole since E4: no expression is refused,

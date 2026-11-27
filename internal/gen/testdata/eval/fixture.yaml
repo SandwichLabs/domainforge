@@ -36,6 +36,8 @@ contexts:
           - {name: dur, type: duration, enum: [1h30m, 90s]}
           - {name: code, type: string, pattern: '^[A-Z]{2}$'}
           - {name: t2, type: boolean, enum: ['true', 'T']}
+          - {name: amt, type: decimal, min: 0, max: 99.99, scale: 2}
+          - {name: when, type: datetime, enum: ['2024-01-01T10:00:00+05:30', '2024-01-01T00:00:00Z', '0000-01-01', '2024-1-01']}
         rules:
           - id: R-100
             expression: "q + 1 > 0 && q - 1 < 100 && q * 2 >= -10 && q / 2 <= 500 && q % 3 != 7 && -q < 10"
@@ -290,6 +292,12 @@ contexts:
             tests:
               - {expect: pass, payload: {ts: '2024-01-02T03:04:05.5+05:30', day: '2024-01-01', dur: 1h30m}}
               - {expect: fail, payload: {ts: '2024-01-02T03:04:05.5+05:30', day: '2024-01-03', dur: 1h30m}}
+          - id: R-140
+            expression: "amt >= 0.0 && amt <= 99.99 && when <= timestamp('2030-01-01T00:00:00Z')"
+            tests:
+              - {expect: pass, payload: {amt: 12.5, when: '2024-01-01T10:00:00+05:30'}}
+              - {expect: pass, payload: {amt: 0, when: '2024-01-01T04:30:00Z'}}
+              - {expect: fail, payload: {amt: 100.5, when: '2024-01-01T00:00:00Z'}}
           # Refused: map over a mapping, zones that are no offset literal, a pattern that is no literal.
           - id: R-150
             expression: "{'a': 1}.map(k, k).size() == 1"

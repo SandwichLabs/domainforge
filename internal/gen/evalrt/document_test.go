@@ -69,6 +69,8 @@ func TestLoad_RefusesMalformed(t *testing.T) {
 		"a bad decimal literal": doc(obj(ruleWith(`{"k":"lit","t":"decimal","v":"1.5x"}`))),
 		"a timestamp literal":   doc(obj(ruleWith(`{"k":"lit","t":"timestamp","v":"2024-01-01T00:00:00Z"}`))),
 		"a zone on a matches":   doc(obj(ruleWith(`{"k":"call","fn":"matches","ov":["matches_string"],"zone":{"off":0},"args":[{"k":"lit","t":"string","v":"a"},{"k":"lit","t":"string","v":"a"}]}`))),
+		"a zone on ==":          doc(obj(ruleWith(`{"k":"call","fn":"_==_","ov":["timestamp_to_hours_with_tz"],"zone":{"off":0},"args":[{"k":"lit","t":"string","v":"a"},{"k":"lit","t":"string","v":"a"}]}`))),
+		"a zone too far":        doc(obj(ruleWith(`{"k":"call","fn":"getHours","ov":["timestamp_to_hours_with_tz"],"zone":{"off":90000},"args":[{"k":"lit","t":"string","v":"a"},{"k":"lit","t":"string","v":"a"}]}`))),
 		"a double literal":      doc(obj(ruleWith(`{"k":"lit","t":"double","v":"Infinity"}`))),
 		"a call's arguments":    doc(obj(ruleWith(`{"k":"call","fn":"_&&_","args":[{"k":"lit","t":"bool","v":true}]}`))),
 		"no overload":           doc(obj(ruleWith(`{"k":"call","fn":"f","args":[]}`))),

@@ -272,20 +272,14 @@ func evalOverloadReason(fn string, ids []string) string {
 	if why := evalOverloadFamily(fn, missing[0]); why != "" {
 		return why
 	}
-	return fmt.Sprintf("%s (overload %s) is not supported yet", fn, missing[0])
+	return fmt.Sprintf("%s (overload %s) is not supported", fn, missing[0])
 }
 
 // evalOverloadFamily is the reason an overload of a family the evaluator
-// does not support yet gives, or "": decimals, timestamps and durations
-// (cel-go names some by their protobuf types, google.protobuf.Timestamp
-// and Duration), bytes, type().
+// refuses gives, or "": bytes, type().
 func evalOverloadFamily(fn, id string) string {
 	low := strings.ToLower(id)
 	switch {
-	case strings.HasPrefix(fn, "decimals.") || strings.Contains(low, "decimal"):
-		return "decimal functions are not supported yet"
-	case strings.Contains(low, "timestamp") || strings.Contains(low, "duration") || strings.HasPrefix(fn, "get"):
-		return "timestamp and duration functions are not supported yet"
 	case strings.Contains(low, "bytes"):
 		return "bytes are not supported"
 	case fn == "type":

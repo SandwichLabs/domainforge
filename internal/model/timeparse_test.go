@@ -38,6 +38,14 @@ func TestParseTime_StrictShapesAndRange(t *testing.T) {
 		_, err := ParseTime(in)
 		assert.Error(t, err, in)
 	}
+	// An enum value of a date or datetime field reads as a payload does.
+	for v, fits := range map[string]bool{
+		"2024-01-01T10:00:00+05:30": true, "2024-02-29": true, "0000-01-01": false, "2024-1-01": false,
+		"2024-01-01T00:00:00,5Z": false, "9999-12-31T23:59:59-00:01": false, "soon": false,
+	} {
+		assert.Equal(t, fits, EnumValueFits("datetime", v), v)
+		assert.Equal(t, fits, EnumValueFits("date", v), v)
+	}
 	_, err := FixTime(time.Date(0, 6, 1, 0, 0, 0, 0, time.UTC))
 	assert.ErrorIs(t, err, errOutsideYears)
 	loc := time.FixedZone("x", 3600)

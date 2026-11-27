@@ -1118,7 +1118,16 @@ their edges table (`TestEval_DecimalTimeEdgesAgreeWithCEL`, every
 example the semantics doc gives), the fixture's rules R-132 to R-139 and
 the step vectors (the string conversions' scans, the decimal and time
 operations, `string()` of each, the decimal sum and the time sorts), all
-replayed by the TypeScript runtime; the checkout example lowers whole
+replayed by the TypeScript runtime; `CheckObject` against `CheckInstance`
+on E4's object (`TestEval_CheckObjectDecimalTimeAgrees`) and the
+fixture's decimal `min`/`max` and datetime `enum` (an offset value, and
+values past the strict shapes and years); decimal and time effects
+through `Simulate` (`machines.yaml`'s Clock, `TestEval_SimulateDecimalTime`:
+a value past the scale, a decimal and a number swapped, a date moved off
+midnight, an overflow, an offset timestamp read back by the next event's
+guard through `string()`), in the corpus too; the conversion and decimal
+`sum` bombs are `too_costly` and both runtimes turn on the same input
+(`budgetE4`); the checkout example lowers whole
 (`TestEval_CheckoutLowersWhole`: R-001 too, and a complete order is
 `ok`); and DomainForge itself never uses the host's zone
 (`TestTimestamps_HostZoneIsNeverUsed`, under `TZ=America/Chicago`).

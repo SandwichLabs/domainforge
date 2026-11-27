@@ -278,7 +278,7 @@ Rules and guards are [CEL](https://cel.dev) expressions
 | `number` | `double` |
 | `decimal` | `decimal`, exact ([Exact decimals](#exact-decimals)) |
 | `boolean` | `bool` |
-| `date`, `datetime` | `google.protobuf.Timestamp` (payloads: RFC 3339, or `2006-01-02`) |
+| `date`, `datetime` | `google.protobuf.Timestamp` (payloads: strict RFC 3339, `2006-01-02T15:04:05` or `2006-01-02`, in years 1 to 9999: [Payload values](#payload-values)) |
 | `duration` | `google.protobuf.Duration` (payloads: `1h30m`) |
 | `ref X` | `string` (the identity) |
 | an embedded object `X` | the struct type `Context.X`, with `X`'s fields (a map at run time) |

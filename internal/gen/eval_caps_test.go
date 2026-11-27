@@ -186,7 +186,7 @@ func TestEval_OverloadReasons(t *testing.T) {
 		t.Logf("%s: %s", src, why)
 		assert.Contains(t, why, want, src)
 		if strings.Contains(want, "dyn value") {
-			assert.NotContains(t, why, "not supported yet", src)
+			assert.NotContains(t, why, "not supported", src)
 		}
 	}
 }

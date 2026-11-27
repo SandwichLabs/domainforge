@@ -838,7 +838,7 @@ function compileNode(n: GoStruct | null, depth: number, count: { n: number }, pa
       const dz = m.get("zone") as GoStruct | null;
       if (dz !== null) {
         needs(parts, "time", "a timestamp getter's zone");
-        if (ov.length !== 1 || lookupOverload(ov[0] ?? "", parts)?.zoned === undefined || args.length !== 2) {
+        if (specialArity(fn) !== undefined || ov.length !== 1 || lookupOverload(ov[0] ?? "", parts)?.zoned === undefined || args.length !== 2) {
           fail(`a zone on a call of ${clipText(fn)}`);
         }
         const err = str(dz, "err");
