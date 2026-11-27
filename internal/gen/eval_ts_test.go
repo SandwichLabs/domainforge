@@ -394,59 +394,74 @@ func (c *tsCorpus) fixture(id string, p *model.Project) {
 	c.bundle(id, p)
 	for _, cx := range p.Contexts {
 		for _, o := range cx.Objects {
-			// Each base is a rule case's payload, with its rule: that rule
-			// meets the base and its mutations (mostly binding, so the
-			// lines compare results, not only errors); two other rules at
-			// random meet the base itself (mostly absent fields: errors),
-			// and the empty payload meets every rule once.
-			type base struct {
-				pl   map[string]any
-				rule string
+			c.fixtureObject(id, cx.Name+"."+o.Name, o)
+		}
+	}
+}
+
+// fixtureBase is a rule case's payload, with its rule ("" for the empty
+// payload).
+type fixtureBase struct {
+	pl   map[string]any
+	rule string
+}
+
+// fixtureObject writes o's lines. Each base is a rule case's payload, with
+// its rule: that rule meets the base, its typed mutations and its random
+// ones (the typed mostly binding, so the lines compare results, not only
+// errors); two other rules at random meet the base itself (mostly absent
+// fields: errors), and the empty payload meets every rule once.
+func (c *tsCorpus) fixtureObject(id, name string, o *model.Object) {
+	bases := []fixtureBase{{pl: map[string]any{}}}
+	for _, rl := range o.Rules {
+		for _, tc := range rl.Tests {
+			bases = append(bases, fixtureBase{model.PayloadOrEmpty(tc.Payload), rl.ID})
+		}
+	}
+	// seen holds each field's values over the cases: a typed mutation sets
+	// one or two fields to another case's value, which mostly binds and
+	// moves the result between pass and fail.
+	seen := map[string][]any{}
+	for _, b := range bases {
+		for _, k := range sortedKeysOf(b.pl) {
+			seen[k] = append(seen[k], b.pl[k])
+		}
+	}
+	for _, b := range bases {
+		if b.rule != "" {
+			c.typedMutations(id, b, seen)
+		}
+		others := map[string]bool{}
+		for range 2 {
+			if len(o.Rules) > 0 {
+				others[o.Rules[c.rnd.IntN(len(o.Rules))].ID] = true
 			}
-			bases := []base{{pl: map[string]any{}}}
+		}
+		for i, pl := range evalMutations(o, b.pl, c.rnd, 6) {
+			c.checkObject(id, name, pl)
 			for _, rl := range o.Rules {
-				for _, tc := range rl.Tests {
-					bases = append(bases, base{model.PayloadOrEmpty(tc.Payload), rl.ID})
-				}
-			}
-			// seen holds each field's values over the cases: a typed
-			// mutation sets one or two fields to another case's value,
-			// which mostly binds and moves the result between pass and fail.
-			seen := map[string][]any{}
-			for _, b := range bases {
-				for _, k := range sortedKeysOf(b.pl) {
-					seen[k] = append(seen[k], b.pl[k])
-				}
-			}
-			fields := slices.Sorted(maps.Keys(seen))
-			name := cx.Name + "." + o.Name
-			for _, b := range bases {
-				if b.rule != "" && len(fields) > 0 {
-					for range 6 {
-						m, _ := model.ClonePayload(b.pl).(map[string]any)
-						for range 1 + c.rnd.IntN(2) {
-							k := fields[c.rnd.IntN(len(fields))]
-							m[k] = model.ClonePayload(seen[k][c.rnd.IntN(len(seen[k]))])
-						}
-						c.testRule(id, b.rule, m)
-					}
-				}
-				others := map[string]bool{}
-				for range 2 {
-					if len(o.Rules) > 0 {
-						others[o.Rules[c.rnd.IntN(len(o.Rules))].ID] = true
-					}
-				}
-				for i, pl := range evalMutations(o, b.pl, c.rnd, 6) {
-					c.checkObject(id, name, pl)
-					for _, rl := range o.Rules {
-						if rl.ID == b.rule || i == 0 && (b.rule == "" || others[rl.ID]) {
-							c.testRule(id, rl.ID, pl)
-						}
-					}
+				if rl.ID == b.rule || i == 0 && (b.rule == "" || others[rl.ID]) {
+					c.testRule(id, rl.ID, pl)
 				}
 			}
 		}
+	}
+}
+
+// typedMutations tests b's rule on six copies of b's payload, each with one
+// or two fields set to a value another case gives them.
+func (c *tsCorpus) typedMutations(id string, b fixtureBase, seen map[string][]any) {
+	fields := slices.Sorted(maps.Keys(seen))
+	if len(fields) == 0 {
+		return
+	}
+	for range 6 {
+		m, _ := model.ClonePayload(b.pl).(map[string]any)
+		for range 1 + c.rnd.IntN(2) {
+			k := fields[c.rnd.IntN(len(fields))]
+			m[k] = model.ClonePayload(seen[k][c.rnd.IntN(len(seen[k]))])
+		}
+		c.testRule(id, b.rule, m)
 	}
 }
 

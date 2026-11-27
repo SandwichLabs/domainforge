@@ -58,34 +58,62 @@ var evalRefusalPhrases = map[string]string{
 var evalReasonFuncs = []string{"indexRefused", "evalOverloadReason", "evalOverloadFamily", "evalTypeRefusedAt",
 	"evalZoneArg", "evalZone", "evalRegex", "evalRegexText"}
 
-// evalCodeReasons reads the reasons the lowering gives from its source:
-// refuse's argument, a reason function's returns, and what is assigned to
-// an expression's Unsupported (or the machines' shadow).
-func evalCodeReasons(t *testing.T) map[string]bool {
+// evalReasonText is a reason expression's text: a string literal, a
+// Sprintf's format, or a concatenation's first literal ("" for others).
+func evalReasonText(t *testing.T, e ast.Expr) string {
 	t.Helper()
-	text := func(e ast.Expr) string {
-		for {
-			switch x := e.(type) {
-			case *ast.BasicLit:
-				if x.Kind != token.STRING {
-					return ""
-				}
-				s, err := strconv.Unquote(x.Value)
-				require.NoError(t, err)
-				return s
-			case *ast.CallExpr: // fmt.Sprintf(format, …)
-				if sel, ok := x.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "Sprintf" && len(x.Args) > 0 {
-					e = x.Args[0]
-					continue
-				}
+	for {
+		switch x := e.(type) {
+		case *ast.BasicLit:
+			if x.Kind != token.STRING {
 				return ""
-			case *ast.BinaryExpr: // "…" + name + "…"
-				e = x.X
-				continue
 			}
+			s, err := strconv.Unquote(x.Value)
+			require.NoError(t, err)
+			return s
+		case *ast.CallExpr:
+			sel, ok := x.Fun.(*ast.SelectorExpr)
+			if !ok || sel.Sel.Name != "Sprintf" || len(x.Args) == 0 {
+				return ""
+			}
+			e = x.Args[0]
+		case *ast.BinaryExpr:
+			e = x.X
+		default:
 			return ""
 		}
 	}
+}
+
+// evalReasonExprs are the reasons n gives: refuse's argument, a reason
+// function's last result, what is assigned to Unsupported or shadow.
+func evalReasonExprs(n ast.Node, reasonFunc bool) []ast.Expr {
+	switch x := n.(type) {
+	case *ast.CallExpr:
+		if sel, ok := x.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "refuse" && len(x.Args) == 1 {
+			return x.Args
+		}
+	case *ast.ReturnStmt:
+		if reasonFunc && len(x.Results) > 0 {
+			return x.Results[len(x.Results)-1:]
+		}
+	case *ast.AssignStmt:
+		var r []ast.Expr
+		for i, l := range x.Lhs {
+			sel, isSel := l.(*ast.SelectorExpr)
+			id, isID := l.(*ast.Ident)
+			if (isSel && sel.Sel.Name == "Unsupported" || isID && id.Name == "shadow") && i < len(x.Rhs) {
+				r = append(r, x.Rhs[i])
+			}
+		}
+		return r
+	}
+	return nil
+}
+
+// evalCodeReasons reads the reasons the lowering gives from its source.
+func evalCodeReasons(t *testing.T) map[string]bool {
+	t.Helper()
 	out := map[string]bool{}
 	fs := token.NewFileSet()
 	for _, name := range []string{"eval_lower.go", "eval_lower_comp.go", "eval_zone.go", "eval.go", "eval_machines.go"} {
@@ -98,27 +126,8 @@ func evalCodeReasons(t *testing.T) map[string]bool {
 			}
 			reasonFunc := slices.Contains(evalReasonFuncs, fd.Name.Name)
 			ast.Inspect(fd, func(n ast.Node) bool {
-				var r []ast.Expr
-				switch x := n.(type) {
-				case *ast.CallExpr:
-					if sel, ok := x.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "refuse" && len(x.Args) == 1 {
-						r = x.Args
-					}
-				case *ast.ReturnStmt:
-					if reasonFunc && len(x.Results) > 0 {
-						r = x.Results[len(x.Results)-1:]
-					}
-				case *ast.AssignStmt:
-					for i, l := range x.Lhs {
-						sel, isSel := l.(*ast.SelectorExpr)
-						id, isID := l.(*ast.Ident)
-						if (isSel && sel.Sel.Name == "Unsupported" || isID && id.Name == "shadow") && i < len(x.Rhs) {
-							r = append(r, x.Rhs[i])
-						}
-					}
-				}
-				for _, e := range r {
-					if s := text(e); s != "" {
+				for _, e := range evalReasonExprs(n, reasonFunc) {
+					if s := evalReasonText(t, e); s != "" {
 						out[s] = true
 					}
 				}
