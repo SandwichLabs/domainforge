@@ -34,7 +34,7 @@
 # Only the newest KEEP_TREES (default 30) tree directories are kept.
 #
 # The go test gates run go test -json: the log keeps the usual output, then
-# the 20 slowest top-level tests; <gate>.times lists every one (seconds,
+# the 20 slowest tests and subtests; <gate>.times lists every one (seconds,
 # package, test, result). What is shared by every checkout of the
 # repository (the worktrees too) lives in the main checkout's dist/gates
 # (SHARED, beside the git common dir): web-smoke's flakes.log and
@@ -217,7 +217,8 @@ fresh() {
 # gotest_report NAME JSON prints go test -json's output (JSON) as go test
 # without -v prints it (each package's lines and build output, a failed
 # test's output; -json alone logs every test's), lines that are not JSON
-# as they are, then the 20 slowest top-level tests; NAME.times keeps them
+# as they are, then the 20 slowest tests (subtests too: a parallel
+# test's own time leaves its subtests out); NAME.times keeps them
 # all (seconds, package, test, result), slowest first.
 gotest_report() {
 	local name=$1 json=$2
@@ -227,7 +228,7 @@ gotest_report() {
 		| $ev[] | if .raw then .raw + "\n"
 			elif (.Action == "output" or .Action == "build-output") and (.Test == null or $failed["\(.Package) \(.Test)"]) then .Output
 			else empty end' <"$json"
-	jq -Rr 'fromjson? | select(type == "object" and (.Action == "pass" or .Action == "fail" or .Action == "skip") and .Test != null and (.Test | contains("/") | not)) | [(.Elapsed // 0), (.Package // "" | sub("^.*/"; "")), .Test, .Action] | @tsv' <"$json" |
+	jq -Rr 'fromjson? | select(type == "object" and (.Action == "pass" or .Action == "fail" or .Action == "skip") and .Test != null) | [(.Elapsed // 0), (.Package // "" | sub("^.*/"; "")), .Test, .Action] | @tsv' <"$json" |
 		sort -t$'\t' -k1,1gr -k3,3 >"$dir/$name.times"
 	echo "-- the 20 slowest tests (seconds, package, test, result; all of them in ${dir#"$ROOT"/}/$name.times)"
 	head -20 "$dir/$name.times"
