@@ -62,6 +62,12 @@ func FixZone(t time.Time) time.Time {
 	return t.In(time.FixedZone("", off))
 }
 
+// StrictTimestamp reports s in cel-go's strict RFC 3339 shape (its
+// isStrictRFC3339): what timestamp('…') accepts before Go's time.Parse.
+// Go's parse alone also takes a one-digit hour, a ",0" fraction and a
+// "+24:00" offset, on which CEL errs.
+func StrictTimestamp(s string) bool { return strictRFC3339(s, true) }
+
 // strictDate reports YYYY-MM-DD with each field its full width.
 func strictDate(s string) bool {
 	return len(s) >= 10 && digitsIn(s[0:4], 0, 9999) && s[4] == '-' && digitsIn(s[5:7], 1, 12) && s[7] == '-' && digitsIn(s[8:10], 1, 31)
