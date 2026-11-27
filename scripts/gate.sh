@@ -178,11 +178,20 @@ notui_packages() {
 # are the names go test -list prints, dealt round robin; each prints its
 # own ok line, so fresh sees the package only when the gate passed.
 test_tui() {
-	local lim=$1 names n i re pids=() bad=0
-	names=$(go test -list '.*' "$TUI_PKG" | grep -E '^(Test|Example|Fuzz)[[:alnum:]_]*$') || {
+	local lim=$1 list names other n i re pids=() bad=0
+	list=$(go test -list '.*' "$TUI_PKG") || {
+		echo "$list"
 		echo "gate.sh: go test -list failed"
 		return 1
 	}
+	# Benchmarks do not run in go test without -bench; anything else
+	# unexpected fails rather than go unrun.
+	names=$(echo "$list" | grep -E '^(Test|Example|Fuzz)[[:alnum:]_]*$' || true)
+	other=$(echo "$list" | grep -vE '^((Test|Example|Fuzz|Benchmark)[[:alnum:]_]*|ok[[:space:]].*)$' || true)
+	if [[ -z $names || -n $other ]]; then
+		echo "gate.sh: go test -list: no tests, or lines not a test name: $other"
+		return 1
+	fi
 	n=$(echo "$names" | wc -l)
 	echo "test-tui: $n top-level names in $TUI_SHARDS shards"
 	for ((i = 0; i < TUI_SHARDS; i++)); do
