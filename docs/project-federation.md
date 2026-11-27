@@ -440,7 +440,7 @@ entry, which loads it before it is written, sees it `import.not_allowed`
 for that one command ([playground.md, Imports](playground.md#imports-c)). Later, an import there may name only a
 sibling OPFS project, `path: ../<name>` with one `..` and a valid project
 name (all OPFS projects on the origin are the user's own), read
-consistently (`consistent` in `worker.js`) without taking its lock, under
+consistently (`consistent` in `worker-lock.js`) without taking its lock, under
 the same caps; any other path is `import.not_allowed`.
 
 ### The TUI and the playground

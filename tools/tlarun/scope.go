@@ -22,7 +22,7 @@ var scopeProjects = map[string][]string{
 // and self-test. A path ending in / is a directory.
 var hPaths = []string{
 	"docs/specs/", "internal/tlacheck/", "tools/tlacheck/", "tools/tlarun/",
-	"web/worker.js", "web/opfs.js", "web/session.js", "web/app.js", "web/projects.js", "web/disk.js",
+	"web/worker.js", "web/worker-lock.js", "web/opfs.js", "web/session.js", "web/app.js", "web/projects.js", "web/disk.js",
 	"internal/tui/model.go", "internal/tui/data.go", "internal/tui/input.go", "internal/tui/projects.go", "internal/tui/session.go",
 	"scripts/tla-check.sh", "scripts/tla-expect.txt", "scripts/testdata/tla/",
 }

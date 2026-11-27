@@ -83,6 +83,49 @@ func TestPlan_GuardRejectsFilesThatDoNotReadBack(t *testing.T) {
 	assert.Contains(t, msg, "reads back differently")
 }
 
+// Plan's guard end to end: the checkout example rendered, one file's bytes
+// swapped for the block scalar a naive encoder would write, then planned.
+// The plan stops with model.render_mismatch (exit 70) at that file, before
+// anything is planned, and the project's files are untouched.
+func TestPlan_RenderMismatchStopsThePlan(t *testing.T) {
+	p, tree := loadExample(t)
+	fsys := modeltest.NewMemFS(tree)
+	findObject(p, "Ordering", "Order").Description = "\tcode\nmore"
+	next := Clone(p)
+	files, err := render(next, fsys)
+	require.NoError(t, err)
+	target := "contexts/ordering/objects/order.yaml"
+	swapped := 0
+	for i := range files {
+		if files[i].path == target {
+			quoted := "\"\\tcode\\nmore\""
+			require.Contains(t, string(files[i].data), quoted, "the encoder quotes the description")
+			files[i].data = []byte(strings.Replace(string(files[i].data), quoted, "|-\n  \tcode\n  more", 1))
+			swapped++
+		}
+	}
+	require.Equal(t, 1, swapped, "the Order file was rendered")
+
+	ch, err := planRendered(p, next, fsys, files)
+	assert.Nil(t, ch)
+	assert.Equal(t, CodeRenderMismatch, problemCode(t, err))
+	assert.Equal(t, contract.ExitInternal, contract.ExitCode(err))
+	probs := contract.ProblemsOf(err)
+	require.Len(t, probs, 1)
+	assert.Equal(t, target, probs[0].Location)
+	got := map[string]string{}
+	for _, k := range fsys.Paths() {
+		got[k] = string(fsys.Files[k])
+	}
+	assert.Equal(t, tree, got, "nothing was written")
+
+	// The same project with the encoder's own bytes plans cleanly.
+	files, err = render(Clone(p), fsys)
+	require.NoError(t, err)
+	_, err = planRendered(p, Clone(p), fsys, files)
+	require.NoError(t, err)
+}
+
 func TestLoad_RefusesExtraDocuments(t *testing.T) {
 	for name, files := range map[string]map[string]string{
 		"object file":      {"contexts/a/context.yaml": "name: A\n", "contexts/a/objects/o.yaml": "name: O\nkind: event\n---\nname: P\n"},
