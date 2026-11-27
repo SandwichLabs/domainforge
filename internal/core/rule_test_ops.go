@@ -100,24 +100,7 @@ func runRuleTest(ctx context.Context, d Deps, in RuleTestIn) (Result[RuleTestOut
 		}
 		traceResults(ctx, d, items)
 	}
-	var probs []contract.Problem
-	for i, res := range out.Results {
-		if res.OK {
-			out.Passed++
-			continue
-		}
-		out.Failed++
-		name := fmt.Sprint(i + 1)
-		if res.Name != "" {
-			name += " (" + res.Name + ")"
-		}
-		msg := fmt.Sprintf("%s: case %s expects %s but %s", out.Rule, name, res.Expect, res.Describe())
-		if res.Expect == "" {
-			msg = fmt.Sprintf("%s: the payload: %s", out.Rule, res.Describe())
-		}
-		probs = append(probs, contract.Problem{Code: model.CodeRuleTestFailed, Severity: contract.SeverityError, Message: withWhy(msg, res.Trace), URI: el.uri(p)})
-	}
-	if len(probs) > 0 {
+	if probs := countResults(&out, el.uri(p)); len(probs) > 0 {
 		if in.Trace {
 			// The same envelope; text mode also prints the traces.
 			return Result[RuleTestOut]{}, checkFailed(out, probs, nil)
@@ -216,6 +199,29 @@ func compileRuleTest(p *model.Project, sc *model.Scope, el element, adHoc string
 	}
 	e, issues := sc.Compile(vars, src)
 	return src, e, issues, nil
+}
+
+// countResults counts out's passes and failures, and gives a failure's
+// problem for each result that is not as expected (with its trace's why).
+func countResults(out *RuleTestOut, uri string) []contract.Problem {
+	var probs []contract.Problem
+	for i, res := range out.Results {
+		if res.OK {
+			out.Passed++
+			continue
+		}
+		out.Failed++
+		name := fmt.Sprint(i + 1)
+		if res.Name != "" {
+			name += " (" + res.Name + ")"
+		}
+		msg := fmt.Sprintf("%s: case %s expects %s but %s", out.Rule, name, res.Expect, res.Describe())
+		if res.Expect == "" {
+			msg = fmt.Sprintf("%s: the payload: %s", out.Rule, res.Describe())
+		}
+		probs = append(probs, contract.Problem{Code: model.CodeRuleTestFailed, Severity: contract.SeverityError, Message: withWhy(msg, res.Trace), URI: uri})
+	}
+	return probs
 }
 
 // ruleTestResults evaluates a payload, or a rule's cases, and gives the

@@ -99,7 +99,9 @@ func TestTrace_Values(t *testing.T) {
 	tr, _ = traceRun(t, sc, `size(b"ab") == 2 && type(n) == type(1)`, tracePayload)
 	n := value(tr, `b"ab"`)
 	assert.Equal(t, "<bytes>", n.Shown)
-	assert.Equal(t, `"<bytes>"`, string((*n.Value).(json.RawMessage)), "written without HTML escapes")
+	rawValue, ok := (*n.Value).(json.RawMessage)
+	require.True(t, ok)
+	assert.Equal(t, `"<bytes>"`, string(rawValue), "written without HTML escapes")
 	assert.True(t, n.Opaque)
 	assert.True(t, value(tr, "type(n)").Opaque)
 
@@ -147,7 +149,7 @@ func TestTrace_ValueWriterIsBounded(t *testing.T) {
 		items[i] = int64(i)
 	}
 	taken := 0
-	l := countingList{types.NewDynamicList(types.DefaultTypeAdapter, items).(traits.Lister), &taken}
+	l := countingList{types.NewDynamicList(types.DefaultTypeAdapter, items), &taken}
 	raw, _, cut, _ := writeValue(l, model.MaxSimValue)
 	assert.True(t, cut)
 	assert.LessOrEqual(t, taken, model.MaxSimValue, "elements walked")
@@ -249,7 +251,8 @@ func costs(t *testing.T, objects map[string][]model.ExprField, vars []model.Expr
 	require.NoError(t, err)
 	e, issues := sc.Compile(vars, src)
 	require.Empty(t, issues)
-	c := e.(*compiled)
+	c, ok := e.(*compiled)
+	require.True(t, ok)
 	ctx := context.Background()
 	out1, d1, err1 := c.prg.ContextEval(ctx, bound)
 	c.trace.once.Do(c.trace.make)
@@ -376,7 +379,9 @@ func FuzzTrace(f *testing.F) {
 		require.NoError(t, err)
 		ce, issues := rawScope.Compile(traceVars(), src)
 		require.Empty(t, issues)
-		tp := ce.(*compiled).trace
+		cc, ok := ce.(*compiled)
+		require.True(t, ok)
+		tp := cc.trace
 		tp.once.Do(tp.make)
 		require.NoError(t, tp.err)
 		out, det, err := tp.prg.ContextEval(ctx, bound)

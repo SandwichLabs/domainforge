@@ -37,7 +37,7 @@ func traceTypes() map[string][]model.ExprField {
 func traceVars() []model.ExprVar {
 	var vars []model.ExprVar
 	for _, f := range traceTypes()["Shop.Order"] {
-		vars = append(vars, model.ExprVar{Name: f.Name, Type: f.Type})
+		vars = append(vars, model.ExprVar(f))
 	}
 	return append(vars, model.ExprVar{Name: model.VarSelf, Type: obj("Shop.Order")})
 }
@@ -63,15 +63,11 @@ func traceRun(t testing.TB, sc *model.Scope, src, payload string) (*model.Trace,
 	require.Empty(t, issues, src)
 	p, err := model.ParsePayload(payload, "payload")
 	require.NoError(t, err)
-	vars := model.ObjectVars(p.(map[string]any))
+	m, ok := p.(map[string]any)
+	require.True(t, ok)
+	vars := model.ObjectVars(m)
 	res := model.Evaluate(context.Background(), e, vars)
 	return model.TraceResult(context.Background(), e, vars, res), res
-}
-
-func traceOf(t testing.TB, src string) *model.Trace {
-	t.Helper()
-	tr, _ := traceRun(t, traceScopeT(t), src, tracePayload)
-	return tr
 }
 
 func traceJSON(t testing.TB, tr *model.Trace) string {

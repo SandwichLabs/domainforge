@@ -418,7 +418,7 @@ func (w *walker) anchor(id int64) int {
 	return tokenAt(w.tp.toks, int(r.Start))
 }
 
-func (w *walker) tokSpan(e ast.Expr) (int, int) {
+func (w *walker) tokSpan(e ast.Expr) (int, int) { //nolint:gocognit // one flat case per kind of expression
 	if s, ok := w.spans[e.ID()]; ok {
 		return s[0], s[1]
 	}
@@ -594,7 +594,8 @@ func (w *walker) finish() *model.Trace {
 		n.text, n.textCut = cutMiddle(src[lo:hi], model.MaxTraceText)
 		switch {
 		case n.state == model.TraceValue && n.sortList:
-			n.raw, n.shown, n.valueCut, n.opaque = writeSorted(n.val.(traits.Lister), model.MaxSimValue)
+			l, _ := n.val.(traits.Lister) // mapOrder checked it
+			n.raw, n.shown, n.valueCut, n.opaque = writeSorted(l, model.MaxSimValue)
 		case n.state == model.TraceValue:
 			n.raw, n.shown, n.valueCut, n.opaque = writeValue(n.val, model.MaxSimValue)
 		}
@@ -667,7 +668,7 @@ const maxWhyOperand = 40
 //     literals) left out;
 //   - with no comparison decided, each decided node whose decided
 //     children are all leaves (reads and constants), worded the same.
-func why(nodes []model.TraceNode) []string {
+func why(nodes []model.TraceNode) []string { //nolint:gocognit // one flat case per kind of clause
 	kids := make([][]int, len(nodes))
 	for i, n := range nodes {
 		if n.Parent > 0 {
@@ -910,11 +911,13 @@ func (vw *valueWriter) write(v ref.Val, depth int) {
 	case types.Duration:
 		vw.str(x.Duration.String())
 	default:
+		l, isList := v.(traits.Lister)
+		m, isMap := v.(traits.Mapper)
 		switch {
-		case isLister(v):
-			vw.list(v.(traits.Lister), depth)
-		case isMapper(v):
-			vw.mapping(v.(traits.Mapper), depth)
+		case isList:
+			vw.list(l, depth)
+		case isMap:
+			vw.mapping(m, depth)
 		default:
 			vw.opaque = true
 			vw.str("<" + v.Type().TypeName() + ">")

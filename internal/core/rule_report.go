@@ -114,13 +114,7 @@ func runRules(ctx context.Context, d Deps, p *model.Project, only *model.Rule, k
 					continue
 				}
 				run, ps, cs := reportRule(ctx, p, r, sc, c, o, rl)
-				for _, cr := range cs {
-					cr.run = len(out.Rules)
-					if cr.prob >= 0 {
-						cr.prob += len(probs)
-					}
-					refs = append(refs, cr)
-				}
+				refs = appendRefs(refs, cs, len(out.Rules), len(probs))
 				out.Rules = append(out.Rules, run)
 				probs = append(probs, ps...)
 				out.Passed += run.Passed
@@ -133,16 +127,7 @@ func runRules(ctx context.Context, d Deps, p *model.Project, only *model.Rule, k
 		}
 	}
 	if trace {
-		items := make([]traceItem, len(refs))
-		for i, cr := range refs {
-			items[i] = traceItem{check: cr.check, vars: cr.vars, res: &out.Rules[cr.run].Results[cr.result]}
-		}
-		traceResults(parent, d, items)
-		for _, cr := range refs {
-			if cr.prob >= 0 {
-				probs[cr.prob].Message = withWhy(probs[cr.prob].Message, out.Rules[cr.run].Results[cr.result].Trace)
-			}
-		}
+		traceRuns(parent, d, &out, probs, refs)
 	}
 	if out.Unchecked > 0 {
 		why := model.BudgetRanOut
@@ -192,6 +177,34 @@ func reportFilter(p *model.Project, in RuleReportIn) (*model.Rule, func(*model.C
 		return nil, func(x *model.Context, _ *model.Object) bool { return x == c }, nil
 	}
 	return nil, all, nil
+}
+
+// appendRefs adds a rule's case refs, as run number run whose problems
+// start at prob.
+func appendRefs(refs, cs []caseRef, run, prob int) []caseRef {
+	for _, cr := range cs {
+		cr.run = run
+		if cr.prob >= 0 {
+			cr.prob += prob
+		}
+		refs = append(refs, cr)
+	}
+	return refs
+}
+
+// traceRuns traces the cases that ran (refs) and ends each failed one's
+// problem with its why.
+func traceRuns(parent context.Context, d Deps, out *RuleReportOut, probs []contract.Problem, refs []caseRef) {
+	items := make([]traceItem, len(refs))
+	for i, cr := range refs {
+		items[i] = traceItem{check: cr.check, vars: cr.vars, res: &out.Rules[cr.run].Results[cr.result]}
+	}
+	traceResults(parent, d, items)
+	for _, cr := range refs {
+		if cr.prob >= 0 {
+			probs[cr.prob].Message = withWhy(probs[cr.prob].Message, out.Rules[cr.run].Results[cr.result].Trace)
+		}
+	}
 }
 
 // caseRef is a case that ran, for its trace: the check and values it was

@@ -30,7 +30,7 @@ const (
 // floats with an exponent, .5), strings with their r, b, rb prefixes,
 // single, double and triple quotes, escapes outside raw strings; the
 // two-character operators; brackets, paired.
-func scanTokens(src []rune) []token {
+func scanTokens(src []rune) []token { //nolint:gocognit // one flat case per kind of token
 	var out []token
 	var stack []int
 	add := func(start, end int, k tokKind) {
@@ -180,7 +180,7 @@ func stringEnd(src []rune, i int, raw bool) int {
 
 // numberEnd is the end of the number at i: 0x hex, digits with a
 // fraction and an exponent, and a u suffix.
-func numberEnd(src []rune, i int) int {
+func numberEnd(src []rune, i int) int { //nolint:gocognit // CEL's number grammar in one
 	j := i
 	if src[j] == '0' && j+1 < len(src) && (src[j+1] == 'x' || src[j+1] == 'X') {
 		j += 2

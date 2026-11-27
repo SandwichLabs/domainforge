@@ -169,7 +169,8 @@ func TestRuleTest_TraceGate(t *testing.T) {
 	assert.Empty(t, ps[0].Hint)
 	var cf *CheckFailure
 	require.ErrorAs(t, err, &cf)
-	out := cf.Report.(RuleTestOut) //nolint:forcetypeassert // asserted by the run
+	out, ok := cf.Report.(RuleTestOut)
+	require.True(t, ok)
 	require.Len(t, out.Results, 3)
 	assert.NotNil(t, out.Results[2].Trace)
 
