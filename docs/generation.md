@@ -751,19 +751,20 @@ runtime written by hand interprets it.
 gen/eval/
   bundle.json        the document (format 1)
   go/bundle.json     the same bytes, embedded by bundle.go
-  go/bundle.go       //go:embed bundle.json, New(), a constant per object and rule
+  go/bundle.go       //go:embed bundle.json, New(), a constant per object, flow and rule
   go/eval.go …       the runtime: internal/gen/evalrt's files, the package clause replaced
   go/eval_test.go    every rule case through TestRule, every machine example through
-                     Simulate (tests: true)
+                     Simulate, every flow example through RunFlow (tests: true)
   ts/bundle.ts       export const bundle: the same text as bundle.json, one string a line
   ts/index.ts        the typed API: States (each object's state type), ObjectName, RuleId,
                      checkObject, testRule, cases, over the bundle loaded at import; with
-                     machines, Machines, Events, step, simulate, machineExamples
+                     machines, Machines, Events, step, simulate, machineExamples; with flows,
+                     Flows, FlowName, flowNames, runFlow, flowExamples
   ts/runtime/*.ts    the runtime: internal/gen/evalrt/ts's files, each under a header (the core,
                      and the optional parts the bundle uses: time.ts, decfield.ts, strconv.ts,
-                     machine.ts)
-  ts/eval.test.ts    every rule case through testRule and machine example through
-                     simulate, under node:test (tests: true)
+                     machine.ts, flow.ts, which runs on machine.ts and brings it)
+  ts/eval.test.ts    every rule case through testRule, machine example through
+                     simulate and flow example through runFlow, under node:test (tests: true)
 ```
 
 | Setting | Default | |
@@ -800,6 +801,18 @@ that cannot run is an `*Error` (`too_large`, `bad_value`, `scale`,
 object a plain error; neither changes its inputs. `MachineExamples()`
 lists the examples generation recorded: for each transition's state and
 event, the step `model.Simulate` takes on an empty state and payload.
+`RunFlow(FlowInput{Flow, Objects, Payloads, Failures, FailurePayloads,
+Interrupt, Held})` is `flow simulate` ([project-behaviour.md, Flows
+outside DomainForge](project-behaviour.md#flows-outside-domainforge) is
+its contract): every name exact, a failure path or an interruption by
+its `when` or its number; the run's `status`, `at` and `at_step`, each
+instance's start, each step's `outcome` and `reason` code with its
+`note`, machines, changes and rules (and its `instances`' parts, its
+`failure` path's `deliveries`, `locked` and `holding`), the
+`interruption`, and each instance's `final` machines, `states`, `state`
+and unchecked rules. `Flows()` lists the flows and `FlowExamples()` the
+runs generation recorded: each flow with no inputs, and with each
+interruption before its first step.
 
 **The TypeScript API** (`internal/gen/evalrt/ts`, a port of the Go
 runtime, reading the same document): ES modules, erasable
@@ -820,7 +833,13 @@ exports `step(object, state, event, payload?, {machine?, states?})`,
 and `Events` (the events its machines take, as written and qualified; any
 other name is accepted, and is `unknown` or `rejected`); they throw an
 `EvaluationError` where Go returns an `*Error`; `simulateWith(ev, input)`
-and `stepWith(ev, …)` take any `Evaluator`. Inputs ([project-behaviour.md,
+and `stepWith(ev, …)` take any `Evaluator`. With flows, `runFlow({flow,
+objects?, payloads?, failures?, failurePayloads?, interrupt?, held?})`
+and `flowExamples()`, typed by `Flows` (each flow's instances with their
+objects, so an instance's object is its `States` type, its steps, the
+steps with an event, the failure paths' whens by step, its
+interruptions' whens and its held instances); `runFlowWith(ev, input)`
+takes any `Evaluator`. Inputs ([project-behaviour.md,
 Limits and errors](project-behaviour.md#limits-and-errors), the wire
 form): a `number` that is a safe integer is an int, any other a double;
 a `bigint` is an int (past int64 an exact decimal); `decimal("1.50")` is
@@ -976,10 +995,21 @@ by `StateValue`, a condo-style multi-guard machine, a shared status
 field), over random states, start states and event sequences with random
 payloads (`TestEval_SimulateAgreesWithModel`: 120 runs a machine, 1500
 under `DOMAINFORGE_EVAL_TS=1` or `DF_PROPERTY=full`), and the edges one
-by one. The emitted package builds and its tests pass in a module of its
+by one. `RunFlow` against `model.RunFlow` (after the op's payload
+conversions) on every flow of every fixture, `testdata/eval/flows.yaml`
+(declared and implicit instances, `with:` and starts, a step on several
+instances across contexts, an object with no machine, a step with
+neither target nor event, failure paths with named targets and two with
+one when, a compensation a machine cannot take, a held lock,
+interruptions with and without an event and named targets) and the lock
+fixtures among them, over random objects, payloads, failure choices (by
+when and by number), interruptions at every step and held locks
+(`TestEval_RunFlowAgreesWithModel`: 120 runs a flow, 1500 under the same
+switches), the checkout runs `scripts/checkout.sh` makes, and the
+refusals one by one. The emitted package builds and its tests pass in a module of its
 own; output is deterministic. The TypeScript runtime is compared with the
-Go one on the same corpus (`task eval:ts`), `simulate` and `step` lines
-included, exact but for error messages.
+Go one on the same corpus (`task eval:ts`), `simulate`, `step` and `runFlow` lines
+included, exact but for error messages (a flow run's notes are compared too).
 
 ## Imports
 

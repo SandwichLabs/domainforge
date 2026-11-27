@@ -344,6 +344,28 @@ func TestEval_RunFlowLeavesInputs(t *testing.T) {
 	assert.Equal(t, mk(), in)
 	assert.Equal(t, a, b)
 	assert.True(t, slices.ContainsFunc(a.Steps, func(s evalrt.FlowStep) bool { return s.Failure != nil }))
+	// Each final state and states go back to step as they are.
+	objects := map[string]string{}
+	for _, in := range a.Instances {
+		objects[in.Instance] = in.Object
+	}
+	for _, fin := range a.Final {
+		if len(fin.Machines) == 0 {
+			continue
+		}
+		data, err := json.Marshal(fin.State)
+		require.NoError(t, err)
+		st, err := ev.Step(objects[fin.Instance], evalWire(t, evalDecodeMap(t, data)), "Nope", nil, evalrt.StepOptions{States: fin.States})
+		require.NoError(t, err, fin.Instance)
+		assert.Equal(t, fin.States, st.States, fin.Instance)
+	}
+}
+
+func evalDecodeMap(t *testing.T, data []byte) map[string]any {
+	t.Helper()
+	var m map[string]any
+	require.NoError(t, json.Unmarshal(data, &m))
+	return m
 }
 
 // evalFlowDocEdits are hand edits of the flow fixture's bundle that the
