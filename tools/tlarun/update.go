@@ -63,10 +63,6 @@ func verdictOf(data string) string {
 	return ""
 }
 
-func inScope(key, scope string) bool {
-	return scope == "all" || strings.HasPrefix(key, "specs/") == (scope == "H")
-}
-
 var statesField = regexp.MustCompile(`states=(\S+)`)
 
 // isViolatedInvariant: only an invariant's line has a depth=.

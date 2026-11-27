@@ -38,6 +38,8 @@
 //	                           no run failed (update.go; task tla:update)
 //	TLA_REASONS=FILE           the reasons TLA_UPDATE needs for a new,
 //	                           gone or flipped check ("CFG NAME  # why")
+//	TLA_TIMES=1                print every run's time (TLC's and the Go
+//	                           checker's), slowest first, on stderr
 //	TLA2TOOLS_JAR              the jar's path (default data/tla/tla2tools.jar)
 //
 // Exit codes: 0 every run as listed (or java missing under tlc: skipped),
@@ -133,7 +135,7 @@ func run(ctx context.Context, args []string, getenv func(string) string, lookPat
 	}
 	projects, ok := scopeProjects[scope]
 	if !ok {
-		say(stderr, "TLA_SCOPE is all, G, H or auto, not %s", scope)
+		say(stderr, "TLA_SCOPE is all, G, H, H-opfs, H-rest or auto, not %s", scope)
 		return 2
 	}
 
@@ -191,6 +193,7 @@ func run(ctx context.Context, args []string, getenv func(string) string, lookPat
 		actual:    getenv("TLA_ACTUAL"),
 		updating:  getenv("TLA_UPDATE") == "1",
 		reasons:   getenv("TLA_REASONS"),
+		times:     getenv("TLA_TIMES") == "1",
 		timeout:   runTimeout,
 		stderr:    stderr,
 	}

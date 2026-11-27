@@ -11,9 +11,35 @@ import (
 // scopeProjects: the projects (directories of the work directory) each
 // TLA_SCOPE checks. G is the generated modules, H the hand-written specs.
 var scopeProjects = map[string][]string{
-	"all": {"checkout", "hostile", "condo", "effects", "locks", "locks3", "differential", "spec", "specs"},
-	"G":   {"checkout", "hostile", "condo", "effects", "locks", "locks3", "differential", "spec"},
-	"H":   {"specs"},
+	"all":    {"checkout", "hostile", "condo", "effects", "locks", "locks3", "differential", "spec", "specs"},
+	"G":      {"checkout", "hostile", "condo", "effects", "locks", "locks3", "differential", "spec"},
+	"H":      {"specs"},
+	"H-opfs": {"specs"},
+	"H-rest": {"specs"},
+}
+
+// hOpfs is the spec H-opfs checks; H-rest checks every other one, so a
+// new spec is never in neither. The two halves keep each run TLC against
+// the Go checker (TLA_CHECKER=both) within one gate's limit
+// (scripts/gate.sh's tla-h-opfs and tla-h-rest).
+const hOpfs = "OpfsProjects"
+
+// inScope reports whether a run's key (project/module[.variant].cfg, as
+// the expect file and the job list have it) is in the scope: G is every
+// project but specs, H all of specs, H-opfs its OpfsProjects .cfgs and
+// H-rest the others.
+func inScope(key, scope string) bool {
+	specs := strings.HasPrefix(key, "specs/")
+	switch scope {
+	case "all":
+		return true
+	case "G":
+		return !specs
+	case "H":
+		return specs
+	}
+	module, _, _ := strings.Cut(strings.TrimPrefix(key, "specs/"), ".")
+	return specs && (module == hOpfs) == (scope == "H-opfs")
 }
 
 // hPaths: what the hand-written specs model (the files they cite: the

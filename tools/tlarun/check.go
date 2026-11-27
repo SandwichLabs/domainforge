@@ -32,6 +32,7 @@ type runner struct {
 	actual            string   // TLA_ACTUAL
 	updating          bool     // TLA_UPDATE=1: rewrite the expect file (update.go)
 	reasons           string   // TLA_REASONS
+	times             bool     // TLA_TIMES=1: print every run's time
 	timeout           time.Duration
 	stderr            io.Writer
 }
@@ -41,8 +42,9 @@ type runArgs struct {
 	dir, cfg, tag, module string
 	check, kind           string // "" for a .cfg with no check
 	tlcWorkers, goWorkers string
-	jvm                   []string // -Xmx, or none
-	label                 string   // project/file.cfg, as TLA_RUN_LABEL
+	jvm                   []string          // -Xmx, or none
+	label                 string            // project/file.cfg, as TLA_RUN_LABEL
+	took                  *[2]time.Duration // when set, TLC's and the Go checker's time
 }
 
 // result prints a run's result as scripts/tla-expect.txt has it after the
@@ -307,19 +309,37 @@ func orderFree(line string) string {
 // and the Go checker's results must be equal but for a violated
 // invariant's partial count, which is returned in partial when it differs.
 func (r *runner) checkRun(ctx context.Context, x runArgs, errw io.Writer) (res, partial string, ok bool) {
+	tlc := func() (string, bool) {
+		start := time.Now()
+		defer func() {
+			if x.took != nil {
+				x.took[0] = time.Since(start)
+			}
+		}()
+		return r.tlc(ctx, x, errw)
+	}
+	gocheck := func() (string, bool) {
+		start := time.Now()
+		defer func() {
+			if x.took != nil {
+				x.took[1] = time.Since(start)
+			}
+		}()
+		return r.gocheck(ctx, x, errw)
+	}
 	switch r.checker {
 	case "tlc":
-		res, ok = r.tlc(ctx, x, errw)
+		res, ok = tlc()
 		return res, "", ok
 	case "go":
-		res, ok = r.gocheck(ctx, x, errw)
+		res, ok = gocheck()
 		return res, "", ok
 	}
-	tres, ok := r.tlc(ctx, x, errw)
+	tres, ok := tlc()
 	if !ok {
 		return "", "", false
 	}
-	gres, ok := r.gocheck(ctx, x, errw)
+	gres, ok := gocheck()
 	if !ok {
 		return "", "", false
 	}

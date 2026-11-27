@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"fmt"
 	"io"
@@ -11,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/SandwichLabs/domainforge/internal/diff"
 )
@@ -30,6 +32,8 @@ type outcome struct {
 	res, partial string
 	ok           bool
 	err          bytes.Buffer
+	tag          string           // the run, as its messages name it
+	took         [2]time.Duration // TLC's and the Go checker's time
 }
 
 // jobs lists every run of the projects: one per check of each .cfg (TLC
@@ -49,6 +53,9 @@ func (r *runner) jobs(projects []string) ([]job, bool) {
 			dir, name := filepath.Dir(cfg), filepath.Base(cfg)
 			module, _, _ := strings.Cut(name, ".")
 			label := p + "/" + name
+			if !inScope(label, r.scope) {
+				continue
+			}
 			checks, good := checksOf(cfg, r.stderr)
 			if !good {
 				ok = false
@@ -106,10 +113,11 @@ func (r *runner) runJob(ctx context.Context, n int, j job, o *outcome) {
 		say(&o.err, "%v", err)
 		return
 	}
-	x := runArgs{dir: dir, cfg: j.one, tag: j.label, module: j.module, check: j.check, kind: j.kind, label: j.label}
+	x := runArgs{dir: dir, cfg: j.one, tag: j.label, module: j.module, check: j.check, kind: j.kind, label: j.label, took: &o.took}
 	if j.check != "" {
 		x.tag = j.label + " " + j.check
 	}
+	o.tag = x.tag
 	if j.all {
 		x.tlcWorkers, x.goWorkers = "auto", r.goWorkers
 	} else {
@@ -179,6 +187,9 @@ func (r *runner) checkAll(ctx context.Context, projects []string, stdout io.Writ
 			partials = append(partials, o.partial)
 		}
 	}
+	if r.times {
+		r.printTimes(outs)
+	}
 	slices.Sort(actual)
 	actual = slices.Compact(actual)
 	ok = r.writeActual(actual) && ok
@@ -219,6 +230,10 @@ func (r *runner) checkAll(ctx context.Context, projects []string, stdout io.Writ
 		by += ", scope G (the generated modules; docs/specs left out)"
 	case "H":
 		by += ", scope H (docs/specs only)"
+	case "H-opfs":
+		by += ", scope H-opfs (docs/specs: " + hOpfs + " only)"
+	case "H-rest":
+		by += ", scope H-rest (docs/specs but " + hOpfs + ")"
 	}
 	violated, holds := 0, 0
 	for _, a := range actual {
@@ -285,17 +300,43 @@ func normalizeExpect(data []byte) []string {
 	return slices.Compact(out)
 }
 
-// scoped keeps the lines of the scope: G leaves docs/specs (specs/) out,
-// H keeps only them.
+// scoped keeps the lines of the scope (inScope): G leaves docs/specs
+// (specs/) out, H keeps only them, H-opfs and H-rest a part of them.
 func scoped(ls []string, scope string) []string {
 	if scope == "all" {
 		return ls
 	}
 	var out []string
 	for _, l := range ls {
-		if strings.HasPrefix(l, "specs/") == (scope == "H") {
+		if inScope(l, scope) {
 			out = append(out, l)
 		}
 	}
 	return out
+}
+
+// printTimes prints every run's time on stderr, slowest first, with each
+// checker's share: what a gate near its limit spent it on (the gate's log
+// keeps stderr).
+func (r *runner) printTimes(outs []outcome) {
+	type row struct {
+		tag  string
+		took [2]time.Duration
+	}
+	var rows []row
+	var total time.Duration
+	for _, o := range outs {
+		if o.tag == "" {
+			continue // never started (interrupted)
+		}
+		rows = append(rows, row{o.tag, o.took})
+		total += o.took[0] + o.took[1]
+	}
+	slices.SortStableFunc(rows, func(a, b row) int {
+		return cmp.Compare(b.took[0]+b.took[1], a.took[0]+a.took[1])
+	})
+	say(r.stderr, "run times, slowest first (%d runs, %.1fs in all; TLC, the Go checker):", len(rows), total.Seconds())
+	for _, x := range rows {
+		fmt.Fprintf(r.stderr, "  %7.1fs  tlc %6.1fs  go %6.1fs  %s\n", (x.took[0] + x.took[1]).Seconds(), x.took[0].Seconds(), x.took[1].Seconds(), x.tag)
+	}
 }
