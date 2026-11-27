@@ -1456,7 +1456,7 @@ fragment whatever its line is now. The checks:
 | `machine.effect_unknown_field` | error | semantic | a transition's effect sets a field its object does not have |
 | `machine.effect_status` | error | semantic | an effect sets the status field of one of its object's machines |
 | `machine.effect_identity` | error | semantic | an effect sets an identity field |
-| `machine.effect_type` | error | semantic | an effect's expression does not parse or type-check, or its type is not assignable to the field's (a string literal outside the field's enum included) |
+| `machine.effect_type` | error | semantic | an effect's expression does not parse or type-check, or its type is not assignable to the field's (a string literal outside the field's enum included), or a literal that reads nothing (a number, list or map) is not a valid value of the field, as a `with:` value is checked (`{'amount': 1}` on a `Money` whose `currency` is required) |
 | `machine.effect_conflict` | error | semantic | two machines of one object set the same field on transitions of one event |
 | `model.unknown_payload_key` | warning | | a rule case's payload sets a key its object does not declare |
 | `rule.type_error` | error | semantic | a rule or guard does not parse, type-check, or give a bool |
@@ -1478,7 +1478,7 @@ fragment whatever its line is now. The checks:
 | `flow.lock_not_held` | warning | | a step `releases` an instance its run does not hold there (no earlier step holds it since the last release, in declared order): nothing is released |
 | `flow.lock_redundant` | warning | | a step `holds` an instance its run already holds there, or holds and releases one of its own targets (it keeps nothing, and naming it as a target already refuses another run's lock); holding and releasing an instance it does not target is how a step says it needs it free, and is not warned of |
 | `flow.with_unknown_field` | error | semantic | an instance's `with:` sets a field its aggregate does not have |
-| `flow.with_value` | error | semantic | an instance's `with:` value is not of the field's type, or breaks its `enum`, `min`/`max` or length constraints |
+| `flow.with_value` | error | semantic | an instance's `with:` value is not a valid value of its field (project-behaviour.md, Checking an instance, less top-level required): its type, scale, `enum`, `min`/`max`, lengths or `pattern`, at any level, a required field inside it absent, or null anywhere; a constraint already `rule.bad_constraint` is left to that problem |
 | `flow.with_status` | error | semantic | an instance's `with:` sets the status field of one of its aggregate's machines |
 | `rule.case_space` | warning | | a rule case's name has white space around it (`unicode.IsSpace`): `rule case edit` and `rm` name a case by its name (exact first, then trimmed, then its number) |
 | `flow.failure_space` | warning | | a failure's or interruption's `when` has white space around it (`unicode.IsSpace`, U+0085 included): `flow failure rm` and `flow interruption rm` name one by that text |

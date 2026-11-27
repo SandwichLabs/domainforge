@@ -465,8 +465,9 @@ it too). Effects follow the soundness rule:
 - a flow instance's `with:` values fix those fields of its record in
   `Init` (`(old \in D_X) /\ (old.conflicts = 0)`); a value outside the
   field's domain leaves the module with no initial state (TLC explores
-  nothing; `validate` reports a value that breaks the field's
-  constraints first, `flow.with_value`). A value the module cannot write
+  nothing; `validate` reports a value that is not a valid value of the
+  field first, `flow.with_value`, by CheckInstance's exact checks, so a
+  bound broken past a double's precision is caught too). A value the module cannot write
   starts as any value of its domain (`gen.tla_untranslated`, which says
   why): a list or an embedded object, a string TLA+ cannot hold, an
   integer past TLC's, or a decimal off `decimal_scale`'s grid (or with
