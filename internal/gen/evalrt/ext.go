@@ -13,6 +13,7 @@ import (
 )
 
 type (
+	singleFn   = func(arity int, fn func([]Value) Value, ids ...string)
 	meteredFn  = func(arity int, fn func(*run, []Value) Value, ids ...string)
 	guardedFn  = func(id string, fn func([]Value) Value, kinds ...string)
 	guardedMFn = func(id string, fn func(*run, []Value) Value, kinds ...string)
@@ -440,7 +441,7 @@ func minMaxList(l []Value, better func(int) bool) Value {
 
 // The lists extension and sum.
 
-var sortKinds = []string{"int", "uint", "double", "bool", "string"}
+var sortKinds = []string{"int", "uint", "double", "bool", "string", "google.protobuf.Timestamp", "google.protobuf.Duration"}
 
 func addLists(guardedM guardedMFn) {
 	guardedM("list_slice", func(r *run, a []Value) Value {

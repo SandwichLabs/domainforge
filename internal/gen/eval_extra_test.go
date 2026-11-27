@@ -42,7 +42,13 @@ func TestEval_LowerTakesAWantType(t *testing.T) {
 	assert.Equal(t, "call", ex.Node.K)
 	assert.NotEmpty(t, b.lower(vars, "s", &intT, false, o).TypeError, "a string is no int")
 	assert.NotNil(t, b.lower(vars, "q", &dblT, false, o).Node, "an int is assignable to a double")
-	assert.NotEmpty(t, b.lower(vars, "1.5", &decT, false, o).Unsupported, "a decimal literal")
+	dec := b.lower(vars, "1.50", &decT, false, o)
+	require.NotNil(t, dec.Node, "a decimal literal: %+v", dec)
+	assert.Equal(t, "decimal", dec.Node.T)
+	assert.JSONEq(t, `"1.5"`, string(dec.Node.V))
+	dbl := b.lower(vars, "1.5", &dblT, false, o)
+	require.NotNil(t, dbl.Node, "%+v", dbl)
+	assert.Equal(t, "double", dbl.Node.T, "a literal a number field takes is a double (rootWant)")
 	assert.NotEmpty(t, b.lower(vars, "q + 1", nil, false, o).TypeError, "not a bool")
 }
 

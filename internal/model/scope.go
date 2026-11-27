@@ -2,6 +2,7 @@ package model
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"slices"
@@ -420,14 +421,20 @@ func coerceScalar(kind string, v any, path string) (any, error) {
 func coerceTime(v any, path string) (any, error) {
 	switch x := v.(type) {
 	case time.Time:
-		return x, nil
-	case string:
-		for _, layout := range []string{time.RFC3339Nano, "2006-01-02T15:04:05", time.DateOnly} {
-			if ts, err := time.Parse(layout, x); err == nil {
-				return ts, nil
-			}
+		ts, err := FixTime(x)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", path, err)
 		}
-		return nil, fmt.Errorf("%s: %q is not a date or an RFC 3339 date-time", path, x)
+		return ts, nil
+	case string:
+		ts, err := ParseTime(x)
+		if errors.Is(err, errOutsideYears) {
+			return nil, fmt.Errorf("%s: %w", path, err)
+		}
+		if err != nil {
+			return nil, fmt.Errorf("%s: %q is not a date or an RFC 3339 date-time", path, x)
+		}
+		return ts, nil
 	}
 	return nil, mismatch(path, v, "a date or date-time")
 }

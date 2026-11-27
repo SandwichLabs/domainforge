@@ -400,6 +400,9 @@ func EnumValueFits(prim, v string) bool {
 	case "boolean":
 		_, err := strconv.ParseBool(v)
 		return err == nil
+	case "date", "datetime":
+		_, err := ParseTime(v)
+		return err == nil
 	}
 	return true
 }

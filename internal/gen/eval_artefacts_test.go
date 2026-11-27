@@ -112,11 +112,11 @@ func TestEval_FixtureUnsupportedIsExact(t *testing.T) {
 	}
 	want := []string{
 		"rule R-150 is not supported by the evaluator (map or filter over a range that is not a list (its order is not defined)): it evaluates as unsupported",
-		"rule R-151 is not supported by the evaluator (decimal values are not supported yet): it evaluates as unsupported",
-		"rule R-152 is not supported by the evaluator (timestamp and duration functions are not supported yet): it evaluates as unsupported",
-		"rule R-153 is not supported by the evaluator (timestamp and duration functions are not supported yet): it evaluates as unsupported",
+		`rule R-151 is not supported by the evaluator (a timestamp getter with the zone name "America/Chicago" (its answer depends on the host's tz database or zone)): it evaluates as unsupported`,
+		"rule R-152 is not supported by the evaluator (a timestamp getter whose zone is not a string literal): it evaluates as unsupported",
+		`rule R-153 is not supported by the evaluator (a timestamp getter with the zone name "Local" (its answer depends on the host's tz database or zone)): it evaluates as unsupported`,
 		"rule R-154 is not supported by the evaluator (matches with a pattern that is not a literal): it evaluates as unsupported",
-		"rule R-155 is not supported by the evaluator (decimal values are not supported yet): it evaluates as unsupported",
+		`rule R-155 is not supported by the evaluator (a timestamp getter with the zone name "Z" (its answer depends on the host's tz database or zone)): it evaluates as unsupported`,
 	}
 	assert.Equal(t, want, got)
 

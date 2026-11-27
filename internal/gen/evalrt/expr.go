@@ -60,6 +60,7 @@ type enode struct {
 	keys    []*enode
 	why     string
 	re      *compiledRe // a matches call's pattern
+	zone    *Zone       // a getter's zone, read at generation
 	// comp: its variables and parts; app marks the _+_ of a step that
 	// appends to its own comprehension's accumulator (in place).
 	iter, accu                    string
@@ -130,6 +131,18 @@ func compileNode(n *Node, depth int, count *int) (*enode, error) { //nolint:goco
 				return nil, err
 			}
 			e.re = re
+		}
+		if n.Zone != nil {
+			if len(n.Ov) != 1 || !ZonedGetter(n.Ov[0]) || len(args) != 2 {
+				return nil, fmt.Errorf("a zone on a call of %s", clip(n.Fn))
+			}
+			if len(n.Zone.Err) > maxText {
+				return nil, fmt.Errorf("a zone's error is too long")
+			}
+			if n.Zone.Off < -86400 || n.Zone.Off > 86400 {
+				return nil, fmt.Errorf("a zone's offset is out of range")
+			}
+			e.zone = n.Zone
 		}
 		if want, special := specialArgs[n.Fn]; special {
 			if len(args) != want {
@@ -365,6 +378,9 @@ func (r *run) appendOrMatch(n *enode, args []Value) (Value, bool) {
 		if v, ok := r.appendAccu(args[0], args[1]); ok {
 			return v, true
 		}
+	}
+	if n.zone != nil {
+		return zoned(n.ovs[0].id, n.zone, args), true
 	}
 	if n.re != nil {
 		s, ok := args[0].(string)
@@ -606,7 +622,7 @@ func buildOverloads() map[string]*overload {
 	cmpIDs := func(op string) []string {
 		var ids []string
 		for _, s := range []string{"bool", "int64", "int64_double", "int64_uint64", "uint64", "uint64_double", "uint64_int64",
-			"double", "double_int64", "double_uint64", "string"} {
+			"double", "double_int64", "double_uint64", "string", "timestamp", "duration"} {
 			ids = append(ids, op+"_"+s)
 		}
 		return ids
@@ -626,16 +642,17 @@ func buildOverloads() map[string]*overload {
 	guardedM("contains_string", strFn(strings.Contains), "string", "string")
 	guardedM("starts_with_string", strFn(strings.HasPrefix), "string", "string")
 	guardedM("ends_with_string", strFn(strings.HasSuffix), "string", "string")
-	addConversions(guarded)
-	// DomainForge's private operators (the decimal rewrite), for operands
-	// that are not decimals; a decimal operand is unsupported until the
-	// decimal arithmetic lands.
-	single(2, decArith(opAdd), "@dec.add")
-	single(2, decArith(opSub), "@dec.sub")
-	single(2, decArith(opMul), "@dec.mul")
+	addConversions(guarded, guardedM)
+	addTime(single, guarded, guardedM)
+	addDecimals(guarded, guardedM)
+	// DomainForge's private operators (the decimal rewrite): exact with a
+	// decimal operand, CEL's own operator otherwise.
+	single(2, decArith("_+_", opAdd), "@dec.add")
+	single(2, decArith("_-_", opSub), "@dec.sub")
+	single(2, decArith("_*_", opMul), "@dec.mul")
 	single(1, func(a []Value) Value {
-		if _, ok := a[0].(Decimal); ok {
-			return errorf(KindUnsupported, "decimal arithmetic")
+		if d, ok := a[0].(Decimal); ok {
+			return d.neg()
 		}
 		return opNeg(a)
 	}, "@dec.neg")
@@ -664,7 +681,7 @@ func buildOverloads() map[string]*overload {
 
 // addConversions adds the conversions (cel-go's ConvertToType of each
 // type).
-func addConversions(guarded guardedFn) {
+func addConversions(guarded guardedFn, guardedM guardedMFn) {
 	ident := func(a []Value) Value { return a[0] }
 	guarded("int64_to_int64", ident, "int")
 	guarded("uint64_to_int64", func(a []Value) Value {
@@ -681,13 +698,13 @@ func addConversions(guarded guardedFn) {
 		}
 		return i
 	}, "double")
-	guarded("string_to_int64", func(a []Value) Value {
+	guardedM("string_to_int64", scanned(func(a []Value) Value {
 		n, err := strconv.ParseInt(as[string](a[0]), 10, 64)
 		if err != nil {
 			return errorf(KindBadValue, "%q is not an int", clip(as[string](a[0])))
 		}
 		return n
-	}, "string")
+	}), "string")
 	guarded("uint64_to_uint64", ident, "uint")
 	guarded("int64_to_uint64", func(a []Value) Value {
 		i := as[int64](a[0])
@@ -703,23 +720,23 @@ func addConversions(guarded guardedFn) {
 		}
 		return Uint(u)
 	}, "double")
-	guarded("string_to_uint64", func(a []Value) Value {
+	guardedM("string_to_uint64", scanned(func(a []Value) Value {
 		n, err := strconv.ParseUint(as[string](a[0]), 10, 64)
 		if err != nil {
 			return errorf(KindBadValue, "%q is not a uint", clip(as[string](a[0])))
 		}
 		return Uint(n)
-	}, "string")
+	}), "string")
 	guarded("double_to_double", ident, "double")
 	guarded("int64_to_double", func(a []Value) Value { return float64(as[int64](a[0])) }, "int")
 	guarded("uint64_to_double", func(a []Value) Value { return float64(uint64(as[Uint](a[0]))) }, "uint")
-	guarded("string_to_double", func(a []Value) Value {
+	guardedM("string_to_double", scanned(func(a []Value) Value {
 		f, err := strconv.ParseFloat(as[string](a[0]), 64)
 		if err != nil {
 			return errorf(KindBadValue, "%q is not a double", clip(as[string](a[0])))
 		}
 		return f
-	}, "string")
+	}), "string")
 	guarded("bool_to_bool", ident, "bool")
 	guarded("string_to_bool", func(a []Value) Value {
 		b, err := strconv.ParseBool(as[string](a[0]))
@@ -735,6 +752,16 @@ func addConversions(guarded guardedFn) {
 	guarded("double_to_string", func(a []Value) Value { return fmt.Sprintf("%g", as[float64](a[0])) }, "double")
 }
 
+// scanned is a conversion from a string, charged its scan.
+func scanned(f func([]Value) Value) func(*run, []Value) Value {
+	return func(r *run, a []Value) Value {
+		if r.scan(len(as[string](a[0]))) {
+			return errCostly()
+		}
+		return f(a)
+	}
+}
+
 func strFn(f func(s, sub string) bool) func(*run, []Value) Value {
 	return func(r *run, a []Value) Value {
 		s := as[string](a[0])
@@ -743,18 +770,6 @@ func strFn(f func(s, sub string) bool) func(*run, []Value) Value {
 		}
 		return f(s, as[string](a[1]))
 	}
-}
-
-func isTime(v Value) bool {
-	switch v.(type) {
-	case time.Time, time.Duration:
-		return true
-	}
-	return false
-}
-
-func timeUnsupported() Value {
-	return errorf(KindUnsupported, "timestamp and duration operators")
 }
 
 func opAdd(a []Value) Value {
@@ -797,8 +812,8 @@ func opAdd(a []Value) Value {
 		out := make([]Value, 0, len(x)+len(y))
 		return append(append(out, x...), y...)
 	}
-	if isTime(a[0]) {
-		return timeUnsupported()
+	if v, ok := timeAdd(a[0], a[1]); ok {
+		return v
 	}
 	return noOverload("_+_", a...)
 }
@@ -830,8 +845,8 @@ func opSub(a []Value) Value {
 		}
 		return x - y
 	}
-	if isTime(a[0]) {
-		return timeUnsupported()
+	if v, ok := timeSub(a[0], a[1]); ok {
+		return v
 	}
 	return noOverload("_-_", a...)
 }
@@ -940,7 +955,7 @@ func opNeg(a []Value) Value {
 	case float64:
 		return -x
 	case time.Duration:
-		return timeUnsupported()
+		return negDuration(x)
 	}
 	return noOverload("-_", a...)
 }
@@ -957,9 +972,6 @@ func opNot(a []Value) Value {
 func ordering(holds func(int) bool) func(*run, []Value) Value {
 	return func(r *run, a []Value) Value {
 		if !comparable(a[0]) {
-			if isTime(a[0]) {
-				return timeUnsupported()
-			}
 			return noOverload("ordering", a...)
 		}
 		if isNaN(a[0]) || isNaN(a[1]) {
@@ -1019,12 +1031,12 @@ func hasDecimal(a []Value) bool {
 	return slices.ContainsFunc(a, func(v Value) bool { _, ok := v.(Decimal); return ok })
 }
 
-// decArith is a private arithmetic operator: CEL's own on operands that
-// are not decimals.
-func decArith(op func([]Value) Value) func([]Value) Value {
+// decArith is a private arithmetic operator: exact with a decimal
+// operand, CEL's own otherwise.
+func decArith(name string, op func([]Value) Value) func([]Value) Value {
 	return func(a []Value) Value {
 		if hasDecimal(a) {
-			return errorf(KindUnsupported, "decimal arithmetic")
+			return decArithOn(name, a[0], a[1])
 		}
 		return op(a)
 	}
@@ -1036,12 +1048,17 @@ func decArith(op func([]Value) Value) func([]Value) Value {
 func decOrdering(holds func(int) bool) func(*run, []Value) Value {
 	return func(r *run, a []Value) Value {
 		if hasDecimal(a) {
-			return errorf(KindUnsupported, "decimal comparison")
+			x, err := toDec(a[0])
+			if err != nil {
+				return err
+			}
+			y, err := toDec(a[1])
+			if err != nil {
+				return err
+			}
+			return holds(x.Cmp(y))
 		}
 		if !comparable(a[0]) {
-			if isTime(a[0]) {
-				return timeUnsupported()
-			}
 			return noOverload("ordering", a...)
 		}
 		if x, ok := a[0].(string); ok {

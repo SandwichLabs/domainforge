@@ -49,7 +49,7 @@ var evalLanguages = []string{"ts", "go"}
 // package: its files by name, so no test file is embedded
 // (TestEval_EmbedsEveryRuntimeFile keeps the list whole).
 //
-//go:embed evalrt/comp.go evalrt/decimal.go evalrt/document.go evalrt/eval.go evalrt/expr.go evalrt/ext.go evalrt/flow.go evalrt/machine.go evalrt/object.go evalrt/payload.go evalrt/regex.go evalrt/sort.go evalrt/value.go
+//go:embed evalrt/comp.go evalrt/decimal.go evalrt/decops.go evalrt/document.go evalrt/eval.go evalrt/expr.go evalrt/ext.go evalrt/flow.go evalrt/machine.go evalrt/object.go evalrt/payload.go evalrt/regex.go evalrt/sort.go evalrt/time.go evalrt/value.go
 var evalRuntime embed.FS
 
 func evalTarget() *Target {
@@ -350,11 +350,8 @@ func evalEnumValues(t model.ExprType, enum []string) []evalLit {
 				out = append(out, evalLit{T: "bool", V: json.RawMessage(strconv.FormatBool(v))})
 			}
 		case model.ExprTimestamp:
-			for _, layout := range []string{time.RFC3339Nano, "2006-01-02T15:04:05", time.DateOnly} {
-				if ts, err := time.Parse(layout, e); err == nil {
-					out = append(out, evalLit{T: "timestamp", V: str(ts.Format(time.RFC3339Nano))})
-					break
-				}
+			if ts, err := model.ParseTime(e); err == nil {
+				out = append(out, evalLit{T: "timestamp", V: str(ts.Format(time.RFC3339Nano))})
 			}
 		case model.ExprDuration:
 			if d, err := time.ParseDuration(e); err == nil {
