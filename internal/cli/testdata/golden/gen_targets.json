@@ -212,6 +212,11 @@
             "source": "default"
           },
           {
+            "key": "json_schema",
+            "value": "false",
+            "source": "default"
+          },
+          {
             "key": "strict",
             "value": "false",
             "source": "default"

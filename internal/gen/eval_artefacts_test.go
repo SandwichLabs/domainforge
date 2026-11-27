@@ -72,7 +72,7 @@ func TestEval_CheckoutGolden(t *testing.T) {
 		assert.Equal(t, rf.src, body, rf.name)
 		m++
 	}
-	assert.Equal(t, 14, m, "brand, decimal, document, expr, json, object, parts, payload, text, value; the parts time, decimal (decfield), machine and flow")
+	assert.Equal(t, 15, m, "brand, decimal, document, expr, json, object, parts, payload, standard, text, value; the parts time, decimal (decfield), machine and flow")
 	assert.Equal(t, string(files["gen/eval/bundle.json"]), evalTSBundleText(t, files["gen/eval/ts/bundle.ts"]), "bundle.ts exports bundle.json's text")
 	assert.Len(t, files, 3+n+1+3+m, "bundle.json, go/bundle.json, the Go runtime, bundle.go, eval_test.go, bundle.ts, index.ts, the TS runtime, eval.test.ts")
 	for _, f := range out.Files {
@@ -401,4 +401,17 @@ func TestEvalTS_PartsByUse(t *testing.T) {
 		}
 	}
 	assert.Greater(t, n, 30, "the imports were found")
+	// standard.ts (the Standard Schema validators) is index.ts's alone:
+	// no other runtime file imports it.
+	for _, rf := range evalTSRuntimeFiles() {
+		for _, m := range imports.FindAllStringSubmatch(rf.src, -1) {
+			assert.NotEqual(t, "standard.ts", m[2], "%s imports standard.ts", rf.name)
+		}
+	}
+	p := projectFrom(t, object("{name: q, type: integer}", ""))
+	evalOn(p, map[string]string{"languages": "ts"})
+	files := evalFiles(generate(t, p, nil))
+	assert.Contains(t, string(files["gen/eval/ts/index.ts"]), `from "./runtime/standard.ts";`)
+	assert.NotNil(t, files["gen/eval/ts/runtime/standard.ts"])
+	assert.Nil(t, files["gen/eval/ts/schemas.json"], "no JSON Schema unless json_schema: true")
 }

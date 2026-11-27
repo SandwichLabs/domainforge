@@ -493,6 +493,9 @@ func TestEvalTS_RuntimeAgreesWithGo(t *testing.T) {
 	c.fixture("names", projectFrom(t, evalTSHostileNames))
 	c.fixture("full", projectFrom(t, evalTSFull))
 	c.fixture("minimal", projectFrom(t, evalTSMinimal))
+	// No object at all: an empty schemas, and a module tsc still checks
+	// (noUnusedLocals: no validator import).
+	c.fixture("empty", projectFrom(t, "contexts:\n  - name: E\n"))
 	c.minimal(t)
 	c.fuzz(t)
 	c.edges(t)
@@ -530,6 +533,8 @@ func TestEvalTS_RuntimeAgreesWithGo(t *testing.T) {
 	assert.Zero(t, sum.Diffs, log)
 	assert.Positive(t, sum.Compared["ts"], "the runner's own checks ran")
 	delete(sum.Compared, "ts")
+	assert.Equal(t, c.written["checkObject"], sum.Compared["standard"], "every checkObject line went through its object's validator too")
+	delete(sum.Compared, "standard")
 	assert.Equal(t, c.written, sum.Compared, "every line compared")
 	t.Logf("compared %v", sum.Compared)
 	t.Logf("outcomes %v", c.outcomes)
@@ -926,11 +931,18 @@ contexts:
         fields:
           - {name: "�", type: decimal, scale: 1}
           - {name: "😀", type: integer}
+          - {name: "a.b[0]", type: list integer, min: 5}
         rules:
           - {id: O-1, expression: "true"}
+      - name: Twin
+        kind: value_object
+        fields: [{name: q, type: integer}]
   - name: E
     objects:
       - name: "x y"
+        kind: value_object
+        fields: [{name: q, type: integer}]
+      - name: Twin
         kind: value_object
         fields: [{name: q, type: integer}]
 `
@@ -1229,7 +1241,12 @@ func (c *tsCorpus) nodeTests(t *testing.T, node []string) {
 				unsupported++
 			}
 		}
-		tests := len(ev.Cases())
+		tests := 2 * len(ev.Cases()) // each case through testRule, and its payload through its object's validator
+		for _, o := range ev.Objects() {
+			if r, err := ev.CheckObject(o, map[string]any{}); err == nil && r.OK {
+				tests++ // its validator passes {} and a Map
+			}
+		}
 		for _, x := range ev.MachineExamples() {
 			tests++
 			if evalExampleUnsupported(ev, x) {
@@ -1279,7 +1296,7 @@ declare module "node:assert/strict" {
 // a step's and a simulation's state and states back as input, and reads
 // the reasons and outcomes as their literal unions, with no cast: tsc
 // checks it with the modules.
-const evalTSRoundTrip = `import { runFlow, simulate, step, type DeliveryReason, type MachineStep, type Reason, type RuleChange, type StepReason } from "./b/checkout/ts/index.ts";
+const evalTSRoundTrip = `import { runFlow, schemas, simulate, step, type DeliveryReason, type MachineStep, type Reason, type RuleChange, type SchemaIssue, type StandardSchemaV1, type States, type StepReason, type Checked } from "./b/checkout/ts/index.ts";
 
 const first = step("Ordering.Order", {}, "OrderPlaced");
 const second = step("Ordering.Order", first.state, "OrderShipped", null, { states: first.states });
@@ -1321,7 +1338,25 @@ const stepped = order === undefined ? first : step("Ordering.Order", order.state
 const status: "done" | "failed" | "stuck" | "interrupted" = back.status;
 const stepReason: StepReason = flow.steps[0]?.reason ?? "fired";
 const delivered: DeliveryReason | undefined = flow.steps[0]?.failure?.deliveries[0]?.reason;
-export { reason, outcome, result, was, said, status, stepReason, delivered, stepped };
+// The Standard Schema validators: each infers its object's state in and
+// Checked<state> out (no field null); a validator is the spec's
+// StandardSchemaV1, and its validate is synchronous (a Result, no
+// promise), narrowing on issues.
+type Same<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
+type Order = States["Ordering.Order"];
+const outIsChecked: Same<StandardSchemaV1.InferOutput<(typeof schemas)["Ordering.Order"]>, Checked<Order>> = true;
+const inIsState: Same<StandardSchemaV1.InferInput<(typeof schemas)["Ordering.Order"]>, Order> = true;
+const paymentIsChecked: Same<StandardSchemaV1.InferOutput<(typeof schemas)["Payments.Payment"]>, Checked<States["Payments.Payment"]>> = true;
+const idNotNull: Same<Checked<Order>["id"], string | undefined> = true;
+const lineNotNull: Same<NonNullable<Checked<Order>["lines"]>[number]["price"], Checked<States["Ordering.Money"]> | undefined> = true;
+const otherKey: Same<Checked<Order>["anything"], unknown> = true;
+const spec: StandardSchemaV1<Order, Checked<Order>> = schemas["Ordering.Order"];
+const validated = schemas["Ordering.Order"]["~standard"].validate({});
+const sync: StandardSchemaV1.Result<Checked<Order>> = validated;
+const valid: Checked<Order> | undefined = validated.issues === undefined ? validated.value : undefined;
+const asInput: Order | undefined = valid;
+const issue: SchemaIssue | undefined = validated.issues?.[0];
+export { reason, outcome, result, was, said, status, stepReason, delivered, stepped, outIsChecked, inIsState, paymentIsChecked, idNotNull, lineNotNull, otherKey, spec, sync, valid, asInput, issue };
 `
 
 // tsc type-checks every emitted module with the pinned TypeScript

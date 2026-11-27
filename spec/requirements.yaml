@@ -497,3 +497,17 @@ requirements:
       - the playground's spans convert code points to UTF-16, tested with astral characters (TestBrowser_RulesTraceSpans)
       - hostile text and hostile traces fit or are escaped (TestRules_ExplainHostileTraceFits, TestBrowser_RulesWhyAstralAndHostile)
       - the TUI journey (task tui:smoke) and the playground's browser tests (TestBrowser_RulesWhy, TestBrowser_SimplifiedRulesWhy) explain a failing case
+  - id: REQ-059
+    title: Standard Schema validators from the eval target (SS)
+    status: done
+    body: 'The eval target''s TypeScript module exports schemas: a Standard Schema (standardschema.dev, StandardSchemaV1) validator for each object over checkObject, so any Standard Schema consumer (tRPC, TanStack Form, Hono) or Zod through superRefine uses the model''s exact checks with no dependency added; json_schema: true also writes ts/schemas.json, the jsonschema target''s schemas with local references (docs/generation.md, Standard Schema). Go is unchanged.'
+    acceptance:
+      - 'validate(value) is { value } exactly when checkObject is ok, the value a plain copy of the input as it was read and checked (each property read once: a flip-flopping getter cannot pass one value and hand back another; a Map comes back a plain object), never the input; else the field issues (message, path as segments), the failing, erring or unsupported rules of severity error, and a last more-issues issue when checkObject truncated: every checkObject line of the T2 corpus (scripts/eval-ts.mjs standardAgrees, TestEvalTS_RuntimeAgreesWithGo) and every rule case in eval.test.ts'
+      - 'eval.test.ts covers a passing validate: {} and an empty Map through each object whose empty state the Go runtime finds ok at generation (TestEval_CheckoutGolden, TestEvalTS_RuntimeAgreesWithGo)'
+      - 'validate never throws: deep nesting, a 64 MiB string, a cycle, non-objects, null, undefined, throwing getters and proxies, class instances, a Date and a Set are one issue (scripts/eval-ts.mjs, TestEvalTS_RuntimeAgreesWithGo)'
+      - schemas is keyed by qualified object names only (scripts/eval-ts.mjs)
+      - 'tsc: StandardSchemaV1.InferInput of schemas[K] is States[K] and InferOutput Checked<States[K]> (no declared field or list item null), a validator is a StandardSchemaV1, validate is synchronous (evalTSRoundTrip, TestEvalTS_RuntimeAgreesWithGo)'
+      - index.ts's golden holds the export (TestEval_CheckoutGolden); standard.ts is imported by index.ts alone (TestEvalTS_PartsByUse)
+      - 'json_schema: off by default, the jsonschema target''s default schemas under $defs with #/$defs references, no added finding, ts only, removed when turned off, total, deterministic; past the 4 MiB cap only schemas.json is left out, with one gen.eval_too_large (TestEval_JSONSchemaSetting, TestEval_JSONSchemaTotal, TestEval_JSONSchemaCapped)'
+      - 'a duration is a string with a pattern of time.ParseDuration syntax, not format: duration (ISO 8601), in the jsonschema and openapi targets (TestDurationPattern_IsParseDuration, TestDurationSchema_PatternNotFormat)'
+      - the Zod recipe (z.fromJSONSchema with superRefine) checked by hand with zod 4.6.7 on the checkout example; its differences documented

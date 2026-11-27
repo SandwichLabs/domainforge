@@ -128,11 +128,24 @@ export class Evaluator {
    * limits (too_large) or one that is no mapping (bad_value).
    */
   checkObject(name: string, state: unknown): ObjectCheck {
+    return this.checkObjectPaths(name, state).check;
+  }
+
+  /**
+   * checkObjectPaths is checkObject, with each field issue's path as
+   * segments (paths[i] is fields[i]'s): an object key a string, a list
+   * index a number, built as the check walks, so a key holding "." or "["
+   * is one segment (standard.ts's issues; the Go runtime has no
+   * counterpart); and copy, the state as it was read and checked (each
+   * property read once, before any check) as a plain object, as
+   * toInput writes a payload value. It throws as checkObject does.
+   */
+  checkObjectPaths(name: string, state: unknown): { check: ObjectCheck; paths: PathSegment[][]; copy: () => Record<string, unknown> } {
     const o = this.d.objects.get(name);
     if (o === undefined) throw new Error(`the bundle has no object ${JSON.stringify(clipText(name))}`);
     const raw = this.read(state);
     const ic = new InstanceCheck(this.d, this.scope);
-    ic.object(o, raw, "", "");
+    ic.object(o, raw, "", null, "");
     const rs: PMap = new Map();
     for (const [k, v] of raw) if (!ic.bad.has(k)) rs.set(k, v);
     const e = checkPayload(rs);
@@ -143,7 +156,8 @@ export class Evaluator {
     const ok =
       ic.issues.length === 0 &&
       !rules.some((r) => r.severity === "error" && (r.result === "fail" || r.result === "error" || r.result === "unsupported"));
-    return ic.truncated ? { ok, fields: ic.issues, truncated: true, rules } : { ok, fields: ic.issues, rules };
+    const check: ObjectCheck = ic.truncated ? { ok, fields: ic.issues, truncated: true, rules } : { ok, fields: ic.issues, rules };
+    return { check, paths: ic.at.map(segments), copy: () => mapInput(raw) };
   }
 
   private read(state: unknown): PMap {
@@ -239,9 +253,23 @@ function outcomeSteps(res: Base, ex: Expression, vars: Map<string, Value>): [Rul
   return [{ ...res, result: "error", error: { kind: KindNoOverload, message: `it gave a ${typeName(v)}, not true or false` } }, r.steps];
 }
 
+/** PathSegment is one step of a field issue's path: an object key, or a list index. */
+export type PathSegment = string | number;
+
+/** Seg is a path's last segment and the path above it (null: the top), shared as the check walks. */
+type Seg = { readonly up: Seg | null; readonly key: PathSegment };
+
+function segments(s: Seg | null): PathSegment[] {
+  const out: PathSegment[] = [];
+  for (let x = s; x !== null; x = x.up) out.push(x.key);
+  return out.reverse();
+}
+
 /** InstanceCheck is one checkObject's field checks (model.CheckInstance). */
 class InstanceCheck {
   readonly issues: FieldIssue[] = [];
+  /** at is each issue's path, as segments (issues[i]'s is at[i]). */
+  readonly at: (Seg | null)[] = [];
   truncated = false;
   readonly bad = new Set<string>();
   private bads = 0;
@@ -252,96 +280,98 @@ class InstanceCheck {
     this.scope = scope;
   }
 
-  add(path: string, kind: string, msg0: string, constraint?: string): void {
+  add(path: string, at: Seg | null, kind: string, msg0: string, constraint?: string): void {
     if (this.issues.length >= MAX_ISSUES) {
       this.truncated = true;
       return;
     }
+    this.at.push(at);
     const msg = clipBytes(msg0, maxIssueMessage);
     this.issues.push(constraint === undefined ? { path, kind, message: msg } : { path, kind, constraint, message: msg });
   }
 
-  object(o: Obj, m: PMap, prefix: string, top: string): void {
+  object(o: Obj, m: PMap, prefix: string, up: Seg | null, top: string): void {
     for (const f of o.fields) {
       const path = prefix === "" ? f.name : prefix + "." + f.name;
+      const at: Seg = { up, key: f.name };
       const t = top === "" ? f.name : top;
       if (!m.has(f.name)) {
         if (f.required || f.identity) {
-          this.add(path, "required", `${path} is ${f.required ? "required" : "an identity field"} and absent`);
+          this.add(path, at, "required", `${path} is ${f.required ? "required" : "an identity field"} and absent`);
         }
         continue;
       }
-      this.field(o, f, m.get(f.name) as P, path, t);
+      this.field(o, f, m.get(f.name) as P, path, at, t);
     }
   }
 
-  field(o: Obj, f: Field, x: P, path: string, top: string): void {
+  field(o: Obj, f: Field, x: P, path: string, at: Seg, top: string): void {
     if (x === null) {
-      this.add(path, "null", `${path} is null: null is no value; leave the field out`);
+      this.add(path, at, "null", `${path} is null: null is no value; leave the field out`);
       return;
     }
     let converted = true;
     if (f.typ.kind === "list") {
       if (!Array.isArray(x)) {
-        this.typeIssue(f.typ, x, path, top);
+        this.typeIssue(f.typ, x, path, at, top);
         return;
       }
       x.forEach((el, i) => {
-        if (!this.value(f, f.typ.elem as DocType, el, `${path}[${i}]`, top)) converted = false;
+        if (!this.value(f, f.typ.elem as DocType, el, `${path}[${i}]`, { up: at, key: i }, top)) converted = false;
       });
-    } else converted = this.value(f, f.typ, x, path, top);
-    if (converted) this.constraints(o, f, x, path);
+    } else converted = this.value(f, f.typ, x, path, at, top);
+    if (converted) this.constraints(o, f, x, path, at);
   }
 
-  value(f: Field, t: DocType, x: P, path: string, top: string): boolean {
+  value(f: Field, t: DocType, x: P, path: string, at: Seg, top: string): boolean {
     if (x === null) {
-      this.add(path, "null", `${path} is null: null is no value; leave the field out`);
+      this.add(path, at, "null", `${path} is null: null is no value; leave the field out`);
       return true;
     }
     if (t.kind === "dyn" || t.kind === "list") return true;
     if (t.kind === "object") {
       if (!(x instanceof Map)) {
-        this.typeIssue(t, x, path, top);
+        this.typeIssue(t, x, path, at, top);
         return false;
       }
       const before = this.bads;
-      this.object(this.d.objects.get(t.object) as Obj, x, path, top);
+      this.object(this.d.objects.get(t.object) as Obj, x, path, at, top);
       return this.bads === before;
     }
     const cv = coerce(this.scope, { ...t, scale: null }, x, path, 0);
     if (cv instanceof EvalErr) {
-      this.typeIssue(t, x, path, top);
+      this.typeIssue(t, x, path, at, top);
       return false;
     }
     if (t.scale !== null && cv instanceof Decimal && cv.places() > t.scale) {
-      this.add(path, "scale", `${path}: ${cv.toString()} has more places than its scale ${t.scale}`);
+      this.add(path, at, "scale", `${path}: ${cv.toString()} has more places than its scale ${t.scale}`);
       this.bad.add(top);
       this.bads++;
       return false;
     }
     if (f.enum.length > 0 && !f.enumValues.some((e) => enumEqual(e, cv))) {
-      this.add(path, "enum", `${path} is not one of its values (${f.enum.join(", ")})`);
+      this.add(path, at, "enum", `${path} is not one of its values (${f.enum.join(", ")})`);
     }
     return true;
   }
 
-  typeIssue(t: DocType, x: P, path: string, top: string): void {
+  typeIssue(t: DocType, x: P, path: string, at: Seg, top: string): void {
     let msg = `${path}: the payload gives ${describe(x)}, which is not of its type`;
     const e = coerce(this.scope, t, x, path, 0);
     if (e instanceof EvalErr) msg = e.message;
-    this.add(path, "type", msg);
+    this.add(path, at, "type", msg);
     this.bad.add(top);
     this.bads++;
   }
 
-  constraints(_o: Obj, f: Field, x: P, path: string): void {
+  constraints(_o: Obj, f: Field, x: P, path: string, at: Seg): void {
     for (const c of f.constraints) {
       if (c.ex.typeError !== "") {
-        this.add(path, "constraint", `${path}: its ${c.kind} constraint cannot be checked: ${c.ex.typeError}`, c.kind);
+        this.add(path, at, "constraint", `${path}: its ${c.kind} constraint cannot be checked: ${c.ex.typeError}`, c.kind);
         continue;
       }
       if (c.ex.unsupported !== "") {
-        this.add(path, "unsupported", `${path}: its ${c.kind} constraint is not supported by this evaluator: ${c.ex.unsupported}`, c.kind);
+        this.add(path, at, "unsupported", `${path}: its ${c.kind} constraint is not supported by this evaluator: ${c.ex.unsupported}`, c.kind);
         continue;
       }
       let v: Value;
@@ -349,15 +379,15 @@ class InstanceCheck {
       if (cv instanceof EvalErr) v = cv;
       else v = new Run(new Map([[f.name, cv]])).evaluate(c.ex.node as NonNullable<Expression["node"]>);
       if (typeof v === "boolean") {
-        if (!v) this.add(path, c.kind, `${path}: it breaks its ${c.kind} constraint`, c.kind);
+        if (!v) this.add(path, at, c.kind, `${path}: it breaks its ${c.kind} constraint`, c.kind);
       } else if (v instanceof EvalErr) {
         if (v.kind === KindUnsupported) {
-          this.add(path, "unsupported", `${path}: its ${c.kind} constraint is not supported by this evaluator: ${v.message}`, c.kind);
+          this.add(path, at, "unsupported", `${path}: its ${c.kind} constraint is not supported by this evaluator: ${v.message}`, c.kind);
         } else {
-          this.add(path, "constraint_error", `${path}: its ${c.kind} constraint could not be evaluated, so it is neither held nor broken: ${v.message}`, c.kind);
+          this.add(path, at, "constraint_error", `${path}: its ${c.kind} constraint could not be evaluated, so it is neither held nor broken: ${v.message}`, c.kind);
         }
       } else {
-        this.add(path, "constraint_error", `${path}: its ${c.kind} constraint could not be evaluated`, c.kind);
+        this.add(path, at, "constraint_error", `${path}: its ${c.kind} constraint could not be evaluated`, c.kind);
       }
     }
   }

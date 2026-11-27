@@ -232,7 +232,7 @@ func (b *evalBuild) tsPackage(data []byte, objs []*evalObject) []*File {
 		out = append(out, b.file("ts/runtime/"+rf.name, []byte(b.tsHeader()+"\n\n"+rf.src), objs))
 	}
 	if b.cfg.Get("tests") == "true" {
-		body := evalTSTestBody
+		body := evalTSTestBody + evalTSSchemaTestBody(objs, b.emptyOK)
 		if slices.ContainsFunc(objs, func(o *evalObject) bool { return len(o.Machines) > 0 }) {
 			body += evalTSMachineTestBody
 		}
@@ -313,6 +313,9 @@ import type { Decimal } from "./runtime/decimal.ts";
 import type { Part } from "./runtime/parts.ts";
 import type { Double, JsonNumber } from "./runtime/payload.ts";
 `)
+	if len(objs) > 0 { // a model with no object has no validator to make (noUnusedLocals)
+		sb.WriteString(`import { objectSchema, type ObjectSchema } from "./runtime/standard.ts";` + "\n")
+	}
 	var partNames []string
 	for _, p := range evalTSParts {
 		if use[p.name] {
@@ -326,6 +329,7 @@ export { Decimal, decimal } from "./runtime/decimal.ts";
 export { Double, JsonNumber, double } from "./runtime/payload.ts";
 export { readJSON } from "./runtime/json.ts";
 export { bundle } from "./bundle.ts";
+export type { Checked, ObjectSchema, ObjectSchemaProps, SchemaIssue, SchemaResult, StandardSchemaV1, StandardTypedV1 } from "./runtime/standard.ts";
 
 /** parts are the runtime's optional parts this module was generated with (the ones its bundle uses). */
 const parts: readonly Part[] = [` + strings.Join(partNames, ", ") + `];
@@ -401,9 +405,36 @@ export function cases(): Case[] {
   return evaluator.cases();
 }
 `)
+	b.indexTSSchemas(&sb, objs)
 	b.indexTSMachines(&sb, objs)
 	b.indexTSFlows(&sb)
 	return []byte(sb.String())
+}
+
+// indexTSSchemas is index.ts's schemas: a Standard Schema validator per
+// object, keyed by its qualified name alone (docs/generation.md, Standard
+// Schema): an object's own name could come to name another context's
+// object when the first is removed, and no type check would see it.
+func (b *evalBuild) indexTSSchemas(sb *strings.Builder, objs []*evalObject) {
+	sb.WriteString(`
+/** Schemas are a Standard Schema validator for each object, keyed by its qualified name (docs/generation.md, Standard Schema). */
+export interface Schemas {
+`)
+	for _, o := range objs {
+		sb.WriteString("  readonly " + tsString(o.Name) + ": ObjectSchema<States[" + tsString(o.Name) + "]>;\n")
+	}
+	sb.WriteString(`}
+
+/** schemas are each object's validator: validate(value) is { value } (a plain copy of the input as it was checked) when checkObject finds it ok, else { issues }; it never throws. */
+export const schemas: Schemas = Object.freeze({
+`)
+	for _, o := range objs {
+		// A qualified name holds a "." (an object literal's "__proto__"
+		// would set its prototype; no qualified name is that).
+		n := tsString(o.Name)
+		sb.WriteString("  " + n + ": objectSchema<States[" + n + "]>(evaluator, " + n + "),\n")
+	}
+	sb.WriteString("});\n")
 }
 
 // indexTSMachines is index.ts's machine API, when an object has machines:
@@ -521,6 +552,104 @@ for (const [i, c] of cases().entries()) {
   });
 }
 `
+
+// evalTSSchemaTestBody follows evalTSTestBody: every object whose empty
+// state the Go runtime finds ok (emptyOK) through its validator, given as
+// {} and as a Map, which must pass with a plain copy; and every rule
+// case's payload through its object's validator, which has issues exactly
+// when checkObject is not ok (or throws), and gives a copy equal to the
+// input back when it has none.
+func evalTSSchemaTestBody(objs []*evalObject, emptyOK []string) string {
+	hasRules := slices.ContainsFunc(objs, func(o *evalObject) bool { return len(o.Rules) > 0 })
+	if !hasRules && len(emptyOK) == 0 {
+		return "" // nothing to put through a validator (and no import unused)
+	}
+	var sb strings.Builder
+	if hasRules {
+		sb.WriteString(`
+import { checkObject, schemas, type ObjectName } from "./index.ts";
+`)
+	} else {
+		sb.WriteString(`
+import { schemas } from "./index.ts";
+`)
+	}
+	if len(emptyOK) > 0 {
+		sb.WriteString(`
+// The objects whose empty state checkObject finds ok (in Go, at
+// generation): each validate passes, giving a plain copy, not the input
+// (a Map given comes back a plain object).
+
+for (const name of [`)
+		for i, n := range emptyOK {
+			if i > 0 {
+				sb.WriteString(",")
+			}
+			sb.WriteString(" " + tsString(n))
+		}
+		sb.WriteString(` ] as const) {
+  test(` + "`schema passes ${name}`" + `, () => {
+    const input = {};
+    const res = schemas[name]["~standard"].validate(input);
+    assert.ok(res.issues === undefined, ` + "`${name}: ${JSON.stringify(res.issues)}`" + `);
+    assert.ok(res.value !== input);
+    assert.deepEqual(res.value, {});
+    const fromMap = schemas[name]["~standard"].validate(new Map());
+    assert.ok(fromMap.issues === undefined, ` + "`${name} from a Map: ${JSON.stringify(fromMap.issues)}`" + `);
+    assert.equal(Object.getPrototypeOf(fromMap.value), Object.prototype);
+    assert.deepEqual(fromMap.value, {});
+  });
+}
+`)
+	}
+	if !hasRules {
+		return sb.String()
+	}
+	sb.WriteString(`
+// Every rule case's payload through its object's validator (schemas):
+// issues exactly when checkObject finds it not ok, else a copy equal to
+// the input back, which passes again.
+
+const objectOf: Record<string, ObjectName> = {`)
+	seen := map[string]bool{}
+	first := true
+	for _, o := range objs {
+		for _, r := range o.Rules {
+			if seen[r.ID] {
+				continue
+			}
+			seen[r.ID] = true
+			if !first {
+				sb.WriteString(",")
+			}
+			first = false
+			sb.WriteString(" " + tsString(r.ID) + ": " + tsString(o.Name))
+		}
+	}
+	sb.WriteString(` };
+
+for (const [i, c] of cases().entries()) {
+  const name = objectOf[c.rule];
+  if (name === undefined) continue;
+  test(` + "`schema ${i + 1} ${name} ${c.rule} ${c.name}`" + `, () => {
+    let ok = false;
+    try {
+      ok = checkObject(name, c.payload as never).ok;
+    } catch {
+      ok = false;
+    }
+    const res = schemas[name]["~standard"].validate(c.payload);
+    assert.equal(res.issues === undefined, ok, ` + "`${name}: checkObject's ok is ${ok}, the validator's issues ${JSON.stringify(res.issues)}`" + `);
+    if (res.issues === undefined) {
+      assert.ok(res.value !== c.payload);
+      assert.deepEqual(res.value, c.payload);
+      assert.equal(schemas[name]["~standard"].validate(res.value).issues, undefined);
+    }
+  });
+}
+`)
+	return sb.String()
+}
 
 // evalTSMachineTestBody follows evalTSTestBody when the model has
 // machines: every machine example through simulate.
