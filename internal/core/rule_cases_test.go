@@ -298,6 +298,12 @@ fields:
   - name: word
     type: string
     enum: [a, "1"]
+  - name: day
+    type: date
+    enum: ["2024-02-29", "2024-01-01T05:30:00+05:30", "2024-03-01T10:00:00Z"]
+  - name: at
+    type: datetime
+    enum: ["2024-03-01T10:00:00Z", "2024-1-01"]
 `)
 	res, err := Validate().Run(context.Background(), dirDeps(t, dir), ValidateIn{})
 	require.NoError(t, err)
@@ -311,6 +317,8 @@ fields:
 	assert.Equal(t, []string{
 		`Levels.level is an integer, but its enum has "high", which is not an integer value`,
 		`Levels.on is a boolean, but its enum has "yes", which is not a boolean value`,
+		`Levels.day is a date, but its enum has "2024-03-01T10:00:00Z", which is not a date value`,
+		`Levels.at is a datetime, but its enum has "2024-1-01", which is not a datetime value`,
 	}, msgs)
 }
 

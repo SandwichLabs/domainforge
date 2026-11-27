@@ -371,14 +371,17 @@ func coerceScalar(kind string, v any, path string) (Value, *Error) { //nolint:go
 	case "timestamp":
 		switch x := v.(type) {
 		case time.Time:
-			return x, nil
-		case string:
-			for _, layout := range []string{time.RFC3339Nano, "2006-01-02T15:04:05", time.DateOnly} {
-				if ts, err := time.Parse(layout, x); err == nil {
-					return ts, nil
-				}
+			ts, err := fixTime(x)
+			if err != nil {
+				return nil, errorf(KindBadValue, "%s: %v", path, err)
 			}
-			return nil, errorf(KindBadValue, "%s: %q is not a date or an RFC 3339 date-time", path, clip(x))
+			return ts, nil
+		case string:
+			ts, err := parseTime(x)
+			if err != nil {
+				return nil, errorf(KindBadValue, "%s: %q is not a date or an RFC 3339 date-time in years 1 to 9999", path, clip(x))
+			}
+			return ts, nil
 		}
 		return nil, mismatch(path, v, "a date or date-time")
 	case "duration":

@@ -59,7 +59,7 @@ for (const f of Object.values(partFiles)) {
   }
 }
 const { load: loadWith, EvaluationError } = await mod(join(rt, "object.ts"));
-const { decimal } = await mod(join(rt, "decimal.ts"));
+const { decimal, Decimal } = await mod(join(rt, "decimal.ts"));
 const text = await mod(join(rt, "text.ts"));
 const time = await mod(join(rt, "time.ts"));
 const decfield = await mod(join(rt, "decfield.ts"));
@@ -195,7 +195,6 @@ const prims = {
   uint: (s) => orNull(() => text.parseUint64(s)?.toString()),
   bool: (s) => orNull(() => text.parseBool(s)),
   datetime: (s) => orNull(() => time.parseDateTime(s)?.ns.toString()),
-  rfc3339: (s) => orNull(() => time.parseRFC3339Nano(s)?.ns.toString()),
   duration: (s) => orNull(() => time.parseDuration(s)?.ns.toString()),
   g: (h) => text.formatG(fromBits(h)),
   decfloat: (h) => orNull(() => decFromFloat(fromBits(h)).toString()),
@@ -307,6 +306,10 @@ function run(l) {
       else if (typeof v === "bigint") shown = "int:" + v;
       else if (typeof v === "string") shown = "string:" + text.utf8Len(v);
       else if (Array.isArray(v)) shown = "list:" + v.length;
+      else if (typeof v === "number") shown = "double:" + text.formatG(v);
+      else if (v instanceof Decimal) shown = "decimal:" + v.toString();
+      else if (v !== null && typeof v === "object" && typeof v.text === "function" && "off" in v) shown = "timestamp:" + v.text();
+      else if (v !== null && typeof v === "object" && "ns" in v) shown = "duration:" + v.ns;
       else shown = String(v);
       return { steps: r.steps, value: shown };
     }

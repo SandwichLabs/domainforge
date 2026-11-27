@@ -21,6 +21,7 @@ import (
 	"cel.dev/cel-go/cel"
 	"cel.dev/cel-go/common/ast"
 	"cel.dev/cel-go/common/operators"
+	"cel.dev/cel-go/common/overloads"
 	"cel.dev/cel-go/common/types"
 	"cel.dev/cel-go/common/types/ref"
 	"cel.dev/cel-go/common/types/traits"
@@ -74,6 +75,7 @@ func (Engine) NewScope(objects map[string][]model.ExprField) (model.ExprScope, e
 		ext.Math(),
 		ext.Lists(ext.ListsMaxRangeSize(maxRange)), // lists.range is refused: see growthFunctions
 		sumFunction(),
+		fixedZoneTimestamps(),
 	}
 	base, err := cel.NewEnv(append(opts, decimalFunctions()...)...)
 	if err != nil {
@@ -607,4 +609,20 @@ func analyse(a *ast.AST, vars map[string]model.ExprType) ([]string, bool) {
 	}
 	slices.Sort(out)
 	return out, deep
+}
+
+// fixedZoneTimestamps redeclares timestamp(string) so its value's
+// location is never the host's zone: cel-go's conversion keeps
+// time.Parse's location, which is the process's local zone when the
+// offset is local's (project-behaviour.md, Timestamps and durations).
+func fixedZoneTimestamps() cel.EnvOption {
+	return cel.Function(overloads.TypeConvertTimestamp,
+		cel.Overload(overloads.StringToTimestamp, []*cel.Type{cel.StringType}, cel.TimestampType,
+			cel.UnaryBinding(func(v ref.Val) ref.Val {
+				r := v.ConvertToType(types.TimestampType)
+				if ts, ok := r.(types.Timestamp); ok {
+					return types.Timestamp{Time: model.FixZone(ts.Time)}
+				}
+				return r
+			})))
 }

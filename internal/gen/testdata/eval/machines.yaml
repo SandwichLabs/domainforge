@@ -37,6 +37,16 @@ contexts:
       - {name: Advance, kind: event}
       - {name: Heavy, kind: event}
       - {name: Odd, kind: event}
+      - name: Charge
+        kind: event
+        fields:
+          - {name: amount, type: decimal}
+      - {name: Rate, kind: event}
+      - {name: Stamp, kind: event}
+      - {name: Shift, kind: event}
+      - {name: Far, kind: event}
+      - {name: Zone, kind: event}
+      - {name: Check, kind: event}
       - name: Post
         kind: event
         fields:
@@ -225,6 +235,46 @@ contexts:
               - {from: Planning, to: SummaryFiled, event: Advance, guard: disclosureSummaryFiled}
               - {from: SummaryFiled, to: Offering, event: Advance, guard: propertyReportPrepared && daysBeforeFirstOffering >= 90}
               - {from: Offering, to: ControlTransferred, event: Advance, guard: unitCount > 0}
+      # E4: decimal and time effects. A charge past the balance's scale
+      # (blocked), a swap of a decimal and a number (each converted), a
+      # timestamp moved by a duration, a date moved off midnight (blocked),
+      # a range overflow (blocked), and an offset timestamp stored by one
+      # event and read through string() by the next one's guard and a rule.
+      - name: Clock
+        kind: aggregate
+        fields:
+          - {name: id, type: uuid, identity: true}
+          - {name: status, type: string}
+          - {name: bal, type: decimal, scale: 2}
+          - {name: rate, type: number}
+          - {name: at, type: datetime}
+          - {name: day, type: date}
+          - {name: dur, type: duration}
+        rules:
+          - id: R-030
+            expression: "bal >= 0.0 && rate < 100.0"
+            tests:
+              - {expect: pass, payload: {bal: 1.25, rate: 2.5, at: '2024-01-01T00:00:00Z', day: '2024-02-29', dur: 24h}}
+              - {expect: fail, payload: {bal: -1, rate: 2.5}}
+          - id: R-031
+            expression: "!string(at).endsWith('-06:00') || day < at"
+            tests:
+              - {expect: pass, payload: {at: '2024-03-09T12:00:00-06:00', day: '2024-02-29'}}
+              - {expect: fail, payload: {at: '2024-03-09T12:00:00-06:00', day: '2024-12-31'}}
+        machines:
+          - name: clock
+            field: status
+            states:
+              - {name: Idle, initial: true}
+              - {name: Done, terminal: true}
+            transitions:
+              - {from: Idle, to: Idle, event: Charge, effects: {bal: bal + event.amount}}
+              - {from: Idle, to: Idle, event: Rate, effects: {rate: bal, bal: rate}}
+              - {from: Idle, to: Idle, event: Stamp, effects: {at: at + dur}}
+              - {from: Idle, to: Idle, event: Shift, effects: {day: day + dur}}
+              - {from: Idle, to: Idle, event: Far, effects: {at: "at + duration('2562047h')"}}
+              - {from: Idle, to: Idle, event: Zone, effects: {at: "timestamp('2024-03-09T12:00:00-06:00') + dur"}}
+              - {from: Idle, to: Done, event: Check, guard: "string(at).endsWith('-06:00') && decimals.round(bal, 0) >= 1.0"}
       # Two machines on one status field: the evaluator refuses the object.
       - name: Shared
         kind: aggregate

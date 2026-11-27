@@ -18,7 +18,6 @@ import type { EvalErr, Value } from "./value.ts";
 /** TimeHooks are the time part's parsers (Go's time.Parse and time.ParseDuration). */
 export type TimeHooks = {
   parseDateTime(s: string): TimestampValue | undefined;
-  parseRFC3339Nano(s: string): TimestampValue | undefined;
   parseDuration(s: string): DurationValue | undefined;
   duration(ns: bigint): DurationValue;
   isMidnight(t: TimestampValue): boolean;

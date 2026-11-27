@@ -147,8 +147,10 @@ func evalTSNodeUses(n *evalrt.Node, use map[string]bool) {
 // evalTSOverloadPart is the part an overload ID is in ("" for the core's).
 func evalTSOverloadPart(id string) string {
 	switch {
-	case strings.HasPrefix(id, "@dec."):
+	case strings.HasPrefix(id, "@dec."), strings.Contains(id, "decimal"):
 		return "decimal"
+	case strings.Contains(id, "timestamp"), strings.Contains(id, "duration"):
+		return "time"
 	case id == "string_to_double":
 		return "float"
 	case strings.HasPrefix(id, "math_"):

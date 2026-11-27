@@ -5,9 +5,9 @@
     {
       "code": "gen.eval_unsupported",
       "severity": "error",
-      "message": "rule R-001 is not supported by the evaluator (decimal values are not supported yet): under strict the eval target writes nothing (its files are removed) and the run fails",
-      "location": "contexts/ordering/objects/order.yaml:<n> (R-001)",
-      "uri": "df://com.example.checkout/ordering/Order/rule:R-001#01M7NQ08S4RNXJPKS0VYP8EZSA"
+      "message": "rule R-003 is not supported by the evaluator (map or filter over a range that is not a list (its order is not defined)): under strict the eval target writes nothing (its files are removed) and the run fails",
+      "location": "contexts/ordering/objects/order.yaml:<n> (R-003)",
+      "uri": "df://com.example.checkout/ordering/Order/rule:R-003#01M3250V001S1D9JQ8GS4GHR5R"
     }
   ],
   "next": []

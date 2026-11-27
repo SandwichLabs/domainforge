@@ -412,7 +412,7 @@ requirements:
       - a disk project's imports resolve on the server by store.Imports under the serving user's import_roots (GET /{id}/import, only the model files, read-only, no link followed, never under a lease); an OPFS project keeps import.unavailable; import list, validate (and --check with pin drift), show and gen dry runs are byte-equal natively and through the page; an outside edit to an import reloads the page; imported terms show in both front ends' Language panels
   - id: REQ-054
     title: Evaluator bundle (eval target)
-    status: accepted
+    status: done
     body: 'A gen target that writes a standalone evaluator, in TypeScript and Go with no CEL, DomainForge or wasm dependency, whose object checks, rule tests, machine steps and flow runs agree exactly with DomainForge''s own (docs/project-behaviour.md, Evaluating outside DomainForge). E0a: the semantics, model.CheckInstance, object check, expr.Checker.CheckValue.'
     acceptance:
       - object check reports a state's field issues and rules as the doc defines them

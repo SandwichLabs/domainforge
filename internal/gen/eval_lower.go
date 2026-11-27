@@ -155,7 +155,10 @@ func (l *evalLowering) literal(e ast.Expr) *evalrt.Node {
 	case types.String:
 		return &evalrt.Node{K: "lit", T: "string", V: raw(string(v))}
 	}
-	return l.refuse("a literal of a type the evaluator does not support (bytes, a decimal)")
+	if d, ok := expr.DecimalLiteral(e.AsLiteral()); ok {
+		return &evalrt.Node{K: "lit", T: "decimal", V: raw(d.String())}
+	}
+	return l.refuse("a literal of a type the evaluator does not support (bytes)")
 }
 
 // evalDouble writes a double exactly: its shortest text as a JSON
@@ -196,6 +199,13 @@ func (l *evalLowering) call(e ast.Expr, depth int) *evalrt.Node {
 			return l.refuse(why)
 		}
 		n.Ov = slices.Clone(r.OverloadIDs)
+		if slices.ContainsFunc(n.Ov, evalrt.ZonedGetter) {
+			z, why := evalZoneArg(n.Ov, args)
+			if why != "" {
+				return l.refuse(why)
+			}
+			n.Zone = z
+		}
 		if fn == "matches" {
 			re, why := evalRegex(args)
 			if why != "" {
@@ -262,20 +272,14 @@ func evalOverloadReason(fn string, ids []string) string {
 	if why := evalOverloadFamily(fn, missing[0]); why != "" {
 		return why
 	}
-	return fmt.Sprintf("%s (overload %s) is not supported yet", fn, missing[0])
+	return fmt.Sprintf("%s (overload %s) is not supported", fn, missing[0])
 }
 
 // evalOverloadFamily is the reason an overload of a family the evaluator
-// does not support yet gives, or "": decimals, timestamps and durations
-// (cel-go names some by their protobuf types, google.protobuf.Timestamp
-// and Duration), bytes, type().
+// refuses gives, or "": bytes, type().
 func evalOverloadFamily(fn, id string) string {
 	low := strings.ToLower(id)
 	switch {
-	case strings.HasPrefix(fn, "decimals.") || strings.Contains(low, "decimal"):
-		return "decimal functions are not supported yet"
-	case strings.Contains(low, "timestamp") || strings.Contains(low, "duration") || strings.HasPrefix(fn, "get"):
-		return "timestamp and duration functions are not supported yet"
 	case strings.Contains(low, "bytes"):
 		return "bytes are not supported"
 	case fn == "type":
@@ -284,8 +288,8 @@ func evalOverloadFamily(fn, id string) string {
 	return ""
 }
 
-// evalTypeRefused says why a node of type t is not lowered: a decimal, a
-// timestamp, a duration, bytes, a type or an optional, at any depth of a
+// evalTypeRefused says why a node of type t is not lowered: bytes, a type
+// or any other type the evaluator lacks (an optional), at any depth of a
 // list or map type ("" when it lowers).
 func evalTypeRefused(t *types.Type) string {
 	return evalTypeRefusedAt(t, 0)
@@ -299,7 +303,7 @@ func evalTypeRefusedAt(t *types.Type, depth int) string {
 		return "a type that nests too deeply"
 	}
 	if t.IsExactType(expr.DecimalType) {
-		return "decimal values are not supported yet"
+		return ""
 	}
 	switch t.Kind() {
 	case types.BoolKind, types.IntKind, types.UintKind, types.DoubleKind, types.StringKind, types.NullTypeKind,
@@ -313,7 +317,7 @@ func evalTypeRefusedAt(t *types.Type, depth int) string {
 		}
 		return ""
 	case types.TimestampKind, types.DurationKind:
-		return "timestamp and duration values are not supported yet"
+		return ""
 	case types.BytesKind:
 		return "bytes are not supported"
 	case types.TypeKind:

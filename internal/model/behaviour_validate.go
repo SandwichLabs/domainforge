@@ -387,7 +387,8 @@ func (v *validator) checkConstraints(c *Context, o *Object) {
 
 // EnumValueFits reports whether an enum value (always text in the model)
 // reads as a value of the primitive: a whole number for an integer, a
-// number for number and decimal, true or false for a boolean; any text
+// number for number and decimal, true or false for a boolean, a payload's
+// datetime for a datetime and one at a UTC midnight for a date; any text
 // for the others. Generators write a value that does not fit as a string.
 func EnumValueFits(prim, v string) bool {
 	switch prim {
@@ -400,6 +401,13 @@ func EnumValueFits(prim, v string) bool {
 	case "boolean":
 		_, err := strconv.ParseBool(v)
 		return err == nil
+	case "datetime":
+		_, err := ParseTime(v)
+		return err == nil
+	case "date":
+		// A date is a UTC midnight, as a payload's date is (checkDate).
+		ts, err := ParseTime(v)
+		return err == nil && checkDate(ts, "") == nil
 	}
 	return true
 }

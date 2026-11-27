@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"math/big"
 	"math/rand/v2"
@@ -12,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -82,10 +84,12 @@ type tsCorpus struct {
 	ids     []string
 	// outcomes counts the results the lines hold, by call.
 	outcomes map[string]int
+	// results counts testRule's results by bundle (pass, fail, error, …).
+	results map[string]map[string]int
 }
 
 func newTSCorpus(t *testing.T, dir string) *tsCorpus {
-	return &tsCorpus{t: t, dir: dir, rnd: rand.New(rand.NewPCG(5402, 3)), written: map[string]int{}, evs: map[string]*evalrt.Evaluator{}, outcomes: map[string]int{}}
+	return &tsCorpus{t: t, dir: dir, rnd: rand.New(rand.NewPCG(5402, 3)), written: map[string]int{}, evs: map[string]*evalrt.Evaluator{}, outcomes: map[string]int{}, results: map[string]map[string]int{}}
 }
 
 // bundle generates p's eval target (both languages) into dir/b/ID and
@@ -119,6 +123,16 @@ func (c *tsCorpus) line(v map[string]any) {
 	c.written[call]++
 	// What the lines say, so the corpus is known to cover each outcome.
 	if w, ok := v["want"].(map[string]any); ok {
+		if b, _ := v["b"].(string); call == "testRule" {
+			if c.results[b] == nil {
+				c.results[b] = map[string]int{}
+			}
+			r, _ := w["result"].(string)
+			if r == "" {
+				r = "throw"
+			}
+			c.results[b][r]++
+		}
 		for _, k := range []string{"result", "kind", "throw", "ok", "status"} {
 			if x, ok := w[k]; ok && x != "" {
 				c.outcomes[fmt.Sprintf("%s %s=%v", call, k, x)]++
@@ -380,22 +394,74 @@ func (c *tsCorpus) fixture(id string, p *model.Project) {
 	c.bundle(id, p)
 	for _, cx := range p.Contexts {
 		for _, o := range cx.Objects {
-			bases := []map[string]any{{}}
-			for _, rl := range o.Rules {
-				for _, tc := range rl.Tests {
-					bases = append(bases, model.PayloadOrEmpty(tc.Payload))
-				}
+			c.fixtureObject(id, cx.Name+"."+o.Name, o)
+		}
+	}
+}
+
+// fixtureBase is a rule case's payload, with its rule ("" for the empty
+// payload).
+type fixtureBase struct {
+	pl   map[string]any
+	rule string
+}
+
+// fixtureObject writes o's lines. Each base is a rule case's payload, with
+// its rule: that rule meets the base, its typed mutations and its random
+// ones (the typed mostly binding, so the lines compare results, not only
+// errors); two other rules at random meet the base itself (mostly absent
+// fields: errors), and the empty payload meets every rule once.
+func (c *tsCorpus) fixtureObject(id, name string, o *model.Object) {
+	bases := []fixtureBase{{pl: map[string]any{}}}
+	for _, rl := range o.Rules {
+		for _, tc := range rl.Tests {
+			bases = append(bases, fixtureBase{model.PayloadOrEmpty(tc.Payload), rl.ID})
+		}
+	}
+	// seen holds each field's values over the cases: a typed mutation sets
+	// one or two fields to another case's value, which mostly binds and
+	// moves the result between pass and fail.
+	seen := map[string][]any{}
+	for _, b := range bases {
+		for _, k := range sortedKeysOf(b.pl) {
+			seen[k] = append(seen[k], b.pl[k])
+		}
+	}
+	for _, b := range bases {
+		if b.rule != "" {
+			c.typedMutations(id, b, seen)
+		}
+		others := map[string]bool{}
+		for range 2 {
+			if len(o.Rules) > 0 {
+				others[o.Rules[c.rnd.IntN(len(o.Rules))].ID] = true
 			}
-			name := cx.Name + "." + o.Name
-			for _, b := range bases {
-				for _, pl := range evalMutations(o, b, c.rnd, 6) {
-					c.checkObject(id, name, pl)
-					for _, rl := range o.Rules {
-						c.testRule(id, rl.ID, pl)
-					}
+		}
+		for i, pl := range evalMutations(o, b.pl, c.rnd, 6) {
+			c.checkObject(id, name, pl)
+			for _, rl := range o.Rules {
+				if rl.ID == b.rule || i == 0 && (b.rule == "" || others[rl.ID]) {
+					c.testRule(id, rl.ID, pl)
 				}
 			}
 		}
+	}
+}
+
+// typedMutations tests b's rule on six copies of b's payload, each with one
+// or two fields set to a value another case gives them.
+func (c *tsCorpus) typedMutations(id string, b fixtureBase, seen map[string][]any) {
+	fields := slices.Sorted(maps.Keys(seen))
+	if len(fields) == 0 {
+		return
+	}
+	for range 6 {
+		m, _ := model.ClonePayload(b.pl).(map[string]any)
+		for range 1 + c.rnd.IntN(2) {
+			k := fields[c.rnd.IntN(len(fields))]
+			m[k] = model.ClonePayload(seen[k][c.rnd.IntN(len(seen[k]))])
+		}
+		c.testRule(id, b.rule, m)
 	}
 }
 
@@ -430,9 +496,12 @@ func TestEvalTS_RuntimeAgreesWithGo(t *testing.T) {
 	c.minimal(t)
 	c.fuzz(t)
 	c.edges(t)
+	c.fuzzE4(t)
+	c.edgesE4(t)
 	c.hostile(t)
 	c.budget(t)
 	c.budgetE3(t)
+	c.budgetE4(t)
 	c.loads(t)
 	c.machineLoads(t)
 	c.flowLoads(t)
@@ -464,9 +533,28 @@ func TestEvalTS_RuntimeAgreesWithGo(t *testing.T) {
 	assert.Equal(t, c.written, sum.Compared, "every line compared")
 	t.Logf("compared %v", sum.Compared)
 	t.Logf("outcomes %v", c.outcomes)
+	t.Logf("testRule results by bundle %v", c.results)
+	// Most testRule lines reach a result (pass or fail), not an error:
+	// over the corpus, and over E4's fuzz alone.
+	share := func(prefix string) (decided, all int) {
+		for b, rs := range c.results {
+			if strings.HasPrefix(b, prefix) {
+				decided += rs[model.ResultPass] + rs[model.ResultFail]
+				for _, n := range rs {
+					all += n
+				}
+			}
+		}
+		return decided, all
+	}
+	for _, prefix := range []string{"", "fuzz-e4-"} {
+		decided, all := share(prefix)
+		assert.GreaterOrEqual(t, 2*decided, all, "at least half the testRule lines of %q pass or fail (%d of %d)", prefix, decided, all)
+	}
 	for _, o := range []string{"testRule result=pass", "testRule result=fail", "testRule result=error", "testRule result=unsupported",
 		"testRule result=prose", "testRule kind=too_costly", "testRule kind=too_large", "testRule kind=bad_value", "testRule kind=overflow",
 		"testRule kind=absent", "testRule kind=no_overload", "testRule kind=index", "testRule kind=no_such_key", "testRule kind=divide_by_zero",
+		"testRule kind=scale", "testRule kind=range",
 		"testRule throw=error", "checkObject ok=true", "checkObject ok=false", "checkObject throw=too_large", "checkObject throw=bad_value",
 		"checkObject throw=error", "load ok=true", "load ok=false", "simulate throw=too_costly", "simulate throw=too_large",
 		"simulate throw=unsupported", "simulate throw=bad_value", "simulate throw=error", "step throw=bad_value",
@@ -502,6 +590,53 @@ func (c *tsCorpus) fuzz(t *testing.T) {
 		}
 		for range 40 {
 			c.checkObject(id, "Fz.Thing", evalFuzzPayload(c.rnd))
+		}
+	}
+}
+
+// fuzzE4: random decimal, timestamp and duration expressions (E4's
+// generator) over its random payloads, and checkObject on them.
+func (c *tsCorpus) fuzzE4(t *testing.T) {
+	g := evalE4Gen{evalExprGen{r: rand.New(rand.NewPCG(54, 2029))}}
+	for round := range 3 {
+		p := projectFrom(t, evalE4Object)
+		o := p.Contexts[0].Objects[1]
+		for i := range 120 {
+			o.Rules = append(o.Rules, &model.Rule{ID: fmt.Sprintf("R-%d-%d", round, i), Expression: g.of("bool", 4)})
+		}
+		values := evalE4ValueRules(t, p, g, c.rnd, 40, strconv.Itoa(round))
+		id := fmt.Sprintf("fuzz-e4-%d", round)
+		ev := c.bundle(id, p)
+		// The value rules pass in Go (DomainForge's value), so their lines
+		// hold the TypeScript runtime to the value too.
+		assert.GreaterOrEqual(t, evalE4CheckValues(t, p, ev, values), 30, "value rules compared")
+		for _, vc := range values {
+			c.testRule(id, vc.rule, vc.payload)
+		}
+		for _, rl := range o.Rules {
+			for range 6 {
+				c.testRule(id, rl.ID, evalE4Payload(c.rnd))
+			}
+		}
+		for range 40 {
+			c.checkObject(id, "Fz.Thing", evalE4Payload(c.rnd))
+		}
+	}
+}
+
+// edgesE4: the semantics doc's decimal, timestamp and duration edges
+// (TestEval_DecimalTimeEdgesAgreeWithCEL's).
+func (c *tsCorpus) edgesE4(t *testing.T) {
+	p := projectFrom(t, evalE4Object)
+	o := p.Contexts[0].Objects[1]
+	exprs := evalE4Edges()
+	for i, src := range exprs {
+		o.Rules = append(o.Rules, &model.Rule{ID: fmt.Sprintf("E-%d", i), Expression: src})
+	}
+	c.bundle("edges-e4", p)
+	for i := range exprs {
+		for _, pl := range evalE4EdgePayloads() {
+			c.testRule("edges-e4", fmt.Sprintf("E-%d", i), pl)
 		}
 	}
 }
@@ -815,13 +950,21 @@ func (c *tsCorpus) loads(t *testing.T) {
 		return `{"id":"R-1","severity":"error","message":"","requirements":[],"expr":{"src":"x","node":` + node + `}}`
 	}
 	lit := func(t, v string) string { return rule(`{"k":"lit","t":"` + t + `","v":` + v + `}`) }
+	enumTS := func(v string) string {
+		return doc(`{"name":"C.O","kind":"x","fields":[{"name":"a","type":{"kind":"timestamp"},"enum":["x"],"enum_values":[{"t":"timestamp","v":"` + v + `"}]}],"rules":[]}`)
+	}
 	nest := func(n int, inner string) string {
 		return strings.Repeat(`{"k":"call","fn":"-_","ov":["negate_int64"],"args":[`, n) + inner + strings.Repeat(`]}`, n)
 	}
 	ignored := func(n int) string {
 		return strings.Repeat(`{"k":"lit","t":"null","args":[`, n) + `null` + strings.Repeat(`]}`, n)
 	}
+	zoned := func(fn, z string) string {
+		return rule(`{"k":"call","fn":"` + fn + `","ov":["timestamp_to_hours_with_tz"],"zone":` + z + `,"args":[{"k":"lit","t":"string","v":"a"},{"k":"lit","t":"string","v":"UTC"}]}`)
+	}
 	docs := []string{
+		doc(obj(zoned("_==_", `{"off":0}`))), doc(obj(zoned("getHours", `{"off":90000}`))), doc(obj(zoned("getHours", `{"off":3600}`))),
+		doc(obj(zoned("getHours", `{"off":0,"err":"bad"}`))), doc(obj(zoned("matches", `{"off":0}`))),
 		g, g + " ]", g + " }", g + " x", g + " ,", g + "\n\n", " \t" + g, "\ufeff" + g, "", "null", "[]", "{}",
 		strings.Replace(g, `"format":1`, `"format":1.0`, 1), strings.Replace(g, `"format":1`, `"format":1e0`, 1),
 		strings.Replace(g, `"format":1`, `"format":"1"`, 1), strings.Replace(g, `"format":1`, `"format":null`, 1),
@@ -885,6 +1028,11 @@ func (c *tsCorpus) loads(t *testing.T) {
 		doc(`{"name":"C.O","kind":"x","fields":[{"name":"a","type":{"kind":"int","date":true}}],"rules":[]}`),
 		doc(`{"name":"C.O","kind":"x","fields":[{"name":"a","type":{"kind":"timestamp"},"enum":["x"],"enum_values":[{"t":"timestamp","v":"2024-01-01T1:00:00Z"}]}],"rules":[]}`),
 		doc(`{"name":"C.O","kind":"x","fields":[{"name":"a","type":{"kind":"timestamp"},"enum":["x"],"enum_values":[{"t":"timestamp","v":"2024-01-01"}]}],"rules":[]}`),
+		// Timestamp literals as Bind reads them: Go's time.Parse alone takes
+		// the one-digit hour, the ',0' fraction and the '+24:00' offset.
+		enumTS("2024-01-01T01:00:00,0Z"), enumTS("2024-01-01T01:00:00+24:00"), enumTS("2024-01-01t01:00:00z"),
+		enumTS("2024-01-01T01:00:00"), enumTS("2024-01-01T01:00:00.5+05:30"), enumTS("0000-01-01T00:00:00Z"),
+		enumTS("2024-1-01T01:00:00Z"), enumTS("9999-12-31T23:59:59.999999999Z"),
 		doc(`{"name":"C.O","kind":"x","fields":[{"name":"a","type":{"kind":"duration"},"enum_values":[{"t":"duration","v":"5"}]}],"rules":[]}`),
 		doc(`{"name":"C.O","kind":"x","fields":[{"name":"a","type":{"kind":"duration"},"enum_values":[{"t":"duration","v":"1h"}]}],"rules":[]}`),
 		doc(`{"name":"C.O","kind":"x","fields":[{"name":"a","type":{"kind":"int"},"constraints":[{"kind":"min","expr":{"src":"x","type_error":"t"}}]}],"rules":[]}`),
@@ -955,8 +1103,7 @@ func (c *tsCorpus) prims() {
 		c.prim("uint", s, evalTSUint(s))
 		b, err := strconv.ParseBool(s)
 		c.prim("bool", s, map[bool]any{true: b, false: nil}[err == nil])
-		c.prim("datetime", s, evalTSTime(s, time.RFC3339Nano, "2006-01-02T15:04:05", time.DateOnly))
-		c.prim("rfc3339", s, evalTSTime(s, time.RFC3339Nano))
+		c.prim("datetime", s, evalTSTimeOf(model.ParseTime(s)))
 		if d, err := time.ParseDuration(s); err == nil {
 			c.prim("duration", s, strconv.FormatInt(int64(d), 10))
 		} else {
@@ -1028,14 +1175,15 @@ func evalTSUint(s string) any {
 
 // evalTSTime is the first layout that reads s, as nanoseconds since the
 // epoch (past int64's range too: year 0 is readable).
-func evalTSTime(s string, layouts ...string) any {
-	for _, l := range layouts {
-		if ts, err := time.Parse(l, s); err == nil {
-			n := new(big.Int).Mul(big.NewInt(ts.Unix()), big.NewInt(1e9))
-			return n.Add(n, big.NewInt(int64(ts.Nanosecond()))).String()
-		}
+// evalTSTimeOf is a parsed instant's nanoseconds since the epoch as text,
+// or nil when it did not parse (model.ParseTime: the strict shapes, years
+// 1 to 9999).
+func evalTSTimeOf(ts time.Time, err error) any {
+	if err != nil {
+		return nil
 	}
-	return nil
+	n := new(big.Int).Mul(big.NewInt(ts.Unix()), big.NewInt(1e9))
+	return n.Add(n, big.NewInt(int64(ts.Nanosecond()))).String()
 }
 
 // steps: evalrt's step vectors (testdata/steps.golden, its

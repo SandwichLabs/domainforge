@@ -7,7 +7,7 @@ import { DEC_MAX_PLACES, parseDecimal } from "./decimal.ts";
 import { mergeParts, type Part, type Parts } from "./parts.ts";
 import { clipText, parseInt64, parseUint64, utf8Len } from "./text.ts";
 import { GoSlice, JSONError, decode, isDeep, readValue, zero, type JNode, type Raw, type Shape } from "./json.ts";
-import { MAX_ARGS, MAX_DEPTH, MAX_NAME, MAX_NODES, MAX_TEXT, lookupOverload, specialArity, type CallNode, type CompNode, type ENode, type Matcher, type Overload } from "./expr.ts";
+import { MAX_ARGS, MAX_DEPTH, MAX_NAME, MAX_NODES, MAX_TEXT, lookupOverload, specialArity, type CallNode, type CompNode, type ENode, type Matcher, type Overload, type Zone } from "./expr.ts";
 import { Uint, type Value } from "./value.ts";
 import type { DocType, P, PMap } from "./payload.ts";
 
@@ -66,6 +66,14 @@ const sNode: Shape = {
     ["step", () => sNodePtr],
     ["result", () => sNodePtr],
     ["re", () => ({ k: "ptr", to: () => sRegex })],
+    ["zone", () => ({ k: "ptr", to: () => sZone })],
+  ],
+};
+const sZone: Shape = {
+  k: "struct",
+  fields: [
+    ["off", () => sInt],
+    ["err", () => sString],
   ],
 };
 const sRegex: Shape = {
@@ -826,6 +834,19 @@ function compileNode(n: GoStruct | null, depth: number, count: { n: number }, pa
         if (typeof c === "string") fail(c);
         re = c as Matcher;
       }
+      let zone: Zone | undefined;
+      const dz = m.get("zone") as GoStruct | null;
+      if (dz !== null) {
+        needs(parts, "time", "a timestamp getter's zone");
+        if (specialArity(fn) !== undefined || ov.length !== 1 || lookupOverload(ov[0] ?? "", parts)?.zoned === undefined || args.length !== 2) {
+          fail(`a zone on a call of ${clipText(fn)}`);
+        }
+        const err = str(dz, "err");
+        const off = dz.get("off") as number;
+        if (utf8Len(err) > MAX_TEXT) fail("a zone's error is too long");
+        if (off < -86400 || off > 86400) fail("a zone's offset is out of range");
+        zone = { off, err };
+      }
       const want = specialArity(fn);
       if (want !== undefined) {
         if (args.length !== want) fail(`${fn} takes ${want} arguments, not ${args.length}`);
@@ -842,7 +863,10 @@ function compileNode(n: GoStruct | null, depth: number, count: { n: number }, pa
         }
         ovs.push(o);
       }
-      return re === undefined ? { k: "call", fn, ovs, missing, args } : { k: "call", fn, ovs, missing, args, re };
+      const call: CallNode = { k: "call", fn, ovs, missing, args };
+      if (re !== undefined) call.re = re;
+      if (zone !== undefined) call.zone = zone;
+      return call;
     }
     case "list":
       return { k: "list", args: kids(m.get("args")) };
@@ -970,7 +994,7 @@ function litValue(t: string, v: Raw, enum_: Parts | undefined): Value {
       return f === undefined ? fail("a double literal out of range") : f;
     }
   }
-  if (enum_ === undefined) return fail(`literal type ${JSON.stringify(clipText(t))}`);
+  if (enum_ === undefined && t !== "decimal") return fail(`literal type ${JSON.stringify(clipText(t))}`);
   switch (t) {
     case "decimal":
       try {
@@ -980,11 +1004,13 @@ function litValue(t: string, v: Raw, enum_: Parts | undefined): Value {
         return fail("a decimal literal");
       }
     case "timestamp": {
+      if (enum_ === undefined) return fail("literal type timestamp");
       needs(enum_, "time", "a timestamp value");
-      const ts = (enum_.time as NonNullable<Parts["time"]>).parseRFC3339Nano(s());
+      const ts = (enum_.time as NonNullable<Parts["time"]>).parseDateTime(s());
       return ts === undefined ? fail("a timestamp literal") : ts;
     }
     case "duration": {
+      if (enum_ === undefined) return fail("literal type duration");
       needs(enum_, "time", "a duration value");
       const n = parseInt64(s());
       return n === undefined ? fail("a duration literal") : (enum_.time as NonNullable<Parts["time"]>).duration(n);

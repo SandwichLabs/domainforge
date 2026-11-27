@@ -893,10 +893,13 @@ ships none of their code: `strings.ts`, `math.ts` and `lists.ts` (the
 extensions; `lists.ts` with the copy of Go's `sort.Slice` that `sort` and
 `sortBy` run, so ties come out in Go's order) and `regex.ts` (the Pike
 VM) for a call of theirs, `time.ts` (Go's `time.Parse` and
-`time.ParseDuration`, the `Timestamp` and `Duration` classes) for a
-timestamp or duration type or value, `decfield.ts` (a decimal field's
-conversion and scale, the `@dec.*` operators) for a decimal type or
-operator, and `strconv.ts` (Go's `ParseFloat`: hexadecimal mantissas,
+`time.ParseDuration`, the `Timestamp` and `Duration` classes, and every
+timestamp and duration operator, conversion and getter) for a timestamp
+or duration type, value or overload, `decfield.ts` (a decimal field's
+conversion and scale, the `@dec.*` operators, decimal arithmetic, its
+conversions, `decimals.round` and `decimals.divide`, `math.abs` and
+`math.sign` of a decimal and the decimal `sum`) for a decimal type,
+literal or overload, and `strconv.ts` (Go's `ParseFloat`: hexadecimal mantissas,
 underscores, infinities) for `string_to_double`. The exact decimal itself
 is the core's, in every module: a JSON number with a fraction, or an int
 past int64, is an exact decimal in any payload (as in Go). `index.ts`
@@ -998,16 +1001,24 @@ runtime's table (`evalrt.Overloads`) must implement; operators behave as
 cel-go's (one implementation dispatching on the values, the left one's
 type first), conversions by the first overload whose argument types the
 values have. What does not lower exactly makes the whole expression
-`unsupported` with a reason, one `gen.eval_unsupported` warning each. As
-of E3 the evaluator supports literals, the variables and
+`unsupported` with a reason, one `gen.eval_unsupported` warning each. The
+evaluator supports literals (decimals among them, as their canonical text), the variables and
 `self`, field selection and `has()`, list and map literals (keys of one
 type: string, int, uint or bool), indexing a list by an int and a map by
 its key type, `in`, `size`, `&&`, `||`, `?:`, `!`, arithmetic and
-comparisons over int, uint, double, string, bool, lists and maps (mixed
-numbers too), CEL's heterogeneous equality and DomainForge's private
-operators (`@dec.*`) on operands that are not decimals, `contains`,
-`startsWith`, `endsWith`, the conversions `int`, `uint`, `double`,
-`string`, `bool` and `dyn`; the comprehensions in cel-go's own expanded
+comparisons over int, uint, double, decimal, string, bool, timestamp,
+duration, lists and maps (mixed numbers too), CEL's heterogeneous equality
+and DomainForge's private operators (`@dec.*`, exact on decimals and CEL's
+own operator otherwise), `contains`, `startsWith`, `endsWith`, the
+conversions `int`, `uint`, `double`, `string`, `bool`, `decimal`,
+`timestamp`, `duration` and `dyn`; `decimals.round` and `decimals.divide`
+(their literal places and modes), `math.abs` and `math.sign` of a
+decimal and the decimal `sum`; timestamp and duration arithmetic with
+cel-go's range errors, and the getters (`getFullYear` …
+`getMilliseconds`) in UTC or in a literal zone generation reads as cel-go
+does (an offset such as `'+05:30'`, or `'UTC'` and `''`; a call carries
+`zone`: its offset in seconds, or the error cel-go gives for the
+literal); the comprehensions in cel-go's own expanded
 form (`all`, `exists`, `exists_one`, `map` with and without a filter,
 `filter`, `sortBy`; a node `comp`), over lists and, for the first three,
 mappings; the strings extension (`charAt`, `indexOf`, `lastIndexOf`,
@@ -1016,7 +1027,7 @@ mappings; the strings extension (`charAt`, `indexOf`, `lastIndexOf`,
 `ceil`, `floor`, `round`, `trunc`, `abs`, `sign`, `sqrt`, `isInf`,
 `isNaN`, `isFinite`, the `bit*` functions), the lists extension
 (`distinct`, `flatten`, `hasAll`, `hasAny`, `hasOnly`, `hasExactly`,
-`reverse`, `slice`, `sort`, `sortBy`) and `sum` of ints and doubles; and
+`reverse`, `slice`, `sort`, `sortBy`, of timestamps and durations too) and `sum`; and
 `matches` with a literal pattern, so the `pattern` constraint (the call
 carries `re`: the pattern's text and the program Go's `regexp/syntax`
 compiles it to, case folding written out as rune ranges, which both
@@ -1025,22 +1036,37 @@ The generator compiles and checks each pattern with `evalrt`'s exports
 for it, which the emitted package carries too: `Regex` (the pattern as
 the bundle holds it), `CheckRegexProg` (load's check of its program) and
 `MaxRegexInsts` and `MaxRegexRanges` (the caps, 4096 and 16384).
-Refused, by name: decimal values and functions (also a float literal
-that the decimal rule makes a decimal, `q > 0.5`; `sum` of decimals),
-timestamps and durations (so `sort` and `sortBy` of them), `map` or
-`filter` over a range that is not a list by type (a mapping or a `dyn`:
-its order would be Go's random map order), `matches` with a pattern that
-is not a literal or whose program is over 4096 instructions or 16384
-rune ranges, bytes (so their `sort`), `type()`, optional values, building
-an object, an index of a dynamic type, a read of a variable or field
-whose type does not resolve (`dyn`, a comprehension's variable over a
-list of mixed types too), and every rule of an object with a field named
-`self` or `event`. `replace`, `join`, `format` and `lists.range` do not
-type-check in DomainForge, so no bundle has them; two-variable
-comprehensions are not enabled. At run time a decimal,
-timestamp or duration reaching an operator through `dyn` is
-`unsupported` too; `&&` and `||` give `unsupported` only when no term
-settles them.
+The final list of what is refused, by name (`TestEval_RefusalListsMatchTheCode`
+holds it, and the one in [project-behaviour.md](project-behaviour.md), to
+the reasons the code gives): a timestamp getter whose zone is not a string
+literal, or is a literal without a `:` other than `'UTC'` and `''` (an
+IANA name such as `'America/Chicago'`, `'Local'`, `'Z'`, `'+0530'`: the
+answer depends on the host's tz database or zone), or whose zone is chosen
+at run time; `map` or `filter` over a range that is not a list by type (a
+mapping or a `dyn`: its order would be Go's random map order); `matches`
+with a pattern that is not a literal, or whose program is over 4096
+instructions or 16384 rune ranges; bytes (so their `sort`); `type()` and
+type values; optional values (list elements and map entries); building an
+object; a map literal whose keys are not all strings, ints, uints or bools
+(`{dyn(d): 1}`, and so of a timestamp or a duration); an index of a
+dynamic or unknown type (the index must be of the list's int or the map's
+own key type: cel-go converts the others); a read of a variable or field
+whose type does not resolve (`dyn`, a comprehension's variable over a list
+of mixed types too); a call on a `dyn` argument that could dispatch to an
+overload the evaluator lacks, and any other overload the evaluator lacks;
+two-variable comprehensions (not enabled in DomainForge, so none occur);
+and every rule, guard and effect of an object with a field named
+`self` or `event` (it shadows the variable). The code's remaining reasons are guards: a
+constant, a qualified identifier, an expression of an unknown kind or of
+no known type, an index with other than two arguments, a call naming no
+overload, values of any other type, nesting past 512 levels (of the
+expression or its type), and no expression checker. `replace`, `join`,
+`format` and `lists.range` do not type-check in DomainForge, so no bundle
+has them. At run time a call is `unsupported`
+only when its overload is one the runtime lacks (a hand-edited bundle,
+or a TypeScript module without the part); `&&` and `||` give
+`unsupported` only when no term settles them. Nothing in the checkout
+example, `spec/` or the condo-style fixture is refused.
 
 **Tested against DomainForge** (`internal/gen/eval*_test.go`): every rule
 case of the checkout example, `spec/`, the tla fixtures and
@@ -1096,7 +1122,28 @@ its program's own size) and the TypeScript VM to `regexp` on the corpus, its loa
 `sort.Slice` is held to it on order and comparisons
 (`TestSort_CopyIsSortSlice`, the corpus's `sort` lines); the
 comprehension and string bombs are `too_costly`, and at the budget's edge
-both runtimes turn `too_costly` on the same input (`budgetE3`).
+both runtimes turn `too_costly` on the same input (`budgetE3`). E4's
+decimals, timestamps and durations are in their own fuzz
+(`TestEval_DecimalTimeFuzzAgreesWithCEL`, over an object with every such
+field and payloads at the limits and past the strict shapes: 3 rounds in
+`task check`, 12 under `DOMAINFORGE_EVAL_TS=1` or `DF_PROPERTY=full`),
+their edges table (`TestEval_DecimalTimeEdgesAgreeWithCEL`, every
+example the semantics doc gives), the fixture's rules R-132 to R-139 and
+the step vectors (the string conversions' scans, the decimal and time
+operations, `string()` of each, the decimal sum and the time sorts), all
+replayed by the TypeScript runtime; `CheckObject` against `CheckInstance`
+on E4's object (`TestEval_CheckObjectDecimalTimeAgrees`) and the
+fixture's decimal `min`/`max` and datetime `enum` (an offset value, and
+values past the strict shapes and years); decimal and time effects
+through `Simulate` (`machines.yaml`'s Clock, `TestEval_SimulateDecimalTime`:
+a value past the scale, a decimal and a number swapped, a date moved off
+midnight, an overflow, an offset timestamp read back by the next event's
+guard through `string()`), in the corpus too; the conversion and decimal
+`sum` bombs are `too_costly` and both runtimes turn on the same input
+(`budgetE4`); the checkout example lowers whole
+(`TestEval_CheckoutLowersWhole`: R-001 too, and a complete order is
+`ok`); and DomainForge itself never uses the host's zone
+(`TestTimestamps_HostZoneIsNeverUsed`, under `TZ=America/Chicago`).
 
 ## Imports
 

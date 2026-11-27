@@ -115,6 +115,13 @@ type docCase struct {
 }
 
 // Node is one node of a lowered expression.
+// Zone is a getter's literal zone: its offset east of UTC in seconds, or
+// the error cel-go gives for it at each evaluation.
+type Zone struct {
+	Off int    `json:"off"`
+	Err string `json:"err,omitempty"`
+}
+
 type Node struct {
 	K string `json:"k"` // lit, var, sel, call, list, map, unsupported
 	// lit
@@ -146,6 +153,9 @@ type Node struct {
 	Result *Node  `json:"result,omitempty"`
 	// call of matches: the literal pattern, compiled at generation
 	Re *Regex `json:"re,omitempty"`
+	// call of a timestamp getter with a zone: the literal zone, read at
+	// generation as cel-go reads it
+	Zone *Zone `json:"zone,omitempty"`
 }
 
 // Regex is a matches call's literal pattern: its RE2 text, and either the
@@ -545,7 +555,7 @@ func (l lit) value(enum bool) (Value, error) { //nolint:gocognit // one flat cas
 		}
 		return f, nil
 	}
-	if !enum {
+	if !enum && l.T != "decimal" {
 		return nil, fmt.Errorf("literal type %q", clip(l.T))
 	}
 	switch l.T {
@@ -564,7 +574,9 @@ func (l lit) value(enum bool) (Value, error) { //nolint:gocognit // one flat cas
 		if err != nil {
 			return nil, err
 		}
-		t, perr := time.Parse(time.RFC3339Nano, s)
+		// As Bind reads a payload's (parseTime: the strict shapes), so a
+		// hand-edited literal Go's time.Parse alone would take is refused.
+		t, perr := parseTime(s)
 		if perr != nil {
 			return nil, fmt.Errorf("a timestamp literal %q", clip(s))
 		}

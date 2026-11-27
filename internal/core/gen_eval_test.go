@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -22,12 +23,18 @@ import (
 func TestGenEval_EnableRoundTrip(t *testing.T) {
 	ctx := context.Background()
 	dir := copyTree(t)
+	// A rule the evaluator refuses (map over a mapping): the checkout's
+	// own all lower since E4.
+	order := filepath.Join(dir, "contexts", "ordering", "objects", "order.yaml")
+	data, err := os.ReadFile(order)
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(order, []byte(strings.Replace(string(data), "rules:\n", evalRefusedRule, 1)), 0o644))
 	d := storeDeps(t, dir)
-	_, err := GenEnable().Run(ctx, d, GenToggleIn{Target: gen.TargetEval})
+	_, err = GenEnable().Run(ctx, d, GenToggleIn{Target: gen.TargetEval})
 	require.NoError(t, err)
 	run, err := GenAll().Run(ctx, d, GenAllIn{})
 	require.NoError(t, err)
-	assert.Equal(t, 34, run.Data.Totals.New, "bundle.json, go/: bundle.json, bundle.go, eval_test.go and 13 runtime files, ts/: bundle.ts, index.ts, eval.test.ts and 14 runtime files (10 core, the time, decimal, machine and flow parts)")
+	assert.Equal(t, 36, run.Data.Totals.New, "bundle.json, go/: bundle.json, bundle.go, eval_test.go and 15 runtime files, ts/: bundle.ts, index.ts, eval.test.ts and 14 runtime files (10 core, the time, decimal, machine and flow parts)")
 	assert.True(t, slices.ContainsFunc(run.Problems, func(p contract.Problem) bool { return p.Code == gen.CodeEvalUnsupported }))
 	_, err = os.Stat(filepath.Join(dir, "gen", "eval", "go", "eval_test.go"))
 	require.NoError(t, err)
@@ -50,7 +57,7 @@ func TestGenEval_EnableRoundTrip(t *testing.T) {
 
 	_, err = GenSet().Run(ctx, d, GenSetIn{Target: gen.TargetEval, Key: "strict", Value: "true"})
 	require.NoError(t, err)
-	strictFails(t, func() error { _, err := GenAll().Run(ctx, d, GenAllIn{}); return err }, 32)
+	strictFails(t, func() error { _, err := GenAll().Run(ctx, d, GenAllIn{}); return err }, 34)
 	_, err = os.Stat(filepath.Join(dir, "gen", "eval"))
 	if err == nil {
 		for _, sub := range []string{"go", "ts", "ts/runtime"} {
@@ -86,6 +93,9 @@ func TestGenEval_EnableRoundTrip(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, chk.Data.UpToDate)
 }
+
+// evalRefusedRule starts a rules list with a rule the eval target refuses.
+const evalRefusedRule = "rules:\n  - id: R-099\n    expression: \"{'a': 1}.map(k, k).size() == 1\"\n"
 
 // strictFails runs a generation under strict: exit 1, the refusals as
 // error findings, the report saying what it removed and not up to date.

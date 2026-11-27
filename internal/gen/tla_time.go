@@ -6,6 +6,8 @@ import (
 
 	"cel.dev/cel-go/common/ast"
 	"cel.dev/cel-go/common/types"
+
+	"github.com/SandwichLabs/domainforge/internal/model"
 )
 
 // Time ticks (generation.md, Exact decimals and time ticks in TLA+): with
@@ -60,6 +62,11 @@ func (t *tlaTr) timeLiteral(fn string, args []ast.Expr) (string, string, bool) {
 	day := false
 	switch fn {
 	case "timestamp":
+		// CEL's strict shape first: Go's parse alone takes literals
+		// ('T1:00:00Z', ',0', '+24:00') on which CEL errs every time.
+		if !model.StrictTimestamp(string(s)) {
+			return "", whyDyn, true // CEL errs: the spine's unknown
+		}
 		ts, err := time.Parse(time.RFC3339Nano, string(s))
 		if err != nil {
 			return "", whyDyn, true // CEL errs: the spine's unknown
@@ -211,9 +218,9 @@ func (m *tlaModule) timeValue(v any) (string, bool) {
 	case time.Duration:
 		d = x
 	case string:
-		if p, err := time.Parse(time.RFC3339Nano, x); err == nil {
-			ts, isTS = p, true
-		} else if p, err := time.Parse(time.DateOnly, x); err == nil {
+		// A payload's text as Bind reads it (model.ParseTime: strict,
+		// zoned or zoneless, or a date), else a duration.
+		if p, err := model.ParseTime(x); err == nil {
 			ts, isTS = p, true
 		} else if dd, err := time.ParseDuration(x); err == nil {
 			d = dd

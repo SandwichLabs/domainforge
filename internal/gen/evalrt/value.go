@@ -545,6 +545,20 @@ func compare(a, b Value) (int, *Error) { //nolint:gocognit // one flat case per 
 			}
 			return 1, nil
 		}
+	case time.Time:
+		if y, ok := b.(time.Time); ok {
+			switch {
+			case x.Before(y):
+				return -1, nil
+			case x.After(y):
+				return 1, nil
+			}
+			return 0, nil
+		}
+	case time.Duration:
+		if y, ok := b.(time.Duration); ok {
+			return compareSign(int64(x), int64(y)), nil
+		}
 	}
 	return 0, noOverload("compare", a, b)
 }
@@ -563,7 +577,7 @@ func compareSign(a, b int64) int {
 // types the evaluator orders.
 func comparable(v Value) bool {
 	switch v.(type) {
-	case int64, Uint, float64, string, bool:
+	case int64, Uint, float64, string, bool, time.Time, time.Duration:
 		return true
 	}
 	return false

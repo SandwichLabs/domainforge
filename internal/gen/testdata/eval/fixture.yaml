@@ -36,6 +36,8 @@ contexts:
           - {name: dur, type: duration, enum: [1h30m, 90s]}
           - {name: code, type: string, pattern: '^[A-Z]{2}$'}
           - {name: t2, type: boolean, enum: ['true', 'T']}
+          - {name: amt, type: decimal, min: 0, max: 99.99, scale: 2}
+          - {name: when, type: datetime, enum: ['2024-01-01T10:00:00+05:30', '2024-01-01T00:00:00Z', '0000-01-01', '2024-1-01']}
         rules:
           - id: R-100
             expression: "q + 1 > 0 && q - 1 < 100 && q * 2 >= -10 && q / 2 <= 500 && q % 3 != 7 && -q < 10"
@@ -224,30 +226,102 @@ contexts:
             tests:
               - {expect: pass, payload: {xs: [1, 2]}}
               - {expect: fail, payload: {xs: [0]}}
-          # Refused: map over a mapping, decimals, timestamps, durations, a pattern that is no literal.
+          - id: R-132
+            expression: >-
+              d + 1.0 > 1.5 && d - 0.25 < 10.0 && d * 2 >= 3 && -d < 0.0 && d <= 2 && d >= 1.5 && q > 0.5 &&
+              uint(q) >= 0.5 && 1.5 * 2.0 == 3.0 && d != 2.5 && d in [1.5, 2.0] && dyn(d) == dyn(1.5)
+            tests:
+              - {expect: pass, payload: {d: 1.5, q: 1}}
+              - {expect: fail, payload: {d: '2', q: 1}}
+          - id: R-133
+            expression: >-
+              decimal(q) == 1.0 && decimal(n) == 2.5 && decimal('1.25') == 1.25 && decimal(d) == d && double(d) == 1.5 &&
+              int(d) == 1 && string(d) == '1.5' && math.abs(-d) == d && math.sign(-d) == -1.0
+            tests:
+              - {expect: pass, payload: {d: 1.5, q: 1, n: 2.5}}
+              - {expect: fail, payload: {d: '2', q: 1, n: 2.5}}
+          - id: R-134
+            expression: >-
+              decimals.round(d, 0) == 2.0 && decimals.round(d, 0, 'half_even') == 2.0 && decimals.round(q, 1) == 1.0 &&
+              decimals.round(q, 1, 'half_even') == 1.0 && decimals.divide(d, d, 2) == 1.0 &&
+              decimals.divide(d, d, 2, 'half_even') == 1.0 && decimals.divide(d, 4, 2) == 0.38 &&
+              decimals.divide(d, 4, 2, 'half_even') == 0.38 && decimals.divide(q, d, 1) == 0.7 &&
+              decimals.divide(q, d, 1, 'half_even') == 0.7 && decimals.divide(q, 8, 2) == 0.13 &&
+              decimals.divide(q, 8, 2, 'half_even') == 0.12 && [d, d].sum() == 3.0
+            tests:
+              - {expect: pass, payload: {d: 1.5, q: 1}}
+              - {expect: fail, payload: {d: 2.5, q: 1}}
+          - id: R-135
+            expression: >-
+              ts < timestamp('2030-01-01T00:00:00Z') && ts <= ts && ts > timestamp(0) && ts >= day &&
+              ts + duration('1h') > ts && duration('1h') + ts > ts && ts - duration('1h') < ts &&
+              ts - day >= duration('0s') && int(ts) > 0 && string(ts) == '2024-01-02T03:04:05.5+05:30' && timestamp(ts) == ts
+            tests:
+              - {expect: pass, payload: {ts: '2024-01-02T03:04:05.5+05:30', day: '2024-01-01'}}
+              - {expect: fail, payload: {ts: '2031-01-01T00:00:00Z', day: '2024-01-01'}}
+          - id: R-136
+            expression: >-
+              dur > duration('1m') && dur >= dur && dur < duration('2h') && dur <= dur && dur + dur == duration('3h') &&
+              dur - duration('30m') == duration('1h') && int(dur) == 5400000000000 && string(dur) == '5400s' &&
+              duration(dur) == dur && dur.getHours() == 1 && dur.getMinutes() == 90 && dur.getSeconds() == 5400 &&
+              dur.getMilliseconds() == 5400000 && -dyn(dur) < dyn(duration('0s'))
+            tests:
+              - {expect: pass, payload: {dur: 1h30m}}
+              - {expect: fail, payload: {dur: 90s}}
+          - id: R-137
+            expression: >-
+              ts.getFullYear() == 2024 && ts.getMonth() == 0 && ts.getDayOfYear() == 0 && ts.getDayOfMonth() == 0 &&
+              ts.getDate() == 1 && ts.getDayOfWeek() == 1 && ts.getHours() == 21 && ts.getMinutes() == 34 &&
+              ts.getSeconds() == 5 && ts.getMilliseconds() == 500
+            tests:
+              - {expect: pass, payload: {ts: '2024-01-02T03:04:05.5+05:30'}}
+              - {expect: fail, payload: {ts: '2024-01-02T03:04:05.5Z'}}
+          - id: R-138
+            expression: >-
+              ts.getFullYear('+05:30') == 2024 && ts.getMonth('+05:30') == 0 && ts.getDayOfYear('+05:30') == 1 &&
+              ts.getDayOfMonth('+05:30') == 1 && ts.getDate('5:30') == 2 && ts.getDayOfWeek('-00:30') == 1 &&
+              ts.getHours('UTC') == 21 && ts.getMinutes('') == 34 && ts.getSeconds('+05:+30') == 5 &&
+              ts.getMilliseconds('+23:59') == 500 && (ts.getHours('+24:00') == 0 || q > 0)
+            tests:
+              - {expect: pass, payload: {ts: '2024-01-02T03:04:05.5+05:30', q: 1}}
+              - {expect: fail, payload: {ts: '2024-01-02T03:04:05.5Z', q: 1}}
+          - id: R-139
+            expression: >-
+              [ts, day].sort()[0] == day && [dur, duration('1s')].sort()[0] == duration('1s') &&
+              [ts, day].sortBy(x, x)[0] == day && [dur].sortBy(x, x) == [dur] && timestamp('2024-01-01T00:00:00Z') == day
+            tests:
+              - {expect: pass, payload: {ts: '2024-01-02T03:04:05.5+05:30', day: '2024-01-01', dur: 1h30m}}
+              - {expect: fail, payload: {ts: '2024-01-02T03:04:05.5+05:30', day: '2024-01-03', dur: 1h30m}}
+          - id: R-140
+            expression: "amt >= 0.0 && amt <= 99.99 && when <= timestamp('2030-01-01T00:00:00Z')"
+            tests:
+              - {expect: pass, payload: {amt: 12.5, when: '2024-01-01T10:00:00+05:30'}}
+              - {expect: pass, payload: {amt: 0, when: '2024-01-01T04:30:00Z'}}
+              - {expect: fail, payload: {amt: 100.5, when: '2024-01-01T00:00:00Z'}}
+          # Refused: map over a mapping, zones that are no offset literal, a pattern that is no literal.
           - id: R-150
             expression: "{'a': 1}.map(k, k).size() == 1"
             tests:
               - {expect: pass, payload: {}}
           - id: R-151
-            expression: "d > 1.0"
-            tests:
-              - {expect: pass, payload: {d: 1.5}}
-          - id: R-152
-            expression: "ts < timestamp('2030-01-01T00:00:00Z')"
+            expression: "ts.getHours('America/Chicago') >= 0 || true"
             tests:
               - {expect: pass, payload: {ts: '2024-01-01T00:00:00Z'}}
-          - id: R-153
-            expression: "dur > duration('1m')"
+          - id: R-152
+            expression: "ts.getHours(s) >= 0 || true"
             tests:
-              - {expect: pass, payload: {dur: 1h30m}}
+              - {expect: pass, payload: {ts: '2024-01-01T00:00:00Z', s: UTC}}
+          - id: R-153
+            expression: "ts.getHours('Local') >= 0 || true"
+            tests:
+              - {expect: pass, payload: {ts: '2024-01-01T00:00:00Z'}}
           - id: R-154
             expression: "s.matches(s)"
             tests:
               - {expect: pass, payload: {s: hello}}
           - id: R-155
-            expression: "q > 0.5"
+            expression: "ts.getMinutes('Z') >= 0 || true"
             tests:
-              - {expect: pass, payload: {q: 1}}
+              - {expect: pass, payload: {ts: '2024-01-01T00:00:00Z'}}
           - id: R-160
             message: A prose rule.

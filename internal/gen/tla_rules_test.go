@@ -1,6 +1,7 @@
 package gen
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -8,11 +9,13 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/SandwichLabs/domainforge/internal/contract"
+	"github.com/SandwichLabs/domainforge/internal/expr"
 	"github.com/SandwichLabs/domainforge/internal/goldentest"
 	"github.com/SandwichLabs/domainforge/internal/model"
 	"github.com/SandwichLabs/domainforge/internal/tlacheck"
@@ -354,4 +357,53 @@ contexts:
 		}
 		assert.Equal(t, want, strings.Join(names, " "))
 	}
+}
+
+// A timestamp literal outside CEL's strict RFC 3339 shape (a one-digit
+// hour, a ',0' fraction, a '+24:00' offset) is one Go's time.Parse reads
+// but CEL errs on at every evaluation: the translation keeps it an unknown
+// (over-approximation), never a concrete instant. The strict ones stay
+// exact. A payload's text (timeValue) is read as Bind reads it.
+func TestTLA_RulesLenientTimestampLiteralIsUnknown(t *testing.T) {
+	p := projectFrom(t, timeDoc)
+	c, o := p.Contexts[0], p.Contexts[0].Objects[0]
+	sc, err := model.NewScope(expr.New(), p, nil)
+	require.NoError(t, err)
+	vars := model.RuleVars(nil, c, o)
+	in := model.ObjectVars(map[string]any{
+		"at": time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC), "on": time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC),
+		"ttl": time.Hour, "n": int64(0),
+	})
+	for _, lit := range []string{"2024-01-01T1:00:00Z", "2024-01-01T01:00:00+24:00", "2024-01-01T01:00:00,0Z", "2024-1-01T01:00:00Z"} {
+		_, perr := time.Parse(time.RFC3339Nano, lit)
+		if lit != "2024-1-01T01:00:00Z" {
+			require.NoError(t, perr, "Go's parse alone takes %s: the case bites", lit)
+		}
+		row := "on > timestamp('" + lit + "')"
+		ck, iss := sc.Compile(vars, row)
+		require.Empty(t, iss, row)
+		_, err := ck.Eval(context.Background(), in)
+		require.Error(t, err, "CEL errs on %s", row)
+		g := newGenerator(p)
+		g.tla()
+		m := g.newTLAModule(tlaBounds{intMin: -2, intMax: 3, strs: 2, listMax: 2, scale: -1, ticks: tlaTickUnits["hour"]})
+		res := m.translate(model.RuleVars(g.r, c, o), row, tlaEnv{self: o, selfVar: "o", selfText: "o"})
+		assert.NotEmpty(t, res.unknowns, row)
+		assert.Contains(t, res.reasons, whyDyn, row)
+		_, ok := m.timeValue(lit)
+		assert.False(t, ok, "a payload's %s is no instant", lit)
+	}
+	g := newGenerator(p)
+	g.tla()
+	m := g.newTLAModule(tlaBounds{intMin: -2, intMax: 3, strs: 2, listMax: 2, scale: -1, ticks: tlaTickUnits["hour"]})
+	res := m.translate(model.RuleVars(g.r, c, o), "on > timestamp('2024-01-01T01:00:00Z')", tlaEnv{self: o, selfVar: "o", selfText: "o"})
+	assert.Empty(t, res.unknowns)
+	zoned, ok := m.timeValue("2024-01-01T01:00:00Z")
+	require.True(t, ok)
+	zoneless, ok := m.timeValue("2024-01-01T01:00:00")
+	require.True(t, ok, "a zoneless payload is UTC, as Bind reads it")
+	assert.Equal(t, zoned, zoneless)
+	day, ok := m.timeValue("2024-01-01")
+	require.True(t, ok)
+	assert.NotEqual(t, zoned, day)
 }

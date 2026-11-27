@@ -59,7 +59,9 @@ func TestGen_Golden(t *testing.T) {
 		{"trace_not_generated.json", example, []string{"gen", "trace", "gen/nope.yaml:1", "--json"}, contract.ExitNotFound},
 		{"trace_past_the_end.json", example, []string{"gen", "trace", "gen/schemas/Money.json:999", "--json"}, contract.ExitUsage},
 		{"blocked.json", broken, []string{"gen", "all", "--json"}, contract.ExitInvalid},
-		{"eval_strict.json", example, []string{"gen", "eval", "--set", "strict=true", "--json"}, contract.ExitInvalid},
+		// A rule the evaluator refuses (map over a mapping): the checkout's own all lower.
+		{"eval_strict.json", with([]string{"rule", "add", "Ordering.Order", "--expression", "{'a': 1}.map(k, k).size() == 1"}),
+			[]string{"gen", "eval", "--set", "strict=true", "--json"}, contract.ExitInvalid},
 		{"edited_needs_yes.json", edited, []string{"gen", "jsonschema", "--json"}, contract.ExitUsage},
 		{"edited_dry_run.txt", edited, []string{"gen", "jsonschema", "--dry-run"}, contract.ExitOK},
 		{"bad_setting.json", example, []string{"gen", "openapi", "--set", "pagination=pages", "--json"}, contract.ExitUsage},

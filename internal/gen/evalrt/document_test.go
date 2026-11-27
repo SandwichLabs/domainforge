@@ -45,36 +45,40 @@ func TestLoad_RefusesMalformed(t *testing.T) {
 	}
 	wide := `{"k":"list","args":[` + strings.TrimSuffix(strings.Repeat(`{"k":"lit","t":"int","v":"1"},`, MaxNodes+1), ",") + `]}`
 	cases := map[string][]byte{
-		"format 2":            []byte(strings.Replace(head, `"format":1`, `"format":2`, 1) + "]}"),
-		"another generator":   []byte(strings.Replace(head, `domainforge","domainforge"`, `x","domainforge"`, 1) + "]}"),
-		"unknown key":         []byte(strings.Replace(head, `"model"`, `"zz":1,"model"`, 1) + "]}"),
-		"trailing text":       append(doc(""), []byte(" {}")...),
-		"a trailing brace":    append(doc(""), '}'),
-		"a trailing bracket":  append(doc(""), []byte(" ]]]}}")...),
-		"a trailing word":     append(doc(""), 'x'),
-		"an object twice":     doc(obj("") + "," + obj("")),
-		"a field twice":       doc(`{"name":"C.O","kind":"x","fields":[{"name":"a","type":{"kind":"int"}},{"name":"a","type":{"kind":"int"}}],"rules":[]}`),
-		"a type kind":         doc(`{"name":"C.O","kind":"x","fields":[{"name":"a","type":{"kind":"bytes"}}],"rules":[]}`),
-		"a list without elem": doc(`{"name":"C.O","kind":"x","fields":[{"name":"a","type":{"kind":"list"}}],"rules":[]}`),
-		"an unknown object":   doc(`{"name":"C.O","kind":"x","fields":[{"name":"a","type":{"kind":"object","object":"C.P"}}],"rules":[]}`),
-		"a bad scale":         doc(`{"name":"C.O","kind":"x","fields":[{"name":"a","type":{"kind":"int","scale":2}}],"rules":[]}`),
-		"a severity":          doc(obj(`{"id":"R-1","severity":"fatal","message":"","requirements":[]}`)),
-		"an expectation":      doc(obj(`{"id":"R-1","severity":"error","message":"","requirements":[],"cases":[{"expect":"maybe","payload":{"map":{}}}]}`)),
-		"a bare number":       doc(obj(`{"id":"R-1","severity":"error","message":"","requirements":[],"cases":[{"expect":"pass","payload":{"map":{"q":5}}}]}`)),
-		"a payload list":      doc(obj(`{"id":"R-1","severity":"error","message":"","requirements":[],"cases":[{"expect":"pass","payload":[]}]}`)),
-		"node and why":        doc(obj(`{"id":"R-1","severity":"error","message":"","requirements":[],"expr":{"src":"x","node":{"k":"var","name":"q"},"unsupported":"no"}}`)),
-		"nothing":             doc(obj(`{"id":"R-1","severity":"error","message":"","requirements":[],"expr":{"src":"x"}}`)),
-		"a node kind":         doc(obj(ruleWith(`{"k":"comp"}`))),
-		"an int literal":      doc(obj(ruleWith(`{"k":"lit","t":"int","v":"1.5"}`))),
-		"a decimal literal":   doc(obj(ruleWith(`{"k":"lit","t":"decimal","v":"1.5"}`))),
-		"a double literal":    doc(obj(ruleWith(`{"k":"lit","t":"double","v":"Infinity"}`))),
-		"a call's arguments":  doc(obj(ruleWith(`{"k":"call","fn":"_&&_","args":[{"k":"lit","t":"bool","v":true}]}`))),
-		"no overload":         doc(obj(ruleWith(`{"k":"call","fn":"f","args":[]}`))),
-		"a map's entries":     doc(obj(ruleWith(`{"k":"map","keys":[{"k":"lit","t":"int","v":"1"}],"args":[]}`))),
-		"a select's operand":  doc(obj(ruleWith(`{"k":"sel","name":"f"}`))),
-		"too deep":            doc(obj(ruleWith(deep))),
-		"too many nodes":      doc(obj(ruleWith(wide))),
-		"too large":           []byte(head + strings.Repeat(" ", MaxDocument) + "]}"),
+		"format 2":              []byte(strings.Replace(head, `"format":1`, `"format":2`, 1) + "]}"),
+		"another generator":     []byte(strings.Replace(head, `domainforge","domainforge"`, `x","domainforge"`, 1) + "]}"),
+		"unknown key":           []byte(strings.Replace(head, `"model"`, `"zz":1,"model"`, 1) + "]}"),
+		"trailing text":         append(doc(""), []byte(" {}")...),
+		"a trailing brace":      append(doc(""), '}'),
+		"a trailing bracket":    append(doc(""), []byte(" ]]]}}")...),
+		"a trailing word":       append(doc(""), 'x'),
+		"an object twice":       doc(obj("") + "," + obj("")),
+		"a field twice":         doc(`{"name":"C.O","kind":"x","fields":[{"name":"a","type":{"kind":"int"}},{"name":"a","type":{"kind":"int"}}],"rules":[]}`),
+		"a type kind":           doc(`{"name":"C.O","kind":"x","fields":[{"name":"a","type":{"kind":"bytes"}}],"rules":[]}`),
+		"a list without elem":   doc(`{"name":"C.O","kind":"x","fields":[{"name":"a","type":{"kind":"list"}}],"rules":[]}`),
+		"an unknown object":     doc(`{"name":"C.O","kind":"x","fields":[{"name":"a","type":{"kind":"object","object":"C.P"}}],"rules":[]}`),
+		"a bad scale":           doc(`{"name":"C.O","kind":"x","fields":[{"name":"a","type":{"kind":"int","scale":2}}],"rules":[]}`),
+		"a severity":            doc(obj(`{"id":"R-1","severity":"fatal","message":"","requirements":[]}`)),
+		"an expectation":        doc(obj(`{"id":"R-1","severity":"error","message":"","requirements":[],"cases":[{"expect":"maybe","payload":{"map":{}}}]}`)),
+		"a bare number":         doc(obj(`{"id":"R-1","severity":"error","message":"","requirements":[],"cases":[{"expect":"pass","payload":{"map":{"q":5}}}]}`)),
+		"a payload list":        doc(obj(`{"id":"R-1","severity":"error","message":"","requirements":[],"cases":[{"expect":"pass","payload":[]}]}`)),
+		"node and why":          doc(obj(`{"id":"R-1","severity":"error","message":"","requirements":[],"expr":{"src":"x","node":{"k":"var","name":"q"},"unsupported":"no"}}`)),
+		"nothing":               doc(obj(`{"id":"R-1","severity":"error","message":"","requirements":[],"expr":{"src":"x"}}`)),
+		"a node kind":           doc(obj(ruleWith(`{"k":"comp"}`))),
+		"an int literal":        doc(obj(ruleWith(`{"k":"lit","t":"int","v":"1.5"}`))),
+		"a bad decimal literal": doc(obj(ruleWith(`{"k":"lit","t":"decimal","v":"1.5x"}`))),
+		"a timestamp literal":   doc(obj(ruleWith(`{"k":"lit","t":"timestamp","v":"2024-01-01T00:00:00Z"}`))),
+		"a zone on a matches":   doc(obj(ruleWith(`{"k":"call","fn":"matches","ov":["matches_string"],"zone":{"off":0},"args":[{"k":"lit","t":"string","v":"a"},{"k":"lit","t":"string","v":"a"}]}`))),
+		"a zone on ==":          doc(obj(ruleWith(`{"k":"call","fn":"_==_","ov":["timestamp_to_hours_with_tz"],"zone":{"off":0},"args":[{"k":"lit","t":"string","v":"a"},{"k":"lit","t":"string","v":"a"}]}`))),
+		"a zone too far":        doc(obj(ruleWith(`{"k":"call","fn":"getHours","ov":["timestamp_to_hours_with_tz"],"zone":{"off":90000},"args":[{"k":"lit","t":"string","v":"a"},{"k":"lit","t":"string","v":"a"}]}`))),
+		"a double literal":      doc(obj(ruleWith(`{"k":"lit","t":"double","v":"Infinity"}`))),
+		"a call's arguments":    doc(obj(ruleWith(`{"k":"call","fn":"_&&_","args":[{"k":"lit","t":"bool","v":true}]}`))),
+		"no overload":           doc(obj(ruleWith(`{"k":"call","fn":"f","args":[]}`))),
+		"a map's entries":       doc(obj(ruleWith(`{"k":"map","keys":[{"k":"lit","t":"int","v":"1"}],"args":[]}`))),
+		"a select's operand":    doc(obj(ruleWith(`{"k":"sel","name":"f"}`))),
+		"too deep":              doc(obj(ruleWith(deep))),
+		"too many nodes":        doc(obj(ruleWith(wide))),
+		"too large":             []byte(head + strings.Repeat(" ", MaxDocument) + "]}"),
 	}
 	for name, data := range cases {
 		_, err := Load(data)
@@ -197,4 +201,24 @@ func TestCases_AreCopies(t *testing.T) {
 		a[i].Payload["zz"] = []any{"added"}
 	}
 	assert.Equal(t, want, ev.Cases())
+}
+
+// A bundle's timestamp literal (an enum value) is read as Bind reads a
+// payload's datetime (the strict shapes, years 1 to 9999): what Go's
+// time.Parse alone would take, a one-digit hour, a ',0' fraction, a
+// '+24:00' offset, is refused, so a hand-edited bundle gets Bind's verdict.
+func TestLoad_TimestampLiteralsAreStrict(t *testing.T) {
+	enum := func(v string) []byte {
+		return doc(`{"name":"C.O","kind":"x","fields":[{"name":"a","type":{"kind":"timestamp"},"enum":["x"],"enum_values":[{"t":"timestamp","v":"` + v + `"}]}],"rules":[]}`)
+	}
+	for v, ok := range map[string]bool{
+		"2024-01-01T01:00:00Z": true, "2024-01-01T01:00:00.5+05:30": true, "2024-01-01t01:00:00z": false, // the strict shape, which Go's parse then refuses, as Bind does
+
+		"2024-01-01T01:00:00": true, "2024-01-01": true,
+		"2024-01-01T1:00:00Z": false, "2024-01-01T01:00:00,0Z": false, "2024-01-01T01:00:00+24:00": false,
+		"0000-01-01T00:00:00Z": false, "2024-1-01T01:00:00Z": false, "2024-01-01T01:00Z": false, "": false,
+	} {
+		_, err := Load(enum(v))
+		assert.Equal(t, ok, err == nil, "%s: %v", v, err)
+	}
 }
