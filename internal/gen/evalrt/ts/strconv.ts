@@ -5,8 +5,8 @@
 // double has no use for it (the document's own doubles are JSON numbers,
 // which the loader reads itself).
 
-import { errorf, KindBadValue, type Value } from "./value.ts";
-import { guardedOverload, type Args } from "./expr.ts";
+import { costly, errorf, KindBadValue, scanText, type Meter, type Value } from "./value.ts";
+import { guardedMetered, type Args } from "./expr.ts";
 import type { Part } from "./parts.ts";
 import { clipText } from "./text.ts";
 
@@ -280,9 +280,10 @@ export function parseFloat64(s: string): number | undefined {
 export const floatPart: Part = {
   name: "float",
   overloads: [
-    guardedOverload(
+    guardedMetered(
       "string_to_double",
-      (a: Args): Value => parseFloat64(a[0] as string) ?? errorf(KindBadValue, `${JSON.stringify(clipText(a[0] as string))} is not a double`),
+      (r: Meter, a: Args): Value =>
+        scanText(r, a[0] as string) ? costly() : (parseFloat64(a[0] as string) ?? errorf(KindBadValue, `${JSON.stringify(clipText(a[0] as string))} is not a double`)),
       "string",
     ),
   ],

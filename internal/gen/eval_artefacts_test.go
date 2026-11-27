@@ -56,7 +56,7 @@ func TestEval_CheckoutGolden(t *testing.T) {
 		assert.NotContains(t, body, "package evalrt")
 		n++
 	}
-	assert.Equal(t, 13, n, "eval, document, expr, comp, ext, regex, sort, machine, flow, value, payload, object, decimal")
+	assert.Equal(t, 15, n, "eval, document, expr, comp, ext, regex, sort, machine, flow, value, payload, object, decimal, decops, time")
 	assert.Equal(t, files["gen/eval/bundle.json"], files["gen/eval/go/bundle.json"], "one document for every language")
 	m := 0
 	for _, rf := range evalTSRuntimeFiles() {

@@ -383,6 +383,9 @@ func TestGenOp_EveryTarget(t *testing.T) {
 func TestGenerate_StrictEvalFailsAfterWriting(t *testing.T) {
 	h := newHarness(t, "checkout", 120, 36)
 	h.write("domainforge.yaml", h.read("domainforge.yaml")+"gen:\n  eval:\n    enabled: true\n    settings:\n      strict: \"true\"\n")
+	// A rule the evaluator refuses: the checkout's own all lower.
+	order := "contexts/ordering/objects/order.yaml"
+	h.write(order, strings.Replace(h.read(order), "rules:\n", "rules:\n  - id: R-099\n    expression: \"{'a': 1}.map(k, k).size() == 1\"\n", 1))
 	genDiff(h)
 	require.NotNil(t, h.m.gw.run)
 	h.press("w")

@@ -430,6 +430,8 @@ func TestEvalTS_RuntimeAgreesWithGo(t *testing.T) {
 	c.minimal(t)
 	c.fuzz(t)
 	c.edges(t)
+	c.fuzzE4(t)
+	c.edgesE4(t)
 	c.hostile(t)
 	c.budget(t)
 	c.budgetE3(t)
@@ -467,6 +469,7 @@ func TestEvalTS_RuntimeAgreesWithGo(t *testing.T) {
 	for _, o := range []string{"testRule result=pass", "testRule result=fail", "testRule result=error", "testRule result=unsupported",
 		"testRule result=prose", "testRule kind=too_costly", "testRule kind=too_large", "testRule kind=bad_value", "testRule kind=overflow",
 		"testRule kind=absent", "testRule kind=no_overload", "testRule kind=index", "testRule kind=no_such_key", "testRule kind=divide_by_zero",
+		"testRule kind=scale", "testRule kind=range",
 		"testRule throw=error", "checkObject ok=true", "checkObject ok=false", "checkObject throw=too_large", "checkObject throw=bad_value",
 		"checkObject throw=error", "load ok=true", "load ok=false", "simulate throw=too_costly", "simulate throw=too_large",
 		"simulate throw=unsupported", "simulate throw=bad_value", "simulate throw=error", "step throw=bad_value",
@@ -502,6 +505,46 @@ func (c *tsCorpus) fuzz(t *testing.T) {
 		}
 		for range 40 {
 			c.checkObject(id, "Fz.Thing", evalFuzzPayload(c.rnd))
+		}
+	}
+}
+
+// fuzzE4: random decimal, timestamp and duration expressions (E4's
+// generator) over its random payloads, and checkObject on them.
+func (c *tsCorpus) fuzzE4(t *testing.T) {
+	g := evalE4Gen{evalExprGen{r: rand.New(rand.NewPCG(54, 2029))}}
+	for round := range 3 {
+		p := projectFrom(t, evalE4Object)
+		o := p.Contexts[0].Objects[1]
+		for i := range 120 {
+			o.Rules = append(o.Rules, &model.Rule{ID: fmt.Sprintf("R-%d-%d", round, i), Expression: g.of("bool", 4)})
+		}
+		id := fmt.Sprintf("fuzz-e4-%d", round)
+		c.bundle(id, p)
+		for _, rl := range o.Rules {
+			for range 6 {
+				c.testRule(id, rl.ID, evalE4Payload(c.rnd))
+			}
+		}
+		for range 40 {
+			c.checkObject(id, "Fz.Thing", evalE4Payload(c.rnd))
+		}
+	}
+}
+
+// edgesE4: the semantics doc's decimal, timestamp and duration edges
+// (TestEval_DecimalTimeEdgesAgreeWithCEL's).
+func (c *tsCorpus) edgesE4(t *testing.T) {
+	p := projectFrom(t, evalE4Object)
+	o := p.Contexts[0].Objects[1]
+	exprs := evalE4Edges()
+	for i, src := range exprs {
+		o.Rules = append(o.Rules, &model.Rule{ID: fmt.Sprintf("E-%d", i), Expression: src})
+	}
+	c.bundle("edges-e4", p)
+	for i := range exprs {
+		for _, pl := range evalE4EdgePayloads() {
+			c.testRule("edges-e4", fmt.Sprintf("E-%d", i), pl)
 		}
 	}
 }
@@ -955,8 +998,12 @@ func (c *tsCorpus) prims() {
 		c.prim("uint", s, evalTSUint(s))
 		b, err := strconv.ParseBool(s)
 		c.prim("bool", s, map[bool]any{true: b, false: nil}[err == nil])
-		c.prim("datetime", s, evalTSTime(s, time.RFC3339Nano, "2006-01-02T15:04:05", time.DateOnly))
-		c.prim("rfc3339", s, evalTSTime(s, time.RFC3339Nano))
+		c.prim("datetime", s, evalTSTimeOf(model.ParseTime(s)))
+		ts, err := time.Parse(time.RFC3339Nano, s)
+		if err == nil {
+			ts, err = model.FixTime(ts)
+		}
+		c.prim("rfc3339", s, evalTSTimeOf(ts, err))
 		if d, err := time.ParseDuration(s); err == nil {
 			c.prim("duration", s, strconv.FormatInt(int64(d), 10))
 		} else {
@@ -1028,14 +1075,15 @@ func evalTSUint(s string) any {
 
 // evalTSTime is the first layout that reads s, as nanoseconds since the
 // epoch (past int64's range too: year 0 is readable).
-func evalTSTime(s string, layouts ...string) any {
-	for _, l := range layouts {
-		if ts, err := time.Parse(l, s); err == nil {
-			n := new(big.Int).Mul(big.NewInt(ts.Unix()), big.NewInt(1e9))
-			return n.Add(n, big.NewInt(int64(ts.Nanosecond()))).String()
-		}
+// evalTSTimeOf is a parsed instant's nanoseconds since the epoch as text,
+// or nil when it did not parse (model.ParseTime: the strict shapes, years
+// 1 to 9999).
+func evalTSTimeOf(ts time.Time, err error) any {
+	if err != nil {
+		return nil
 	}
-	return nil
+	n := new(big.Int).Mul(big.NewInt(ts.Unix()), big.NewInt(1e9))
+	return n.Add(n, big.NewInt(int64(ts.Nanosecond()))).String()
 }
 
 // steps: evalrt's step vectors (testdata/steps.golden, its

@@ -18,8 +18,15 @@ export function brandOf(v: object): string | undefined {
 /** TimestampValue is a timestamp as the core sees it: the time part's Timestamp (time.ts), never imported by the core. */
 export interface TimestampValue {
   readonly [BRAND]: "Timestamp";
+  /** ns is the instant: nanoseconds since the Unix epoch. */
   readonly ns: bigint;
+  /** off is the fixed offset it was read with, in seconds east of UTC. */
+  readonly off: number;
+  /** toString is the wire form: UTC, RFC 3339 with nanoseconds as needed. */
   toString(): string;
+  /** plus and minus are CEL's + and - with this timestamp on the left (an error value when they do not apply). */
+  plus(y: unknown): unknown;
+  minus(y: unknown): unknown;
 }
 
 /** DurationValue is a duration as the core sees it: the time part's Duration. */
@@ -27,6 +34,9 @@ export interface DurationValue {
   readonly [BRAND]: "Duration";
   readonly ns: bigint;
   toString(): string;
+  plus(y: unknown): unknown;
+  minus(y: unknown): unknown;
+  negate(): unknown;
 }
 
 /** isTimestamp reports a Timestamp (the core never imports the time part, so it asks the brand). */

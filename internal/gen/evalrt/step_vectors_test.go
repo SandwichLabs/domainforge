@@ -4,8 +4,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/SandwichLabs/domainforge/internal/goldentest"
 )
@@ -59,7 +61,7 @@ func stepVectors() [][2]string {
 		{"dec.eq of null", call("@dec.eq", "@dec.eq", list(null), list(null))},
 		{"size of a map", call("size", "size_map", m1)},
 		{"equality in && settles", call("_&&_", "", call("_==_", "", ints(1), ints(2)), call("_==_", "", nested, nested))},
-	}, e3Vectors()...)
+	}, append(e3Vectors(), e4Vectors()...)...)
 }
 
 func showValue(v Value) string {
@@ -74,6 +76,14 @@ func showValue(v Value) string {
 		return fmt.Sprintf("string:%d", len(x))
 	case []Value:
 		return fmt.Sprintf("list:%d", len(x))
+	case float64:
+		return "double:" + strconv.FormatFloat(x, 'g', -1, 64)
+	case Decimal:
+		return "decimal:" + x.String()
+	case time.Time:
+		return "timestamp:" + x.Format(time.RFC3339Nano)
+	case time.Duration:
+		return fmt.Sprintf("duration:%d", int64(x))
 	}
 	return typeName(v)
 }

@@ -65,7 +65,14 @@ export class Decimal {
 }
 
 /** DecimalError is a decimal that does not read, or past its limits. */
-export class DecimalError extends Error {}
+export class DecimalError extends Error {
+  /** overflow marks a value past 38 digits or places (scale), not text that is no decimal. */
+  readonly overflow: boolean;
+  constructor(message: string, overflow = false) {
+    super(message);
+    this.overflow = overflow;
+  }
+}
 
 /** canonical is the Decimal of canonical text, unchecked (the runtime's own results). */
 function canonical(s: string): Decimal {
@@ -105,7 +112,7 @@ export function decFromParts(c0: bigint, places0: number): Decimal {
   const neg = c < 0n;
   let abs = (neg ? -c : c).toString();
   if (abs.length > DEC_MAX_DIGITS || places > DEC_MAX_PLACES) {
-    throw new DecimalError("decimal overflow: the exact result needs more than 38 digits");
+    throw new DecimalError("decimal overflow: the exact result needs more than 38 digits", true);
   }
   const sign = neg ? "-" : "";
   if (places === 0) return canonical(sign + abs);
@@ -148,7 +155,7 @@ export function parseDecimal(text: string): Decimal {
   if (neg) c = -c;
   const places = frac.length - exp;
   if (places < -2 * DEC_MAX_DIGITS || places > 4 * DEC_MAX_PLACES) {
-    throw new DecimalError("decimal overflow: the exact result needs more than 38 digits");
+    throw new DecimalError("decimal overflow: the exact result needs more than 38 digits", true);
   }
   return decFromParts(c, places);
 }

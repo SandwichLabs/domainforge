@@ -322,13 +322,17 @@ export function compare(a: Value, b: Value): number | EvalErr {
     if (typeof b === "string") return cmpCodePoint(a, b);
   } else if (typeof a === "boolean") {
     if (typeof b === "boolean") return a === b ? 0 : !a && b ? -1 : 1;
+  } else if (isTimestamp(a)) {
+    if (isTimestamp(b)) return a.ns < b.ns ? -1 : a.ns > b.ns ? 1 : 0;
+  } else if (isDuration(a)) {
+    if (isDuration(b)) return a.ns < b.ns ? -1 : a.ns > b.ns ? 1 : 0;
   }
   return noOverload("compare", a, b);
 }
 
 /** comparable reports whether v has cel-go's Comparer trait among the types the evaluator orders. */
 export function comparable(v: Value): boolean {
-  return typeof v === "bigint" || v instanceof Uint || typeof v === "number" || typeof v === "string" || typeof v === "boolean";
+  return typeof v === "bigint" || v instanceof Uint || typeof v === "number" || typeof v === "string" || typeof v === "boolean" || isTimestamp(v) || isDuration(v);
 }
 
 export function isNaNValue(v: Value): boolean {

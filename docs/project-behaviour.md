@@ -2646,7 +2646,10 @@ anything past a `too_costly` or DomainForge's time limit.
     out, erring, over a mapping, nested), the append, and the
     extensions' charges (sort, the list functions, sum, the string scans
     and searches, sorts by long strings, long map keys, matches on
-    patterns whose live threads differ), which the TypeScript runtime
+    patterns whose live threads differ), and the decimal and time
+    charges (the string conversions' scans, decimal and time operations,
+    `string()` of a decimal, a timestamp and a duration, the decimal sum,
+    the sorts of timestamps and durations), which the TypeScript runtime
     replays (the vectors from before keep their counts).
 
   The two limits are not the same limit: results are defined to agree

@@ -345,7 +345,7 @@ func evalE4Edges() []string {
 		"dyn(d) < dyn(1u)", "dyn(1u) < dyn(d)", "dyn(d) + dyn(s) == dyn(1)", "dyn(s) + dyn(d) == dyn(1)", "-dyn(d) < dyn(0)",
 		"[dyn(3), dyn(decimal(3))].distinct().size() == 1", "[dyn(decimal(3)), dyn(3)].distinct().size() == 2",
 		"[dyn(d), dyn(n)].distinct().size() == 2", "[dyn(n), dyn(d)].distinct().size() == 2", "[d].hasAll([dyn(n)])", "[dyn(n)].hasAll([d])",
-		"[dyn(decimal(3))].hasExactly([dyn(3)])", "[dyn(3)].hasExactly([dyn(decimal(3))])", 
+		"[dyn(decimal(3))].hasExactly([dyn(3)])", "[dyn(3)].hasExactly([dyn(decimal(3))])",
 		"dyn(decimal('18446744073709551615')) == dyn(18446744073709551615u)", "1.5 == 1.50", "0.1 + 0.2 == 0.3", "[1.5, 2.5] == [1.50, 2.5]",
 		"total.amount + d > 0.0", "has(self.d) && d == d",
 		// timestamps and durations
@@ -414,4 +414,40 @@ func TestEval_DecimalTimeEdgesAgreeWithCEL(t *testing.T) {
 	n, results := evalE4Compare(t, p, evalE4EdgePayloads, nil)
 	t.Logf("%d compared %v", n, results)
 	assert.Equal(t, checked*len(evalE4EdgePayloads()), n)
+}
+
+// The checkout example lowers whole since E4: no expression is refused,
+// every rule case gives its expected result, and a case's order is a valid
+// instance (checkObject's ok) where its rules hold.
+func TestEval_CheckoutLowersWhole(t *testing.T) {
+	p := loadExample(t)
+	ev, out := evalBundle(t, p)
+	for _, f := range out.Findings {
+		assert.NotEqual(t, CodeEvalUnsupported, f.Code, f.Message)
+	}
+	oks := 0
+	for _, c := range ev.Cases() {
+		got, err := ev.TestRule(c.Rule, c.Payload)
+		require.NoError(t, err)
+		assert.Equal(t, c.Expect, got.Result, "%s %q: %v", c.Rule, c.Name, got.Error)
+		if c.Rule == "R-001" && c.Expect == evalrt.ResultPass {
+			// The case's order, with the identities and references it
+			// leaves out filled in.
+			state := model.ClonePayload(c.Payload).(map[string]any) //nolint:errcheck // a case's payload is a mapping
+			state["id"], state["customer"] = "0b6c9a4e-6c1e-4f6f-9b8e-2f4d4b7d1a01", "C-1"
+			for i, l := range state["lines"].([]any) { //nolint:errcheck // the case has lines
+				line := l.(map[string]any) //nolint:errcheck // a line is a mapping
+				line["id"], line["sku"] = fmt.Sprintf("0b6c9a4e-6c1e-4f6f-9b8e-2f4d4b7d1a1%d", i), "SKU-1"
+			}
+			res, err := ev.CheckObject("Ordering.Order", state)
+			require.NoError(t, err)
+			if !res.OK {
+				t.Logf("%v %v", res.Fields, res.Rules)
+			}
+			if res.OK {
+				oks++
+			}
+		}
+	}
+	assert.Positive(t, oks, "an order whose total adds up is ok")
 }

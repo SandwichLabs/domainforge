@@ -79,7 +79,10 @@ export type ENode =
   | CompNode;
 
 /** CallNode is a call: app marks a step's append to its own comprehension's accumulator, re a matches call's compiled pattern. */
-export type CallNode = { k: "call"; fn: string; ovs: Overload[]; missing: string; args: ENode[]; app?: boolean; re?: Matcher };
+export type CallNode = { k: "call"; fn: string; ovs: Overload[]; missing: string; args: ENode[]; app?: boolean; re?: Matcher; zone?: Zone };
+
+/** Zone is a getter's literal zone, read at generation: its offset in seconds east of UTC, or the error cel-go gives for it. */
+export type Zone = { readonly off: number; readonly err: string };
 
 /** CompNode is a comprehension in cel-go's expanded form. */
 export type CompNode = { k: "comp"; iter: string; accu: string; rng: ENode; init: ENode; cond: ENode; step: ENode; result: ENode };
@@ -98,6 +101,8 @@ export type Overload = {
   fn: (a: Args) => Value;
   /** metered, when set, is the implementation instead: one that charges the steps it takes (an equality's pairs) to the run. */
   metered: ((r: Meter, a: Args) => Value) | null;
+  /** zoned, on a timestamp getter with a zone, is its implementation given the zone the call carries. */
+  zoned?: (a: Args, z: Zone) => Value;
 };
 
 /** Run is one evaluation: its variables and its steps. */
@@ -245,6 +250,11 @@ export class Run {
         for (const e of y) x.push(e);
         return x;
       }
+    }
+    if (n.zone !== undefined) {
+      const o = n.ovs[0];
+      if (o?.zoned === undefined) return errorf(KindUnsupported, `the overload ${o?.id ?? n.fn} is not implemented by this runtime`);
+      return o.zoned(args, n.zone);
     }
     if (n.re !== undefined) {
       const [x, y] = args;
@@ -408,14 +418,6 @@ function guardedM(id: string, fn: (r: Meter, a: Args) => Value, ...kinds: string
   table.set(id, guardedMetered(id, fn, ...kinds));
 }
 
-export function isTime(v: Value): boolean {
-  return isTimestamp(v) || isDuration(v);
-}
-
-export function timeUnsupported(): Value {
-  return errorf(KindUnsupported, "timestamp and duration operators");
-}
-
 const intOverflow = () => errorf(KindOverflow, "int overflow");
 const uintOverflow = () => errorf(KindOverflow, "uint overflow");
 
@@ -434,7 +436,7 @@ export function opAdd(a: Args): Value {
   if (typeof x === "number") return typeof y === "number" ? x + y : noOverload("_+_", ...a);
   if (typeof x === "string") return typeof y === "string" ? x + y : noOverload("_+_", ...a);
   if (Array.isArray(x)) return Array.isArray(y) ? [...x, ...y] : noOverload("_+_", ...a);
-  if (isTime(x)) return timeUnsupported();
+  if (isTimestamp(x) || isDuration(x)) return x.plus(y) as Value;
   return noOverload("_+_", ...a);
 }
 
@@ -443,7 +445,7 @@ export function opSub(a: Args): Value {
   if (typeof x === "bigint") return typeof y === "bigint" ? int(x - y) : noOverload("_-_", ...a);
   if (x instanceof Uint) return y instanceof Uint ? uint(x.u - y.u) : noOverload("_-_", ...a);
   if (typeof x === "number") return typeof y === "number" ? x - y : noOverload("_-_", ...a);
-  if (isTime(x)) return timeUnsupported();
+  if (isTimestamp(x) || isDuration(x)) return x.minus(y) as Value;
   return noOverload("_-_", ...a);
 }
 
@@ -492,7 +494,7 @@ export function opNeg(a: Args): Value {
   const x = a[0];
   if (typeof x === "bigint") return x === MIN_INT64 ? intOverflow() : -x;
   if (typeof x === "number") return -x;
-  if (isDuration(x)) return timeUnsupported();
+  if (isDuration(x)) return x.negate() as Value;
   return noOverload("-_", ...a);
 }
 
@@ -500,9 +502,10 @@ export function opNot(a: Args): Value {
   return typeof a[0] === "boolean" ? !a[0] : noOverload("!_", ...a);
 }
 
-function ordering(holds: (c: number) => boolean): (r: Meter, a: Args) => Value {
+/** ordering is <, <=, > or >=: false beside a NaN, else the left value's comparison. */
+export function ordering(holds: (c: number) => boolean): (r: Meter, a: Args) => Value {
   return (r, a) => {
-    if (!comparable(a[0])) return isTime(a[0]) ? timeUnsupported() : noOverload("ordering", ...a);
+    if (!comparable(a[0])) return noOverload("ordering", ...a);
     if (isNaNValue(a[0]) || isNaNValue(a[1])) return false;
     if (typeof a[0] === "string" && typeof a[1] === "string" && scanPair(r, a[0], a[1])) return costly();
     const c = compare(a[0], a[1]);
@@ -562,9 +565,9 @@ guardedM("ends_with_string", strFn((s, sub) => s.endsWith(sub)), "string", "stri
 guarded("int64_to_int64", ident, "int");
 guarded("uint64_to_int64", (a) => ((a[0] as Uint).u > MAX_INT64 ? errorf(KindOverflow, `${(a[0] as Uint).u} is past the int range`) : (a[0] as Uint).u), "uint");
 guarded("double_to_int64", (a) => doubleToInt64Checked(a[0] as number), "double");
-guarded(
+guardedM(
   "string_to_int64",
-  (a) => parseInt64(a[0] as string) ?? errorf(KindBadValue, `${JSON.stringify(clipText(a[0] as string))} is not an int`),
+  (r, a) => (scanText(r, a[0] as string) ? costly() : (parseInt64(a[0] as string) ?? errorf(KindBadValue, `${JSON.stringify(clipText(a[0] as string))} is not an int`))),
   "string",
 );
 guarded("uint64_to_uint64", ident, "uint");
@@ -577,9 +580,10 @@ guarded(
   },
   "double",
 );
-guarded(
+guardedM(
   "string_to_uint64",
-  (a) => {
+  (r, a) => {
+    if (scanText(r, a[0] as string)) return costly();
     const u = parseUint64(a[0] as string);
     return u === undefined ? errorf(KindBadValue, `${JSON.stringify(clipText(a[0] as string))} is not a uint`) : new Uint(u);
   },

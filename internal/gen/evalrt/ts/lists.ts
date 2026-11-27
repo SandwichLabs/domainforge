@@ -313,7 +313,7 @@ function setsContains(r: Meter, l: readonly Value[], sub: readonly Value[]): Val
 
 const lst = (a: Args, i: number) => a[i] as Value[];
 const set = (id: string, f: (r: Meter, a: Value[], b: Value[]) => Value) => guardedMetered(id, (r, a) => f(r, lst(a, 0), lst(a, 1)), "list", "list");
-const sortKinds = ["int", "uint", "double", "bool", "string"];
+const sortKinds = ["int", "uint", "double", "bool", "string", "google.protobuf.Timestamp", "google.protobuf.Duration"];
 
 function sum(zero: Value): (r: Meter, a: Args) => Value {
   return (r, a) => {
