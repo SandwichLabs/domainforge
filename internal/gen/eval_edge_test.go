@@ -69,6 +69,23 @@ func evalEdgeExprs() []string {
 		"{'a': 1, 'b': 2}.size() == 2", "size({'a': 1, 'a': 2}) == 1", "null == null", "[null] == [null]",
 		"(q > 0 ? s : 'x') == 'a'", "dyn(n) in {1: 'x'}", "dyn(1u) in {1: 'x'}", "dyn(q) in {1u: 'x'}", "dyn({1: 'a'}) == dyn({1u: 'a'})",
 		"{1: 'a'} == {1: 'a'}", "dyn({'a': 1}) == dyn({'a': 1u})", "(b ? dyn(q) : dyn(n)) > 0",
+		// E3: comprehensions, the extensions, sum, matches.
+		"xs.all(x, x > 0)", "xs.exists(x, 1 / x > 0)", "xs.exists_one(x, x / (x - 1) > 0)", "xs.map(x, 1 / x).size() == 1",
+		"xs.filter(x, x > q).size() == 0", "[1, 0, 2].all(x, x > 0)", "{'a': q, 'b': 2}.all(k, k != s)", "xs.map(x, xs.map(x, x)).size() > 0",
+		"s.charAt(5) == ''", "s.charAt(q) == 'h'", "s.indexOf('', 9) == 5", "s.indexOf('l', q) >= 0", "s.lastIndexOf('l', 9) == -1",
+		"s.lastIndexOf('') == size(s)", "''.lastIndexOf('a') == -1", "s.split(',').size() == 1", "''.split('').size() == 0",
+		"s.split('l', 0).size() == 0", "s.split('', 2).size() == 2", "s.substring(q) == s", "s.substring(3, 2) == ''",
+		"(' \u00a0x\u0085 ').trim() == 'x'", "('\u200bx').trim() == 'x'", "'ÀB'.lowerAscii() == 'Àb'", "s.reverse() == 'olléh'",
+		"strings.quote(s) == '\"a\"'", "math.round(n) == 0.0", "math.round(n * 0.0 - 2.5) == -3.0", "string(math.sign(n * -0.0)) == '0'",
+		"math.sign(n) == 1.0", "math.abs(q) > 0", "math.bitShiftLeft(1, q) > 0", "math.bitShiftRight(q, 1) >= 0", "math.sqrt(q) > 1.0",
+		"math.least(q, n) == q", "math.least(1, 1.0) == 1", "math.greatest(n, n / n) > 0.0", "math.least(xs) == 1", "math.isNaN(n / n)",
+		"[n, n / n].sort()[0] == n", "[n, n / n, n / 2.0].sort()[2] == n / 2.0", "[n * -0.0, n * 0.0].sort().map(x, string(x))[0] == '-0'",
+		"[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19].sortBy(x, x % 2)[0] == 10", "xs.sortBy(x, -x) == xs", "xs.sort() == xs",
+		"math.least(dyn([n, 1])) == 1", "xs.sum() == 1", "[n * -0.0].sum() == 0.0",
+		"[1, [2]].flatten(0).size() == 2", "[1, [2, [3]]].flatten().size() == 3", "xs.flatten(-1) == xs", "xs.distinct() == xs",
+		"[n, n].distinct().size() == 1", "xs.hasAll([1])", "[1].hasExactly([1, 1])", "xs.slice(0, 1) == xs", "xs.slice(1, 0) == xs",
+		"s.matches('^h')", "''.matches('')", "'a'.matches('$')", "s.matches('(?i)HÉ')", "'\u212a'.matches('(?i)k')", "s.matches('(')",
+		"'a\\nb'.matches('^b')", "'a\\nb'.matches('(?m)^b$')", "s.matches('\\\\bh')",
 	}
 }
 

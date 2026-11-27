@@ -29,6 +29,9 @@ func (g evalExprGen) of(kind string, d int) string {
 	}
 	switch kind {
 	case "int":
+		if g.r.IntN(4) == 0 {
+			return g.extInt(d)
+		}
 		switch g.r.IntN(7) {
 		case 0, 1:
 			return "(" + g.of("int", d-1) + " " + g.pick("+", "-", "*", "/", "%") + " " + g.of("int", d-1) + ")"
@@ -43,6 +46,9 @@ func (g evalExprGen) of(kind string, d int) string {
 		}
 		return g.of("list", d-1) + "[" + g.of("int", d-1) + "]"
 	case "uint":
+		if g.r.IntN(5) == 0 {
+			return "math." + g.pick("bitAnd", "bitOr", "bitXor") + "(" + g.of("uint", d-1) + ", " + g.of("uint", d-1) + ")"
+		}
 		switch g.r.IntN(3) {
 		case 0:
 			return "(" + g.of("uint", d-1) + " " + g.pick("+", "-", "*", "/", "%") + " " + g.of("uint", d-1) + ")"
@@ -51,6 +57,9 @@ func (g evalExprGen) of(kind string, d int) string {
 		}
 		return "(" + g.of("bool", d-1) + " ? " + g.of("uint", d-1) + " : " + g.of("uint", d-1) + ")"
 	case "double":
+		if g.r.IntN(4) == 0 {
+			return g.extDouble(d)
+		}
 		switch g.r.IntN(4) {
 		case 0, 1:
 			return "(" + g.of("double", d-1) + " " + g.pick("+", "-", "*", "/") + " " + g.of("double", d-1) + ")"
@@ -59,6 +68,9 @@ func (g evalExprGen) of(kind string, d int) string {
 		}
 		return "double(" + g.of(g.pick("int", "uint", "string"), d-1) + ")"
 	case "string":
+		if g.r.IntN(4) == 0 {
+			return g.extString(d)
+		}
 		switch g.r.IntN(3) {
 		case 0:
 			return "(" + g.of("string", d-1) + " + " + g.of("string", d-1) + ")"
@@ -67,7 +79,13 @@ func (g evalExprGen) of(kind string, d int) string {
 		}
 		return "(" + g.of("bool", d-1) + " ? " + g.of("string", d-1) + " : " + g.of("string", d-1) + ")"
 	case "list":
+		if g.r.IntN(2) == 0 {
+			return g.extList(d)
+		}
 		return "(" + g.of("list", d-1) + " + " + g.of("list", d-1) + ")"
+	}
+	if g.r.IntN(5) == 0 {
+		return g.extBool(d)
 	}
 	// bool
 	switch g.r.IntN(10) {
@@ -252,7 +270,7 @@ func TestEval_ExpressionFuzzAgreesWithCEL(t *testing.T) {
 		rounds = 2
 	}
 	compared, unsupported, typeErrors, natives := 0, 0, 0, 0
-	results := map[string]int{}
+	results, why := map[string]int{}, map[string]int{}
 	for round := range rounds {
 		p := projectFrom(t, evalFuzzObject)
 		c, o := p.Contexts[0], p.Contexts[0].Objects[1]
@@ -288,6 +306,9 @@ func TestEval_ExpressionFuzzAgreesWithCEL(t *testing.T) {
 				require.NoError(t, err)
 				want := model.Evaluate(context.Background(), chk, model.ObjectVars(mp))
 				if got.Result == evalrt.ResultUnsupported || skipped(want.Error) {
+					if got.Error != nil {
+						why[got.Error.Message]++
+					}
 					unsupported++
 					continue
 				}
@@ -297,10 +318,121 @@ func TestEval_ExpressionFuzzAgreesWithCEL(t *testing.T) {
 			}
 		}
 	}
-	t.Logf("%d compared %v (%d of Go values), %d unsupported, %d expressions that do not type-check", compared, results, natives, unsupported, typeErrors)
+	t.Logf("%d compared %v (%d of Go values), %d unsupported %v, %d expressions that do not type-check", compared, results, natives, unsupported, why, typeErrors)
 	assert.Positive(t, natives)
 	for _, r := range []string{model.ResultPass, model.ResultFail, model.ResultError} {
 		assert.Positive(t, results[r], r)
 	}
 	assert.Greater(t, compared, unsupported, "most expressions lower")
+}
+
+// The extensions and comprehensions (E3): the strings, math and lists
+// extensions, sum, matches with literal patterns, and every macro, with
+// the iteration variable x (or y, k) in their bodies.
+
+var evalFuzzPatterns = []string{"^h", "l+", "(?i)HÉ", "^$", "a|b", "[0-9]+", `\\d`, "(?m)^1$", `\\bx\\b`, "(?i)k", ".", "^.{2,3}$", "\\pL"}
+
+func (g evalExprGen) extInt(d int) string {
+	i, s := func() string { return g.of("int", d-1) }, func() string { return g.of("string", d-1) }
+	switch g.r.IntN(12) {
+	case 0:
+		return s() + "." + g.pick("indexOf", "lastIndexOf") + "(" + s() + ")"
+	case 1:
+		return s() + "." + g.pick("indexOf", "lastIndexOf") + "(" + s() + ", " + i() + ")"
+	case 2:
+		return "math." + g.pick("least", "greatest") + "(" + i() + ", " + i() + ")"
+	case 3:
+		return "math." + g.pick("abs", "sign") + "(" + i() + ")"
+	case 4:
+		return "math." + g.pick("bitAnd", "bitOr", "bitXor", "bitShiftLeft", "bitShiftRight") + "(" + i() + ", " + i() + ")"
+	case 5:
+		return "math.bitNot(" + i() + ")"
+	case 6:
+		return g.of("list", d-1) + ".sum()"
+	case 7:
+		return "math." + g.pick("least", "greatest") + "(" + g.of("list", d-1) + ")"
+	case 8:
+		return s() + ".split(" + s() + g.pick("", ", "+i()) + ").size()"
+	case 9:
+		return "math." + g.pick("least", "greatest") + "(" + i() + ", " + i() + ", " + i() + ")"
+	case 10:
+		return "{'a': " + i() + ", 'b': " + i() + "}.exists_one(k, k " + g.pick("==", "!=") + " " + s() + ") ? 1 : 0"
+	}
+	return g.of("list", d-1) + ".filter(x, x " + g.pick("<", ">", "==") + " " + i() + ").size()"
+}
+
+func (g evalExprGen) extDouble(d int) string {
+	x := func() string { return g.of("double", d-1) }
+	switch g.r.IntN(5) {
+	case 0:
+		return "math." + g.pick("ceil", "floor", "round", "trunc", "abs", "sign", "sqrt") + "(" + x() + ")"
+	case 1:
+		return "math.sqrt(" + g.of(g.pick("int", "uint"), d-1) + ")"
+	case 2:
+		return "math." + g.pick("least", "greatest") + "(" + x() + ", " + x() + ")"
+	case 3:
+		return "[" + x() + ", " + x() + "].sum()"
+	}
+	return "math." + g.pick("least", "greatest") + "([" + x() + ", " + x() + ", " + x() + "])"
+}
+
+func (g evalExprGen) extString(d int) string {
+	s, i := func() string { return g.of("string", d-1) }, func() string { return g.of("int", d-1) }
+	switch g.r.IntN(6) {
+	case 0:
+		return s() + ".charAt(" + i() + ")"
+	case 1:
+		return s() + "." + g.pick("lowerAscii", "upperAscii", "trim", "reverse") + "()"
+	case 2:
+		return s() + ".substring(" + i() + ")"
+	case 3:
+		return s() + ".substring(" + i() + ", " + i() + ")"
+	case 4:
+		return "strings.quote(" + s() + ")"
+	}
+	return s() + ".split(" + s() + ")[" + i() + "]"
+}
+
+func (g evalExprGen) extList(d int) string {
+	l, i := func() string { return g.of("list", d-1) }, func() string { return g.of("int", d-1) }
+	switch g.r.IntN(9) {
+	case 0:
+		return l() + ".map(x, x " + g.pick("+", "*", "-") + " " + i() + ")"
+	case 1:
+		return l() + ".map(x, x " + g.pick("<", ">") + " " + i() + ", x)"
+	case 2:
+		return l() + ".filter(x, x " + g.pick("<", ">=", "!=") + " " + i() + ")"
+	case 3:
+		return l() + "." + g.pick("sort", "distinct", "reverse") + "()"
+	case 4:
+		return l() + ".slice(" + i() + ", " + i() + ")"
+	case 5:
+		return "[" + l() + ", " + l() + "].flatten()"
+	case 6:
+		return l() + ".sortBy(x, " + g.pick("-x", "x % 3", "x / 2", "0") + ")"
+	case 7:
+		return "[" + l() + ", [" + l() + "]].flatten(" + g.pick("0", "1", "2", "-1") + ").map(x, size([x]))"
+	}
+	return l() + ".map(x, " + l() + ".filter(y, y < x).size())"
+}
+
+func (g evalExprGen) extBool(d int) string {
+	b, l, s := func() string { return g.of("bool", d-1) }, func() string { return g.of("list", d-1) }, func() string { return g.of("string", d-1) }
+	switch g.r.IntN(8) {
+	case 0:
+		return s() + ".matches('" + g.pick(evalFuzzPatterns...) + "')"
+	case 1:
+		return "math." + g.pick("isNaN", "isInf", "isFinite") + "(" + g.of("double", d-1) + ")"
+	case 2:
+		return l() + "." + g.pick("hasAll", "hasAny", "hasOnly", "hasExactly") + "(" + l() + ")"
+	case 3:
+		return l() + "." + g.pick("all", "exists") + "(x, x " + g.pick("<", ">", "==", "!=") + " " + g.of("int", d-1) + " " + g.pick("&&", "||") + " " + b() + ")"
+	case 4:
+		return l() + ".exists_one(x, " + g.of("int", d-1) + " / x > 0)"
+	case 5:
+		return "ss." + g.pick("all", "exists") + "(y, y." + g.pick("contains", "startsWith") + "(" + s() + "))"
+	case 6:
+		return "{'a': " + g.of("int", d-1) + ", 'b': 2}." + g.pick("all", "exists") + "(k, k " + g.pick("==", "<") + " " + s() + ")"
+	}
+	return "[" + g.of("double", d-1) + ", " + g.of("double", d-1) + "].sort()[0] " + g.pick("<", "==") + " " + g.of("double", d-1)
 }

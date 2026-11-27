@@ -131,7 +131,7 @@ func (l *evalLowering) lower(e ast.Expr, depth int) *evalrt.Node {
 	case ast.StructKind:
 		return l.refuse("an object built in the expression")
 	case ast.ComprehensionKind:
-		return l.refuse("comprehensions (all, exists, exists_one, map, filter) are not supported yet")
+		return l.comprehension(e, depth)
 	}
 	return l.refuse("an expression of an unknown kind")
 }
@@ -192,12 +192,17 @@ func (l *evalLowering) call(e ast.Expr, depth int) *evalrt.Node {
 		if r == nil || len(r.OverloadIDs) == 0 {
 			return l.refuse(fmt.Sprintf("the call of %s names no overload", fn))
 		}
-		for _, id := range r.OverloadIDs {
-			if !evalSupported[id] {
-				return l.refuse(evalOverloadReason(fn, id))
-			}
+		if why := evalOverloadReason(fn, r.OverloadIDs); why != "" {
+			return l.refuse(why)
 		}
 		n.Ov = slices.Clone(r.OverloadIDs)
+		if fn == "matches" {
+			re, why := evalRegex(args)
+			if why != "" {
+				return l.refuse(why)
+			}
+			n.Re = re
+		}
 	}
 	for _, x := range args {
 		n.Args = append(n.Args, l.lower(x, depth+1))
@@ -233,21 +238,50 @@ func evalKeyType(t *types.Type) bool {
 	return t.IsExactType(types.StringType) || t.IsExactType(types.IntType) || t.IsExactType(types.UintType) || t.IsExactType(types.BoolType)
 }
 
-// evalOverloadReason says why a call is not supported, by family.
-func evalOverloadReason(fn, id string) string {
+// evalOverloadReason says why a call is not supported ("" when every
+// overload it names is): the family of the overloads the runtime lacks
+// when there is one candidate, or several all of one family; when the
+// checker left several candidates (an argument of type dyn) and some are
+// supported or they are of several families, the dyn argument, naming
+// the overloads it could dispatch to that the runtime lacks.
+func evalOverloadReason(fn string, ids []string) string {
+	var missing []string
+	families := map[string]bool{}
+	for _, id := range ids {
+		if !evalSupported[id] {
+			missing = append(missing, id)
+			families[evalOverloadFamily(fn, id)] = true
+		}
+	}
+	if len(missing) == 0 {
+		return ""
+	}
+	if len(ids) > 1 && (len(missing) < len(ids) || len(families) > 1) {
+		return fmt.Sprintf("%s of a dyn value, which could need overloads the evaluator lacks (%s)", fn, strings.Join(missing, ", "))
+	}
+	if why := evalOverloadFamily(fn, missing[0]); why != "" {
+		return why
+	}
+	return fmt.Sprintf("%s (overload %s) is not supported yet", fn, missing[0])
+}
+
+// evalOverloadFamily is the reason an overload of a family the evaluator
+// does not support yet gives, or "": decimals, timestamps and durations
+// (cel-go names some by their protobuf types, google.protobuf.Timestamp
+// and Duration), bytes, type().
+func evalOverloadFamily(fn, id string) string {
+	low := strings.ToLower(id)
 	switch {
-	case fn == "matches" || id == "matches" || id == "matches_string":
-		return "matches (regular expressions) is not supported yet"
-	case strings.HasPrefix(fn, "decimals.") || strings.HasPrefix(id, "decimal") || strings.Contains(id, "decimal"):
+	case strings.HasPrefix(fn, "decimals.") || strings.Contains(low, "decimal"):
 		return "decimal functions are not supported yet"
-	case strings.Contains(id, "timestamp") || strings.Contains(id, "duration") || strings.HasPrefix(fn, "get"):
+	case strings.Contains(low, "timestamp") || strings.Contains(low, "duration") || strings.HasPrefix(fn, "get"):
 		return "timestamp and duration functions are not supported yet"
-	case strings.Contains(id, "bytes"):
+	case strings.Contains(low, "bytes"):
 		return "bytes are not supported"
 	case fn == "type":
 		return "type() is not supported"
 	}
-	return fmt.Sprintf("%s (overload %s) is not supported yet", fn, id)
+	return ""
 }
 
 // evalTypeRefused says why a node of type t is not lowered: a decimal, a

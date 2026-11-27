@@ -240,6 +240,9 @@ func valEqual(r *run, a, b Value) eq { //nolint:gocognit // one flat case per va
 		return eqOf(ok && x == y)
 	case string:
 		y, ok := b.(string)
+		if ok && r.scanPair(x, y) {
+			return eqErr
+		}
 		return eqOf(ok && x == y)
 	case int64:
 		switch y := b.(type) {
@@ -313,6 +316,9 @@ func valEqual(r *run, a, b Value) eq { //nolint:gocognit // one flat case per va
 			return eqFalse
 		}
 		for i, k := range x.keys {
+			if r.scanKey(k) {
+				return eqErr
+			}
 			ov, found := y.find(k)
 			if !found {
 				return eqFalse
@@ -399,6 +405,9 @@ func decDeepEqual(r *run, a, b Value, depth int) (eq, *Error) { //nolint:gocogni
 		}
 		out := eqTrue
 		for i, k := range ma.keys {
+			if r.scanKey(k) {
+				return eqErr, errCostly()
+			}
 			vb, found := mb.find(k)
 			if !found {
 				out = eqFalse
@@ -563,4 +572,20 @@ func comparable(v Value) bool {
 func isNaN(v Value) bool {
 	f, ok := v.(float64)
 	return ok && math.IsNaN(f)
+}
+
+// scan charges a string scan of n bytes: n ÷ 16, rounded down; true once
+// past the budget.
+func (r *run) scan(n int) bool { return r.charge(n / 16) }
+
+// scanPair charges a comparison of two strings: the shorter's bytes ÷ 16.
+func (r *run) scanPair(a, b string) bool { return r.scan(min(len(a), len(b))) }
+
+// scanKey charges a map's hash of the key k: a string's bytes ÷ 16
+// (nothing for another key type).
+func (r *run) scanKey(k Value) bool {
+	if s, ok := k.(string); ok {
+		return r.scan(len(s))
+	}
+	return false
 }

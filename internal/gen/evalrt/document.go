@@ -32,7 +32,7 @@ const Format = 1
 // one constraint of each of five kinds (8 here).
 const (
 	MaxDocument    = 4 << 20 // bytes
-	MaxDepth       = 256     // levels of one expression
+	MaxDepth       = 512     // levels of one expression
 	MaxNodes       = 8192    // nodes of one expression
 	maxArgs        = 64      // arguments of one call
 	maxTypeDepth   = 64
@@ -135,6 +135,30 @@ type Node struct {
 	Keys []*Node `json:"keys,omitempty"`
 	// unsupported
 	Why string `json:"why,omitempty"`
+	// comp: a comprehension in cel-go's expanded form (its iteration and
+	// accumulator variables, range, start, condition, step and result)
+	Iter   string `json:"iter,omitempty"`
+	Accu   string `json:"accu,omitempty"`
+	Range  *Node  `json:"range,omitempty"`
+	Init   *Node  `json:"init,omitempty"`
+	Cond   *Node  `json:"cond,omitempty"`
+	Step   *Node  `json:"step,omitempty"`
+	Result *Node  `json:"result,omitempty"`
+	// call of matches: the literal pattern, compiled at generation
+	Re *Regex `json:"re,omitempty"`
+}
+
+// Regex is a matches call's literal pattern: its RE2 text, and either the
+// program Go's regexp/syntax compiles it to (Parse with syntax.Perl,
+// Simplify, Compile; case folding written out as rune ranges) or, for a
+// pattern that is not RE2, the error (the call errs at each evaluation).
+// Each instruction is [op, out, arg, runes…]: the rune instructions'
+// runes as inclusive ranges (InstRune) or the one rune (InstRune1).
+type Regex struct {
+	Text  string  `json:"text"`
+	Err   string  `json:"err,omitempty"`
+	Start int     `json:"start,omitempty"`
+	Prog  [][]int `json:"prog,omitempty"`
 }
 
 // lit is a typed literal: null, bool, int and uint (decimal strings),

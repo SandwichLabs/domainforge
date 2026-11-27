@@ -887,9 +887,12 @@ the getter's own error). Ints are `bigint` inside, strings compare
 and size by code point, and the step budget counts as Go's does (UTF-8
 bytes for what a string builds), so `too_costly` agrees.
 
-**Optional parts.** The runtime's core is always written; three parts
+**Optional parts.** The runtime's core is always written; these parts
 are written only when the bundle uses them, so a model that needs none
-ships none of their code: `time.ts` (Go's `time.Parse` and
+ships none of their code: `strings.ts`, `math.ts` and `lists.ts` (the
+extensions; `lists.ts` with the copy of Go's `sort.Slice` that `sort` and
+`sortBy` run, so ties come out in Go's order) and `regex.ts` (the Pike
+VM) for a call of theirs, `time.ts` (Go's `time.Parse` and
 `time.ParseDuration`, the `Timestamp` and `Duration` classes) for a
 timestamp or duration type or value, `decfield.ts` (a decimal field's
 conversion and scale, the `@dec.*` operators) for a decimal type or
@@ -904,7 +907,7 @@ document that needs a part it was generated without refuses it (a
 and an overload a missing part would add is one this runtime does not
 implement (`unsupported`), as any other: regenerate from the model to
 evaluate such a hand-edited bundle. For checkout, minified with esbuild
-and gzipped, the module is about 19 KB; a model of rules over strings and
+and gzipped, the module was about 19 KB before E3 (comprehensions are now in the core); a model of rules over strings and
 numbers alone, about 16 KB.
 
 From a browser, a bundler that understands TypeScript takes `ts/` as
@@ -967,12 +970,19 @@ command: validate's errors, so never in a written bundle) is
 instances, steps once each, local objects only). A node is `lit` (int and uint as decimal
 strings, a double as its shortest JSON number or `"NaN"`, `"+Inf"`,
 `"-Inf"`), `var`, `sel` (`test` for `has()`), `call` (the function, its
-overload IDs, its arguments, a member call's target first), `list`,
-`map`. Nothing exact is a bare JSON number: a case's payload tags its
+overload IDs, its arguments, a member call's target first; a `matches`
+call's `re`: `text`, and `start` and `prog`, each instruction `[op, out,
+arg, runes…]`, or `err`), `list`, `map`, `comp` (`iter`, `accu`,
+`range`, `init`, `cond`, `step`, `result`: a comprehension as cel-go
+expands it). Nothing exact is a bare JSON number: a case's payload tags its
 numbers (`{"int": "…"}`, `{"dec": "…"}`, `{"double": …}`) and a mapping
-(`{"map": {…}}`). One expression is at most 256 levels and 8192 nodes,
-twice the deepest and largest validate accepts
-(`TestEval_CapsFitTheWorstCase`: 60 nested comprehensions are 122 levels),
+(`{"map": {…}}`). One expression is at most 512 levels and 8192 nodes:
+twice the deepest validate accepts with its comprehensions expanded
+(`TestEval_CapsFitTheWorstCase`: 63 nested three-argument `map`s, four
+levels each, are 254 levels, the deepest of the shapes where CEL's
+recursion limit stops, one more nesting refused; 60 of them in a
+`sortBy` 249, 63 `map`s 191, 31 `sortBy`s 188), and the nodes twice
+the largest; the deepest load and run in both runtimes; a hand-edited deeper one is refused by name,
 and the document at most 4 MiB (past it, `gen.eval_too_large`, nothing is
 written). The document's size is the only cap on how many objects,
 fields, rules, cases, enum values and requirements it holds and on how
@@ -988,23 +998,46 @@ runtime's table (`evalrt.Overloads`) must implement; operators behave as
 cel-go's (one implementation dispatching on the values, the left one's
 type first), conversions by the first overload whose argument types the
 values have. What does not lower exactly makes the whole expression
-`unsupported` with a reason, one `gen.eval_unsupported` warning each. In
-this slice (E0b) the evaluator supports literals, the variables and
+`unsupported` with a reason, one `gen.eval_unsupported` warning each. As
+of E3 the evaluator supports literals, the variables and
 `self`, field selection and `has()`, list and map literals (keys of one
 type: string, int, uint or bool), indexing a list by an int and a map by
 its key type, `in`, `size`, `&&`, `||`, `?:`, `!`, arithmetic and
 comparisons over int, uint, double, string, bool, lists and maps (mixed
 numbers too), CEL's heterogeneous equality and DomainForge's private
 operators (`@dec.*`) on operands that are not decimals, `contains`,
-`startsWith`, `endsWith`, and the conversions `int`, `uint`, `double`,
-`string`, `bool` and `dyn`. Refused, by name: comprehensions (`all`,
-`exists`, `exists_one`, `map`, `filter`), decimal values and functions
-(also a float literal that the decimal rule makes a decimal, `q > 0.5`),
-timestamps and durations, `matches` and so the `pattern` constraint, the
-strings, math and lists extensions and `sum`, bytes, `type()`, optional
-values, building an object, an index of a dynamic type, a read of a
-variable or field whose type does not resolve (`dyn`), and every rule of
-an object with a field named `self` or `event`. At run time a decimal,
+`startsWith`, `endsWith`, the conversions `int`, `uint`, `double`,
+`string`, `bool` and `dyn`; the comprehensions in cel-go's own expanded
+form (`all`, `exists`, `exists_one`, `map` with and without a filter,
+`filter`, `sortBy`; a node `comp`), over lists and, for the first three,
+mappings; the strings extension (`charAt`, `indexOf`, `lastIndexOf`,
+`lowerAscii`, `upperAscii`, `split`, `substring`, `trim`, `reverse`,
+`strings.quote`), the math extension (`math.least`, `math.greatest`,
+`ceil`, `floor`, `round`, `trunc`, `abs`, `sign`, `sqrt`, `isInf`,
+`isNaN`, `isFinite`, the `bit*` functions), the lists extension
+(`distinct`, `flatten`, `hasAll`, `hasAny`, `hasOnly`, `hasExactly`,
+`reverse`, `slice`, `sort`, `sortBy`) and `sum` of ints and doubles; and
+`matches` with a literal pattern, so the `pattern` constraint (the call
+carries `re`: the pattern's text and the program Go's `regexp/syntax`
+compiles it to, case folding written out as rune ranges, which both
+runtimes run in one Pike VM; or the error of a pattern that is not RE2).
+The generator compiles and checks each pattern with `evalrt`'s exports
+for it, which the emitted package carries too: `Regex` (the pattern as
+the bundle holds it), `CheckRegexProg` (load's check of its program) and
+`MaxRegexInsts` and `MaxRegexRanges` (the caps, 4096 and 16384).
+Refused, by name: decimal values and functions (also a float literal
+that the decimal rule makes a decimal, `q > 0.5`; `sum` of decimals),
+timestamps and durations (so `sort` and `sortBy` of them), `map` or
+`filter` over a range that is not a list by type (a mapping or a `dyn`:
+its order would be Go's random map order), `matches` with a pattern that
+is not a literal or whose program is over 4096 instructions or 16384
+rune ranges, bytes (so their `sort`), `type()`, optional values, building
+an object, an index of a dynamic type, a read of a variable or field
+whose type does not resolve (`dyn`, a comprehension's variable over a
+list of mixed types too), and every rule of an object with a field named
+`self` or `event`. `replace`, `join`, `format` and `lists.range` do not
+type-check in DomainForge, so no bundle has them; two-variable
+comprehensions are not enabled. At run time a decimal,
 timestamp or duration reaching an operator through `dyn` is
 `unsupported` too; `&&` and `||` give `unsupported` only when no term
 settles them.
@@ -1053,6 +1086,17 @@ refusals one by one. The emitted package builds and its tests pass in a module o
 own; output is deterministic. The TypeScript runtime is compared with the
 Go one on the same corpus (`task eval:ts`), `simulate`, `step` and `runFlow` lines
 included, exact but for error messages (a flow run's notes are compared too).
+E3's constructs are in the expression fuzz (every macro, the
+extensions, `sum`, literal patterns), the edges table, the fixture's rules
+and the step vectors (each macro and extension charge, matches' threads
+on patterns whose live threads differ); the Pike VM is
+held to `regexp.MatchString` through the evaluator (`TestEval_RegexVMIsRegexp`, invalid UTF-8
+too, empty classes; each pattern refused is checked to be past a cap by
+its program's own size) and the TypeScript VM to `regexp` on the corpus, its load on a bundle of the same patterns; the copy of
+`sort.Slice` is held to it on order and comparisons
+(`TestSort_CopyIsSortSlice`, the corpus's `sort` lines); the
+comprehension and string bombs are `too_costly`, and at the budget's edge
+both runtimes turn `too_costly` on the same input (`budgetE3`).
 
 ## Imports
 

@@ -49,7 +49,7 @@ var evalLanguages = []string{"ts", "go"}
 // package: its files by name, so no test file is embedded
 // (TestEval_EmbedsEveryRuntimeFile keeps the list whole).
 //
-//go:embed evalrt/decimal.go evalrt/document.go evalrt/eval.go evalrt/expr.go evalrt/flow.go evalrt/machine.go evalrt/object.go evalrt/payload.go evalrt/value.go
+//go:embed evalrt/comp.go evalrt/decimal.go evalrt/document.go evalrt/eval.go evalrt/expr.go evalrt/ext.go evalrt/flow.go evalrt/machine.go evalrt/object.go evalrt/payload.go evalrt/regex.go evalrt/sort.go evalrt/value.go
 var evalRuntime embed.FS
 
 func evalTarget() *Target {

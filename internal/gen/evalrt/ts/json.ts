@@ -332,12 +332,12 @@ const DEEP = Symbol("deep");
 /**
  * decode decodes n into the shape sh over the value existing, as Go's
  * decoder does; it throws a JSONError on a value of the wrong type or an
- * unknown key. Below 300 levels of the same pointer chain a value is
- * only checked, not kept: what reads it (a node past 256 levels, a type
+ * unknown key. Below 600 levels of the same pointer chain a value is
+ * only checked, not kept: what reads it (a node past 512 levels, a type
  * past 64) refuses it anyway.
  */
 export function decode(sh: Shape, n: JNode, existing: unknown, depth: number): unknown {
-  if (depth > 300) {
+  if (depth > 600) {
     checkShape(sh, n);
     return DEEP;
   }

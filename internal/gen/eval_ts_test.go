@@ -432,10 +432,14 @@ func TestEvalTS_RuntimeAgreesWithGo(t *testing.T) {
 	c.edges(t)
 	c.hostile(t)
 	c.budget(t)
+	c.budgetE3(t)
 	c.loads(t)
 	c.machineLoads(t)
 	c.flowLoads(t)
 	c.prims()
+	c.regexes(t)
+	c.deepest(t)
+	c.sorts()
 	c.steps(t)
 	c.meta()
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "corpus.jsonl"), c.buf.Bytes(), 0o644))
@@ -702,6 +706,7 @@ contexts:
           - {id: F-1, expression: "double(text) > 1.0", tests: [{name: big, expect: pass, payload: {text: "1.5"}}, {name: hex, expect: pass, payload: {text: "0x1p1"}}]}
           - {id: F-2, expression: "amount == 1.5", tests: [{name: eq, expect: pass, payload: {amount: "1.50"}}]}
           - {id: F-3, expression: "has(self.at) && n > 0.0"}
+          - {id: F-4, expression: "text.matches('^a') && text.upperAscii() != '' && math.abs(n) >= 0.0 && [n].sum() == n", tests: [{name: a, expect: pass, payload: {text: ab, n: 1}}]}
         machines:
           - name: lifecycle
             field: text
@@ -857,7 +862,8 @@ func (c *tsCorpus) loads(t *testing.T) {
 		doc(obj(lit("string", `null`))), doc(obj(lit("string", `"\ud800x"`))), doc(obj(lit("string", `1`))),
 		doc(obj(rule(`{"k":"lit","t":"string"}`))), doc(obj(rule(`{"k":"lit","t":"null"}`))), doc(obj(lit("null", `null`))), doc(obj(lit("null", `0`))),
 		doc(obj(lit("bool", `true`))), doc(obj(lit("bool", `"true"`))), doc(obj(lit("bool", `null`))), doc(obj(lit("decimal", `"1.5"`))),
-		doc(obj(rule(nest(255, `{"k":"var","name":"q"}`)))), doc(obj(rule(nest(256, `{"k":"var","name":"q"}`)))), doc(obj(rule(nest(257, `{"k":"var","name":"q"}`)))),
+		doc(obj(rule(nest(evalrt.MaxDepth-1, `{"k":"var","name":"q"}`)))), doc(obj(rule(nest(evalrt.MaxDepth, `{"k":"var","name":"q"}`)))),
+		doc(obj(rule(nest(evalrt.MaxDepth+1, `{"k":"var","name":"q"}`)))), doc(obj(rule(nest(255, `{"k":"var","name":"q"}`)))),
 		doc(obj(rule(ignored(400)))), doc(obj(rule(ignored(5000)))), doc(obj(rule(`{"k":"lit","t":"null","args":[{"k":5}]}`))),
 		doc(obj(rule(`{"k":"lit","t":"null","args":[{"k":"bogus","zz":1}]}`))), doc(obj(rule(`{"k":"lit","t":"null","args":[` + strings.Repeat("[", 10001) + `]}`))),
 		doc(obj(rule(`{"k":"lit","t":"null","v":` + strings.Repeat("[", 9990) + strings.Repeat("]", 9990) + `}`))),

@@ -32,6 +32,10 @@ var evalTSParts = []struct{ name, file, export string }{
 	{"float", "strconv.ts", "floatPart"},
 	{"machine", "machine.ts", "machinePart"},
 	{"flow", "flow.ts", "flowPart"},
+	{"strings", "strings.ts", "stringsPart"},
+	{"math", "math.ts", "mathPart"},
+	{"lists", "lists.ts", "listsPart"},
+	{"regex", "regex.ts", "regexPart"},
 }
 
 // evalTSPartNeeds are the parts a part runs on (its file imports
@@ -122,20 +126,41 @@ func evalTSNodeUses(n *evalrt.Node, use map[string]bool) {
 		use["decimal"] = true
 	}
 	for _, id := range n.Ov {
-		switch {
-		case strings.HasPrefix(id, "@dec."):
-			use["decimal"] = true
-		case id == "string_to_double":
-			use["float"] = true
+		if p := evalTSOverloadPart(id); p != "" {
+			use[p] = true
 		}
 	}
-	evalTSNodeUses(n.X, use)
+	if n.Re != nil {
+		use["regex"] = true
+	}
+	for _, c := range []*evalrt.Node{n.X, n.Range, n.Init, n.Cond, n.Step, n.Result} {
+		evalTSNodeUses(c, use)
+	}
 	for _, a := range n.Args {
 		evalTSNodeUses(a, use)
 	}
 	for _, k := range n.Keys {
 		evalTSNodeUses(k, use)
 	}
+}
+
+// evalTSOverloadPart is the part an overload ID is in ("" for the core's).
+func evalTSOverloadPart(id string) string {
+	switch {
+	case strings.HasPrefix(id, "@dec."):
+		return "decimal"
+	case id == "string_to_double":
+		return "float"
+	case strings.HasPrefix(id, "math_"):
+		return "math"
+	case id == "strings_quote", strings.HasPrefix(id, "string_") && !strings.HasPrefix(id, "string_to_") && id != "string_size":
+		return "strings"
+	case strings.HasPrefix(id, "list_") && id != "list_size":
+		return "lists"
+	case id == "matches", id == "matches_string":
+		return "regex"
+	}
+	return ""
 }
 
 // evalTSPartName is the part a part's file holds.

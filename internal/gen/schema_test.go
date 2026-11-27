@@ -339,7 +339,7 @@ func TestFindings(t *testing.T) {
 		// and every guard and rule translates.
 		// The eval target (generated though disabled): both rules use a
 		// comprehension, which it does not support yet.
-		"gen.eval_unsupported rule:R-001", "gen.eval_unsupported rule:R-002",
+		"gen.eval_unsupported rule:R-001",
 	}, got)
 }
 

@@ -29,6 +29,8 @@ import {
   eqTrue,
   errorf,
   noOverload,
+  scanKey,
+  scanPair,
   type Eq,
   type Meter,
   type Value,
@@ -93,6 +95,7 @@ export function decDeepEqual(r: Meter, a0: Value, b0: Value, depth: number): Eq 
     if (a.len() !== b.len()) return eqFalse;
     let out: Eq = eqTrue;
     for (let i = 0; i < a.keys.length; i++) {
+      if (scanKey(r, a.keys[i] as Value)) return costly();
       const vb = b.find(a.keys[i] as Value);
       if (vb === undefined) {
         out = eqFalse;
@@ -116,10 +119,11 @@ function decArith(op: (a: Args) => Value): (a: Args) => Value {
   return (a) => (hasDecimal(a) ? errorf(KindUnsupported, "decimal arithmetic") : op(a));
 }
 
-function decOrdering(holds: (c: number) => boolean): (a: Args) => Value {
-  return (a) => {
+function decOrdering(holds: (c: number) => boolean): (r: Meter, a: Args) => Value {
+  return (r, a) => {
     if (hasDecimal(a)) return errorf(KindUnsupported, "decimal comparison");
     if (!comparable(a[0])) return isTime(a[0]) ? timeUnsupported() : noOverload("ordering", ...a);
+    if (typeof a[0] === "string" && typeof a[1] === "string" && scanPair(r, a[0], a[1])) return costly();
     const c = compare(a[0], a[1]);
     return c instanceof EvalErr ? c : holds(c);
   };
@@ -136,7 +140,10 @@ function decIn(r: Meter, a: Args): Value {
     return false;
   }
   if (c instanceof CelMap) {
-    if (!(a[0] instanceof Decimal)) return c.find(a[0]) !== undefined;
+    if (!(a[0] instanceof Decimal)) {
+      if (scanKey(r, a[0])) return costly();
+      return c.find(a[0]) !== undefined;
+    }
     for (const k of c.keys) {
       const res = decDeepEqual(r, a[0], k, 0);
       if (res instanceof EvalErr) return res;
@@ -152,10 +159,10 @@ const overloads: Overload[] = [
   ...singles(2, decArith(opSub), "@dec.sub"),
   ...singles(2, decArith(opMul), "@dec.mul"),
   ...singles(1, (a) => (a[0] instanceof Decimal ? errorf(KindUnsupported, "decimal arithmetic") : opNeg(a)), "@dec.neg"),
-  ...singles(2, decOrdering((c) => c < 0), "@dec.lt"),
-  ...singles(2, decOrdering((c) => c <= 0), "@dec.le"),
-  ...singles(2, decOrdering((c) => c > 0), "@dec.gt"),
-  ...singles(2, decOrdering((c) => c >= 0), "@dec.ge"),
+  ...metereds(2, decOrdering((c) => c < 0), "@dec.lt"),
+  ...metereds(2, decOrdering((c) => c <= 0), "@dec.le"),
+  ...metereds(2, decOrdering((c) => c > 0), "@dec.gt"),
+  ...metereds(2, decOrdering((c) => c >= 0), "@dec.ge"),
   ...metereds(
     2,
     (r, a) => {

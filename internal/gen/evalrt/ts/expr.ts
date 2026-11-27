@@ -31,6 +31,9 @@ import {
   isErr,
   isNaNValue,
   noOverload,
+  scanKey,
+  scanPair,
+  scanText,
   typeName,
   valEqual,
   type Meter,
@@ -40,7 +43,7 @@ import {
 import { STEP_BUDGET } from "./value.ts";
 export { STEP_BUDGET };
 
-export const MAX_DEPTH = 256;
+export const MAX_DEPTH = 512;
 export const MAX_NODES = 8192;
 export const MAX_ARGS = 64;
 export const MAX_NAME = 1024;
@@ -69,10 +72,20 @@ export type ENode =
   | { k: "lit"; lit: Value }
   | { k: "var"; name: string }
   | { k: "sel"; name: string; x: ENode; test: boolean }
-  | { k: "call"; fn: string; ovs: Overload[]; missing: string; args: ENode[] }
+  | CallNode
   | { k: "list"; args: ENode[] }
   | { k: "map"; keys: ENode[]; args: ENode[] }
-  | { k: "unsupported"; why: string };
+  | { k: "unsupported"; why: string }
+  | CompNode;
+
+/** CallNode is a call: app marks a step's append to its own comprehension's accumulator, re a matches call's compiled pattern. */
+export type CallNode = { k: "call"; fn: string; ovs: Overload[]; missing: string; args: ENode[]; app?: boolean; re?: Matcher };
+
+/** CompNode is a comprehension in cel-go's expanded form. */
+export type CompNode = { k: "comp"; iter: string; accu: string; rng: ENode; init: ENode; cond: ENode; step: ENode; result: ENode };
+
+/** Matcher is a matches call's pattern: its match (whether it matched, and the visits to charge; it stops past limit visits), or the error of a pattern that is not RE2. */
+export type Matcher = { readonly err: string; match(s: string, limit: number): { readonly matched: boolean; readonly visits: number } };
 
 /** Args are a call's arguments, as many as its overload's arity (the first three typed as present: an implementation reads only those its arity has). */
 export type Args = readonly Value[] & { readonly 0: Value; readonly 1: Value; readonly 2: Value };
@@ -90,6 +103,8 @@ export type Overload = {
 /** Run is one evaluation: its variables and its steps. */
 export class Run {
   readonly vars: Map<string, Value>;
+  /** locals are the comprehensions' variables, innermost last. */
+  readonly locals: { name: string; val: Value }[] = [];
   steps = 0;
   over = false;
   constructor(vars: Map<string, Value>) {
@@ -114,6 +129,10 @@ export class Run {
       case "lit":
         return n.lit;
       case "var": {
+        for (let i = this.locals.length - 1; i >= 0; i--) {
+          const l = this.locals[i] as { name: string; val: Value };
+          if (l.name === n.name) return l.val;
+        }
         const v = this.vars.get(n.name);
         if (v === undefined) return errorf(KindAbsent, `no such attribute: ${n.name}`);
         return v;
@@ -143,6 +162,7 @@ export class Run {
           if (!(typeof k === "string" || typeof k === "bigint" || k instanceof Uint || typeof k === "boolean")) {
             return errorf(KindUnsupported, `a map key of type ${typeName(k)}`);
           }
+          if (scanKey(this, k)) return costly();
           m.set(k, v);
         }
         if (this.charge(m.len())) return costly();
@@ -152,9 +172,46 @@ export class Run {
         return errorf(KindUnsupported, n.why);
       case "call":
         return this.call(n);
+      case "comp":
+        return this.comp(n);
     }
   }
-  call(n: { fn: string; ovs: Overload[]; missing: string; args: ENode[] }): Value {
+  comp(n: CompNode): Value {
+    const rng = this.eval(n.rng);
+    if (isErr(rng)) return rng;
+    let elems: readonly Value[];
+    if (Array.isArray(rng)) elems = rng;
+    else if (rng instanceof CelMap) elems = rng.keys;
+    else if (rng === null) return errorf(KindAbsent, "cannot iterate over null (expected iterable type)");
+    else return errorf(KindNoOverload, `cannot iterate over a ${typeName(rng)}`);
+    const acc = this.eval(n.init);
+    const base = this.locals.length;
+    const accu = { name: n.accu, val: acc };
+    const iter = { name: n.iter, val: null as Value };
+    this.locals.push(accu, iter);
+    try {
+      for (const el of elems) {
+        if (this.charge(1)) return costly();
+        iter.val = el;
+        const c = this.eval(n.cond);
+        if (this.over) return costly();
+        if (typeof c === "boolean") {
+          if (!c) break;
+        } else if (c instanceof EvalErr) {
+          // unsupported: not known to be true or false, so go on (as the
+          // error it stands for would have been made true)
+          if (c.kind !== KindUnsupported) return c;
+        } else break;
+        accu.val = this.eval(n.step);
+        if (this.over) return costly();
+      }
+      this.locals.length = base + 1; // the result does not see the iteration variable
+      return this.eval(n.result);
+    } finally {
+      this.locals.length = base;
+    }
+  }
+  call(n: CallNode): Value {
     // The loader checked each special function's arity.
     const arg = (i: number) => n.args[i] as ENode;
     switch (n.fn) {
@@ -181,6 +238,23 @@ export class Run {
       vals.push(v);
     }
     const args = vals as unknown as Args;
+    if (n.app === true) {
+      const [x, y] = args;
+      if (Array.isArray(x) && Array.isArray(y)) {
+        if (this.charge(y.length)) return costly();
+        for (const e of y) x.push(e);
+        return x;
+      }
+    }
+    if (n.re !== undefined) {
+      const [x, y] = args;
+      if (typeof x !== "string" || typeof y !== "string") return noOverload(n.fn, ...args);
+      if (n.re.err !== "") return errorf(KindBadValue, `the pattern is not RE2: ${clipText(n.re.err)}`);
+      if (this.over) return costly();
+      const m = n.re.match(x, STEP_BUDGET - this.steps);
+      if (this.charge(m.visits)) return costly();
+      return m.matched;
+    }
     switch (n.fn) {
       case fnEq: {
         const r = celEqual(this, args[0], args[1]);
@@ -191,6 +265,7 @@ export class Run {
       case fnNe:
         return celEqual(this, args[0], args[1]) !== eqTrue;
       case fnIndex:
+        if (args[0] instanceof CelMap && scanKey(this, args[1])) return costly();
         return index(args[0], args[1]);
     }
     if (n.missing !== "") return errorf(KindUnsupported, `the overload ${n.missing} is not implemented by this runtime`);
@@ -236,8 +311,14 @@ export class Run {
 
 function matches(o: Overload, args: Args): boolean {
   if (o.args === null || args.length !== o.args.length) return false;
-  for (let i = 0; i < o.args.length; i++) if (typeName(args[i] as Value) !== o.args[i]) return false;
+  for (let i = 0; i < o.args.length; i++) if (!kindMatches(o.args[i] as string, args[i] as Value)) return false;
   return true;
+}
+
+/** kindMatches is a guard's test of one argument: its type by name; a "list(T)" is a list that is empty or whose first element is a T. */
+function kindMatches(k: string, v: Value): boolean {
+  if (k.startsWith("list(")) return Array.isArray(v) && (v.length === 0 || typeName(v[0] as Value) === k.slice(5, -1));
+  return typeName(v) === k;
 }
 
 function selectField(x: Value, f: string, test: boolean): Value {
@@ -306,6 +387,11 @@ export function guardedOverload(id: string, fn: (a: Args) => Value, ...kinds: st
   return { id, arity: kinds.length, args: kinds, fn, metered: null };
 }
 
+/** guardedMetered is a guarded overload whose implementation charges its steps to the run. */
+export function guardedMetered(id: string, fn: (r: Meter, a: Args) => Value, ...kinds: string[]): Overload {
+  return { id, arity: kinds.length, args: kinds, fn: () => null, metered: fn };
+}
+
 function single(arity: number, fn: (a: Args) => Value, ...ids: string[]): void {
   for (const o of singles(arity, fn, ...ids)) table.set(o.id, o);
 }
@@ -316,6 +402,10 @@ function metered(arity: number, fn: (r: Meter, a: Args) => Value, ...ids: string
 
 function guarded(id: string, fn: (a: Args) => Value, ...kinds: string[]): void {
   table.set(id, guardedOverload(id, fn, ...kinds));
+}
+
+function guardedM(id: string, fn: (r: Meter, a: Args) => Value, ...kinds: string[]): void {
+  table.set(id, guardedMetered(id, fn, ...kinds));
 }
 
 export function isTime(v: Value): boolean {
@@ -410,10 +500,11 @@ export function opNot(a: Args): Value {
   return typeof a[0] === "boolean" ? !a[0] : noOverload("!_", ...a);
 }
 
-function ordering(holds: (c: number) => boolean): (a: Args) => Value {
-  return (a) => {
+function ordering(holds: (c: number) => boolean): (r: Meter, a: Args) => Value {
+  return (r, a) => {
     if (!comparable(a[0])) return isTime(a[0]) ? timeUnsupported() : noOverload("ordering", ...a);
     if (isNaNValue(a[0]) || isNaNValue(a[1])) return false;
+    if (typeof a[0] === "string" && typeof a[1] === "string" && scanPair(r, a[0], a[1])) return costly();
     const c = compare(a[0], a[1]);
     return c instanceof EvalErr ? c : holds(c);
   };
@@ -429,7 +520,10 @@ function opIn(r: Meter, a: Args): Value {
     }
     return false;
   }
-  if (c instanceof CelMap) return c.find(a[0]) !== undefined;
+  if (c instanceof CelMap) {
+    if (scanKey(r, a[0])) return costly();
+    return c.find(a[0]) !== undefined;
+  }
   return noOverload("@in", ...a);
 }
 
@@ -441,7 +535,7 @@ export function opSize(a: Args): Value {
   return noOverload("size", ...a);
 }
 
-const strFn = (f: (s: string, sub: string) => boolean) => (a: Args) => f(a[0] as string, a[1] as string);
+const strFn = (f: (s: string, sub: string) => boolean) => (r: Meter, a: Args) => (scanText(r, a[0] as string) ? costly() : f(a[0] as string, a[1] as string));
 const ident = (a: Args) => a[0];
 
 single(2, opAdd, "add_int64", "add_uint64", "add_double", "add_string", "add_list");
@@ -455,16 +549,16 @@ const cmpIDs = (op: string) =>
   ["bool", "int64", "int64_double", "int64_uint64", "uint64", "uint64_double", "uint64_int64", "double", "double_int64", "double_uint64", "string"].map(
     (s) => op + "_" + s,
   );
-single(2, ordering((c) => c < 0), ...cmpIDs("less"));
-single(2, ordering((c) => c <= 0), ...cmpIDs("less_equals"));
-single(2, ordering((c) => c > 0), ...cmpIDs("greater"));
-single(2, ordering((c) => c >= 0), ...cmpIDs("greater_equals"));
+metered(2, ordering((c) => c < 0), ...cmpIDs("less"));
+metered(2, ordering((c) => c <= 0), ...cmpIDs("less_equals"));
+metered(2, ordering((c) => c > 0), ...cmpIDs("greater"));
+metered(2, ordering((c) => c >= 0), ...cmpIDs("greater_equals"));
 metered(2, opIn, "in_list", "in_map");
-single(1, opSize, "size_string", "size_list", "size_map", "string_size", "list_size", "map_size");
+metered(1, (r, a) => (typeof a[0] === "string" && scanText(r, a[0]) ? costly() : opSize(a)), "size_string", "size_list", "size_map", "string_size", "list_size", "map_size");
 single(1, ident, "to_dyn");
-guarded("contains_string", strFn((s, sub) => s.includes(sub)), "string", "string");
-guarded("starts_with_string", strFn((s, sub) => s.startsWith(sub)), "string", "string");
-guarded("ends_with_string", strFn((s, sub) => s.endsWith(sub)), "string", "string");
+guardedM("contains_string", strFn((s, sub) => s.includes(sub)), "string", "string");
+guardedM("starts_with_string", strFn((s, sub) => s.startsWith(sub)), "string", "string");
+guardedM("ends_with_string", strFn((s, sub) => s.endsWith(sub)), "string", "string");
 guarded("int64_to_int64", ident, "int");
 guarded("uint64_to_int64", (a) => ((a[0] as Uint).u > MAX_INT64 ? errorf(KindOverflow, `${(a[0] as Uint).u} is past the int range`) : (a[0] as Uint).u), "uint");
 guarded("double_to_int64", (a) => doubleToInt64Checked(a[0] as number), "double");
