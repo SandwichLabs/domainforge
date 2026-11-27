@@ -417,3 +417,20 @@ requirements:
     acceptance:
       - object check reports a state's field issues and rules as the doc defines them
       - the emitted Go and TypeScript runtimes agree with DomainForge on every fixture
+  - id: REQ-055
+    title: 'Why a rule failed: traces (rule test and rule report --trace)'
+    status: done
+    body: 'rule test and rule report explain a result with --trace (rule_test''s trace): the sub-expressions'' values that decided it, as a flat list with parent and depth, a why of at most three clauses, caps on nodes, value bytes, trace bytes and the output, from a second evaluation that never changes a verdict (docs/project-behaviour.md, Why a rule failed: traces). L5A: core, CLI, MCP, docs.'
+    acceptance:
+      - with and without --trace the verdicts, data less the traces and exit codes are the same (TestRuleTest_TraceChangesNoVerdict, TestRuleReport_Trace, TestRuleReport_TraceBudgetIsNoVerdict)
+      - the node table, spans and why are pinned (TestTrace_Nodes, TestTrace_Spans, TestTrace_Why) and the trace program costs and decides as the production one on the eval T1 corpus (TestTrace_CostAndResultMatchProduction)
+      - caps hold on hostile input (TestTrace_Caps, TestTrace_Bomb, TestTrace_ValueWriterIsBounded, FuzzTrace, TestRuleReport_TraceOutputBudget)
+      - tracing twice gives the same JSON (TestTrace_IsDeterministic, TestRuleTest_TraceIsDeterministic)
+      - 'CLI and MCP agree (TestParity_ProjectOperations: rule test trace) and the text and JSON goldens hold (behaviour_rule_test_trace*, behaviour_rule_report_trace*, TestRuleTest_TraceGateText)'
+  - id: REQ-056
+    title: Traces in the TUI and the playground (L5B)
+    status: draft
+    body: 'The TUI''s Rules pane and the playground''s Rules workspace (Advanced and Simplified) show a case''s trace from rule report --rule R --trace: the why first, then the nodes by depth, the span highlighted in the expression; a result for a rule, case or stamp no longer shown is dropped.'
+    acceptance:
+      - 'a hold/release test: a trace delivered after the cursor moved or the case changed does not attach'
+      - the TUI journey (task tui:smoke) and the web smoke journey explain a failing case
