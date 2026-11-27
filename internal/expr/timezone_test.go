@@ -57,9 +57,9 @@ func hostZoneChild(t *testing.T) {
 	for _, text := range []string{"2024-03-09T12:00:00-06:00", "2024-07-01T12:00:00-05:00"} {
 		v, err := ms.Coerce(ts, text, "t")
 		require.NoError(t, err)
-		_, isTime := v.(time.Time)
+		tv, isTime := v.(time.Time)
 		require.True(t, isTime)
-		assert.NotEqual(t, time.Local, v.(time.Time).Location(), "a payload's datetime is never in the host's zone")
+		assert.NotEqual(t, time.Local, tv.Location(), "a payload's datetime is never in the host's zone")
 		for _, src := range []string{
 			"string(t)", "string(t + duration('24h'))", "string(t - duration('4400h'))",
 			"string(timestamp('" + text + "') + duration('24h'))", "string(timestamp('" + text + "') + duration('4400h'))",

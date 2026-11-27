@@ -205,8 +205,13 @@ func addDecimals(guarded guardedFn, guardedM guardedMFn) {
 	guarded("decimal_to_string", func(a []Value) Value { return as[Decimal](a[0]).String() }, "decimal")
 	guarded("math_abs_decimal", func(a []Value) Value { return as[Decimal](a[0]).abs() }, "decimal")
 	guarded("math_sign_decimal", func(a []Value) Value { return decFromInt(int64(as[Decimal](a[0]).sign())) }, "decimal")
-	// decimals.round and decimals.divide: places and mode are literals
-	// DomainForge checked (0 to 18; half_up or half_even).
+	addRounding(guarded)
+	guardedM("list_decimal_sum", decSum, "list(decimal)")
+}
+
+// addRounding adds decimals.round and decimals.divide: places and mode
+// are literals DomainForge checked (0 to 18; half_up or half_even).
+func addRounding(guarded guardedFn) {
 	mode := func(a []Value) (bool, *Error) {
 		if len(a) == 0 {
 			return false, nil
@@ -255,24 +260,27 @@ func addDecimals(guarded guardedFn, guardedM guardedMFn) {
 			guarded("decimals_divide_"+x+"_"+y+"_mode", divide, x, y, "int", "string")
 		}
 	}
-	guardedM("list_decimal_sum", func(r *run, a []Value) Value {
-		l := as[[]Value](a[0])
-		if r.charge(len(l)) {
-			return errCostly()
+}
+
+// decSum is the decimal sum: each element converted as an operand, one
+// step each.
+func decSum(r *run, a []Value) Value {
+	l := as[[]Value](a[0])
+	if r.charge(len(l)) {
+		return errCostly()
+	}
+	acc := Decimal{}
+	for _, x := range l {
+		d, err := toDec(x)
+		if err != nil {
+			return err
 		}
-		acc := Decimal{}
-		for _, x := range l {
-			d, err := toDec(x)
-			if err != nil {
-				return err
-			}
-			var aerr error
-			if acc, aerr = acc.add(d); aerr != nil {
-				return decErr(aerr)
-			}
+		var aerr error
+		if acc, aerr = acc.add(d); aerr != nil {
+			return decErr(aerr)
 		}
-		return acc
-	}, "list(decimal)")
+	}
+	return acc
 }
 
 // decArithOn is a private arithmetic operator with a decimal operand.

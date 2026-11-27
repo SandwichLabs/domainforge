@@ -197,11 +197,10 @@ func timeSub(a, b Value) (Value, bool) {
 	case time.Time:
 		switch y := b.(type) {
 		case time.Duration:
-			n := negDuration(y)
-			if isErr(n) {
-				return n, true
+			if y == math.MinInt64 {
+				return rangeErr("duration overflow"), true
 			}
-			return addTimeDuration(x, n.(time.Duration)), true
+			return addTimeDuration(x, -y), true
 		case time.Time:
 			return subTimes(x, y), true
 		}
