@@ -574,10 +574,9 @@ func (l lit) value(enum bool) (Value, error) { //nolint:gocognit // one flat cas
 		if err != nil {
 			return nil, err
 		}
-		t, perr := time.Parse(time.RFC3339Nano, s)
-		if perr == nil {
-			t, perr = fixTime(t)
-		}
+		// As Bind reads a payload's (parseTime: the strict shapes), so a
+		// hand-edited literal Go's time.Parse alone would take is refused.
+		t, perr := parseTime(s)
 		if perr != nil {
 			return nil, fmt.Errorf("a timestamp literal %q", clip(s))
 		}

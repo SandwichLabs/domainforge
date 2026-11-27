@@ -935,6 +935,9 @@ func (c *tsCorpus) loads(t *testing.T) {
 		return `{"id":"R-1","severity":"error","message":"","requirements":[],"expr":{"src":"x","node":` + node + `}}`
 	}
 	lit := func(t, v string) string { return rule(`{"k":"lit","t":"` + t + `","v":` + v + `}`) }
+	enumTS := func(v string) string {
+		return doc(`{"name":"C.O","kind":"x","fields":[{"name":"a","type":{"kind":"timestamp"},"enum":["x"],"enum_values":[{"t":"timestamp","v":"` + v + `"}]}],"rules":[]}`)
+	}
 	nest := func(n int, inner string) string {
 		return strings.Repeat(`{"k":"call","fn":"-_","ov":["negate_int64"],"args":[`, n) + inner + strings.Repeat(`]}`, n)
 	}
@@ -1010,6 +1013,11 @@ func (c *tsCorpus) loads(t *testing.T) {
 		doc(`{"name":"C.O","kind":"x","fields":[{"name":"a","type":{"kind":"int","date":true}}],"rules":[]}`),
 		doc(`{"name":"C.O","kind":"x","fields":[{"name":"a","type":{"kind":"timestamp"},"enum":["x"],"enum_values":[{"t":"timestamp","v":"2024-01-01T1:00:00Z"}]}],"rules":[]}`),
 		doc(`{"name":"C.O","kind":"x","fields":[{"name":"a","type":{"kind":"timestamp"},"enum":["x"],"enum_values":[{"t":"timestamp","v":"2024-01-01"}]}],"rules":[]}`),
+		// Timestamp literals as Bind reads them: Go's time.Parse alone takes
+		// the one-digit hour, the ',0' fraction and the '+24:00' offset.
+		enumTS("2024-01-01T01:00:00,0Z"), enumTS("2024-01-01T01:00:00+24:00"), enumTS("2024-01-01t01:00:00z"),
+		enumTS("2024-01-01T01:00:00"), enumTS("2024-01-01T01:00:00.5+05:30"), enumTS("0000-01-01T00:00:00Z"),
+		enumTS("2024-1-01T01:00:00Z"), enumTS("9999-12-31T23:59:59.999999999Z"),
 		doc(`{"name":"C.O","kind":"x","fields":[{"name":"a","type":{"kind":"duration"},"enum_values":[{"t":"duration","v":"5"}]}],"rules":[]}`),
 		doc(`{"name":"C.O","kind":"x","fields":[{"name":"a","type":{"kind":"duration"},"enum_values":[{"t":"duration","v":"1h"}]}],"rules":[]}`),
 		doc(`{"name":"C.O","kind":"x","fields":[{"name":"a","type":{"kind":"int"},"constraints":[{"kind":"min","expr":{"src":"x","type_error":"t"}}]}],"rules":[]}`),
@@ -1081,11 +1089,6 @@ func (c *tsCorpus) prims() {
 		b, err := strconv.ParseBool(s)
 		c.prim("bool", s, map[bool]any{true: b, false: nil}[err == nil])
 		c.prim("datetime", s, evalTSTimeOf(model.ParseTime(s)))
-		ts, err := time.Parse(time.RFC3339Nano, s)
-		if err == nil {
-			ts, err = model.FixTime(ts)
-		}
-		c.prim("rfc3339", s, evalTSTimeOf(ts, err))
 		if d, err := time.ParseDuration(s); err == nil {
 			c.prim("duration", s, strconv.FormatInt(int64(d), 10))
 		} else {

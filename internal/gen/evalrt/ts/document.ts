@@ -1006,7 +1006,7 @@ function litValue(t: string, v: Raw, enum_: Parts | undefined): Value {
     case "timestamp": {
       if (enum_ === undefined) return fail("literal type timestamp");
       needs(enum_, "time", "a timestamp value");
-      const ts = (enum_.time as NonNullable<Parts["time"]>).parseRFC3339Nano(s());
+      const ts = (enum_.time as NonNullable<Parts["time"]>).parseDateTime(s());
       return ts === undefined ? fail("a timestamp literal") : ts;
     }
     case "duration": {

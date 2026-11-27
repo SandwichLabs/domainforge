@@ -441,12 +441,7 @@ function strictRFC3339(s: string, zoned: boolean): boolean {
   return rest.length === 6 && (rest[0] === "+" || rest[0] === "-") && digitsIn(rest.slice(1, 3), 0, 23) && rest[3] === ":" && digitsIn(rest.slice(4, 6), 0, 59);
 }
 
-/** parseRFC3339Nano is time.Parse(time.RFC3339Nano, s) within years 1 to 9999 (an enum value's). */
-export function parseRFC3339Nano(s: string): Timestamp | undefined {
-  return ranged(parse(RFC3339Nano, s));
-}
-
-/** parseDateTime reads a payload's date-time (model.ParseTime): a strict shape, then time.Parse, within years 1 to 9999. */
+/** parseDateTime reads a payload's date-time (model.ParseTime), and load a bundle's timestamp literal (an enum value) as Bind would: a strict shape, then time.Parse, within years 1 to 9999. */
 export function parseDateTime(s: string): Timestamp | undefined {
   if (strictRFC3339(s, true)) return ranged(parse(RFC3339Nano, s));
   if (strictRFC3339(s, false)) return ranged(parse(DateTime, s));
@@ -580,5 +575,5 @@ function timeOverloads(): Overload[] {
 export const timePart: Part = {
   name: "time",
   overloads: timeOverloads(),
-  time: { parseDateTime, parseRFC3339Nano, parseDuration, duration: (ns) => new Duration(ns), isMidnight },
+  time: { parseDateTime, parseDuration, duration: (ns) => new Duration(ns), isMidnight },
 };

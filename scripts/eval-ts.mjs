@@ -195,7 +195,6 @@ const prims = {
   uint: (s) => orNull(() => text.parseUint64(s)?.toString()),
   bool: (s) => orNull(() => text.parseBool(s)),
   datetime: (s) => orNull(() => time.parseDateTime(s)?.ns.toString()),
-  rfc3339: (s) => orNull(() => time.parseRFC3339Nano(s)?.ns.toString()),
   duration: (s) => orNull(() => time.parseDuration(s)?.ns.toString()),
   g: (h) => text.formatG(fromBits(h)),
   decfloat: (h) => orNull(() => decFromFloat(fromBits(h)).toString()),

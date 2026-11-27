@@ -202,3 +202,23 @@ func TestCases_AreCopies(t *testing.T) {
 	}
 	assert.Equal(t, want, ev.Cases())
 }
+
+// A bundle's timestamp literal (an enum value) is read as Bind reads a
+// payload's datetime (the strict shapes, years 1 to 9999): what Go's
+// time.Parse alone would take, a one-digit hour, a ',0' fraction, a
+// '+24:00' offset, is refused, so a hand-edited bundle gets Bind's verdict.
+func TestLoad_TimestampLiteralsAreStrict(t *testing.T) {
+	enum := func(v string) []byte {
+		return doc(`{"name":"C.O","kind":"x","fields":[{"name":"a","type":{"kind":"timestamp"},"enum":["x"],"enum_values":[{"t":"timestamp","v":"` + v + `"}]}],"rules":[]}`)
+	}
+	for v, ok := range map[string]bool{
+		"2024-01-01T01:00:00Z": true, "2024-01-01T01:00:00.5+05:30": true, "2024-01-01t01:00:00z": false, // the strict shape, which Go's parse then refuses, as Bind does
+
+		"2024-01-01T01:00:00": true, "2024-01-01": true,
+		"2024-01-01T1:00:00Z": false, "2024-01-01T01:00:00,0Z": false, "2024-01-01T01:00:00+24:00": false,
+		"0000-01-01T00:00:00Z": false, "2024-1-01T01:00:00Z": false, "2024-01-01T01:00Z": false, "": false,
+	} {
+		_, err := Load(enum(v))
+		assert.Equal(t, ok, err == nil, "%s: %v", v, err)
+	}
+}
