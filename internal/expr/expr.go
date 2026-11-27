@@ -87,10 +87,13 @@ func (Engine) NewScope(objects map[string][]model.ExprField) (model.ExprScope, e
 
 // scope compiles expressions against one project's types. It caches the
 // environment for each set of variables (each object), so validating many
-// rules of one object extends the base environment once.
+// rules of one object extends the base environment once. It is safe for
+// concurrent use (model.Scope's compile memo may be filled from several
+// goroutines).
 type scope struct {
 	base    *cel.Env
 	objects map[string][]model.ExprField
+	envMu   sync.Mutex
 	envs    map[string]*cel.Env
 	// traceScope is the trace programs' scope (trace.go): this one's base
 	// recording macro calls, built on the first trace.
@@ -105,6 +108,8 @@ func (s *scope) env(vars []model.ExprVar) (*cel.Env, error) {
 		fmt.Fprintf(&key, "%s:%s;", v.Name, typeKey(v.Type))
 		opts = append(opts, cel.Variable(v.Name, celType(v.Type)))
 	}
+	s.envMu.Lock()
+	defer s.envMu.Unlock()
 	if e, ok := s.envs[key.String()]; ok {
 		return e, nil
 	}

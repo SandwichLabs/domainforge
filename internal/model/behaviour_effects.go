@@ -380,14 +380,15 @@ const WithUnchecked = "its constraints were not checked: "
 
 // valueCheck checks one field's value as CheckInstance's per-field check
 // does (docs/project-behaviour.md, Checking an instance): a with: value,
-// or a literal effect. Its constraints compile once for every value it
-// checks; issues are counted afresh for each value.
+// or a literal effect. Its constraints compile once a scope (Scope.Compile)
+// and its variables once for every value it checks; issues are counted
+// afresh for each value.
 type valueCheck struct {
-	ctx    context.Context
-	r      *Resolution
-	sc     *Scope
-	checks map[*Field][]compiledPart
-	bad    map[*Field]bool
+	ctx  context.Context
+	r    *Resolution
+	sc   *Scope
+	vars map[*Object][]ExprVar // instanceChecker.vars, shared by its values
+	bad  map[*Field]bool
 	// budget: a done ctx leaves the constraints unevaluated (cut).
 	budget bool
 	// memo, when set, keeps the outcomes of values checked to the end.
@@ -395,7 +396,7 @@ type valueCheck struct {
 }
 
 func newValueCheck(ctx context.Context, r *Resolution, sc *Scope) *valueCheck {
-	return &valueCheck{ctx: ctx, r: r, sc: sc, checks: map[*Field][]compiledPart{}, bad: map[*Field]bool{}}
+	return &valueCheck{ctx: ctx, r: r, sc: sc, vars: map[*Object][]ExprVar{}, bad: map[*Field]bool{}}
 }
 
 // problem says why x is not a valid value of field f of o: its first
@@ -424,7 +425,7 @@ func (vc *valueCheck) problem(o *Object, f *Field, x any) (msg string, cut bool)
 			vc.memo.values[key] = msg
 		}
 	}()
-	ic := &instanceChecker{ctx: vc.ctx, r: vc.r, sc: vc.sc, checks: vc.checks, bad: map[string]bool{}, drop: vc.dropped, budget: vc.budget}
+	ic := &instanceChecker{ctx: vc.ctx, r: vc.r, sc: vc.sc, vars: vc.vars, bad: map[string]bool{}, drop: vc.dropped, budget: vc.budget}
 	ic.field(o, f, x, f.Name, f.Name)
 	if len(ic.issues) == 0 {
 		return "", ic.cut
