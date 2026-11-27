@@ -1010,7 +1010,7 @@ one when, a compensation a machine cannot take, a held lock,
 interruptions with and without an event and named targets) and the lock
 fixtures among them, over random objects, payloads, failure choices (by
 when and by number), interruptions at every step and held locks
-(`TestEval_RunFlowAgreesWithModel`: 120 runs a flow, 1500 under the same
+(`TestEval_RunFlowAgreesWithModel`: 40 runs a flow, 1500 under the same
 switches), the checkout runs `scripts/checkout.sh` makes, and the
 refusals one by one. The emitted package builds and its tests pass in a module of its
 own; output is deterministic. The TypeScript runtime is compared with the

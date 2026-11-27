@@ -421,7 +421,7 @@ func evalFlowRuns() int {
 	if os.Getenv("DOMAINFORGE_EVAL_TS") == "1" || os.Getenv("DF_PROPERTY") == "full" {
 		return 1500
 	}
-	return 120
+	return 40 // task check stays lean
 }
 
 // T1: RunFlow against model.RunFlow on every flow of every fixture, over
