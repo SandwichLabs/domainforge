@@ -21,6 +21,10 @@ type Scope struct {
 	objects map[string][]ExprField
 }
 
+// canCompile reports whether the scope has an engine to compile
+// expressions with (a scope built only to convert values has none).
+func (s *Scope) canCompile() bool { return s != nil && s.engine != nil }
+
 // NewScope builds a scope over p's object types with the given engine.
 func NewScope(exprs Expressions, p *Project, r *Resolution) (*Scope, error) {
 	return NewScopeFor(exprs, ExprObjects(p, r))

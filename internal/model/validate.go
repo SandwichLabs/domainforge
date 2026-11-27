@@ -136,9 +136,16 @@ type Options struct {
 	// is ValidateTimeout. Cases the budget does not reach are not run and
 	// are counted in one rule.unchecked warning.
 	RuleBudget time.Duration
+	// WithBudget bounds evaluating the constraints of the flow instances'
+	// with: values, from the first one: zero is RuleBudget's budget (its
+	// own clock), negative one already spent. A value it does not reach
+	// is a flow.with_value error that says it was not checked.
+	WithBudget time.Duration
 	// Cases, when set, remembers rule case outcomes (not run included)
-	// across validations of versions of one project, so an unchanged case
-	// is run once and comes out the same each time. nil runs every case.
+	// and with: value outcomes (checked to the end only) across
+	// validations of versions of one project, so an unchanged case or
+	// value is run once and comes out the same each time. nil runs every
+	// one.
 	Cases *CaseMemo
 }
 
@@ -147,7 +154,12 @@ type Options struct {
 // warnings and info do not.
 func Validate(ctx context.Context, p *Project, opts Options) []contract.Problem {
 	r := Resolve(p)
-	v := &validator{p: p, r: r, probs: []contract.Problem{}}
+	v := &validator{p: p, r: r, probs: []contract.Problem{}, exprs: opts.Expressions, ctx: ctx, opts: opts}
+	defer func() {
+		if v.withCancel != nil {
+			v.withCancel()
+		}
+	}()
 	v.probs = append(v.probs, blockingProblems(p)...)
 	v.checkProject()
 	v.checkValues()
@@ -187,9 +199,31 @@ type validator struct {
 	p     *Project
 	r     *Resolution
 	probs []contract.Problem
-	// withScope converts with: values to their fields' types, built once
-	// per validation (checkWith).
-	withScope *Scope
+	// exprs is Options.Expressions; scope (exprScope) is its scope over
+	// p, built once per validation for checkExpressions and the with:
+	// values.
+	exprs      Expressions
+	scope      *Scope
+	scopeErr   error
+	scopeBuilt bool
+	// ctx and opts are Validate's; withValues checks the with: values
+	// (withCheck) under a budget started with it (withCancel ends it).
+	ctx        context.Context
+	opts       Options
+	withValues *valueCheck
+	withCancel context.CancelFunc
+}
+
+// exprScope is the expression engine's scope over the project, built
+// once; nil without an engine.
+func (v *validator) exprScope() (*Scope, error) {
+	if !v.scopeBuilt {
+		v.scopeBuilt = true
+		if v.exprs != nil {
+			v.scope, v.scopeErr = NewScope(v.exprs, v.p, v.r)
+		}
+	}
+	return v.scope, v.scopeErr
 }
 
 func (v *validator) add(code string, sev contract.Severity, loc, hint, format string, args ...any) {
