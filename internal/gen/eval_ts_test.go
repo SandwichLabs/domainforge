@@ -493,6 +493,9 @@ func TestEvalTS_RuntimeAgreesWithGo(t *testing.T) {
 	c.fixture("names", projectFrom(t, evalTSHostileNames))
 	c.fixture("full", projectFrom(t, evalTSFull))
 	c.fixture("minimal", projectFrom(t, evalTSMinimal))
+	// No object at all: an empty schemas, and a module tsc still checks
+	// (noUnusedLocals: no validator import).
+	c.fixture("empty", projectFrom(t, "contexts:\n  - name: E\n"))
 	c.minimal(t)
 	c.fuzz(t)
 	c.edges(t)

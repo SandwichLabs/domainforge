@@ -312,8 +312,10 @@ import { load as loadWith, type Case, type Evaluator, type ObjectCheck, type Rul
 import type { Decimal } from "./runtime/decimal.ts";
 import type { Part } from "./runtime/parts.ts";
 import type { Double, JsonNumber } from "./runtime/payload.ts";
-import { objectSchema, type ObjectSchema } from "./runtime/standard.ts";
 `)
+	if len(objs) > 0 { // a model with no object has no validator to make (noUnusedLocals)
+		sb.WriteString(`import { objectSchema, type ObjectSchema } from "./runtime/standard.ts";` + "\n")
+	}
 	var partNames []string
 	for _, p := range evalTSParts {
 		if use[p.name] {
@@ -442,14 +444,11 @@ export interface Schemas {
 	}
 	sb.WriteString(`}
 
-function schemaOf<K extends ObjectName>(name: K): ObjectSchema<States[K]> {
-  return objectSchema<States[K]>(evaluator, name);
-}
-
 const byName = {
 `)
 	for _, o := range objs {
-		sb.WriteString("  " + tsString(o.Name) + ": schemaOf(" + tsString(o.Name) + "),\n")
+		n := tsString(o.Name)
+		sb.WriteString("  " + n + ": objectSchema<States[" + n + "]>(evaluator, " + n + "),\n")
 	}
 	sb.WriteString(`};
 
@@ -584,6 +583,9 @@ for (const [i, c] of cases().entries()) {
 // exactly when checkObject is not ok (or throws), and gives the input
 // itself back when it has none.
 func evalTSSchemaTestBody(objs []*evalObject) string {
+	if !slices.ContainsFunc(objs, func(o *evalObject) bool { return len(o.Rules) > 0 }) {
+		return "" // no case: nothing to put through a validator (and no import unused)
+	}
 	var sb strings.Builder
 	sb.WriteString(`
 // Every rule case's payload through its object's validator (schemas):

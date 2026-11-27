@@ -306,7 +306,7 @@ twice). A name two contexts share is qualified with its context
 | `list T` | `type: array`, `items`: T's schema |
 | `required` | the field is in its object's `required` |
 | `description` | `description` |
-| `enum` | `enum`, in the field's spellings |
+| `enum` | `enum`, in the field's spellings (a number's or decimal's value that is no finite number, `NaN` or `+Inf`, as its text: JSON has no such number, and it matches nothing) |
 | a machine's status field without an `enum` | `enum`: the machine's state names |
 | `format` | `format` (over the type's own) |
 | `schema:` (object or field) | `x-schema-org`: the schema.org IRI (`https://schema.org/Order`) |
@@ -1221,7 +1221,12 @@ consume) for each object, so a codebase that takes any Standard Schema
 can use the model's exact checks with no dependency added. The
 interface's types are copied into `runtime/standard.ts`, as the spec asks
 of a library that implements it (the source is credited there); it is
-TypeScript only, and the Go runtime is unchanged.
+TypeScript only, and the Go runtime is unchanged. `standard.ts` is not an
+optional part ([Optional parts](#eval)): every module has objects to
+validate, so it is written with the core, and no runtime file but
+`index.ts` imports it (the core's only addition for it is
+`Evaluator.checkObjectPaths`, `checkObject` with each issue's path as
+segments).
 
 - **The keys.** `schemas` has one validator for each `ObjectName` (every
   object of the bundle: services and the imported objects it embeds too),
@@ -1237,8 +1242,9 @@ TypeScript only, and the Go runtime is unchanged.
   them, so `StandardSchemaV1.InferInput` and `InferOutput` of a validator
   are `States[K]`). `validate(value)` is synchronous: it returns the result,
   never a promise, so a caller needs no `await` (the type says so:
-  `ObjectSchema`'s `validate` returns `StandardSchemaV1.Result`, which is
-  assignable to the spec's). It is a closure, so `const { validate } =
+  `ObjectSchema`'s `validate` returns `SchemaResult<T>`, `{ value }` or
+  `{ issues }` with each path's segments a string or a number, which is
+  assignable to the spec's `Result`). It is a closure, so `const { validate } =
   schemas.Order["~standard"]` works. Its options are ignored.
 - **The verdict is `checkObject`'s `ok`.** `validate(value)` runs
   `checkObject(K, value)`. When `ok` is true the result is `{ value }`,
@@ -1270,7 +1276,7 @@ TypeScript only, and the Go runtime is unchanged.
     `Error`'s message, else a fixed text): `validate` does not throw for any
     input.
 - **Zod.** Zod's own schemas do not run CEL rules, so the checks join a
-  Zod schema through `.superRefine` (or `.check`): see the recipes below,
+  Zod schema through `.superRefine`: see the recipes below,
   with the JSON Schema of `json_schema: true` as the shape.
 
 `json_schema: true` (with `ts` among the `languages`) writes
@@ -1292,7 +1298,9 @@ its size is linear in the model (a file per object would repeat each
 object's closure). It is capped as every eval file is (4 MiB: past it,
 `gen.eval_too_large` and the target writes nothing), total as the
 jsonschema target is (a model with errors still gets one), and its
-findings are the jsonschema target's, so it adds none of its own. Without
+findings are the jsonschema target's: it adds none, not even for what its
+default settings drop that the project's `gen.jsonschema` keeps (a
+decimal's `min` under `decimal: string`, below). Without
 the setting, or after it is turned off, there is no `schemas.json` (a run
 removes the one it wrote). Read it with an import attribute (`import doc
 from "./gen/eval/ts/schemas.json" with { type: "json" }`; with tsc,
@@ -1306,14 +1314,17 @@ requiring only an aggregate root's identity and status fields and the
 level), giving a status field with no `enum` its states' names as one
 (where `checkObject` has no enum check for it), and taking a decimal as a
 string only (where `checkObject` takes a number, a `bigint` or a
-`Decimal` too); rules are in it only as `x-domainforge-rules` text. Its
+`Decimal` too, and so with no `minimum` or `maximum` for a decimal's
+`min` and `max`, which `decimal: string` cannot express); rules are in it
+only as `x-domainforge-rules` text. Its
 `pattern`s are ECMA-262 for RE2 ones (`gen.pattern_dialect` when they may
 differ). Use it for the shape a library wants (a form's fields, a Zod
 type), and `schemas` for the verdict.
 
-**Recipes.** A consumer of Standard Schema takes a validator as it is
-(these follow each library's documentation; the gate checks the
-interface, not the libraries):
+**Recipes.** A consumer of Standard Schema takes a validator as it is.
+These three are written from each library's documented Standard Schema
+support and were not run (the gate checks the interface, not the
+libraries; the Zod recipe below was run):
 
 ```ts
 import { schemas } from "./gen/eval/ts/index.ts";
@@ -1400,10 +1411,15 @@ that `StandardSchemaV1.InferOutput<typeof schemas["Ordering.Order"]>` and
 to the spec's `StandardSchemaV1`, and that the short key is the same type
 (`evalTSRoundTrip`); `index.ts`'s golden holds the export
 (`TestEval_CheckoutGolden`); `TestEvalTS_PartsByUse` that no runtime file
-but `index.ts` imports `standard.ts`; and `TestEval_JSONSchemaSetting` that
+but `index.ts` imports `standard.ts`; `TestEval_JSONSchemaSetting` that
 `schemas.json` is the jsonschema target's schemas with local references,
-only with the setting and `ts`, removed when it is turned off, capped, and
-adds no finding.
+deterministic, its defaults whatever `gen.jsonschema` sets, only with the
+setting and `ts`, and removed when it is turned off;
+`TestEval_JSONSchemaRefsResolve` that every fixture's references (imports
+among them) name a `$defs` key; `TestEval_JSONSchemaAddsNoFinding` that it
+adds no finding; `TestEval_JSONSchemaCapped` the cap; and
+`TestEval_JSONSchemaTotal` a model with errors, a recursive object and a
+name two contexts share.
 
 ## Imports
 

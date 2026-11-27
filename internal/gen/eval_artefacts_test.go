@@ -402,8 +402,7 @@ func TestEvalTS_PartsByUse(t *testing.T) {
 	}
 	assert.Greater(t, n, 30, "the imports were found")
 	// standard.ts (the Standard Schema validators) is index.ts's alone:
-	// no runtime file imports it, so a caller of checkObject alone (a
-	// bundler's tree shaking) carries none of it.
+	// no other runtime file imports it.
 	for _, rf := range evalTSRuntimeFiles() {
 		for _, m := range imports.FindAllStringSubmatch(rf.src, -1) {
 			assert.NotEqual(t, "standard.ts", m[2], "%s imports standard.ts", rf.name)

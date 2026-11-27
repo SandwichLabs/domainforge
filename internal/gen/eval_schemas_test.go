@@ -3,6 +3,7 @@ package gen
 import (
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -132,6 +133,60 @@ func TestEval_JSONSchemaSetting(t *testing.T) {
 	}
 	assert.Equal(t, StatusRemoved, status[evalSchemasPath])
 	assert.Equal(t, StatusUnchanged, status["gen/eval/ts/index.ts"])
+}
+
+// Every fixture's document is whole: each reference names a $defs key
+// (a missing one is what Zod's fromJSONSchema refuses), imports among them.
+func TestEval_JSONSchemaRefsResolve(t *testing.T) {
+	ref := regexp.MustCompile(`"\$ref": "([^"]*)"`)
+	imported := 0
+	for _, fx := range evalFixtures(t) {
+		evalOn(fx.p, map[string]string{"json_schema": "true"})
+		out := generate(t, fx.p, nil)
+		for _, f := range out.Files {
+			if strings.HasSuffix(f.Path, ".json") {
+				assert.True(t, json.Valid(f.Data), "%s: %s is JSON (a NaN enum value is text)", fx.name, f.Path)
+			}
+		}
+		data := evalFiles(out)[evalSchemasPath]
+		require.NotNil(t, data, fx.name)
+		var doc struct {
+			Defs map[string]json.RawMessage `json:"$defs"`
+		}
+		require.NoError(t, json.Unmarshal(data, &doc), fx.name)
+		require.NotEmpty(t, doc.Defs, fx.name)
+		for _, m := range ref.FindAllStringSubmatch(string(data), -1) {
+			key, ok := strings.CutPrefix(m[1], "#/$defs/")
+			require.True(t, ok, "%s: a local reference: %s", fx.name, m[1])
+			assert.Contains(t, doc.Defs, strings.NewReplacer("~1", "/", "~0", "~").Replace(key), "%s: %s resolves", fx.name, m[1])
+		}
+		for k := range doc.Defs {
+			if strings.Contains(k, ":") {
+				imported++
+			}
+		}
+	}
+	assert.Positive(t, imported, "an imported object is under $defs, by its Import:Context.Name")
+}
+
+// The findings are the jsonschema target's: a constraint schemas.json
+// drops (a decimal's min, its default decimal: string) is no finding of
+// the eval target's, even when gen.jsonschema (decimal: number) keeps it.
+func TestEval_JSONSchemaAddsNoFinding(t *testing.T) {
+	p := projectFrom(t, "contexts:\n  - name: C\n    objects:\n      - name: O\n        kind: aggregate\n        fields: [{name: d, type: decimal, min: 1}]\n")
+	for _, tg := range []string{TargetJSONSchema, TargetOpenAPI} {
+		p.Gen = append(p.Gen, &model.GenTarget{Name: tg, Settings: map[string]string{"decimal": "number"}})
+	}
+	evalOn(p, nil)
+	off := generate(t, p, nil)
+	evalOn(p, map[string]string{"json_schema": "true"})
+	on := generate(t, p, nil)
+	require.Contains(t, evalFiles(on), evalSchemasPath)
+	assert.Equal(t, off.Findings, on.Findings)
+	for _, f := range on.Findings {
+		assert.NotEqual(t, CodeConstraintLost, f.Code, "schemas.json drops the min, silently: %s", f.Message)
+	}
+	assert.NotContains(t, string(evalFiles(on)[evalSchemasPath]), `"minimum"`, "the default decimal: string has no bound keyword")
 }
 
 // Total: a model with errors (a type naming no object, an imported-looking

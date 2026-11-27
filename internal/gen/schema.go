@@ -2,6 +2,7 @@ package gen
 
 import (
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 
@@ -474,7 +475,9 @@ func enumValue(prim, v string) *Node {
 			return integer(i)
 		}
 	case "number", "decimal":
-		if f, err := strconv.ParseFloat(v, 64); err == nil {
+		// NaN and the infinities read but are no JSON number (and match
+		// nothing, as EnumValueFits says): written as the text.
+		if f, err := strconv.ParseFloat(v, 64); err == nil && !math.IsNaN(f) && !math.IsInf(f, 0) {
 			return number(f)
 		}
 	case "boolean":

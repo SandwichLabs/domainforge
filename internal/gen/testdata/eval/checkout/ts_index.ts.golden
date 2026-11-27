@@ -157,23 +157,19 @@ export interface Schemas {
   readonly "Payment": ObjectSchema<States["Payments.Payment"]>;
 }
 
-function schemaOf<K extends ObjectName>(name: K): ObjectSchema<States[K]> {
-  return objectSchema<States[K]>(evaluator, name);
-}
-
 const byName = {
-  "Ordering.Customer": schemaOf("Ordering.Customer"),
-  "Ordering.Money": schemaOf("Ordering.Money"),
-  "Ordering.OrderCancelled": schemaOf("Ordering.OrderCancelled"),
-  "Ordering.OrderDelivered": schemaOf("Ordering.OrderDelivered"),
-  "Ordering.OrderLine": schemaOf("Ordering.OrderLine"),
-  "Ordering.OrderPlaced": schemaOf("Ordering.OrderPlaced"),
-  "Ordering.OrderRefunded": schemaOf("Ordering.OrderRefunded"),
-  "Ordering.OrderShipped": schemaOf("Ordering.OrderShipped"),
-  "Ordering.Order": schemaOf("Ordering.Order"),
-  "Ordering.PaymentReceived": schemaOf("Ordering.PaymentReceived"),
-  "Payments.PaymentDeclined": schemaOf("Payments.PaymentDeclined"),
-  "Payments.Payment": schemaOf("Payments.Payment"),
+  "Ordering.Customer": objectSchema<States["Ordering.Customer"]>(evaluator, "Ordering.Customer"),
+  "Ordering.Money": objectSchema<States["Ordering.Money"]>(evaluator, "Ordering.Money"),
+  "Ordering.OrderCancelled": objectSchema<States["Ordering.OrderCancelled"]>(evaluator, "Ordering.OrderCancelled"),
+  "Ordering.OrderDelivered": objectSchema<States["Ordering.OrderDelivered"]>(evaluator, "Ordering.OrderDelivered"),
+  "Ordering.OrderLine": objectSchema<States["Ordering.OrderLine"]>(evaluator, "Ordering.OrderLine"),
+  "Ordering.OrderPlaced": objectSchema<States["Ordering.OrderPlaced"]>(evaluator, "Ordering.OrderPlaced"),
+  "Ordering.OrderRefunded": objectSchema<States["Ordering.OrderRefunded"]>(evaluator, "Ordering.OrderRefunded"),
+  "Ordering.OrderShipped": objectSchema<States["Ordering.OrderShipped"]>(evaluator, "Ordering.OrderShipped"),
+  "Ordering.Order": objectSchema<States["Ordering.Order"]>(evaluator, "Ordering.Order"),
+  "Ordering.PaymentReceived": objectSchema<States["Ordering.PaymentReceived"]>(evaluator, "Ordering.PaymentReceived"),
+  "Payments.PaymentDeclined": objectSchema<States["Payments.PaymentDeclined"]>(evaluator, "Payments.PaymentDeclined"),
+  "Payments.Payment": objectSchema<States["Payments.Payment"]>(evaluator, "Payments.Payment"),
 };
 
 /** schemas are each object's validator: validate(value) is { value } (the input itself) when checkObject finds it ok, else { issues }; it never throws. */
