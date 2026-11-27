@@ -312,8 +312,8 @@ func TestCheckAll_Scope(t *testing.T) {
 	}{
 		{"G", []string{"checkout", "spec"}, "18 checks violated and 14 holding as listed, with their distinct-state counts, over 34 runs by the Go checker (a violated invariant's states= not compared), scope G (the generated modules; docs/specs left out);"},
 		{"H", []string{"specs"}, "1 checks violated and 1 holding as listed, with their distinct-state counts, over 2 runs by the Go checker (a violated invariant's states= not compared), scope H (docs/specs only);"},
-		{"H-rest", []string{"specs"}, "1 checks violated and 1 holding as listed, with their distinct-state counts, over 2 runs by the Go checker (a violated invariant's states= not compared), scope H-rest (docs/specs but OpfsProjects);"},
-		{"H-opfs", []string{"specs"}, "0 checks violated and 0 holding as listed, with their distinct-state counts, over 0 runs by the Go checker (a violated invariant's states= not compared), scope H-opfs (docs/specs: OpfsProjects only);"},
+		{"H-rest", []string{"specs"}, "1 checks violated and 1 holding as listed, with their distinct-state counts, over 2 runs by the Go checker (a violated invariant's states= not compared), scope H-rest (docs/specs but OpfsProjects.cfg);"},
+		{"H-opfs", []string{"specs"}, "0 checks violated and 0 holding as listed, with their distinct-state counts, over 0 runs by the Go checker (a violated invariant's states= not compared), scope H-opfs (docs/specs: OpfsProjects.cfg only);"},
 	} {
 		t.Run(tc.scope, func(t *testing.T) {
 			r, stderr := testRunner(t, "go", 4)
@@ -501,8 +501,8 @@ func TestExpectAndOrderFree(t *testing.T) {
 	assert.Equal(t, []string{"specs/S.cfg x"}, scoped([]string{"a/X.cfg x", "specs/S.cfg x"}, "H"))
 	assert.Equal(t, []string{"a/X.cfg x"}, scoped([]string{"a/X.cfg x", "specs/S.cfg x"}, "G"))
 	lines := []string{"a/X.cfg x", "specs/OpfsProjects.cfg x", "specs/OpfsProjects.three.cfg y", "specs/PageSwitch.cfg x", "specs/New.cfg x"}
-	assert.Equal(t, []string{"specs/OpfsProjects.cfg x", "specs/OpfsProjects.three.cfg y"}, scoped(lines, "H-opfs"))
-	assert.Equal(t, []string{"specs/PageSwitch.cfg x", "specs/New.cfg x"}, scoped(lines, "H-rest"), "a new spec is in H-rest")
+	assert.Equal(t, []string{"specs/OpfsProjects.cfg x"}, scoped(lines, "H-opfs"))
+	assert.Equal(t, []string{"specs/OpfsProjects.three.cfg y", "specs/PageSwitch.cfg x", "specs/New.cfg x"}, scoped(lines, "H-rest"), "a variant and a new spec are in H-rest")
 	assert.Equal(t, scoped(lines, "H"), append(scoped(lines, "H-opfs"), scoped(lines, "H-rest")...))
 }
 

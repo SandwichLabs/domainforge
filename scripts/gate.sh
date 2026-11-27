@@ -69,10 +69,10 @@
 #                 package changed or they covered them all
 #   tla-g         TLC and the Go checker on the generated modules
 #                 (TLA_CHECKER=both TLA_SCOPE=G)
-#   tla-h-opfs    the same on docs/specs' OpfsProjects (TLA_SCOPE=H-opfs),
+#   tla-h-opfs    the same on docs/specs/OpfsProjects.cfg (TLA_SCOPE=H-opfs),
 #                 when TLA_SCOPE=auto says the change touches what docs/specs
 #                 model; skipped (a pass) otherwise
-#   tla-h-rest    the same on every other spec (TLA_SCOPE=H-rest); together
+#   tla-h-rest    the same on every other .cfg (TLA_SCOPE=H-rest); together
 #                 they are tla-h, in two gates so neither nears its limit
 #   property      task test:property with PROPERTY_PARALLEL (default 8 here;
 #                 CI's 2 stays the task's default)

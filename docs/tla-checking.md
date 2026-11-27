@@ -252,8 +252,9 @@ TUI's session switch: `internal/tui/model.go`, `data.go`, `input.go`,
 and the script with its expect file and self-test. A base it cannot read
 means all. `scripts/tla-check.sh --resolve-scope` prints what auto resolves
 to; `scripts/gate.sh full` runs H only then, as two gates: `tla-h-opfs`
-(`TLA_SCOPE=H-opfs`, OpfsProjects' .cfgs) and `tla-h-rest` (`H-rest`, every
-other spec, so a new one lands there), each TLC against the Go checker run
+(`TLA_SCOPE=H-opfs`, `OpfsProjects.cfg`: the largest state space, 14
+whole-space runs, about two thirds of H's time) and `tla-h-rest` (`H-rest`,
+every other .cfg, so a new one lands there), each TLC against the Go checker run
 by run, each under its own limit (H as one gate reached 468 to 530 s of its
 540). `TLA_TIMES=1` (the gates set it) prints every run's time, TLC's and
 the Go checker's, slowest first. The list is
