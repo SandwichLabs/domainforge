@@ -146,7 +146,7 @@ OpenCheck(n, ok) == g' = [g EXCEPT !.badOpen = @ \/ Kind(n) \notin ok]
 Post(t, m) == [u \in Tabs |-> IF u = t THEN msgs[u] ELSE Append(msgs[u], m)]
 
 \* announce({names: [n]}) (worker-lock.js announce): n is a project now, so this
-\* tab drops its rename record for n and tells the others to (146-148).
+\* tab drops its rename record for n and tells the others to (worker-lock.js:40-43).
 Ann(t, n) ==
     /\ rmap' = IF FixNames THEN [rmap EXCEPT ![t][n] = NoRec] ELSE rmap
     /\ msgs' = IF FixNames THEN Post(t, [from |-> n, new |-> NoName, id |-> 0]) ELSE msgs
@@ -189,7 +189,7 @@ Start(t, op, n, m) ==
     /\ UNCHANGED <<dir, lock, tab, cb, rmap, msgs>>
 
 -----------------------------------------------------------------------------
-(* The recursive remove of dfProjects.remove (opfs.js:450-476): the marker *)
+(* The recursive remove of dfProjects.remove (opfs.js:452-477): the marker *)
 (* first unless one is there, then the entries, then the directory; then  *)
 (* the handler goes on at ret.                                             *)
 
@@ -228,18 +228,18 @@ Rm(t) ==
 OpenStep(t) ==
     LET n == h[t].n IN
     /\ h[t].op = "open"
-    /\ \/ /\ h[t].st = "check"   \* 625-629, 270: refused unless a finished project (or open already)
+    /\ \/ /\ h[t].st = "check"   \* worker.js:407-415, worker-lock.js:243-245: refused unless a finished project (or open already)
           /\ IF n = tab[t].proj \/ Kind(n) # "complete" THEN Done(t) ELSE Go(t, "take")
           /\ UNCHANGED <<lock, tab, g, rmap, msgs, dir>>
-       \/ /\ h[t].st = "take"    \* 272: take() ifAvailable; none: read-only, a request queued (308)
+       \/ /\ h[t].st = "take"    \* worker-lock.js:246: take() ifAvailable; none: read-only, a request queued (wait, worker-lock.js:82-84)
           /\ IF Free(n) THEN /\ lock' = Hold(lock, n, t)
                              /\ Go(t, "relook")
                              /\ UNCHANGED <<tab, rmap, msgs>>
                         ELSE /\ Adopt(t, n, FALSE, lock)
-                             /\ Ann(t, n)   \* 290
+                             /\ Ann(t, n)   \* worker-lock.js:264
                              /\ Done(t)
           /\ UNCHANGED <<g, dir>>
-       \/ /\ h[t].st = "relook"  \* 280-285: looked at again under the lock, then adopted; 291: swept
+       \/ /\ h[t].st = "relook"  \* worker-lock.js:254-259: looked at again under the lock, then adopted; 265: swept
           /\ IF Kind(n) # "complete"
                 THEN /\ lock' = Rel(lock, n) /\ UNCHANGED <<tab, g, rmap, msgs, dir>>
                 ELSE /\ Adopt(t, n, TRUE, lock) /\ Ann(t, n)
@@ -279,11 +279,11 @@ CreateStep(t) ==
        \/ /\ h[t].st = "kind"
           /\ ClaimKind(t, n, "mkdir", "release")
           /\ UNCHANGED <<rmap, msgs>>
-       \/ /\ h[t].st = "mkdir"   \* 610
+       \/ /\ h[t].st = "mkdir"   \* worker.js:394
           /\ Mut(t, n, [dir[n] EXCEPT !.ex = TRUE])
           /\ Go(t, "adopt")
           /\ UNCHANGED <<lock, tab, rmap, msgs>>
-       \/ /\ h[t].st = "adopt"   \* 615-616: the one writable open of a directory that is no project yet
+       \/ /\ h[t].st = "adopt"   \* worker.js:399-400: the one writable open of a directory that is no project yet
           /\ Adopt(t, n, TRUE, lock)
           /\ Ann(t, n)
           /\ OpenCheck(n, {"complete", "empty"})
@@ -314,33 +314,33 @@ ImportStep(t) ==
        \/ /\ h[t].st = "kind"
           /\ ClaimKind(t, n, "mkdir", "release")
           /\ UNCHANGED <<rmap, msgs>>
-       \/ /\ h[t].st = "mkdir"   \* 508
+       \/ /\ h[t].st = "mkdir"   \* worker.js:278
           /\ Mut(t, n, [dir[n] EXCEPT !.ex = TRUE])
           /\ Go(t, "marker")
           /\ UNCHANGED <<lock, tab, rmap, msgs>>
-       \/ /\ h[t].st = "marker"  \* 512: the marker first
+       \/ /\ h[t].st = "marker"  \* worker.js:282: the marker first
           /\ Mut(t, n, [dir[n] EXCEPT !.marker = "import"])
           /\ Go(t, "files")
           /\ UNCHANGED <<lock, tab, rmap, msgs>>
-       \/ /\ h[t].st = "files"   \* 516-536: the files, or a failure: the directory goes (546)
+       \/ /\ h[t].st = "files"   \* worker.js:286-306: the files, or a failure: the directory goes (316)
           /\ \/ /\ dir' = [dir EXCEPT ![n] = [@ EXCEPT !.yaml = TRUE, !.files = TRUE, !.id = g.nextId, !.ver = @ + Bump]]
                 /\ g' = [g EXCEPT !.badWrite = @ \/ lock[n].holder # t, !.nextId = @ + 1]
                 /\ h' = [h EXCEPT ![t].st = "commit", ![t].id = g.nextId]
              \/ /\ h' = [h EXCEPT ![t].st = "rm", ![t].ret = "release"]
                 /\ UNCHANGED <<dir, g>>
           /\ UNCHANGED <<lock, tab, rmap, msgs>>
-       \/ /\ h[t].st = "commit"  \* 538: the marker removed last, the commit point
+       \/ /\ h[t].st = "commit"  \* worker.js:308: the marker removed last, the commit point
           /\ dir' = [dir EXCEPT ![n].marker = "", ![n].ver = @ + Bump]
           /\ g' = [g EXCEPT !.badWrite = @ \/ lock[n].holder # t, !.live = @ \cup {h[t].id}, !.renamedTo[n] = NoName]
           /\ Go(t, "adopt")
           /\ UNCHANGED <<lock, tab, rmap, msgs>>
-       \/ /\ h[t].st = "adopt"   \* 539-541
+       \/ /\ h[t].st = "adopt"   \* worker.js:309-311
           /\ Adopt(t, n, TRUE, lock)
           /\ Ann(t, n)
           /\ OpenCheck(n, {"complete"})
           /\ Done(t)
           /\ UNCHANGED dir
-       \/ /\ h[t].st = "release" \* 549
+       \/ /\ h[t].st = "release" \* worker.js:319
           /\ lock' = Rel(lock, n)
           /\ Done(t)
           /\ UNCHANGED <<dir, tab, g, rmap, msgs>>
@@ -354,27 +354,27 @@ DeleteStep(t) ==
     /\ h[t].op = "delete"
     /\ \/ /\ h[t].st = "check"
           /\ IF tab[t].proj = n
-                THEN IF ~tab[t].writable THEN (Done(t) /\ UNCHANGED g)   \* 643
+                THEN IF ~tab[t].writable THEN (Done(t) /\ UNCHANGED g)   \* worker.js:429
                      ELSE /\ h' = [h EXCEPT ![t].st = "rm", ![t].ret = "closeDone"]
                           /\ g' = [g EXCEPT !.deleted = @ \cup {dir[n].id}]
-                ELSE /\ IF Kind(n) = "none" THEN Done(t) ELSE Go(t, "take")  \* 665
+                ELSE /\ IF Kind(n) = "none" THEN Done(t) ELSE Go(t, "take")  \* worker.js:451
                      /\ UNCHANGED g
           /\ UNCHANGED <<lock, tab>>
-       \/ /\ h[t].st = "take"    \* 666-667
+       \/ /\ h[t].st = "take"    \* worker.js:452-453
           /\ IF Free(n)
                 THEN /\ lock' = Hold(lock, n, t)
                      /\ h' = [h EXCEPT ![t].st = "rm", ![t].ret = "release"]
                      /\ g' = [g EXCEPT !.deleted = @ \cup {dir[n].id}]
                 ELSE /\ Done(t) /\ UNCHANGED <<lock, g>>
           /\ UNCHANGED tab
-       \/ /\ h[t].st = "rmFailed"  \* V1 review: the remove of the open project threw part way
+       \/ /\ h[t].st = "rmFailed"  \* V1 review: the remove of the open project threw part way (worker.js:433-445)
           /\ IF FixRemoveOpen /\ Kind(n) # "complete"
                 THEN /\ lock' = LocksAfterClose(t, lock)
                      /\ tab' = [tab EXCEPT ![t] = Closed]
                 ELSE UNCHANGED <<lock, tab>>
           /\ Done(t)
           /\ UNCHANGED g
-       \/ /\ h[t].st = "closeDone" \* 661
+       \/ /\ h[t].st = "closeDone" \* worker.js:447-448
           /\ lock' = LocksAfterClose(t, lock)
           /\ tab' = [tab EXCEPT ![t] = Closed]
           /\ Done(t)
@@ -392,64 +392,64 @@ RenameStep(t) ==
     LET n == h[t].n
         m == h[t].m IN
     /\ h[t].op = "rename"
-    /\ \/ /\ h[t].st = "check"   \* 765-769
+    /\ \/ /\ h[t].st = "check"   \* worker.js:571-578
           /\ IF Kind(n) # "complete" \/ m = n \/ (n = tab[t].proj /\ ~tab[t].writable)
                 THEN Done(t)
                 ELSE h' = [h EXCEPT ![t].open = (n = tab[t].proj),
                                     ![t].st = IF n = tab[t].proj THEN "ident" ELSE "takeOld"]
           /\ UNCHANGED <<dir, lock, tab, g, msgs>>
-       \/ /\ h[t].st = "takeOld" \* 770
+       \/ /\ h[t].st = "takeOld" \* worker.js:579-580
           /\ IF Free(n)
                 THEN /\ lock' = Hold(lock, n, t)
                      /\ h' = [h EXCEPT ![t].rel = TRUE, ![t].st = IF FixRelook THEN "relook" ELSE "ident"]
                 ELSE /\ Done(t) /\ UNCHANGED lock
           /\ UNCHANGED <<dir, tab, g, msgs>>
-       \/ /\ h[t].st = "relook"  \* 779-780: the kind looked at again under the old lock
+       \/ /\ h[t].st = "relook"  \* worker.js:587-590: the kind looked at again under the old lock
           /\ IF Kind(n) = "complete"
                 THEN /\ Go(t, "ident") /\ UNCHANGED lock
                 ELSE /\ lock' = Rel(lock, n) /\ Done(t)
           /\ UNCHANGED <<dir, tab, g, msgs>>
-       \/ /\ h[t].st = "ident"   \* 782: sameIdent, the identity the form captured (the marker left out)
+       \/ /\ h[t].st = "ident"   \* worker.js:591: sameIdent, the identity the form captured (the marker left out)
           /\ IF <<dir[n].yaml, dir[n].files>> = h[t].idn
                 THEN /\ Go(t, "claimTake") /\ UNCHANGED lock
                 ELSE /\ lock' = (IF h[t].rel THEN Rel(lock, n) ELSE lock)
                      /\ Done(t)
           /\ UNCHANGED <<dir, tab, g, msgs>>
-       \/ /\ h[t].st = "claimTake" \* 783: claim(to)
+       \/ /\ h[t].st = "claimTake" \* worker.js:592: claim(to)
           /\ ClaimTake(t, m, "claimKind")
           /\ UNCHANGED msgs
        \/ /\ h[t].st = "claimKind"
           /\ ClaimKind(t, m, "mkdir", "fail")
           /\ UNCHANGED msgs
-       \/ /\ h[t].st = "fail"    \* claim threw: the finally lets go of what is held (822-828)
+       \/ /\ h[t].st = "fail"    \* claim threw: the finally lets go of what is held (worker.js:631-637)
           /\ lock' = LET L1 == IF h[t].locked THEN Rel(lock, m) ELSE lock
                      IN IF h[t].rel THEN Rel(L1, n) ELSE L1
           /\ Done(t)
           /\ UNCHANGED <<dir, tab, g, msgs>>
-       \/ /\ h[t].st = "mkdir"   \* 788
+       \/ /\ h[t].st = "mkdir"   \* worker.js:597
           /\ Mut(t, m, [dir[m] EXCEPT !.ex = TRUE])
           /\ Go(t, "marker")
           /\ UNCHANGED <<lock, tab, msgs>>
-       \/ /\ h[t].st = "marker"  \* 789
+       \/ /\ h[t].st = "marker"  \* worker.js:598
           /\ Mut(t, m, [dir[m] EXCEPT !.marker = "import"])
           /\ Go(t, "copy")
           /\ UNCHANGED <<lock, tab, msgs>>
-       \/ /\ h[t].st = "copy"    \* 790: every file as bytes; the identities with them
+       \/ /\ h[t].st = "copy"    \* worker.js:599: every file as bytes; the identities with them
           /\ IF dir[n].ex
                 THEN /\ dir' = [dir EXCEPT ![m] = [@ EXCEPT !.yaml = dir[n].yaml, !.files = dir[n].files, !.id = dir[n].id, !.ver = @ + Bump]]
                      /\ g' = [g EXCEPT !.badWrite = @ \/ lock[m].holder # t, !.copiedMarked = @ \/ dir[n].marker # ""]
                      /\ Go(t, "commit")
-                ELSE \* the source is gone: the copy throws, the finally removes the copy (823-825)
+                ELSE \* the source is gone: the copy throws, the finally removes the copy (worker.js:632-634)
                      /\ h' = [h EXCEPT ![t].st = "rm", ![t].ret = "fail"]
                      /\ UNCHANGED <<dir, g>>
           /\ UNCHANGED <<lock, tab, msgs>>
-       \/ /\ h[t].st = "commit"  \* 791-793: the commit point, and the broadcast (renamed: [n, m])
+       \/ /\ h[t].st = "commit"  \* worker.js:600-604: the commit point, and the broadcast (renamed: [n, m])
           /\ dir' = [dir EXCEPT ![m].marker = "", ![m].ver = @ + Bump]
           /\ g' = [g EXCEPT !.badWrite = @ \/ lock[m].holder # t, !.renamedTo[n] = m, !.renamedTo[m] = NoName]
           /\ msgs' = Post(t, [from |-> n, new |-> m, id |-> dir[n].id])
           /\ Go(t, "markOld")
           /\ UNCHANGED <<lock, tab>>
-       \/ /\ h[t].st = "markOld" \* 802: the old directory marked; a failure is a warning (810-816)
+       \/ /\ h[t].st = "markOld" \* worker.js:611: the old directory marked; a failure is a warning (619-625)
           /\ \/ /\ dir[n].ex   \* a write into a directory that is gone fails
                 /\ Mut(t, n, [dir[n] EXCEPT !.marker = "renamed"])
                 /\ h' = [h EXCEPT ![t].st = "rm", ![t].ret = "adopt"]
@@ -457,7 +457,7 @@ RenameStep(t) ==
                 /\ Go(t, "adopt")
                 /\ UNCHANGED <<dir, g>>
           /\ UNCHANGED <<lock, tab, msgs>>
-       \/ /\ h[t].st = "adopt"   \* 817-828: the open project adopts m (its old lock goes), else both go
+       \/ /\ h[t].st = "adopt"   \* worker.js:626-637: the open project adopts m (its old lock goes), else both go
           /\ IF h[t].open
                 THEN /\ Adopt(t, m, TRUE, lock) /\ OpenCheck(m, {"complete"})
                 ELSE /\ lock' = Rel(Rel(lock, m), n) /\ UNCHANGED tab
@@ -477,19 +477,19 @@ RenameDone(t) ==
 ListStep(t) ==
     LET n == h[t].n IN
     /\ h[t].op = "list"
-    /\ \/ /\ h[t].st = "check"   \* 571
+    /\ \/ /\ h[t].st = "check"   \* worker.js:354-355
           /\ IF n = tab[t].proj \/ (Kind(n) # "importing" /\ ~dir[n].wr) THEN Done(t) ELSE Go(t, "take")
           /\ UNCHANGED <<lock, dir, g>>
-       \/ /\ h[t].st = "take"    \* 572-573
+       \/ /\ h[t].st = "take"    \* worker.js:356-357
           /\ IF Free(n) THEN /\ lock' = Hold(lock, n, t) /\ Go(t, "kind")
                         ELSE /\ Done(t) /\ UNCHANGED lock
           /\ UNCHANGED <<dir, g>>
-       \/ /\ h[t].st = "kind"    \* 575; and a crashed run's sentinel cleared under the lock (V1 review)
+       \/ /\ h[t].st = "kind"    \* worker.js:359; and a crashed run's sentinel cleared under the lock (366-375, V1 review)
           /\ IF Kind(n) = "importing" THEN (h' = [h EXCEPT ![t].st = "rm", ![t].ret = "release"] /\ UNCHANGED <<dir, g>>)
              ELSE IF dir[n].wr THEN (Mut(t, n, [dir[n] EXCEPT !.wr = FALSE]) /\ Go(t, "release"))
              ELSE (Go(t, "release") /\ UNCHANGED <<dir, g>>)
           /\ UNCHANGED lock
-       \/ /\ h[t].st = "release" \* 577
+       \/ /\ h[t].st = "release" \* worker.js:361
           /\ lock' = Rel(lock, n)
           /\ Done(t)
           /\ UNCHANGED <<dir, g>>
@@ -550,22 +550,22 @@ Sig(n) == <<dir[n].ex, dir[n].ver, dir[n].wr>>
 ExportStep(t) ==
     LET n == h[t].n IN
     /\ h[t].op = "export"
-    /\ \/ /\ h[t].st = "check"   \* 470-473, 323
+    /\ \/ /\ h[t].st = "check"   \* worker.js:239-243, worker-lock.js:297
           /\ IF Kind(n) # "complete" THEN Done(t)
              ELSE IF n = tab[t].proj /\ tab[t].writable THEN Done(t)  \* its own: no write of another tab
              ELSE Go(t, "take")
           /\ UNCHANGED <<lock, g>>
-       \/ /\ h[t].st = "take"    \* 324-336
+       \/ /\ h[t].st = "take"    \* worker-lock.js:298-310
           /\ IF Free(n)
                 THEN /\ lock' = Hold(lock, n, t)
                      /\ h' = [h EXCEPT ![t].locked = TRUE, ![t].st = IF FixRelook THEN "relook" ELSE "readA"]
                 ELSE /\ Go(t, "sigBefore") /\ UNCHANGED lock
           /\ UNCHANGED g
-       \/ /\ h[t].st = "relook"  \* 331: under the lock, a finished project still (V1)
+       \/ /\ h[t].st = "relook"  \* worker-lock.js:305: under the lock, a finished project still (V1)
           /\ IF Kind(n) = "complete" THEN (Go(t, "readA") /\ UNCHANGED lock)
                                      ELSE (lock' = Rel(lock, n) /\ Done(t))
           /\ UNCHANGED g
-       \/ /\ h[t].st = "sigBefore" \* 340, then (V1, 343-349) a finished project still, the signature covering the marker
+       \/ /\ h[t].st = "sigBefore" \* worker-lock.js:314, then (V1, 317-324) a finished project still, the signature covering the marker
           /\ IF FixRelook /\ Kind(n) # "complete" THEN Done(t)
              ELSE IF FixSentinel /\ dir[n].wr   \* a write run in flight (its sentinel): tried again
                   THEN IF h[t].tries + 1 < MaxTries THEN h' = [h EXCEPT ![t].tries = @ + 1] ELSE Done(t)
@@ -583,7 +583,7 @@ ExportStep(t) ==
                      /\ Done(t)
                 ELSE /\ h' = [h EXCEPT ![t].b = dir[n].ver, ![t].st = "sigAfter"]
                      /\ UNCHANGED <<lock, g>>
-       \/ /\ h[t].st = "sigAfter" \* 351-356
+       \/ /\ h[t].st = "sigAfter" \* worker-lock.js:326-330
           /\ IF Sig(n) = h[t].before /\ ~(FixSentinel /\ dir[n].wr)
                 THEN /\ Accept(t) /\ Done(t)
                 ELSE /\ IF h[t].tries + 1 < MaxTries
@@ -610,7 +610,7 @@ LetGo(t, n) ==
 
 Stale(t, n) == tab[t].proj # n \/ tab[t].writable
 
-\* 225-239: closed with a notice; the lock goes with the callback's return.
+\* worker-lock.js:98-121: closed with a notice; the lock goes with the callback's return.
 \* "renamed to X" from a record (used once) or the old directory's marker.
 Notice(t, n) ==
     LET rec == rmap[t][n]
@@ -624,31 +624,31 @@ Notice(t, n) ==
                       !.renamedNotice = @ \/ (g.renamedTo[n] # NoName /\ said = NoName)]
 
 Callback(t, n) ==
-    /\ \/ /\ cb[t][n] = "granted"   \* 203
+    /\ \/ /\ cb[t][n] = "granted"   \* worker-lock.js:84-85
           /\ IF Stale(t, n) THEN LetGo(t, n) ELSE /\ cb' = [cb EXCEPT ![t][n] = "looking"] /\ UNCHANGED lock
           /\ UNCHANGED <<tab, g, rmap>>
-       \/ /\ cb[t][n] = "looking"   \* 209-216: the kind under the granted lock
+       \/ /\ cb[t][n] = "looking"   \* worker-lock.js:88-97: the kind under the granted lock
           /\ IF Stale(t, n) THEN /\ LetGo(t, n) /\ UNCHANGED <<tab, g, rmap>>
              ELSE IF Kind(n) = "complete" THEN /\ cb' = [cb EXCEPT ![t][n] = "sweeping"]
                                                /\ UNCHANGED <<lock, tab, g, rmap>>
              ELSE IF Kind(n) = "none" /\ rmap[t][n].to = NoName
-                  THEN /\ cb' = [cb EXCEPT ![t][n] = "msgs"]   \* 220: up to 100 ms for the message
+                  THEN /\ cb' = [cb EXCEPT ![t][n] = "msgs"]   \* worker-lock.js:102: up to 100 ms for the message
                        /\ UNCHANGED <<lock, tab, g, rmap>>
              ELSE Notice(t, n)
-       \/ /\ cb[t][n] = "msgs"      \* 221-238: closed, with the notice
+       \/ /\ cb[t][n] = "msgs"      \* worker-lock.js:103-121: closed, with the notice
           /\ IF Stale(t, n) THEN /\ LetGo(t, n) /\ UNCHANGED <<tab, g, rmap>> ELSE Notice(t, n)
-       \/ /\ cb[t][n] = "sweeping"  \* 241-248: writable, keeping the lock
+       \/ /\ cb[t][n] = "sweeping"  \* worker-lock.js:123-130: writable, keeping the lock
           /\ IF Stale(t, n) THEN /\ LetGo(t, n) /\ UNCHANGED <<tab, g>>
              ELSE /\ tab' = [tab EXCEPT ![t].writable = TRUE]
                   /\ cb' = [cb EXCEPT ![t][n] = "none"]
                   /\ g' = [g EXCEPT !.badOpen = @ \/ Kind(n) # "complete", !.granted = TRUE]
                   /\ UNCHANGED lock
           /\ UNCHANGED rmap
-    /\ UNCHANGED <<dir, h, msgs>>   \* sweep's clearing of a crashed run's sentinel (241) is not modelled here
+    /\ UNCHANGED <<dir, h, msgs>>   \* sweep's clearing of a crashed run's sentinel (worker-lock.js:123) is not modelled here
 
 \* A broadcast arrives (worker-lock.js projectsChannel.onmessage): names (new = NoName) drop the
-\* records for those names (148); renamed sets old -> new, and drops the
-\* new name's own record (150-151, the defence FixNames turns on).
+\* records for those names (worker-lock.js:30); renamed sets old -> new, and drops the
+\* new name's own record (worker-lock.js:32-33, the defence FixNames turns on).
 Deliver(u) ==
     /\ msgs[u] # <<>>
     /\ LET msg == Head(msgs[u]) IN
