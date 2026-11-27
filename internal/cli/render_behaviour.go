@@ -226,17 +226,21 @@ func renderRuleTrace(w io.Writer, t *model.Trace) {
 		case n.State == model.TraceSkipped:
 			glyph, value = "-", "not evaluated"
 		case n.State == model.TraceError:
-			glyph, value = "!", "error: "+n.Error
+			glyph, value = "!", "error: "+strings.Join(strings.Fields(n.Error), " ")
 		case n.Decided:
 			glyph = "*"
 		}
 		if n.State == model.TraceError && n.Decided {
 			glyph = "!"
 		}
-		text := glyph + " " + strings.Repeat("  ", n.Depth) + strings.Join(strings.Fields(n.Text), " ")
+		one := n.TextLine
+		if one == "" {
+			one = strings.Join(strings.Fields(n.Text), " ")
+		}
+		text := glyph + " " + strings.Repeat("  ", n.Depth) + one
 		text = clipText(printable(text), traceText)
 		col = max(col, utf8.RuneCountInString(text))
-		lines = append(lines, line{text, printable(strings.Join(strings.Fields(value), " "))})
+		lines = append(lines, line{text, printable(value)})
 	}
 	for _, l := range lines {
 		pad := strings.Repeat(" ", col-utf8.RuneCountInString(l.text))

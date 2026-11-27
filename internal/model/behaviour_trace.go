@@ -68,6 +68,10 @@ type TraceNode struct {
 	Start  int    `json:"start" jsonschema:"where its text starts in source, in code points"`
 	End    int    `json:"end" jsonschema:"where its text ends in source (exclusive), in code points"`
 	Text   string `json:"text" jsonschema:"its text in source, at most 120 code points"`
+	// TextLine is the text on one line, for people: whitespace outside
+	// string literals collapsed, line breaks in them escaped; not part
+	// of the JSON.
+	TextLine string `json:"-"`
 	// TextCut marks a text cut in the middle.
 	TextCut bool   `json:"text_cut,omitempty" jsonschema:"the text is cut in the middle (…)"`
 	Op      string `json:"op,omitempty" jsonschema:"the operator or function as written: &&, >=, size, all, has, literal, [], ?:, in; absent for a field read"`

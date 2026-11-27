@@ -152,7 +152,7 @@ func TestRuleTest_TraceShowsWhy(t *testing.T) {
 	tr = res.Data.Results[0].Trace
 	assert.Equal(t, "!has(self.quantity) || (quantity >= 1 && quantity <= 99)", tr.Source)
 	assert.Equal(t, "quantity >= 1 && quantity <= 99", res.Data.Expression, "the reported expression is the constraints'")
-	assert.Equal(t, []string{"quantity <= 99 is false (quantity = 100)"}, tr.Why)
+	assert.Equal(t, []string{"!has(self.quantity) is false (has(self.quantity) = true)", "quantity <= 99 is false (quantity = 100)"}, tr.Why)
 }
 
 // A failing gate: data is null, the message ends with the why, the
@@ -288,7 +288,7 @@ func (x slowTraceExpr) Trace(ctx context.Context, _ map[string]any) (*model.Trac
 func TestRuleReport_TraceBudgetIsNoVerdict(t *testing.T) {
 	d := dirDeps(t, failingCaseDir(t))
 	d.Expressions = slowTraces{expr.New()}
-	d.RuleBudget = 50 * time.Millisecond
+	d.TraceBudget = time.Nanosecond // spent before the first trace; the verdicts keep theirs
 	ctx := context.Background()
 	plain, err := RuleReport().Run(ctx, d, RuleReportIn{})
 	require.NoError(t, err)
@@ -308,6 +308,47 @@ func TestRuleReport_TraceBudgetIsNoVerdict(t *testing.T) {
 	_, perr = RuleTest().Run(ctx, d, RuleTestIn{})
 	_, terr = RuleTest().Run(ctx, d, RuleTestIn{Trace: true})
 	assert.Equal(t, contract.ExitCode(perr), contract.ExitCode(terr))
+}
+
+// Thousands of failing cases: the output's traces and the whys their
+// messages repeat stay within the budget, and past it each result is the
+// fixed stub.
+func TestRuleReport_TraceOutputBudgetThousands(t *testing.T) {
+	dir := copyTree(t)
+	var b strings.Builder
+	b.WriteString("name: Note\nkind: value_object\nfields:\n  - name: text\n    type: string\nrules:\n  - id: R-091\n    expression: size(text) > 500 && text != 'x'\n    tests:\n")
+	const n = 3000
+	for i := range n {
+		fmt.Fprintf(&b, "      - {name: c%d, expect: pass, payload: {text: '%s'}}\n", i, strings.Repeat("y", 1+i%200))
+	}
+	writeObject(t, dir, "note.yaml", b.String())
+	res, err := RuleReport().Run(context.Background(), dirDeps(t, dir), RuleReportIn{Rule: "R-091", Trace: true})
+	require.NoError(t, err)
+	require.Len(t, res.Data.Rules[0].Results, n)
+	require.Len(t, res.Problems, n)
+	stub := toJSON(t, &model.Trace{Omitted: model.TraceOmittedOutput})
+	traced, stubs, whys := 0, 0, 0
+	for i, r := range res.Data.Rules[0].Results {
+		require.NotNil(t, r.Trace)
+		if r.Trace.Omitted == model.TraceOmittedOutput {
+			assert.Equal(t, stub, toJSON(t, r.Trace))
+			stubs++
+			continue
+		}
+		traced += len(toJSON(t, r.Trace))
+		whys += len(r.Trace.WhyClause())
+		assert.Contains(t, res.Problems[i].Message, r.Trace.WhyClause())
+	}
+	assert.Positive(t, stubs)
+	assert.LessOrEqual(t, traced+whys, model.MaxTraceOutput)
+	assert.LessOrEqual(t, len(toJSON(t, res.Data))-len(toJSON(t, untracedReport(t, res.Data))), model.MaxTraceOutput+n*(len(stub)+len(`,"trace":`)))
+}
+
+func untracedReport(t *testing.T, out RuleReportOut) RuleReportOut {
+	t.Helper()
+	var v RuleReportOut
+	require.NoError(t, json.Unmarshal([]byte(untraced(t, out)), &v))
+	return v
 }
 
 // Tracing twice gives the same output.

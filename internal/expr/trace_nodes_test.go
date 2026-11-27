@@ -70,12 +70,24 @@ func assertWellFormed(t *testing.T, tr *model.Trace) {
 func TestTrace_Why(t *testing.T) {
 	sc := traceScopeT(t)
 	cases := map[string][]string{
-		"n + 1 == xs.size()":               {"n + 1 == xs.size() is false (n + 1 = 3, xs.size() = 2)"},
-		"!(n > 5) && -n < 0":               {"n > 5 is false (n = 2)", "-n < 0 is true (-n = -2)"},
-		"a || items.all(i, i.qty > 0)":     {`items.all(i, i.qty > 0) is false (items = [{"price":"2.5","qty":1},{"price":"5","qty":0}])`},
-		"n > 0 && n > 1 && n < 3 && n > 0": {"n > 0 is true (n = 2)", "n > 1 is true (n = 2)", "n < 3 is true (n = 2)"},
-		"size(name) == 3 && xs[7] == 1":    {"xs[7] could not be evaluated: CEL: index out of bounds: 7"},
-		"total == 7.5":                     {"total == 7.5 is true (total = 7.5)"},
+		"n + 1 == xs.size()": {"n + 1 == xs.size() is false (n + 1 = 3, xs.size() = 2)"},
+		"!(n > 5) && -n < 0": {"!(n > 5) is true (n > 5 is false, n = 2)", "-n < 0 is true (-n = -2)"},
+		"!(n == 2)":          {"!(n == 2) is false (n == 2 is true, n = 2)"},
+		"a || items.all(i, i.qty > 0)": {"a || items.all(i, i.qty > 0) is false (a = false)",
+			`items.all(i, i.qty > 0) is false (items = [{"price":"2.5","qty":1},{"price":"5","qty":0}])`},
+		// A deciding operand that is no comparison is named too.
+		"n > 1 ? a : true":      {"n > 1 ? a : true is false (a = false)", "n > 1 is true (n = 2)"},
+		"(n > 1 && a) || n > 5": {"n > 1 && a is false (a = false)", "n > 5 is false (n = 2)"},
+		"a || n > 5":            {"a || n > 5 is false (a = false)", "n > 5 is false (n = 2)"},
+		// Whitespace is collapsed outside strings only: strings that
+		// differ in their spaces (or an NBSP) never read alike, and a line
+		// break in a string reads escaped.
+		`name + "  " == "é𝄞x "`:             {`name + "  " == "é𝄞x " is false (name + "  " = "é𝄞x  ")`},
+		"name + \" \" != \"é𝄞x \"":          {"name + \" \" != \"é𝄞x \" is true (name + \" \" = \"é𝄞x \")"},
+		"name != '''é\n𝄞x''' &&\n\t  n > 1": {`name != '''é\n𝄞x''' is true (name = "é𝄞x")`, "n > 1 is true (n = 2)"},
+		"n > 0 && n > 1 && n < 3 && n > 0":  {"n > 0 is true (n = 2)", "n > 1 is true (n = 2)", "n < 3 is true (n = 2)"},
+		"size(name) == 3 && xs[7] == 1":     {"xs[7] could not be evaluated: CEL: index out of bounds: 7"},
+		"total == 7.5":                      {"total == 7.5 is true (total = 7.5)"},
 	}
 	for src, want := range cases {
 		tr, _ := traceRun(t, sc, src, tracePayload)
@@ -118,7 +130,7 @@ func TestTrace_Nodes(t *testing.T) {
 		}, []string{"a || b || c is true (b = true)"}},
 		{"a false || is decided by all", "a || n > 5", []string{
 			`0 || "a || n > 5" =false *`, `1  "a" =false *`, `1 > "n > 5" =false *`, `2  "n" =2 *`, `2 literal "5" =5 *`,
-		}, []string{"n > 5 is false (n = 2)"}},
+		}, []string{"a || n > 5 is false (a = false)", "n > 5 is false (n = 2)"}},
 		{"?: takes a branch", "b ? n > 1 : xs[9] > 0", []string{
 			`0 ?: "b ? n > 1 : xs[9] > 0" =true *`, `1  "b" =true *`, `1 > "n > 1" =true *`, `2  "n" =2 *`, `2 literal "1" =1 *`, `1 > "xs[9] > 0" -`,
 		}, nil},
@@ -160,7 +172,7 @@ func TestTrace_Nodes(t *testing.T) {
 		{"has", "has(order.when) || total > 10.0", []string{
 			`0 || "has(order.when) || total > 10.0" =false *`, `1 has "has(order.when)" =false *`,
 			`1 > "total > 10.0" =false *`, `2  "total" ="7.5" *`, `2 literal "10.0" ="10" *`,
-		}, []string{"total > 10.0 is false (total = 7.5)"}},
+		}, []string{"has(order.when) || total > 10.0 is false (has(order.when) = false)", "total > 10.0 is false (total = 7.5)"}},
 		{"doubles", "amount * 2.0 > 1.5", []string{
 			`0 > "amount * 2.0 > 1.5" =false *`, `1 * "amount * 2.0" =1 *`, `2  "amount" =0.5 *`, `2 literal "2.0" =2 *`, `1 literal "1.5" =1.5 *`,
 		}, nil},

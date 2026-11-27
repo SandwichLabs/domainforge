@@ -89,6 +89,10 @@ type Deps struct {
 	// RuleBudget bounds running a validation's rule cases; zero means
 	// model.ValidateTimeout. Tests shorten it.
 	RuleBudget time.Duration
+	// TraceBudget bounds tracing rule results (rule test and rule
+	// report's trace), after the verdicts; zero means RuleBudget's.
+	// Tests shorten it apart from the verdicts'.
+	TraceBudget time.Duration
 	// CheckCaps are the most gen check may take whatever its options say;
 	// nil means DefaultCheckCaps (native). The playground sets a
 	// browser's.

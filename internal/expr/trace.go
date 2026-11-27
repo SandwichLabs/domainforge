@@ -141,6 +141,7 @@ type tnode struct {
 	valueCut      bool
 	opaque        bool
 	sortList      bool // a list built over a map: written sorted
+	line          string
 }
 
 type walker struct {
@@ -592,6 +593,7 @@ func (w *walker) finish() *model.Trace {
 		}
 		n.start, n.end = lo, hi
 		n.text, n.textCut = cutMiddle(src[lo:hi], model.MaxTraceText)
+		n.line, _ = cutMiddle([]rune(oneLine(src, w.tp.toks, lo, hi)), model.MaxTraceText)
 		switch {
 		case n.state == model.TraceValue && n.sortList:
 			l, _ := n.val.(traits.Lister) // mapOrder checked it
@@ -639,7 +641,7 @@ func (w *walker) finish() *model.Trace {
 		}
 		n := &w.nodes[i]
 		ids[i] = len(t.Nodes) + 1
-		tn := model.TraceNode{ID: ids[i], Depth: n.depth, Start: n.start, End: n.end, Text: n.text, TextCut: n.textCut,
+		tn := model.TraceNode{ID: ids[i], Depth: n.depth, Start: n.start, End: n.end, Text: n.text, TextCut: n.textCut, TextLine: n.line,
 			Op: n.op, State: n.state, Error: n.err, Decided: n.decided, ValueCut: n.valueCut, Opaque: n.opaque, Shown: n.shown}
 		if n.parent >= 0 {
 			tn.Parent = ids[n.parent]
@@ -654,6 +656,50 @@ func (w *walker) finish() *model.Trace {
 	return t
 }
 
+// oneLine is src[lo:hi] on one line, for the why and text output: a run
+// of whitespace (or a comment's line break) outside string literals is
+// one space; inside a string literal nothing is collapsed, and a line
+// break or tab is written escaped (\n, \t), so two strings that differ
+// only in their spaces never read alike.
+func oneLine(src []rune, toks []token, lo, hi int) string {
+	var b strings.Builder
+	space := false
+	i := lo
+	flush := func() {
+		if space && b.Len() > 0 {
+			b.WriteByte(' ')
+		}
+		space = false
+	}
+	for _, t := range toks {
+		if t.end <= lo || t.start >= hi {
+			continue
+		}
+		for ; i < t.start; i++ { // between tokens: whitespace and comments
+			if src[i] == ' ' || src[i] == '\t' || src[i] == '\n' || src[i] == '\r' || src[i] == '\f' || src[i] == '\v' {
+				space = true
+				continue
+			}
+			flush()
+			b.WriteRune(src[i])
+		}
+		flush()
+		for i = max(t.start, lo); i < min(t.end, hi); i++ {
+			switch c := src[i]; {
+			case t.kind == tokString && c == '\n':
+				b.WriteString(`\n`)
+			case t.kind == tokString && c == '\r':
+				b.WriteString(`\r`)
+			case t.kind == tokString && c == '\t':
+				b.WriteString(`\t`)
+			default:
+				b.WriteRune(c)
+			}
+		}
+	}
+	return b.String()
+}
+
 // comparisons are the operators a why clause names with their operands.
 var comparisons = []string{"==", "!=", "<", "<=", ">", ">=", "in"}
 
@@ -661,14 +707,17 @@ var comparisons = []string{"==", "!=", "<", "<=", ">", ">=", "in"}
 const maxWhyOperand = 40
 
 // why words what decided the result, in source order, at most
-// MaxTraceWhy clauses of one line each:
+// MaxTraceWhy clauses of one line each, walking the decided tree from the
+// root:
 //   - an error nearest the leaves: "TEXT could not be evaluated: ERROR";
-//   - each decided comparison with no decided comparison under it:
-//     "TEXT is VALUE (OPERAND = VALUE, …)", constants (literals, calls on
-//     literals) left out;
-//   - with no comparison decided, each decided node whose decided
-//     children are all leaves (reads and constants), worded the same.
-func why(nodes []model.TraceNode) []string { //nolint:gocognit // one flat case per kind of clause
+//   - a comparison with no decided comparison under it: "TEXT is VALUE
+//     (OPERAND = VALUE, …)", constants (literals, calls on literals) left
+//     out; a ! over one: "!(X) is VALUE (X is VALUE, OPERAND = VALUE)";
+//   - a node whose decided children are all reads or constants: worded
+//     as a comparison is;
+//   - any other node names its decided reads ("a || n > 5 is false (a =
+//     false)"), then each decided child that is not a read has its own.
+func why(nodes []model.TraceNode) []string { //nolint:gocognit // one walk, one case per kind of clause
 	kids := make([][]int, len(nodes))
 	for i, n := range nodes {
 		if n.Parent > 0 {
@@ -680,70 +729,109 @@ func why(nodes []model.TraceNode) []string { //nolint:gocognit // one flat case 
 	constant := make([]bool, len(nodes))
 	below := make([]bool, len(nodes))
 	isCmp := func(i int) bool { return nodes[i].Decided && slices.Contains(comparisons, nodes[i].Op) }
-	anyCmp := false
 	for i := len(nodes) - 1; i >= 0; i-- {
 		constant[i] = nodes[i].Op == "literal" ||
 			len(kids[i]) > 0 && !slices.ContainsFunc(kids[i], func(k int) bool { return !constant[k] })
 		below[i] = slices.ContainsFunc(kids[i], func(k int) bool { return isCmp(k) || below[k] })
-		anyCmp = anyCmp || isCmp(i) && !constant[i]
 	}
 	leaf := func(k int) bool { return len(kids[k]) == 0 || constant[k] }
-	decidedKids := func(i int) []int {
-		var out []int
-		for _, k := range kids[i] {
-			if nodes[k].Decided {
-				out = append(out, k)
-			}
-		}
-		return out
-	}
-	clause := func(i int, operands []int) string {
-		c := nodes[i].Text + " is " + nodes[i].Shown
+	cmpClause := func(k int) bool { return isCmp(k) && !below[k] && !constant[k] }
+	text := func(k int) string { return lineOf(nodes[k]) }
+	operands := func(ks []int) []string {
 		var parts []string
-		for _, k := range operands {
+		for _, k := range ks {
 			if !constant[k] && nodes[k].State == model.TraceValue {
-				text, _ := cutMiddle([]rune(nodes[k].Text), maxWhyOperand)
-				parts = append(parts, text+" = "+nodes[k].Shown)
+				t, _ := cutMiddle([]rune(text(k)), maxWhyOperand)
+				parts = append(parts, t+" = "+nodes[k].Shown)
 			}
 		}
+		return parts
+	}
+	var out []string
+	add := func(c string, parts []string) {
 		if len(parts) > 0 {
 			c += " (" + strings.Join(parts, ", ") + ")"
 		}
-		return c
+		out = append(out, clipRunes(c, model.MaxTraceWhyText))
 	}
-	var out []string
-	for i, n := range nodes {
-		if len(out) == model.MaxTraceWhy {
-			break
+	var emit func(i int)
+	emit = func(i int) {
+		if len(out) >= model.MaxTraceWhy {
+			return
 		}
-		if !n.Decided {
-			continue
+		n := nodes[i]
+		var decided []int
+		for _, k := range kids[i] {
+			if nodes[k].Decided {
+				decided = append(decided, k)
+			}
 		}
-		decided := decidedKids(i)
-		var c string
+		is := text(i) + " is " + n.Shown
 		switch {
 		case n.State == model.TraceError:
-			if slices.ContainsFunc(decided, func(k int) bool { return nodes[k].State == model.TraceError }) {
-				continue
+			errs := 0
+			for _, k := range decided {
+				if nodes[k].State == model.TraceError {
+					errs++
+					emit(k)
+				}
 			}
-			c = n.Text + " could not be evaluated: " + n.Error
+			if errs == 0 {
+				add(text(i)+" could not be evaluated: "+strings.Join(strings.Fields(n.Error), " "), nil)
+			}
+			return
 		case constant[i]:
-			continue
-		case anyCmp:
-			if !isCmp(i) || below[i] {
-				continue
+			return
+		case leaf(i):
+			if i == 0 {
+				add(is, nil) // the whole is a read
 			}
-			c = clause(i, decided)
-		case i == 0 && leaf(i):
-			c = n.Text + " is " + n.Shown // the whole is a read
-		case leaf(i) || len(decided) == 0 || slices.ContainsFunc(decided, func(k int) bool { return !leaf(k) }):
-			continue
-		default:
-			c = clause(i, decided)
+			return
+		case n.Op == "!" && len(decided) == 1 && cmpClause(decided[0]):
+			k := decided[0]
+			var ks []int
+			for _, g := range kids[k] {
+				if nodes[g].Decided {
+					ks = append(ks, g)
+				}
+			}
+			add(is, append([]string{text(k) + " is " + nodes[k].Shown}, operands(ks)...))
+			return
+		case cmpClause(i):
+			add(is, operands(decided))
+			return
 		}
-		out = append(out, clipRunes(strings.Join(strings.Fields(c), " "), model.MaxTraceWhyText))
+		var reads, others []int
+		for _, k := range decided {
+			if leaf(k) {
+				reads = append(reads, k)
+			} else {
+				others = append(others, k)
+			}
+		}
+		if len(others) == 0 {
+			add(is, operands(decided))
+			return
+		}
+		if parts := operands(reads); len(parts) > 0 {
+			add(is, parts)
+		}
+		for _, k := range others {
+			emit(k)
+		}
+	}
+	if len(nodes) > 0 {
+		emit(0)
 	}
 	return out
+}
+
+// lineOf is a node's text on one line (TextLine; Text when there is none).
+func lineOf(n model.TraceNode) string {
+	if n.TextLine != "" {
+		return n.TextLine
+	}
+	return strings.Join(strings.Fields(n.Text), " ")
 }
 
 // cutMiddle is s, or, past n code points, its first n/2-1 and last n/2

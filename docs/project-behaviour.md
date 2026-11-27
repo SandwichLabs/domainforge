@@ -390,10 +390,15 @@ output is byte for byte what it was.
   defined (a map's order is not fixed). A list a comprehension builds over a map (`m.map(k, k)`) is shown
   sorted, for the same reason. `has(x.f)` is one node.
 - **`why`** words what decided the result in at most three one-line clauses of at most 160 code points, in
-  source order: each decided comparison (`==`, `!=`, `<`, `<=`, `>`, `>=`, `in`) with none decided under it,
-  as `TEXT is VALUE (OPERAND = VALUE, …)`, constants left out; with no comparison decided, each decided node
-  whose decided children are all reads or constants, worded the same; an error nearest the leaves as `TEXT
-  could not be evaluated: ERROR`.
+  source order, walking the decided nodes from the root: a comparison (`==`, `!=`, `<`, `<=`, `>`, `>=`,
+  `in`) with none decided under it is `TEXT is VALUE (OPERAND = VALUE, …)`, constants (literals, calls on
+  literals) left out, and a `!` over one `!(n == 2) is false (n == 2 is true, n = 2)`; a node whose decided
+  children are all reads or constants is worded the same; any other node names the reads that decided it
+  (`a || n > 5 is false (a = false)`), then each other decided child gets its own clause (`n > 5 is false (n =
+  2)`), so a deciding operand is never dropped for not being a comparison; an error nearest the leaves is `TEXT
+  could not be evaluated: ERROR`. Text is put on one line by collapsing whitespace and comments' line breaks
+  outside string literals only; inside one nothing is collapsed and a line break reads `\n`, so strings that
+  differ only in their spaces never read alike (values are JSON, quoted as written).
 - **Values** are written as payloads write them (a decimal or a timestamp as text, a duration as `1h30m0s`,
   map keys sorted). One over 256 bytes of JSON is cut, as text ending `… (truncated: over 256 bytes)`, with
   `truncated: true`; the writer stops at that budget, so a large value is never written whole. A double that
@@ -401,9 +406,12 @@ output is byte for byte what it was.
   `<bytes>` or `<type>` with `opaque: true`. A CEL `null` is `"value": null`.
 - **Caps:** 256 nodes and 32 KiB (text, values and errors) per trace, the decided nodes kept first (a
   connected tree from the root), then the others in source order (`truncated`: `nodes` or `bytes`; the why
-  survives any cut); 256 KiB of traces per output, the results that are not as expected traced first (in
-  model order, then case order), so passing cases never spend it before a failure. A result past it, past
-  the time budget, or whose payload does not bind, has `trace: {"omitted": "…"}` with the reason.
+  survives any cut); 256 KiB per output, counting each trace's JSON and the why a failing case's message
+  repeats, the results that are not as expected traced first (in model order, then case order), so passing
+  cases never spend it before a failure. Past it each result has only the fixed stub `{"omitted": "the
+  output's trace budget is spent"}`, so an output's traces and whys are at most 256 KiB plus that stub per
+  result. A result past the time budget, or whose payload does not bind, has `trace: {"omitted": "…"}` with
+  the reason.
 - **Determinism.** Tracing twice gives the same output, except where CEL's own values depend on a map's
   order (an error that depends on which key a comprehension met first).
 - **A failing gate** (a case not as expected, or a payload that cannot be evaluated: data is null) ends each

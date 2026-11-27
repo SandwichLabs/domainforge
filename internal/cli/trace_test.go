@@ -27,3 +27,13 @@ func TestRuleTest_TraceGateText(t *testing.T) {
 	assert.Empty(t, r.stdout)
 	assert.NotContains(t, r.stderr, "is false (")
 }
+
+// Text output collapses whitespace outside strings only: a string's two
+// spaces stay two, a line break in a triple-quoted string reads \n.
+func TestRuleTest_TraceTextKeepsStrings(t *testing.T) {
+	p := example(t)
+	r := p.run("rule", "test", "Ordering.Order", "--expression", "status + \"  \" ==\n   '''a\nb'''", "--payload", `{"status": "a"}`, "--trace")
+	assert.Equal(t, contract.ExitOK, r.code, r.stderr)
+	assert.Contains(t, r.stdout, `why: status + "  " == '''a\nb''' is false (status + "  " = "a  ")`)
+	assert.Contains(t, r.stdout, `*   status + "  "`)
+}

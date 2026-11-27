@@ -23,11 +23,18 @@ type traceItem struct {
 // traceResults attaches a trace to each item's result: the results that
 // are not ok first (in the order given: model order, then case order),
 // then the rest, so passing cases never spend the output's budget
-// (MaxTraceOutput) before a failure. The traces get a time budget of their
-// own (the rule budget again), from parent: never what is left of the
-// verdicts'.
+// (MaxTraceOutput) before a failure. The budget counts each trace's JSON
+// and, for a result that is not ok, the why its problem's message repeats;
+// past it each result gets only the fixed stub (omitted: the budget is
+// spent), so an output's traces and whys are at most MaxTraceOutput plus
+// one stub per result. The traces get a time budget of their own
+// (Deps.TraceBudget, else the rule budget again), from parent: never what
+// is left of the verdicts'.
 func traceResults(parent context.Context, d Deps, items []traceItem) {
-	budget := d.RuleBudget
+	budget := d.TraceBudget
+	if budget <= 0 {
+		budget = d.RuleBudget
+	}
 	if budget <= 0 {
 		budget = model.ValidateTimeout
 	}
@@ -52,12 +59,16 @@ func traceResults(parent context.Context, d Deps, items []traceItem) {
 		}
 		tr := model.TraceResult(ctx, it.check, it.vars, *it.res)
 		b, err := json.Marshal(tr)
-		if err != nil || used+len(b) > model.MaxTraceOutput {
+		size := len(b)
+		if !it.res.OK {
+			size += len(tr.WhyClause()) // repeated in the problem's message
+		}
+		if err != nil || used+size > model.MaxTraceOutput {
 			spent = true
 			it.res.Trace = &model.Trace{Omitted: model.TraceOmittedOutput}
 			continue
 		}
-		used += len(b)
+		used += size
 		it.res.Trace = tr
 	}
 }

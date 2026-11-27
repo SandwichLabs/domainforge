@@ -130,6 +130,7 @@
             }
           ],
           "why": [
+            "!has(self.quantity) is false (has(self.quantity) = true)",
             "quantity <= 99 is false (quantity = 100)"
           ]
         }
