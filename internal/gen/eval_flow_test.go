@@ -605,12 +605,13 @@ func evalCompareDeliveries(t *testing.T, want []model.FlowRunDelivery, got []eva
 	}
 }
 
-// evalFlowRuns is how many random runs each flow gets.
+// evalFlowRuns is how many random runs each flow gets: many more under
+// DF_PROPERTY=full (task test:eval:full).
 func evalFlowRuns() int {
 	if os.Getenv("DF_PROPERTY") == "full" {
 		return 1500
 	}
-	return 10 // task check stays lean; the directed runs come on top
+	return 10 // task test stays lean; the directed runs come on top
 }
 
 // evalModelKind is the evaluator's kind for a DomainForge run's error: a

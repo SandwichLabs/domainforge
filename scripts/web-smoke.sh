@@ -17,7 +17,9 @@
 #   WEB_SMOKE_PKG    the package (./internal/playground/)
 #   WEB_SMOKE_RUN    the first run's -run pattern (^TestBrowser)
 #   WEB_SMOKE_FLAGS  go test's other flags (-tags browser -count=1 -parallel 4 -timeout 10m)
-#   FLAKES_LOG       the log (dist/gates/flakes.log; `task clean` removes it)
+#   FLAKES_LOG       the log (default the main checkout's dist/gates/flakes.log,
+#                    beside the git common dir, so every worktree's runs count
+#                    in one window; `task clean` there removes it)
 #   FLAKES_SHA       the SHA recorded (git rev-parse --short=12 HEAD)
 #
 # The log has one line a run ("DATE SHA run pass|fail") and one a flake
@@ -30,7 +32,13 @@ cd "${WEB_SMOKE_DIR:-$ROOT}"
 PKG=${WEB_SMOKE_PKG:-./internal/playground/}
 RUN=${WEB_SMOKE_RUN:-^TestBrowser}
 read -r -a FLAGS <<<"${WEB_SMOKE_FLAGS:--tags browser -count=1 -parallel 4 -timeout 10m}"
-LOG=${FLAKES_LOG:-$ROOT/dist/gates/flakes.log}
+common=$(git -C "$ROOT" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)
+if [[ -n $common && $(basename "$common") == .git ]]; then
+	shared=$(dirname "$common")/dist/gates
+else
+	shared=$ROOT/dist/gates
+fi
+LOG=${FLAKES_LOG:-$shared/flakes.log}
 SHA=${FLAKES_SHA:-$(git rev-parse --short=12 HEAD 2>/dev/null || echo none)}
 WINDOW=20
 RERUNS=2

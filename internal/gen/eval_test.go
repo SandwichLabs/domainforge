@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -51,7 +52,30 @@ type evalFixture struct {
 	p    *model.Project
 }
 
+// evalFixtureMemo holds the fixtures loaded once for the test binary;
+// evalFixtures hands out copies (callers edit them: evalOn sets p.Gen).
+var evalFixtureMemo struct {
+	mu sync.Mutex
+	fx []evalFixture
+}
+
+// evalFixtures are the eval target's differential fixtures, each a fresh
+// copy (model.Clone) of the projects loaded on the first call.
 func evalFixtures(t *testing.T) []evalFixture {
+	t.Helper()
+	evalFixtureMemo.mu.Lock()
+	defer evalFixtureMemo.mu.Unlock()
+	if evalFixtureMemo.fx == nil {
+		evalFixtureMemo.fx = loadEvalFixtures(t)
+	}
+	out := make([]evalFixture, len(evalFixtureMemo.fx))
+	for i, fx := range evalFixtureMemo.fx {
+		out[i] = evalFixture{fx.name, model.Clone(fx.p)}
+	}
+	return out
+}
+
+func loadEvalFixtures(t *testing.T) []evalFixture {
 	t.Helper()
 	spec, err := model.Load(os.DirFS(filepath.Join("..", "..", "spec")))
 	require.NoError(t, err)

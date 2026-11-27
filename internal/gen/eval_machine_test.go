@@ -20,9 +20,9 @@ import (
 )
 
 // evalSimRuns is how many random simulations each machine gets: a few in
-// task check, many more under the eval-ts gate or the property tests.
+// task test, many more under DF_PROPERTY=full (task test:eval:full).
 func evalSimRuns() int {
-	if os.Getenv("DOMAINFORGE_EVAL_TS") == "1" || os.Getenv("DF_PROPERTY") == "full" {
+	if os.Getenv("DF_PROPERTY") == "full" {
 		return 1500
 	}
 	return 120

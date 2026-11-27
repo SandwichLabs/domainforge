@@ -17,10 +17,12 @@ import (
 	"go/parser"
 	"go/token"
 	"io/fs"
+	"maps"
 	"path"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 
@@ -682,8 +684,13 @@ func evalRename(src, pkg string) string {
 }
 
 // evalReserved are the runtime's package-level names, which bundle.go's
-// constants must not take.
-func evalReserved() map[string]bool {
+// constants must not take: a copy of evalReservedNames, for the caller to
+// add to.
+func evalReserved() map[string]bool { return maps.Clone(evalReservedNames()) }
+
+// evalReservedNames parses the embedded runtime once a process (it is the
+// same for every bundle, and parsing it took most of a small generation).
+var evalReservedNames = sync.OnceValue(func() map[string]bool {
 	out := map[string]bool{"New": true, "bundleJSON": true}
 	fset := token.NewFileSet()
 	for _, rf := range evalRuntimeFiles() {
@@ -712,7 +719,7 @@ func evalReserved() map[string]bool {
 		}
 	}
 	return out
-}
+})
 
 // bundleGo is bundle.go: the embedding, New, and a constant per object
 // and rule.

@@ -310,8 +310,10 @@ func evalE4Compare(t *testing.T, p *model.Project, payloads func() []map[string]
 	return compared, results
 }
 
+// evalE4Rounds is how many rounds of random expressions run: a few in task
+// test, more under DF_PROPERTY=full (task test:eval:full).
 func evalE4Rounds() int {
-	if os.Getenv("DOMAINFORGE_EVAL_TS") == "1" || os.Getenv("DF_PROPERTY") == "full" {
+	if os.Getenv("DF_PROPERTY") == "full" {
 		return 12
 	}
 	return 3
