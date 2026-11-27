@@ -8,8 +8,8 @@
 #     fails, one outside them does not, a test that always fails fails after
 #     two reruns, and a build error fails with no rerun;
 #   - gate.sh fresh, test-touched's filter: only the packages a passing
-#     check ran rather than took from the cache; nothing for a failed,
-#     missing or logless check.
+#     test or test-tui gate ran rather than took from the cache; nothing for a
+#     failed, missing or logless one.
 # tla-check.sh's runner (its pool, scopes and self-test) is tools/tlarun,
 # tested by go test ./tools/tlarun. Needs jq and go.
 set -euo pipefail
@@ -155,29 +155,54 @@ hasnt "web-smoke: with no rerun" 'rerun 1'
 has "web-smoke: and says so" 'no failing test named|did not build'
 rm "$m/broken.go"
 
-# --- gate.sh fresh: what test-touched may leave to check.
+# --- gate.sh fresh: what test-touched may leave to test and test-tui.
 g=$T/gates
 mkdir "$g"
 mod=$(cd "$ROOT" && go list -m)
 printf '%s\n' "ok  	$mod/internal/gen	59.968s" "ok  	$mod/internal/diff	(cached)" \
 	"ok  	$mod/internal/core	12.1s	coverage: 80.0% of statements" "ok  	$mod	1s" \
-	"FAIL	$mod/internal/tui	3.2s" "ok  	example.com/other	2.0s" "--- FAIL: TestX (0.00s)" >"$g/check.log"
+	"FAIL	$mod/internal/tui	3.2s" "ok  	example.com/other	2.0s" "--- FAIL: TestX (0.00s)" >"$g/test.log"
 fresh() { "$ROOT/scripts/gate.sh" fresh "$g" >"$T/out" 2>&1; }
-printf 'check\tpass\t1\tlog\t\n' >"$g/check.result"
+printf 'test\tpass\t1\tlog\t\n' >"$g/test.result"
 fresh
 if [[ $(paste -sd' ' "$T/out") == ". ./internal/core ./internal/gen" ]]; then
-	ok "gate fresh: the packages a passing check ran, not cached, failed or foreign ones"
+	ok "gate fresh: the packages a passing test ran, not cached, failed or foreign ones"
 else bad "gate fresh: got $(paste -sd' ' "$T/out")"; fi
-printf 'check\tfail\t1\tlog\t\n' >"$g/check.result"
+printf 'test\tfail\t1\tlog\t\n' >"$g/test.result"
 fresh
-if [[ ! -s $T/out ]]; then ok "gate fresh: nothing after a failed check"; else bad "gate fresh: a failed check left $(paste -sd' ' "$T/out")"; fi
-rm "$g/check.result"
+if [[ ! -s $T/out ]]; then ok "gate fresh: nothing after a failed test"; else bad "gate fresh: a failed test left $(paste -sd' ' "$T/out")"; fi
+rm "$g/test.result"
 fresh
 if [[ ! -s $T/out ]]; then ok "gate fresh: nothing without a result"; else bad "gate fresh: no result left $(paste -sd' ' "$T/out")"; fi
-printf 'check\tpass\t1\tlog\t\n' >"$g/check.result"
-rm "$g/check.log"
+printf 'test\tpass\t1\tlog\t\n' >"$g/test.result"
+mv "$g/test.log" "$g/test.log.keep"
 fresh
 if [[ ! -s $T/out ]]; then ok "gate fresh: nothing without a log"; else bad "gate fresh: no log left $(paste -sd' ' "$T/out")"; fi
+mv "$g/test.log.keep" "$g/test.log"
+# test-tui's log counts beside test's, under the same rule.
+printf '%s\n' "ok  	$mod/internal/tui	351.2s" >"$g/test-tui.log"
+printf 'test-tui\tpass\t1\tlog\t\n' >"$g/test-tui.result"
+fresh
+if [[ $(paste -sd' ' "$T/out") == ". ./internal/core ./internal/gen ./internal/tui" ]]; then
+	ok "gate fresh: a passing test-tui adds the packages it ran"
+else bad "gate fresh: with test-tui got $(paste -sd' ' "$T/out")"; fi
+printf 'test\tfail\t1\tlog\t\n' >"$g/test.result"
+fresh
+if [[ $(paste -sd' ' "$T/out") == "./internal/tui" ]]; then
+	ok "gate fresh: a passing test-tui counts after a failed test"
+else bad "gate fresh: test-tui beside a failed test got $(paste -sd' ' "$T/out")"; fi
+printf 'test-tui\tfail\t1\tlog\t\n' >"$g/test-tui.result"
+fresh
+if [[ ! -s $T/out ]]; then ok "gate fresh: nothing after a failed test-tui"; else bad "gate fresh: a failed test-tui left $(paste -sd' ' "$T/out")"; fi
+printf 'test-tui\tpass\t1\tlog\t\n' >"$g/test-tui.result"
+printf '%s\n' "ok  	$mod/internal/tui	(cached)" >"$g/test-tui.log"
+fresh
+if [[ ! -s $T/out ]]; then ok "gate fresh: nothing for a cached test-tui"; else bad "gate fresh: a cached test-tui left $(paste -sd' ' "$T/out")"; fi
+# check's log (gen:check's go test, not -race) never counts.
+printf '%s\n' "ok  	$mod/tools/opgen	3.1s" >"$g/check.log"
+printf 'check\tpass\t1\tlog\t\n' >"$g/check.result"
+fresh
+if [[ ! -s $T/out ]]; then ok "gate fresh: nothing from check's log"; else bad "gate fresh: check's log left $(paste -sd' ' "$T/out")"; fi
 
 echo "scripts-test: $pass passed, $fail failed"
 [[ $fail == 0 ]]
