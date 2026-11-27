@@ -1036,20 +1036,33 @@ The generator compiles and checks each pattern with `evalrt`'s exports
 for it, which the emitted package carries too: `Regex` (the pattern as
 the bundle holds it), `CheckRegexProg` (load's check of its program) and
 `MaxRegexInsts` and `MaxRegexRanges` (the caps, 4096 and 16384).
-The final list of what is refused, by name: a timestamp getter whose zone
-is not a string literal, or is a literal without a `:` other than `'UTC'`
-and `''` (an IANA name such as `'America/Chicago'`, `'Local'`, `'Z'`,
-`'+0530'`: the answer depends on the host's tz database or zone), `map` or
-`filter` over a range that is not a list by type (a mapping or a `dyn`:
-its order would be Go's random map order), `matches` with a pattern that
-is not a literal or whose program is over 4096 instructions or 16384
-rune ranges, bytes (so their `sort`), `type()`, optional values, building
-an object, an index of a dynamic type, a read of a variable or field
-whose type does not resolve (`dyn`, a comprehension's variable over a
-list of mixed types too), and every rule of an object with a field named
-`self` or `event`. `replace`, `join`, `format` and `lists.range` do not
-type-check in DomainForge, so no bundle has them; two-variable
-comprehensions are not enabled. At run time a call is `unsupported`
+The final list of what is refused, by name (`TestEval_RefusalListsMatchTheCode`
+holds it, and the one in [project-behaviour.md](project-behaviour.md), to
+the reasons the code gives): a timestamp getter whose zone is not a string
+literal, or is a literal without a `:` other than `'UTC'` and `''` (an
+IANA name such as `'America/Chicago'`, `'Local'`, `'Z'`, `'+0530'`: the
+answer depends on the host's tz database or zone), or whose zone is chosen
+at run time; `map` or `filter` over a range that is not a list by type (a
+mapping or a `dyn`: its order would be Go's random map order); `matches`
+with a pattern that is not a literal, or whose program is over 4096
+instructions or 16384 rune ranges; bytes (so their `sort`); `type()` and
+type values; optional values (list elements and map entries); building an
+object; a map literal whose keys are not all strings, ints, uints or bools
+(`{dyn(d): 1}`, and so of a timestamp or a duration); an index of a
+dynamic or unknown type (the index must be of the list's int or the map's
+own key type: cel-go converts the others); a read of a variable or field
+whose type does not resolve (`dyn`, a comprehension's variable over a list
+of mixed types too); a call on a `dyn` argument that could dispatch to an
+overload the evaluator lacks, and any other overload the evaluator lacks;
+two-variable comprehensions (not enabled in DomainForge, so none occur);
+and every rule, guard and effect of an object with a field named
+`self` or `event` (it shadows the variable). The code's remaining reasons are guards: a
+constant, a qualified identifier, an expression of an unknown kind or of
+no known type, an index with other than two arguments, a call naming no
+overload, values of any other type, nesting past 512 levels (of the
+expression or its type), and no expression checker. `replace`, `join`,
+`format` and `lists.range` do not type-check in DomainForge, so no bundle
+has them. At run time a call is `unsupported`
 only when its overload is one the runtime lacks (a hand-edited bundle,
 or a TypeScript module without the part); `&&` and `||` give
 `unsupported` only when no term settles them. Nothing in the checkout

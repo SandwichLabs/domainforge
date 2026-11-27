@@ -2713,20 +2713,31 @@ anything past a `too_costly` or DomainForge's time limit.
   exactly. The text form of a large int is the evaluator's, so
   `JSON.stringify` never throws.)
 - **Refused by name** (`unsupported`, at generation a `gen.eval_unsupported`
-  warning, or an error under `strict`): timestamp getters whose zone is
-  not a string literal, or is a literal without a `:` other than `'UTC'`
-  and `''` (an IANA name, `getHours('America/Chicago')`, or `'Local'`:
-  the answer depends on the host's tz database or zone; an offset such
-  as `'+05:30'` is supported, and one cel-go cannot read errs at run
-  time); `matches` with a pattern
-  that is not a literal, or whose program has more than 4096
-  instructions; iteration over a mapping whose order the result could
-  observe (`map` or `filter` over a range that is not a list by type);
-  `type()` of anything but a primitive; bytes values (so `sort` of bytes); an
-  expression that reads a variable of a type that does not resolve (a
-  `dyn` field or event; `dyn(x)` itself is supported); and any overload
-  the runtimes' tables lack. cel-go's two-variable comprehensions are not
-  enabled in DomainForge, so none can occur.
+  warning, or an error under `strict`; the list in [generation.md,
+  eval](generation.md#eval) is the same, and both are held to the code's
+  reasons): timestamp getters whose zone is not a string literal, or is a
+  literal without a `:` other than `'UTC'` and `''` (an IANA name,
+  `getHours('America/Chicago')`, or `'Local'`: the answer depends on the
+  host's tz database or zone; an offset such as `'+05:30'` is supported,
+  and one cel-go cannot read errs at run time), or whose zone is chosen at
+  run time; `matches` with a pattern that is not a literal, or whose
+  program has more than 4096 instructions or 16384 rune ranges; iteration
+  over a mapping whose order the result could observe (`map` or `filter`
+  over a range that is not a list by type); `type()` and type values;
+  bytes values (so `sort` of bytes); optional values (list elements and
+  map entries); building an object; a map literal whose keys are not all
+  strings, ints, uints or bools (`{dyn(d): 1}`); an index of a dynamic or
+  unknown type (a double or uint index cel-go would convert); an
+  expression that reads a variable whose type does not resolve (a `dyn`
+  field or event; `dyn(x)` itself is supported); a call on a `dyn`
+  argument that could dispatch to an overload the evaluator lacks, and any
+  other overload the evaluator lacks; two-variable comprehensions (not
+  enabled in DomainForge, so none can occur); and every rule, guard and
+  effect of an object with a field named `self` or `event`. The rest of the code's
+  reasons are guards: a constant, a qualified identifier, an expression of
+  an unknown kind or of no known type, an index with other than two
+  arguments, a call naming no overload, values of any other type, nesting
+  past 512 levels, and no expression checker.
 
 ### What the evaluator's results add
 

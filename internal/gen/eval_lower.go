@@ -288,8 +288,8 @@ func evalOverloadFamily(fn, id string) string {
 	return ""
 }
 
-// evalTypeRefused says why a node of type t is not lowered: a decimal, a
-// timestamp, a duration, bytes, a type or an optional, at any depth of a
+// evalTypeRefused says why a node of type t is not lowered: bytes, a type
+// or any other type the evaluator lacks (an optional), at any depth of a
 // list or map type ("" when it lowers).
 func evalTypeRefused(t *types.Type) string {
 	return evalTypeRefusedAt(t, 0)
