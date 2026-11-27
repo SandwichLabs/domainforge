@@ -2,10 +2,10 @@
 # The gates, in two tiers (CLAUDE.md, Working in this repo):
 #
 #   scripts/gate.sh fast                 the builder's, every round: check,
-#                                        test-tui, tla-g-go, test-touched,
-#                                        scripts
+#                                        test, test-tui, tla-g-go,
+#                                        test-touched, scripts
 #   scripts/gate.sh full                 the lead's, once, on the final tree:
-#                                        check, test-tui, tla-g, tla-h,
+#                                        check, test, test-tui, tla-g, tla-h,
 #                                        property, tui-smoke, web-smoke,
 #                                        wasm-smoke, checkout, pele, eval-ts,
 #                                        scripts
@@ -15,7 +15,7 @@
 #   scripts/gate.sh status [fast|full]   the table for the current tree
 #                                        (default full); exits 1 unless
 #                                        every gate of the tier passed
-#   scripts/gate.sh fresh DIR            the packages (./dir) DIR's check
+#   scripts/gate.sh fresh DIR            the packages (./dir) DIR's test
 #                                        and test-tui ran fresh:
 #                                        test-touched's filter, for
 #                                        scripts-test.sh
@@ -29,17 +29,18 @@
 # untracked files): a table is the tree's it was run on, never HEAD's alone.
 #
 # The gates:
-#   check         task check less internal/tui's tests: task check:static
-#                 (blobs, fmt, tidy, gen:check, vet, lint, build, wasm), then
-#                 task test's go test -race on every package but internal/tui
-#   test-tui      go test -race on internal/tui (task test's flags), the long
-#                 pole, split out so neither gate nears its limit: check and
-#                 test-tui together are task check, test for test
+#   check         task check:static: task check less its test (blobs, fmt,
+#                 tidy, gen:check, vet, lint, build, wasm)
+#   test          task test's go test -race on every package but
+#                 internal/tui
+#   test-tui      the same on internal/tui, the long pole: check, test and
+#                 test-tui together are task check, test for test, each gate
+#                 with its own clock (task check in one gate neared 540 s)
 #   tla-g-go      the Go checker on the generated modules (TLA_CHECKER=go
 #                 TLA_SCOPE=G)
 #   test-touched  go test -race -count=1 on the packages the change against
 #                 GATE_BASE (default origin/main) touches, and their direct
-#                 importers, less those this tree's check or test-tui
+#                 importers, less those this tree's test or test-tui
 #                 already ran fresh (passed, and its log has an ok line with
 #                 a time, not "(cached)": the same go test -race, so the same
 #                 coverage); skipped when no Go package changed or they ran
@@ -67,16 +68,17 @@
 # The binary is built once (task build) before the gates; the TLA+ and
 # checkout gates use it, never a task with build as a dependency. Without
 # --only, gates that do not contend run together (wasm-smoke, checkout,
-# pele, eval-ts and scripts beside tla-g; tla-g-go and scripts beside test-touched,
-# which follows check and test-tui: it reads their logs); check, test-tui,
-# tla-h, property, tui-smoke and web-smoke each run alone.
+# pele, eval-ts and scripts beside tla-g; test beside test-tui, after
+# check, as task check runs them; tla-g-go and scripts beside test-touched,
+# which follows test and test-tui: it reads their logs); check, tla-h,
+# property, tui-smoke and web-smoke each run alone.
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 cd "$ROOT"
 
-FAST="check test-tui tla-g-go test-touched scripts"
-FULL="check test-tui tla-g tla-h property tui-smoke web-smoke wasm-smoke checkout pele eval-ts scripts"
+FAST="check test test-tui tla-g-go test-touched scripts"
+FULL="check test test-tui tla-g tla-h property tui-smoke web-smoke wasm-smoke checkout pele eval-ts scripts"
 BASE=${GATE_BASE:-origin/main}
 
 usage() {
@@ -139,7 +141,7 @@ touched_packages() {
 	} | sort -u | sed "s|^$mod\$|.|; s|^$mod/|./|"
 }
 
-# fresh DIR prints the packages (./dir) DIR's check and test-tui ran rather
+# fresh DIR prints the packages (./dir) DIR's test and test-tui ran rather
 # than took from the test cache: an "ok <import path> <seconds>s" line in
 # the gate's log, and only when that gate's .result says pass. Anything
 # else (no result, a failed or killed gate, no log, a cached or FAIL line)
@@ -147,7 +149,7 @@ touched_packages() {
 fresh() {
 	local dir=$1 mod g
 	mod=$(go list -m)
-	for g in check test-tui; do
+	for g in test test-tui; do
 		[[ -f $dir/$g.result && -f $dir/$g.log ]] || continue
 		[[ $(cut -f2 "$dir/$g.result") == pass ]] || continue
 		sed -n -E 's|^ok[[:space:]]+([^[:space:]]+)[[:space:]]+[0-9]+(\.[0-9]+)?s([[:space:]].*)?$|\1|p' "$dir/$g.log" |
@@ -155,7 +157,7 @@ fresh() {
 	done | sed "s|^$mod\$|.|; s|^$mod/|./|" | sort -u
 }
 
-# TUI_PKGS are test-tui's packages; check's go test runs every other one.
+# TUI_PKGS are test-tui's packages; test runs every other one.
 TUI_PKGS=./internal/tui/...
 
 # notui_packages prints the import paths of every package but TUI_PKGS.
@@ -175,11 +177,12 @@ run_gate() {
 	{
 		echo "== gate $g, limit ${lim}s, $(date -u +%Y-%m-%dT%H:%M:%SZ), tree $(basename "$dir")"
 		case $g in
-		check)
-			# task check, its go test (task test's) less TUI_PKGS.
+		check) timeout -k 10 "$lim" task check:static || rc=$? ;;
+		test)
+			# task test's go test, less TUI_PKGS.
 			if pkgs=$(notui_packages); then
-				# shellcheck disable=SC2016,SC2086 # $@ is the inner shell's; one package a word
-				timeout -k 10 "$lim" bash -c 'task check:static && go test -race -timeout 10m "$@"' _ $pkgs || rc=$?
+				# shellcheck disable=SC2086 # one package a word
+				timeout -k 10 "$lim" go test -race -timeout 10m $pkgs || rc=$?
 			else
 				echo "gate.sh: go list failed"
 				rc=1
@@ -207,13 +210,13 @@ run_gate() {
 				covered=$(comm -12 <(echo "$pkgs" | sort -u) <(echo "$ran")) &&
 				[[ -n $covered ]]; then
 				echo "touched: $(echo "$pkgs" | tr '\n' ' ')"
-				echo "check ran fresh: $(echo "$covered" | tr '\n' ' ')"
+				echo "test and test-tui ran fresh: $(echo "$covered" | tr '\n' ' ')"
 				pkgs=$left
 			fi
 			if [[ $rc == skip ]]; then
 				:
 			elif [[ -z $pkgs ]]; then
-				echo "skipped: check ran every touched package fresh on this tree"
+				echo "skipped: test and test-tui ran every touched package fresh on this tree"
 				rc=skip
 			else
 				echo "packages: $(echo "$pkgs" | tr '\n' ' ')"
@@ -364,11 +367,11 @@ step() {
 
 if [[ $cmd == fast ]]; then
 	step check
-	step test-tui
+	step test test-tui
 	step tla-g-go test-touched scripts
 else
 	step check
-	step test-tui
+	step test test-tui
 	step tla-g wasm-smoke checkout pele eval-ts scripts
 	step tla-h
 	step property

@@ -296,7 +296,7 @@ tasks:
       - scripts/tla-check.sh dist/domainforge
 
   gate:fast:
-    desc: "The builder's gate, every round (scripts/gate.sh fast): check (less internal/tui's tests), test-tui, the Go checker on G, go test -race of the touched packages those did not run fresh, the gate scripts' tests; one table in dist/gates/<tree>/"
+    desc: "The builder's gate, every round (scripts/gate.sh fast): check (check:static), test and test-tui (task test, split at internal/tui), the Go checker on G, go test -race of the touched packages those did not run fresh, the gate scripts' tests; one table in dist/gates/<tree>/"
     cmds:
       - scripts/gate.sh fast {{.CLI_ARGS}}
 
@@ -333,7 +333,7 @@ tasks:
       - task: test
 
   check:static:
-    desc: "task check less its go test: blobs, fmt, tidy, gen:check, vet, lint, build, wasm (gate.sh's check gate runs it, then the tests less internal/tui; test-tui runs those)"
+    desc: "task check less its go test: blobs, fmt, tidy, gen:check, vet, lint, build, wasm (gate.sh's check gate; its test and test-tui gates run task test's go test, less and of internal/tui)"
     cmds:
       - task: blobs
       - task: fmt
