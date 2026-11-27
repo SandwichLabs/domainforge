@@ -857,7 +857,7 @@ The exit test is a real browser: `internal/playground/browser_test.go` (build ta
 
 ### Flakes
 
-CI runs `task web:smoke` plainly. The gate (`scripts/gate.sh full`'s web-smoke, `task web:smoke:gate`, `scripts/web-smoke.sh`) runs the suite once with `go test -json`, then reruns only the top-level tests that failed, by name (`-run '^(A|B)$'`), up to twice. A test that fails and then passes is a flake: printed as `FLAKY: TEST (failed, then passed on rerun N)` and recorded in `dist/gates/flakes.log` (`DATE SHA flaky TEST`; every run adds `DATE SHA run pass|fail`).
+CI runs `task web:smoke` plainly. The gate (`scripts/gate.sh full`'s web-smoke, `task web:smoke:gate`, `scripts/web-smoke.sh`) runs the suite once with `go test -json`, then reruns only the top-level tests that failed, by name (`-run '^(A|B)$'`), up to twice. A test that fails and then passes is a flake: printed as `FLAKY: TEST (failed, then passed on rerun N)` and recorded in the main checkout's `dist/gates/flakes.log` (beside the git common dir, so every worktree's runs share one window of 20; `FLAKES_LOG` overrides it) (`DATE SHA flaky TEST`; every run adds `DATE SHA run pass|fail`).
 
 The run passes only when every test passed at least once and no test has two or more flakes within the log's last 20 runs; otherwise it fails with `investigate a race: TEST`. Past flakes here were real races, so a retry never hides a second one: find it with a hold/release test rather than widening a wait, then delete that test's `flaky` lines. A failure no test is named for (a build error, a panic, the 10-minute timeout) fails at once, with no rerun. `task clean` removes the log with `dist/`. `task scripts:test` checks the rule on a scratch package.
 

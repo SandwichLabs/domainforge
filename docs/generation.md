@@ -1152,7 +1152,7 @@ NaN, an overflow, growth past the payload limits, the clip, status values
 by `StateValue`, a condo-style multi-guard machine, a shared status
 field), over random states, start states and event sequences with random
 payloads (`TestEval_SimulateAgreesWithModel`: 120 runs a machine, 1500
-under `DOMAINFORGE_EVAL_TS=1` or `DF_PROPERTY=full`), and the edges one
+under `DF_PROPERTY=full`, `task test:eval:full`), and the edges one
 by one. `RunFlow` against `model.RunFlow` (after the op's payload
 conversions) on every flow of every fixture, `testdata/eval/flows.yaml`
 (declared and implicit instances, `with:` and starts, a step on several
@@ -1194,7 +1194,7 @@ both runtimes turn `too_costly` on the same input (`budgetE3`). E4's
 decimals, timestamps and durations are in their own fuzz
 (`TestEval_DecimalTimeFuzzAgreesWithCEL`, over an object with every such
 field and payloads at the limits and past the strict shapes: 3 rounds in
-`task check`, 12 under `DOMAINFORGE_EVAL_TS=1` or `DF_PROPERTY=full`),
+`task check`, 12 under `DF_PROPERTY=full`, `task test:eval:full`),
 their edges table (`TestEval_DecimalTimeEdgesAgreeWithCEL`, every
 example the semantics doc gives), the fixture's rules R-132 to R-139 and
 the step vectors (the string conversions' scans, the decimal and time

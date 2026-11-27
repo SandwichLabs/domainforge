@@ -25,7 +25,8 @@
 // The interface is the environment, as the shell script's was:
 //
 //	TLA_CHECKER=tlc|go|both    the checker (default tlc, the oracle)
-//	TLA_SCOPE=all|G|H|auto     the modules; auto is G, plus H when the
+//	TLA_SCOPE=all|G|H|auto     the modules (H-opfs and H-rest: H in two
+//	                           halves, scope.go); auto is G, plus H when the
 //	                           change against TLA_BASE (default
 //	                           origin/main) touches what H models (hPaths)
 //	TLA_JOBS, TLA_XMX          the pool (default half the cores, capped by

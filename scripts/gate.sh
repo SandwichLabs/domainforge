@@ -215,12 +215,18 @@ fresh() {
 }
 
 # gotest_report NAME JSON prints go test -json's output (JSON) as go test
-# prints it, lines that are not JSON as they are, then the 20 slowest
-# top-level tests; NAME.times keeps them all (seconds, package, test,
-# result), slowest first.
+# without -v prints it (each package's lines and build output, a failed
+# test's output; -json alone logs every test's), lines that are not JSON
+# as they are, then the 20 slowest top-level tests; NAME.times keeps them
+# all (seconds, package, test, result), slowest first.
 gotest_report() {
 	local name=$1 json=$2
-	jq -Rrj '. as $l | try (fromjson | select(.Action == "output" or .Action == "build-output") | .Output) catch ($l + "\n")' <"$json"
+	jq -Rsrj '[split("\n")[] | select(length > 0) | . as $l | (try fromjson catch null) as $e
+			| if ($e | type) == "object" then $e else {raw: $l} end] as $ev
+		| ([$ev[] | select(.Action == "fail" and .Test != null) | {key: "\(.Package) \(.Test)", value: true}] | from_entries) as $failed
+		| $ev[] | if .raw then .raw + "\n"
+			elif (.Action == "output" or .Action == "build-output") and (.Test == null or $failed["\(.Package) \(.Test)"]) then .Output
+			else empty end' <"$json"
 	jq -Rr 'fromjson? | select(type == "object" and (.Action == "pass" or .Action == "fail" or .Action == "skip") and .Test != null and (.Test | contains("/") | not)) | [(.Elapsed // 0), (.Package // "" | sub("^.*/"; "")), .Test, .Action] | @tsv' <"$json" |
 		sort -t$'\t' -k1,1gr -k3,3 >"$dir/$name.times"
 	echo "-- the 20 slowest tests (seconds, package, test, result; all of them in ${dir#"$ROOT"/}/$name.times)"

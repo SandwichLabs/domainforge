@@ -251,7 +251,12 @@ TUI's session switch: `internal/tui/model.go`, `data.go`, `input.go`,
 `projects.go`, `session.go`), the Go checker (`internal/tlacheck/`, `tools/tlacheck/`)
 and the script with its expect file and self-test. A base it cannot read
 means all. `scripts/tla-check.sh --resolve-scope` prints what auto resolves
-to; `scripts/gate.sh full` runs H (gate `tla-h`) only then. The list is
+to; `scripts/gate.sh full` runs H only then, as two gates: `tla-h-opfs`
+(`TLA_SCOPE=H-opfs`, OpfsProjects' .cfgs) and `tla-h-rest` (`H-rest`, every
+other spec, so a new one lands there), each TLC against the Go checker run
+by run, each under its own limit (H as one gate reached 468 to 530 s of its
+540). `TLA_TIMES=1` (the gates set it) prints every run's time, TLC's and
+the Go checker's, slowest first. The list is
 `hPaths` in `tools/tlarun/scope.go` (with `tools/tlarun/` itself): a spec
 that starts citing another file adds it there. CI keeps `all`.
 
