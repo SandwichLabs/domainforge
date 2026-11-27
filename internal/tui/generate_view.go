@@ -195,6 +195,14 @@ func (m *Model) outputsPanel(w, h int) []string {
 		}
 		rows = append(rows, m.row(left, right, iw-1, curBG))
 	}
+	// The directories the removals leave empty, after the files: not
+	// selectable (clicks map to files only), never the cursor's.
+	if gw.run != nil {
+		for _, d := range gw.run.Dirs {
+			left := " " + st.er.Render(g.dropped) + " " + st.text.Render(oneLine(d.Path)+"/")
+			rows = append(rows, m.row(left, st.muted.Render("empty directory"), iw-1, false))
+		}
+	}
 	vh := h - 3
 	legendText := "~ changed + new = unchanged " + g.dropped + " removed"
 	if slices.ContainsFunc(files, func(f core.GenFile) bool { return f.Status == gen.StatusStale }) {

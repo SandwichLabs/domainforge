@@ -56,6 +56,15 @@ export function genViewOf(host) {
     });
     G.oWin = start;
     if (!n) rows.push(h("li", { class: "empty", role: "presentation" }, G.run && !G.run.error ? "No files: enable a target in [1]" : "…"));
+    // The directories the run's removals leave empty, after the files: one
+    // line each, never a cursor row.
+    const dirs = G.run && G.run.data && Array.isArray(G.run.data.dirs) ? G.run.data.dirs : [];
+    for (const d of dirs.slice(0, 64)) {
+      rows.push(h("li", { class: "row out dir removed", role: "presentation", "data-dir": String(d.path) },
+        h("span", { class: "glyph st", "aria-hidden": "true" }, "−"),
+        cell(String(d.path) + "/", "grow"),
+        h("span", { class: "muted" }, "empty directory")));
+    }
     fill(ul, ...rows);
     ul.setAttribute("aria-activedescendant", G.sel ? "go-" + G.oCur : "");
   }
