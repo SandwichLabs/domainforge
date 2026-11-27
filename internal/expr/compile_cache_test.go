@@ -41,7 +41,11 @@ func (r recExprs) NewScope(objects map[string][]model.ExprField) (model.ExprScop
 	if err != nil {
 		return nil, err
 	}
-	return recScope{sc.(*scope), r}, nil
+	s, ok := sc.(*scope)
+	if !ok {
+		return nil, fmt.Errorf("the engine's scope is a %T", sc)
+	}
+	return recScope{s, r}, nil
 }
 
 func recKey(vars []model.ExprVar, src string) string {
@@ -103,33 +107,39 @@ func cacheCases(p *model.Project) []cacheCase {
 	var out []cacheCase
 	for _, c := range p.Contexts {
 		for _, o := range c.Objects {
-			pls := []map[string]any{{}}
-			for _, rl := range o.Rules {
-				for _, tc := range rl.Tests {
-					pls = append(pls, model.PayloadOrEmpty(tc.Payload))
-				}
-			}
-			rvars := model.RuleVars(r, c, o)
-			for _, rl := range o.Rules {
-				if strings.TrimSpace(rl.Expression) != "" {
-					out = append(out, cacheCase{"rule " + rl.ID, rvars, rl.Expression, pls})
-				}
-			}
-			var fvars []model.ExprVar
-			for _, f := range o.Fields {
-				fvars = append(fvars, model.ExprVar{Name: f.Name, Type: model.FieldExpr(r, o, f)})
-			}
-			for _, f := range o.Fields {
-				for _, part := range model.ConstraintParts(f) {
-					out = append(out, cacheCase{"constraint " + o.Name + "." + f.Name, fvars, part.Expr, pls})
-				}
-			}
-			for _, m := range o.Machines {
-				for _, tr := range m.Transitions {
-					if tr.Guard != "" {
-						out = append(out, cacheCase{"guard " + m.Name + "/" + tr.Key(), model.GuardVars(r, c, o, tr), tr.Guard, pls})
-					}
-				}
+			out = append(out, objectCacheCases(r, c, o)...)
+		}
+	}
+	return out
+}
+
+func objectCacheCases(r *model.Resolution, c *model.Context, o *model.Object) []cacheCase {
+	var out []cacheCase
+	pls := []map[string]any{{}}
+	for _, rl := range o.Rules {
+		for _, tc := range rl.Tests {
+			pls = append(pls, model.PayloadOrEmpty(tc.Payload))
+		}
+	}
+	rvars := model.RuleVars(r, c, o)
+	for _, rl := range o.Rules {
+		if strings.TrimSpace(rl.Expression) != "" {
+			out = append(out, cacheCase{"rule " + rl.ID, rvars, rl.Expression, pls})
+		}
+	}
+	var fvars []model.ExprVar
+	for _, f := range o.Fields {
+		fvars = append(fvars, model.ExprVar{Name: f.Name, Type: model.FieldExpr(r, o, f)})
+	}
+	for _, f := range o.Fields {
+		for _, part := range model.ConstraintParts(f) {
+			out = append(out, cacheCase{"constraint " + o.Name + "." + f.Name, fvars, part.Expr, pls})
+		}
+	}
+	for _, m := range o.Machines {
+		for _, tr := range m.Transitions {
+			if tr.Guard != "" {
+				out = append(out, cacheCase{"guard " + m.Name + "/" + tr.Key(), model.GuardVars(r, c, o, tr), tr.Guard, pls})
 			}
 		}
 	}

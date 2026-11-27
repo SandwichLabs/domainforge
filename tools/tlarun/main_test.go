@@ -332,10 +332,11 @@ func TestCheckAll_Times(t *testing.T) {
 	r.times, r.scope = true, "H"
 	var stdout bytes.Buffer
 	require.Equal(t, 0, r.checkAll(t.Context(), []string{"specs"}, &stdout), stderr.String())
-	assert.Contains(t, stderr.String(), "tla:check: run times, slowest first (2 runs, ")
+	assert.Contains(t, stderr.String(), "run times, slowest first (2 runs, ")
 	assert.Equal(t, 2, strings.Count(stderr.String(), "  tlc "), stderr.String())
 	assert.Contains(t, stderr.String(), "  specs/S.cfg Safe\n")
 	assert.Contains(t, stderr.String(), "  specs/S.cfg Bad\n")
+	assert.NotContains(t, stderr.String(), "tla:check: run times", "gate.sh's note takes the first tla:check: line")
 }
 
 // A run past its deadline fails as one that did not finish (TLC) or a Go

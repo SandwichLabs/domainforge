@@ -46,7 +46,7 @@ task tla:check:go # the Go checker alone (every core), against the expect file; 
 task test:property # the full property tests; PROPERTY_PARALLEL=8 locally (CI keeps -parallel 2 and GOMEMLIMIT 3GiB)
 task test:eval:full # the eval target's random differential tests in full (DF_PROPERTY=full; in no gate)
 task web:smoke:gate # web:smoke once with the flake rule (scripts/web-smoke.sh; flakes in the main checkout's dist/gates/flakes.log)
-task gate:fast    # scripts/gate.sh fast: check (task check:static), test and test-tui (task test less and of internal/tui), the Go checker on G, go test of touched packages those did not run fresh, the scripts' own tests (the builder's gate)
+task gate:fast    # scripts/gate.sh fast: check (task check:static), test and test-tui (task test less and of internal/tui), the Go checker on G, go test of touched packages those did not cover (a cached pass counts), the scripts' own tests (the builder's gate)
 task gate:full    # scripts/gate.sh full: every gate on the final tree (the lead's; run it gate by gate with --only)
 task tla:update   # tla:check, then rewrite scripts/tla-expect.txt to what it found, comments kept (new/gone/flipped checks need TLA_REASONS)
 task hooks        # use .githooks (pre-commit runs the blob check)

@@ -210,7 +210,7 @@ tasks:
       - go test -tags browser -run '^TestBrowser' -count=1 -parallel 4 -timeout 10m ./internal/playground/ {{.CLI_ARGS}}
 
   web:smoke:gate:
-    desc: "web:smoke once with the flake rule (scripts/web-smoke.sh): failed tests rerun up to twice, a fail-then-pass recorded in dist/gates/flakes.log; two flakes of one test in the last 20 runs fail (gate.sh full's web-smoke)"
+    desc: "web:smoke once with the flake rule (scripts/web-smoke.sh): failed tests rerun up to twice, a fail-then-pass recorded in the main checkout's dist/gates/flakes.log (one for every worktree); two flakes of one test in the last 20 runs fail (gate.sh full's web-smoke)"
     deps: [web:chrome]
     preconditions:
       - sh: '[ "$(uname -s)" = Linux ] || [ -n "$DOMAINFORGE_CHROME" ]'
@@ -320,7 +320,7 @@ tasks:
       - scripts/tla-check.sh dist/domainforge
 
   gate:fast:
-    desc: "The builder's gate, every round (scripts/gate.sh fast): check (check:static), test and test-tui (task test, split at internal/tui), the Go checker on G, go test -race of the touched packages those did not run fresh, the gate scripts' tests; one table in dist/gates/<tree>/"
+    desc: "The builder's gate, every round (scripts/gate.sh fast): check (check:static), test and test-tui (task test, split at internal/tui), the Go checker on G, go test -race of the touched packages those did not cover (a cached pass counts), the gate scripts' tests; one table in dist/gates/<tree>/"
     cmds:
       - scripts/gate.sh fast {{.CLI_ARGS}}
 

@@ -335,7 +335,9 @@ func (r *runner) printTimes(outs []outcome) {
 	slices.SortStableFunc(rows, func(a, b row) int {
 		return cmp.Compare(b.took[0]+b.took[1], a.took[0]+a.took[1])
 	})
-	say(r.stderr, "run times, slowest first (%d runs, %.1fs in all; TLC, the Go checker):", len(rows), total.Seconds())
+	// Not say's prefix: gate.sh's note is the first "tla:check: " line,
+	// which must stay the failure.
+	fmt.Fprintf(r.stderr, "run times, slowest first (%d runs, %.1fs in all; TLC, the Go checker):\n", len(rows), total.Seconds())
 	for _, x := range rows {
 		fmt.Fprintf(r.stderr, "  %7.1fs  tlc %6.1fs  go %6.1fs  %s\n", (x.took[0] + x.took[1]).Seconds(), x.took[0].Seconds(), x.took[1].Seconds(), x.tag)
 	}
