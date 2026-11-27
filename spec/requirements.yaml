@@ -482,3 +482,6 @@ requirements:
     acceptance:
       - 'a hold/release test: a trace delivered after the cursor moved or the case changed does not attach'
       - the TUI journey (task tui:smoke) and the web smoke journey explain a failing case
+      - 'playground: x (Advanced) and a case card''s Why? (Simplified) trace the case through rule report --rule R --trace; the trace is drawn only on the rule (by identity) and the case (index and name) it was asked for, and only while the ask stamp, the run''s stamp and the snapshot''s are one (TestBrowser_RulesWhy)'
+      - 'playground: spans are code points converted to UTF-16, tested with astral characters (TestBrowser_RulesTraceSpans, TestBrowser_RulesWhyAstralAndHostile); every value and text is escaped as rows are'
+      - 'playground: Simplified''s sheet opens at the tap, a reply fills only that sheet and never opens one, and closing it drops the trace (TestBrowser_SimplifiedRulesWhy)'

@@ -1,7 +1,7 @@
 // The Rules workspace's main pane (rules.js is the workspace): the rule's
 // tabs as the TUI's rules_view.go draws them, in HTML. Expression (the
 // expression highlighted by the Go lexer's roles, read-only), Tests (the
-// cases with their last current run, the add row, S's proposal), Output
+// cases with their last current run, the add row, x's trace (rules-trace.js), S's proposal), Output
 // (gen locate: where the rule appears in the generated files) and Links
 // (the requirements it satisfies). Model text only through textContent
 // (h, cell, oneLine, clean); lists windowed.
@@ -10,6 +10,7 @@ import { plural } from "./session.js";
 import { payloadText, offer } from "./rules-edit.js";
 import { sourcesBlock } from "./sources.js";
 import { importOf, importMark } from "./imports.js";
+import { whyBox, defaultNode } from "./rules-trace.js";
 export { offer };
 
 // ENF is each enforcement's glyph and sentence (the TUI's glyphs:
@@ -144,6 +145,15 @@ export function viewsOf(host) {
           res && res.error ? h("div", { class: "err-t mono" }, cell(res.error, "", 400)) : null);
         li.setAttribute("aria-label", oneLine(name, 120) + ", expects " + oneLine(t.expect, 20) + (res ? ", got " + oneLine(res.result, 20) + (res.ok ? ", passed" : ", failed") : ""));
         li.onclick = () => host.clickCase(i);
+        // Simplified: the case card's Why? (x on the case: its trace in a sheet).
+        if (host.simple()) {
+          const b = h("button", { type: "button", class: "btn small why-btn", id: "rc-why-" + i, "aria-label": "Why? " + oneLine(name, 120) }, "Why?");
+          b.onclick = (ev) => {
+            ev.stopPropagation();
+            host.whyCase(i);
+          };
+          put(li.firstChild, b);
+        }
         return li;
       },
     });
@@ -151,8 +161,35 @@ export function viewsOf(host) {
     put(ul, rows);
     ul.setAttribute("aria-activedescendant", "rc-" + W.caseCur);
     out.push(ul);
+    // Advanced: the trace of the case x asked about, under the cases
+    // (Simplified shows it in a sheet: rules-simple.js).
+    const s = host.simple() ? null : host.whyShown(e);
+    if (s) out.push(h("div", { class: "proposal why-box", id: "rw-why", role: "region", "aria-label": "Why" }, whyBody(s, false)));
     out.push(...scaffoldLines(e));
     return out;
+  }
+
+  // whyBody is the trace of the case x (Why?) asked about: s is
+  // host.whyShown's {w, run, res}; sheet: the Simplified sheet (the
+  // decided nodes, a show-all toggle), else Advanced (every node, folds).
+  function whyBody(s, sheet) {
+    const { w, run, res } = s;
+    const name = w.caseName ? w.caseName : "case " + (w.caseAt + 1);
+    const head = h("p", { class: "why-head" }, h("b", {}, "Why? "), cell(name, "strong", 120),
+      res ? h("span", { class: "dim" }, " · expects " + oneLine(res.expect, 20) + " · got " + oneLine(res.result, 20) + " ") : null,
+      res ? (res.ok ? h("span", { class: "good", "aria-label": "passed" }, "✓") : h("span", { class: "err-t", "aria-label": "failed" }, "✖")) : null);
+    if (!run || run.running) return [head, h("p", { class: "accent-t" }, "tracing…")];
+    if (run.failure) return [head, h("p", { class: "err-t" }, "✖ ", cell(run.failure, "", 300))];
+    if ((run.issues || []).length) return [head, h("p", { class: "err-t" }, "✖ does not type-check, so no case ran: ", cell(run.issues[0].message, "", 200))];
+    if (!run.traced) return [head, h("p", { class: "dim" }, "These results have no trace: x traces them")];
+    if (!res) return [head, h("p", { class: "warn-t" }, "Not run: the time budget ran out")];
+    const nodes = (res.trace && res.trace.nodes) || [];
+    return [head, ...whyBox({
+      trace: res.trace, lossy: run.lossy, sel: w.sel || defaultNode(nodes), fold: w.fold, decidedOnly: sheet && !w.all,
+      idp: sheet ? "rs-why" : "rw-why", roles: host.rolesOf,
+      onSel: (id) => host.whySel(id), onFold: (id) => host.whyFold(id), onAll: () => host.whyAll(sheet, nodes),
+      allLabel: sheet ? (w.all ? "Decided only" : "Show all") : w.fold.size ? "Expand all" : "Collapse all",
+    })];
   }
 
   // scaffoldLines draw S's proposal: each sample, what the rule makes of
@@ -251,5 +288,5 @@ export function viewsOf(host) {
     return (id && document.getElementById(id)) || null;
   }
 
-  return { body, focusEl, offer };
+  return { body, focusEl, offer, whyBody };
 }

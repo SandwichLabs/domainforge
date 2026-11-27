@@ -8,7 +8,7 @@
 //     (moving its cursor selects its problem's rule). The main pane:
 //     Expression, Tests, Output, Links (rules-view.js draws them).
 //   - Everything comes from the snapshot, indexed once per snapshot; only
-//     rule report (t, T), rule scaffold (S), gen locate (Output) and the
+//     rule report (t, T, and x: --trace), rule scaffold (S), gen locate (Output) and the
 //     editor's rule check read, latest-wins, never busy.
 //   - What a verb acts on is target(): the entry under [2]'s cursor,
 //     captured by identity and re-resolved when the action fires. Rules
@@ -24,6 +24,7 @@ import { createFrame, act, undoActions, navActions, refused } from "./workspace.
 import { viewsOf, enfGlyph, ENF } from "./rules-view.js";
 import { sourcesEditor } from "./sources.js";
 import { rulesSimpleOf } from "./rules-simple.js";
+import { spanU16, visibleNodes, defaultNode } from "./rules-trace.js";
 import { simple } from "./layout.js";
 
 const TABS = ["Expression", "Tests", "Output", "Links"];
@@ -110,6 +111,11 @@ export function createRules(ctx, P) {
     runs: new Map(), // rule ID -> its last run, with the stamp it ran on
     scaf: null, // {id, stamp, busy, out, err}: S's proposal
     scafRead: null, // {id}
+    // x's (Why?) case: the rule's capture and R-nnn, the case (its index and
+    // name) and the stamp it was asked on; sel, fold, all: the tree's
+    // selected node, folded nodes and (Simplified) show-all. The trace is
+    // the rule's traced run (runs); shown only while all of it is current.
+    why: null,
     out: new Map(), // entry ref -> {stamp, data, problems, error}: gen locate
     outRead: null, // {key, id}
     outAsked: "", // the entry and stamp Output last asked for
@@ -507,7 +513,93 @@ export function createRules(ctx, P) {
     if (!t) return toast("Select a rule ([2]): t runs its test cases");
     if (t.kind !== "rule") return toast("Only object rules have stored cases: domainforge rule test " + oneLine((resolve(t) || {}).ref || "") + " --payload '{…}' evaluates one");
     W.tab = TABS.indexOf("Tests");
+    W.why = null; // its run is replaced by one without traces
     return RE.testRule(t);
+  }
+
+  // why is x (Why?): the trace of the case under the Tests cursor, from
+  // rule report --rule R-nnn --trace (a read, latest-wins with t and T).
+  // The case is captured now (the rule by identity, the case by its index
+  // and name, the snapshot's stamp) and its trace is drawn only while the
+  // rule resolves to it, the stamp is the snapshot's and the run's, and
+  // the case at that index has that name: a run that loaded other files,
+  // an edit, or another rule or case selected never shows it elsewhere. A
+  // traced run of this snapshot is reused (every case has its trace).
+  function why() {
+    const t = ruleOnly("x shows why a case of an object rule (R-nnn) got its result: select one in [2]");
+    if (!t) return null;
+    const r = resolve(t);
+    if (!r) return gone(t);
+    const id = r.r.id;
+    const tests = r.r.tests || [];
+    if (!(r.r.expression || "")) return toast(id + " is a rule in prose only: there is nothing to trace");
+    if (!tests.length) return toast(id + " has no test cases yet: c adds one, S scaffolds two");
+    if (W.caseCur >= tests.length) return toast("Select a case on the Tests tab: x shows why it got its result");
+    W.tab = TABS.indexOf("Tests");
+    const at = W.caseCur;
+    const name = tests[at].name || "";
+    W.why = { t, id, caseAt: at, caseName: name, stamp: stamp(), sel: 0, fold: new Set(), all: false };
+    const run = RE.runShown(id);
+    if (!(run && run.traced && !run.running)) {
+      const w = W.why;
+      RE.traceRule(t, () => {
+        const s = whyShown();
+        if (!s || s.w !== w) return "";
+        if (!s.res) return "Traced " + id + ": " + (s.run && s.run.failure ? oneLine(s.run.failure) : "no result for this case");
+        const tr = s.res.trace || {};
+        return (tr.why && tr.why[0]) ? "Why: " + tr.why[0] : tr.omitted ? "No trace: " + tr.omitted : "Traced " + id;
+      });
+    }
+    if (simple()) RS.openWhy();
+    render();
+    return null;
+  }
+  // whyShown is x's case and its trace, when e is its rule and everything
+  // is current: {w, run, res} (run null or running while it is traced).
+  function whyShown(e = entry()) {
+    const w = W.why;
+    if (!w || !e || e.kind !== "rule" || e.r.id !== w.id || frag(e.r.meta) !== w.t.id || w.stamp !== stamp()) return null;
+    const tc = (e.r.tests || [])[w.caseAt];
+    if (!tc || (tc.name || "") !== w.caseName) return null;
+    const run = RE.runShown(w.id);
+    const res = run && !run.running && run.traced ? (run.results || [])[w.caseAt] || null : null;
+    return { w, run, res };
+  }
+  // The tree's controls (buttons: the busy rule ignores them while busy).
+  const whyClick = (fn) => {
+    if (P.busy()) return P.ignoreOne();
+    if (!W.why) return null;
+    fn(W.why);
+    render();
+    return null;
+  };
+  const whySel = (id) => whyClick((w) => { w.sel = id; });
+  const whyFold = (id) => whyClick((w) => { if (w.fold.has(id)) w.fold.delete(id); else w.fold.add(id); });
+  const whyAll = (sheet, nodes) => whyClick((w) => {
+    if (sheet) w.all = !w.all;
+    else if (w.fold.size) w.fold.clear();
+    else for (const n of nodes) if (nodes.some((m) => m.parent === n.id)) w.fold.add(n.id);
+  });
+  // whyCase is a Simplified case card's Why?: the cursor on the case, then x.
+  function whyCase(i) {
+    const e = entry();
+    if (!e || e.kind !== "rule") return null;
+    W.caseCur = i;
+    W.caseKey = ((e.r.tests || [])[i] || {}).name || "";
+    return why();
+  }
+  // whyClosed: the sheet was closed; a trace still running is dropped.
+  function whyClosed() {
+    if (RE.tracing) RE.cancelTest();
+    W.why = null;
+    render();
+  }
+
+  // testAll is T: every rule's cases (their runs have no traces).
+  function testAll() {
+    W.tab = TABS.indexOf("Tests");
+    W.why = null;
+    return RE.testAll();
   }
 
   // scaffold is S: rule scaffold proposes a valid and an invalid sample,
@@ -707,6 +799,8 @@ export function createRules(ctx, P) {
       W.outRead = null;
     }
     cancelScaffold();
+    // A trace a write overtakes is dropped, not drawn later.
+    if (RE.tracing) W.why = null;
     RE.cancelTest();
     cancelChecks();
   }
@@ -716,6 +810,7 @@ export function createRules(ctx, P) {
   const V = viewsOf({
     W, doc, shows, entryProblems, severity, constraintParts, rolesOf, outputShown, scaffoldShown, lossy: () => (P.S.snap && P.S.snap.lossy) || null,
     runShown: (id) => RE.runShown(id),
+    simple, whyShown, whySel, whyFold, whyAll, whyCase,
     clickCase: (i) => { W.caseCur = i; W.caseKey = ((entry() || {}).r?.tests || [])[i]?.name || ""; W.focus = "main"; render(); V.focusEl()?.focus({ preventScroll: true }); },
     clickOut: (i) => { W.outRow = i; W.focus = "main"; render(); V.focusEl()?.focus({ preventScroll: true }); },
     clickLink: (i) => { W.linkCur = i; W.linkKey = ((entry() || {}).r?.requirements || [])[i] || ""; W.focus = "main"; render(); V.focusEl()?.focus({ preventScroll: true }); },
@@ -730,7 +825,7 @@ export function createRules(ctx, P) {
     return fn();
   };
   const RS = rulesSimpleOf({
-    W, entry, entries, verb, worst, shows, tabs: TABS, V,
+    W, entry, entries, verb, worst, shows, tabs: TABS, V, whyShown, whyClosed,
     focusPanel: (p) => focusPanel(p),
     pickRule: (i) => { W.ruleCur = i; selRule(); W.focus = "main"; render(); },
   });
@@ -932,7 +1027,8 @@ export function createRules(ctx, P) {
       case "c": return { write: true, run: newCase };
       case "d": return { write: true, run: remove };
       case "t": return { run: test };
-      case "T": return { run: () => { W.tab = TABS.indexOf("Tests"); return RE.testAll(); } };
+      case "T": return { run: testAll };
+      case "x": return { run: why };
       case "S": return { run: scaffold };
       case "a": return { write: true, run: accept, wait: scafWait };
       case "L": return { write: true, run: link };
@@ -1072,7 +1168,7 @@ export function createRules(ctx, P) {
     ["j k ↑ ↓  < >", "move (the main pane: cases, lines, links)"], ["[ ]", "tabs: Expression, Tests, Output, Links"],
     ["n", "new rule (object, expression with the live check, message, severity)"], ["e", "edit the rule, or the guard (enter on Expression too)"],
     ["c", "new test case (Tests: enter or e edits the case)"], ["d", "delete the rule ([2]), the case (Tests) or the link (Links), after a confirm"],
-    ["t T", "test the rule, every rule (rule report)"], ["S a", "scaffold samples, accept them as cases (one write)"], ["L", "link a requirement"], ["w", "sources of the rule, the guard's transition or the field (add, edit, remove, clear)"],
+    ["t T", "test the rule, every rule (rule report)"], ["x", "why: the trace of the case under the Tests cursor (rule report --trace): the why, the nodes, the span marked"],["S a", "scaffold samples, accept them as cases (one write)"], ["L", "link a requirement"], ["w", "sources of the rule, the guard's transition or the field (add, edit, remove, clear)"],
     ["/", "filter [1] or [2]"], ["o", "open in Domain (Fields for a constraint, Lifecycle for a guard; esc comes back)"], [".", "the quick fix of the problem"], ["u U", "undo, redo"],
     ["!", "problems"], [":", "command palette"], [";", "focus the command bar"], ["g p g d g s g f g r g o g l", "the workspaces"], ["?", "this help"],
   ];
@@ -1096,7 +1192,8 @@ export function createRules(ctx, P) {
       act({ id: "case", key: "c", write: true, toolbar: () => isRule, title: () => "+ Case", cli: () => (isRule ? cliOf(cmd(["rule", "case", "add"], [id], [["--payload", "PAYLOAD"], ["--expect", "pass"]])) : ""), enabled: () => (isRule ? "" : "Select a rule (R-nnn)"), run: newCase }),
       act({ id: "delete", key: "d", write: true, toolbar: () => !!delCli, title: () => (onLink ? "Unlink" : onCase ? "Delete case" : "Delete"), cli: () => delCli, enabled: () => (delCli ? "" : "Select a rule, a case (Tests) or a link (Links)"), run: () => (onLink ? unlink() : onCase ? removeCase() : remove()) }),
       act({ id: "test", key: "t", toolbar: () => isRule, title: () => "Test", cli: () => (isRule ? cliOf(cmd(["rule", "report"], [], [["--rule", id]])) : ""), enabled: () => (isRule ? "" : "Select a rule (R-nnn)"), run: test }),
-      act({ id: "test-all", key: "T", toolbar: true, title: () => "Test all", cli: () => cliOf(cmd(["rule", "report"], [])), run: () => { W.tab = TABS.indexOf("Tests"); return RE.testAll(); } }),
+      act({ id: "test-all", key: "T", toolbar: true, title: () => "Test all", cli: () => cliOf(cmd(["rule", "report"], [])), run: testAll }),
+      act({ id: "why", key: "x", toolbar: () => isRule && shows() === "Tests", title: () => "Why?", cli: () => (isRule ? cliOf(cmd(["rule", "report"], [], [["--rule", id], ["--trace"]])) : ""), enabled: () => (!isRule ? "Select a rule (R-nnn)" : W.caseCur < tests.length ? "" : "Select a case"), run: why }),
       act({ id: "scaffold", key: "S", toolbar: () => isRule, title: () => "Scaffold", cli: () => (isRule ? cliOf(cmd(["rule", "scaffold"], [id])) : ""), enabled: () => (isRule ? "" : "Select a rule (R-nnn)"), run: scaffold }),
       act({ id: "accept", key: "a", write: true, toolbar: () => !!(sc && sc.out), title: () => "Accept cases", cli: () => (sc && sc.out ? cliOf(cmd(["rule", "case", "add"], [id], [["--case", "JSON"]])) : ""), enabled: () => (sc && sc.busy ? "The proposal is updating…" : sc && sc.out ? "" : "S proposes test cases first"), run: () => (W.scaf && W.scaf.busy ? toast("The proposal is updating… (ignored)") : accept()) }),
       act({ id: "link", key: "L", write: true, toolbar: () => isRule, title: () => "Link", cli: () => (isRule ? cliOf(cmd(["rule", "link"], [id, "REQ-NNN"])) : ""), enabled: () => (isRule ? "" : "Select a rule (R-nnn)"), run: link }),
@@ -1207,6 +1304,7 @@ export function createRules(ctx, P) {
     X = null;
     W.runs.clear();
     W.scaf = null;
+    W.why = null;
     W.out.clear();
     W.outAsked = "";
     W.recent = [];
@@ -1245,6 +1343,24 @@ export function createRules(ctx, P) {
     return true;
   }
 
+  // whyState is x's trace as the exit test reads it: null unless it is
+  // shown for e (whyShown); sel and mark are the selected node's text and
+  // the source's text its span marks (UTF-16 offsets from code points).
+  function whyState(e) {
+    const s = e ? whyShown(e) : null;
+    if (!s) return W.why ? { asked: true, shown: false } : null;
+    const tr = s.res && s.res.trace;
+    const nodes = (tr && tr.nodes) || [];
+    const selId = s.w.sel || defaultNode(nodes);
+    const sel = nodes.find((n) => n.id === selId);
+    const [a, b] = sel ? spanU16(tr.source, sel.start, sel.end) : [0, 0];
+    return {
+      asked: true, shown: true, running: !s.run || !!s.run.running, case: s.w.caseName || "#" + (s.w.caseAt + 1), result: s.res ? s.res.result : "",
+      why: (tr && tr.why) || [], omitted: (tr && tr.omitted) || "", nodes: nodes.length, decided: nodes.filter((n) => n.decided).length,
+      rows: visibleNodes(nodes, s.w.fold, simple() && !s.w.all).length, sel: sel ? sel.text : "", mark: sel ? String(tr.source).slice(a, b) : "", folded: s.w.fold.size, all: s.w.all,
+    };
+  }
+
   return {
     view,
     key,
@@ -1268,6 +1384,7 @@ export function createRules(ctx, P) {
         filter: { ...W.filter }, toast: W.toast, reads: W.reads, ignored: P.ignored, stamp: stamp(),
         run: run ? { running: !!run.running, passed: run.passed || 0, failed: run.failed || 0, failure: run.failure || "", issues: (run.issues || []).length, results: (run.results || []).map((r) => r.result + (r.ok ? "" : "!")) } : null,
         scaf: sc ? { busy: !!sc.busy, ok: !!sc.out, valid: sc.out ? sc.out.valid.result : "", invalid: sc.out && sc.out.invalid ? sc.out.invalid.result : "" } : null,
+        why: whyState(e),
         out: e && outputShown(e) && outputShown(e).data ? (outputShown(e).data.locations || []).length : -1,
         settled: !W.outRead && !W.scafRead && !RE.testing && W.lexing === 0 && page.switching === 0,
       };

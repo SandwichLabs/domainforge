@@ -16,7 +16,7 @@
 // edit(argv, select, opts), write, toast, render(), logRead(key, entry),
 // runs: Map, removalLines}.
 import { oneLine } from "./dom.js";
-import { cmd, done, frag, pick, plural, quote, AMBIG, envOf, cancelled, changedSinceShown, bytes } from "./session.js";
+import { cmd, done, frag, pick, plural, quote, AMBIG, envOf, envExact, cancelled, changedSinceShown, bytes } from "./session.js";
 import { problemText } from "./forms.js";
 import { exprField } from "./expr.js";
 import { picker } from "./picker.js";
@@ -95,16 +95,24 @@ function lossyIn(v, lossy, depth = 0) {
 // text (lossy), else marked ≈ (its value is rounded).
 const APPROX = "\u0000\u2248";
 export function payloadText(p, lossy) {
+  return jsonText(p || {}, lossy, "{}");
+}
+
+// jsonText is any value as one line of JSON, its numbers as payloadText
+// shows them (a trace's values: rules-trace.js); bad is what a value JSON
+// cannot write shows.
+export function jsonText(p, lossy, bad = "") {
   try {
-    const out = JSON.stringify(p || {}, function (k, v) {
+    const out = JSON.stringify(p, function (k, v) {
       if (typeof v !== "number") return v;
       const m = lossy && lossy.get(this);
       if (m && m.has(k) && typeof JSON.rawJSON === "function") return JSON.rawJSON(m.get(k));
       if ((m && m.has(k)) || (Number.isInteger(v) && !Number.isSafeInteger(v))) return APPROX + String(v);
       return v;
     });
+    if (out === undefined) return bad;
     return out.replace(/"\\u0000\u2248([^"]*)"/g, "\u2248$1");
-  } catch { return "{}"; }
+  } catch { return bad; }
 }
 
 // offer is how a scaffolded sample is offered as a case (the TUI's
@@ -146,9 +154,12 @@ function resolveRule(P, t) {
 }
 
 // runOf is a rule report entry as a stored run.
-export function runOf(stamp, rr) {
+// traced: the run asked for traces (x: rule report --trace), each result's
+// trace then in results[i].trace; lossy: the numbers its parse could not
+// hold exactly (envExact), for the trace's values.
+export function runOf(stamp, rr, traced = false, lossy = null) {
   return { stamp, running: false, passed: rr.passed || 0, failed: rr.failed || 0, unchecked: rr.unchecked || 0,
-    errored: (rr.issues || []).length > 0, results: rr.results || [], issues: rr.issues || [], failure: "" };
+    errored: (rr.issues || []).length > 0, results: rr.results || [], issues: rr.issues || [], failure: "", traced, lossy };
 }
 
 export function ruleEditor(host) {
@@ -492,20 +503,22 @@ export function ruleEditor(host) {
 
   // report runs rule report (argv's flags) and stores each rule's result
   // for the stamp it ran on; ids are the rules it marks as running.
-  function report(flags, ids, summarise) {
+  function report(flags, ids, summarise, traced = false) {
     cancelTest();
     const st = stamp();
     const tk = ++token;
-    for (const id of ids) host.runs.set(id, { stamp: st, running: true, token: tk });
+    for (const id of ids) host.runs.set(id, { stamp: st, running: true, token: tk, traced });
     // stamp: results are kept with the stamp of the files the run loaded.
-    const { id, done: reply } = bridge.start("run", { argv: ["--json", ...cmd(["rule", "report"], [], flags)], files: {}, stamp: true });
-    testRead = { id, token: tk };
+    const { id, done: reply } = bridge.start("run", { argv: ["--json", ...cmd(["rule", "report"], [], traced ? [...flags, ["--trace"]] : flags)], files: {}, stamp: true });
+    testRead = { id, token: tk, traced };
     page.busy++;
     host.render();
     reply.then((res) => {
       if (!testRead || testRead.id !== id) return;
       testRead = null;
-      const env = envOf(res);
+      // A trace's values are shown as written (envExact keeps the source
+      // text of a number the page cannot hold exactly).
+      const { env, lossy } = traced ? envExact(res) : { env: envOf(res), lossy: null };
       for (const [rid, run] of host.runs) if (run.running && run.token === tk) host.runs.delete(rid);
       if (cancelled(env)) return;
       const shown = String(res.line || "").replace(/^domainforge --json /, "domainforge ");
@@ -517,7 +530,7 @@ export function ruleEditor(host) {
         return;
       }
       const ran = (typeof res.stamp === "string" && res.stamp) || st;
-      for (const rr of env.data.rules || []) host.runs.set(rr.rule, runOf(ran, rr));
+      for (const rr of env.data.rules || []) host.runs.set(rr.rule, runOf(ran, rr, traced, lossy));
       const d = env.data;
       host.logRead("rules:report", { shown, exit: 0, summary: plural((d.rules || []).length, "rule") + ": " + d.passed + " passed, " + d.failed + " failed" + (d.broken ? ", " + d.broken + " do not type-check" : "") + (d.unchecked ? ", " + d.unchecked + " not run" : "") });
       host.toast(summarise(d));
@@ -536,6 +549,17 @@ export function ruleEditor(host) {
     if (!(r.r.expression || "")) return host.toast(id + " is a rule in prose only: there is nothing to test");
     if (!(r.r.tests || []).length) return host.toast(id + " has no test cases yet: c adds one, S scaffolds two");
     report([["--rule", id]], [id], () => runSummary(id, host.runs.get(id)));
+    return null;
+  }
+
+  // traceRule is x: rule report --rule R-nnn --trace, stored as t stores
+  // its run (traced: each result carries its trace); summarise(run) is the
+  // toast, asked after the run is stored.
+  function traceRule(t, summarise) {
+    const r = resolve(t);
+    if (!r) return gone(t);
+    const id = r.r.id;
+    report([["--rule", id]], [id], () => summarise(host.runs.get(id)), true);
     return null;
   }
 
@@ -571,5 +595,5 @@ export function ruleEditor(host) {
     return run && run.stamp === stamp() ? run : null;
   }
 
-  return { resolve, gone, get missed() { return missed; }, ruleForm, ruleEditForm, caseForm, removeRule, removeCase, acceptForm, linkForm, unlink, testRule, testAll, runShown, cancelTest, get testing() { return !!testRead; } };
+  return { resolve, gone, get missed() { return missed; }, ruleForm, ruleEditForm, caseForm, removeRule, removeCase, acceptForm, linkForm, unlink, testRule, testAll, traceRule, runShown, cancelTest, get testing() { return !!testRead; }, get tracing() { return !!testRead && testRead.traced; } };
 }
