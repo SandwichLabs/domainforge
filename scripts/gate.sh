@@ -64,7 +64,11 @@
 #                 importers, less those this tree's test or test-tui covered
 #                 (passed, and its log has an ok line for the package, run
 #                 or "(cached)": Go's test cache keys on the files and
-#                 environment a test reads, as task test and CI trust);
+#                 environment a test reads, as task test and CI trust; it
+#                 does not track what a subprocess reads (node or tsc, sh,
+#                 the built binary): the gates that depend on those, eval-ts,
+#                 scripts, tui-smoke and web-smoke, run on their own with
+#                 -count=1 or no go test cache, so they are unaffected);
 #                 internal/tui through test-tui's shards; skipped when no Go
 #                 package changed or they covered them all
 #   tla-g         TLC and the Go checker on the generated modules

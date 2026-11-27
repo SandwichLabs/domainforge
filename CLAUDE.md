@@ -303,7 +303,8 @@ defaults) in the spec or the area's doc before building on them, not in review.
   (`task check` as three gates, check (`task check:static`), then test and test-tui together, each with its
   own clock: in one gate it neared the limit; test-tui runs `internal/tui`'s serial tests in 4 shards at once;
   the Go checker on G, `go test -race` of the touched packages and their importers that
-  those did not cover (a `(cached)` pass counts: the test cache is trusted), and `task scripts:test`). The
+  those did not cover (a `(cached)` pass counts: the test cache is trusted; it does not track what a subprocess
+  reads, node or tsc, sh or the built binary, which is why eval-ts, scripts, tui-smoke and web-smoke are gates of their own), and `task scripts:test`). The
   lead runs the full tier once, on the final tree, one gate a call: `scripts/gate.sh full --only GATE`
   for check, test-noprop (test less `TestProperty_`, which property runs in full), test-tui, tla-g,
   tla-h-opfs, tla-h-rest, property, tui-smoke, web-smoke, wasm-smoke, checkout, pele, eval-ts and scripts,
@@ -312,7 +313,7 @@ defaults) in the spec or the area's doc before building on them, not in review.
   of rerunning. Each go test gate's log ends with its 20 slowest tests (`<gate>.times` has all), and the
   tla gates' with every run's time: read those before blaming load.
 - web-smoke in the gate runs once and reruns only failed tests (twice at most); a fail-then-pass is a FLAKY
-  line in the main checkout's `dist/gates/flakes.log` (one log for every worktree), and two flakes of one test in the last 20 runs fail the gate
+  line in the main checkout's `dist/gates/flakes.log` (one log for every worktree, each line naming its branch), and two flakes of one test in the branch's last 20 runs fail the gate
   ("investigate a race: TEST"): find the race, don't widen a wait.
 - Don't use `git stash` (it takes staged work with it), and don't switch branches you were not asked to
   switch.

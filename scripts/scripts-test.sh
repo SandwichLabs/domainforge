@@ -126,21 +126,27 @@ func TestPanics(t *testing.T) {
 EOF
 ws() {
 	WEB_SMOKE_DIR=$m WEB_SMOKE_PKG=. WEB_SMOKE_RUN='^Test' WEB_SMOKE_FLAGS='-count=1' \
-		FLAKES_LOG=$T/flakes.log FLAKES_SHA=abc123 FLAKE_MARK=$T/mark "$@" "$ROOT/scripts/web-smoke.sh"
+		FLAKES_LOG=$T/flakes.log FLAKES_SHA=abc123 FLAKES_BRANCH=b1 FLAKE_MARK=$T/mark "$@" "$ROOT/scripts/web-smoke.sh"
 }
 expect_rc 0 "web-smoke: a fail-then-pass passes" ws
 has "web-smoke: with a FLAKY line" '^FLAKY: TestFlaky \(failed, then passed on rerun 1\)'
 hasnt "web-smoke: reruns only the failed test" 'rerun 1 of 2: .*TestStable'
-if grep -q ' abc123 flaky TestFlaky$' "$T/flakes.log" && grep -q ' abc123 run pass$' "$T/flakes.log"; then
+if grep -q ' abc123 flaky TestFlaky branch=b1$' "$T/flakes.log" && grep -q ' abc123 run pass branch=b1$' "$T/flakes.log"; then
 	ok "web-smoke: the log has the flake and the run"
 else bad "web-smoke: the log lacks the flake or the run"; fi
 rm "$T/mark"
 expect_rc 1 "web-smoke: a second flake within 20 runs fails" ws
 has "web-smoke: investigate a race" 'investigate a race: TestFlaky \(2 flakes'
 # Twenty clean runs push the first two flakes out of the window.
-for _ in $(seq 20); do echo "2026-01-01T00:00:00Z abc123 run pass" >>"$T/flakes.log"; done
+for _ in $(seq 20); do echo "2026-01-01T00:00:00Z abc123 run pass branch=b1" >>"$T/flakes.log"; done
 rm "$T/mark"
 expect_rc 0 "web-smoke: a flake with the others outside the last 20 runs passes" ws
+# Another branch's flakes (the log is shared by every worktree) never strike.
+rm -f "$T/mark" "$T/flakes.log"
+printf '2026-01-01T00:00:00Z def456 %s branch=b2\n' "flaky TestFlaky" "run pass" "flaky TestFlaky" "run pass" >"$T/flakes.log"
+expect_rc 0 "web-smoke: another branch's flakes do not count" ws
+rm -f "$T/mark"
+expect_rc 1 "web-smoke: this branch's second flake still does" ws
 rm -f "$T/mark" "$T/flakes.log"
 touch "$T/mark"
 expect_rc 1 "web-smoke: a test that always fails fails" ws env BROKEN=1

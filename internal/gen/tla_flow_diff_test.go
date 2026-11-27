@@ -94,7 +94,7 @@ OnePayload == (pc = "interrupted") => (o1_lifecycle = o2_lifecycle)
 `
 
 func TestTLA_FlowDifferentialGolden(t *testing.T) {
-	t.Parallel()
+	// Not parallel: with -update it rewrites a directory other tests read.
 	p := projectFrom(t, flowDiffDoc())
 	p.Gen = []*model.GenTarget{{Name: TargetTLA, Enabled: new(true)}}
 	out := generate(t, p, nil)

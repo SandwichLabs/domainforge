@@ -21,10 +21,13 @@
 #                    beside the git common dir, so every worktree's runs count
 #                    in one window; `task clean` there removes it)
 #   FLAKES_SHA       the SHA recorded (git rev-parse --short=12 HEAD)
+#   FLAKES_BRANCH    the branch recorded (the checked-out one; detached: the SHA)
 #
-# The log has one line a run ("DATE SHA run pass|fail") and one a flake
-# ("DATE SHA flaky TEST"), written before its run's line. Once a race is
-# fixed, delete that test's flaky lines.
+# The log has one line a run ("DATE SHA run pass|fail branch=B") and one a
+# flake ("DATE SHA flaky TEST branch=B"), written before its run's line;
+# the window counts branch B's lines only (lines from before the branch
+# was recorded count for none). Once a race is fixed, delete that test's
+# flaky lines of that branch only (grep -v " flaky TEST branch=B$").
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -40,6 +43,8 @@ else
 fi
 LOG=${FLAKES_LOG:-$shared/flakes.log}
 SHA=${FLAKES_SHA:-$(git rev-parse --short=12 HEAD 2>/dev/null || echo none)}
+BRANCH=${FLAKES_BRANCH:-$(git symbolic-ref --short -q HEAD 2>/dev/null || echo "$SHA")}
+BRANCH=branch=${BRANCH//[[:space:]]/_}
 WINDOW=20
 RERUNS=2
 
@@ -81,7 +86,7 @@ attempt() {
 	return 0
 }
 
-record() { printf '%s %s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$SHA" "$*" >>"$LOG"; }
+record() { printf '%s %s %s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$SHA" "$*" "$BRANCH" >>"$LOG"; }
 
 result=pass
 if ! attempt 0 "$RUN"; then
@@ -113,12 +118,14 @@ if [[ -n $failing ]]; then
 fi
 record run "$result"
 
-# The two-strike rule over the last WINDOW runs, this one included.
-strikes=$(awk -v w="$WINDOW" '
-	{ line[NR] = $0; if ($3 == "run") runs[++nr] = NR }
+# The two-strike rule over this branch's last WINDOW runs, this one
+# included: another branch's flakes (the log is shared by every worktree)
+# never strike here.
+strikes=$(awk -v w="$WINDOW" -v br="$BRANCH" '
+	$NF == br { line[++n] = $0; if ($3 == "run") runs[++nr] = n }
 	END {
 		start = (nr > w) ? runs[nr - w] + 1 : 1
-		for (k = start; k <= NR; k++) { split(line[k], f, " "); if (f[3] == "flaky") c[f[4]]++ }
+		for (k = start; k <= n; k++) { split(line[k], f, " "); if (f[3] == "flaky") c[f[4]]++ }
 		for (t in c) if (c[t] >= 2) print t, c[t]
 	}' "$LOG" | sort)
 if [[ -n $strikes ]]; then

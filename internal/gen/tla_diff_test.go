@@ -493,7 +493,7 @@ func diffRecord(m *tlaModule, o *model.Object, in map[string]any) string {
 }
 
 func TestTLA_DifferentialGolden(t *testing.T) {
-	t.Parallel()
+	// Not parallel: with -update it rewrites a directory other tests read.
 	mod, cfg := diffModule(t)
 	dir := filepath.Join("testdata", "tla", "differential")
 	files := map[string][]byte{"Differential.tla": mod.data, "Differential.cfg": cfg.data}

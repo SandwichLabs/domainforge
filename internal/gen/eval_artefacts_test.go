@@ -35,7 +35,7 @@ func evalFiles(out *Output) map[string][]byte {
 // example keeps the target off); the runtime's files are its own source
 // with the package clause replaced. Every line is traced.
 func TestEval_CheckoutGolden(t *testing.T) {
-	t.Parallel()
+	// Not parallel: with -update it rewrites a directory other tests read.
 	p := loadExample(t)
 	evalOn(p, nil)
 	out := generate(t, p, nil)
