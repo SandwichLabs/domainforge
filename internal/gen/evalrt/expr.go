@@ -253,30 +253,7 @@ func (r *run) eval(n *enode) Value {
 		}
 		return out
 	case nMap:
-		m := newMap(len(n.keys))
-		for i := range n.keys {
-			k := r.eval(n.keys[i])
-			if isErr(k) {
-				return k
-			}
-			v := r.eval(n.args[i])
-			if isErr(v) {
-				return v
-			}
-			switch k.(type) {
-			case string, int64, Uint, bool:
-			default:
-				return errorf(KindUnsupported, "a map key of type %s", typeName(k))
-			}
-			if r.scanKey(k) {
-				return errCostly()
-			}
-			m.set(k, v)
-		}
-		if r.charge(m.Len()) {
-			return errCostly()
-		}
-		return m
+		return r.mapLiteral(n)
 	case nUnsupported:
 		return errorf(KindUnsupported, "%s", n.why)
 	case nComp:
@@ -361,6 +338,35 @@ func (r *run) call(n *enode) Value {
 		}
 	}
 	return noOverload(n.fn, args...)
+}
+
+// mapLiteral evaluates a map literal: each key and value in order, each
+// key's hash charged (a string's scan), then its entries.
+func (r *run) mapLiteral(n *enode) Value {
+	m := newMap(len(n.keys))
+	for i := range n.keys {
+		k := r.eval(n.keys[i])
+		if isErr(k) {
+			return k
+		}
+		v := r.eval(n.args[i])
+		if isErr(v) {
+			return v
+		}
+		switch k.(type) {
+		case string, int64, Uint, bool:
+		default:
+			return errorf(KindUnsupported, "a map key of type %s", typeName(k))
+		}
+		if r.scanKey(k) {
+			return errCostly()
+		}
+		m.set(k, v)
+	}
+	if r.charge(m.Len()) {
+		return errCostly()
+	}
+	return m
 }
 
 // appendOrMatch is a marked append to a comprehension's accumulator, or

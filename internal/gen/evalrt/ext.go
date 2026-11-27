@@ -663,8 +663,10 @@ func sortByKeys(r *run, l, keys []Value) Value {
 				mixed = true
 				return false
 			}
-			if x, ok := ik.(string); ok && r.scanPair(x, jk.(string)) {
-				return false // two strings: their scan, as an ordering charges it
+			if x, ok := ik.(string); ok {
+				if y, _ := jk.(string); r.scanPair(x, y) {
+					return false // two strings: their scan, as an ordering charges it
+				}
 			}
 			c, err := compare(ik, jk)
 			return err == nil && c == -1
