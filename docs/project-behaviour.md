@@ -399,7 +399,7 @@ checkout example's `Money.amount` has `scale: 2`, as the `commerce` and
 | `int(d)` | yes | truncated toward zero (`int(-2.7)` is `-2`); past int64 errs |
 | `double(d)`, `string(d)` | yes | the nearest double; the canonical text (`"1.5"`, `"20"`) |
 | `decimal(i)`, `decimal("1.25")`, `decimal(x)` | yes | exact; a bad string errs; `x`'s shortest text (`decimal(0.1)` is `0.1`), NaN and ±Inf err |
-| `<list(decimal)>.sum()`, `math.abs(d)`, `math.sign(d)` | yes | exact (`math.greatest`/`least` take doubles only) |
+| `<list(decimal)>.sum()`, `math.abs(d)`, `math.sign(d)` | yes | exact (`math.greatest`/`least` take no decimal) |
 | a decimal into a `number` field, a double into a `decimal` field (an effect) | yes | `double(d)`, `decimal(x)` |
 
 ### How decimals are checked
@@ -1458,10 +1458,12 @@ Rules, guards and effects are CEL, checked as [CEL](#cel) and
      value (`no_overload`; only `dyn(…)` can make one reach a range).
   2. **The start.** `init` is evaluated in the enclosing scope (it sees
      neither of the comprehension's variables). cel-go evaluates it when
-     the accumulator is first read; every macro reads it before anything
-     else is evaluated after the range (the first condition, the first
-     step, or the result of an empty range), so evaluating it right after
-     a range that did not err is the same.
+     the accumulator is first read. Every macro's `init` but `sortBy`'s
+     is a literal (nothing to err, nothing observable), and `sortBy`'s
+     range is empty, so its result reads it first: evaluating `init` right
+     after a range that did not err is the same. It is a fresh value in
+     each evaluation, never a constant shared between evaluations (so the
+     in-place append, Limits and errors, never touches another's list).
   3. **Each element**, bound to the iteration variable: the condition is
      evaluated first. `true` goes on: the step is evaluated and its value
      is the new accumulator. `false` stops the loop. An error stops it
@@ -1495,8 +1497,9 @@ Rules, guards and effects are CEL, checked as [CEL](#cel) and
   the range's order, which for a mapping is Go's random map order in
   cel-go: a `map` or `filter` whose range is not a list by its checked
   type (a mapping, or a `dyn`, which can hold one) is refused
-  (`unsupported`), never given an order. (`sortBy`'s range is `[]` and its
-  inner `map` is over its target, a list by type.)
+  (`unsupported`), never given an order. `sortBy`'s inner `map` is over
+  its target: a target that is not a list by type (a `dyn`) is refused by
+  the same rule.
 - **Integers** (`int`, int64; `uint`, uint64): `+`, `-`, `*`, unary `-`
   and the conversions err on overflow (`-(-9223372036854775808)` too, and
   `uint` below zero); `/` and `%` by zero err, `/` truncates toward zero,
@@ -1615,21 +1618,27 @@ Rules, guards and effects are CEL, checked as [CEL](#cel) and
   - The Go runtime matches with `regexp` on the text, compiled once at
     load.
   - The TypeScript runtime runs the program in a Pike VM: a thread starts
-    at the program's start at every position (the match is unanchored),
-    threads step together over each code point, and `true` is the first
-    thread to reach `InstMatch`; never backtracking, so linear in the
-    input times the program. `InstAlt` and `InstAltMatch` fork,
+    at the program's start at every position, the end of the text
+    included (the match is unanchored: `"".matches("")` and
+    `"a".matches("$")` are true), threads step together over each code
+    point, and `true` is the first thread to reach `InstMatch`; never
+    backtracking, so linear in the input times the program. `InstFail`
+    ends its thread (instruction 0 always is one), `InstAlt` and
+    `InstAltMatch` fork,
     `InstCapture` and `InstNop` pass on, `InstEmptyWidth` holds by Go's
-    `EmptyOpContext` (start and end of text and of line, and the ASCII
+    `EmptyOpContext` with −1 before the first and after the last code
+    point (start and end of text and of line, and the ASCII
     word boundary of `\b` and `\B`), the rune instructions match as
     `syntax.Inst.MatchRunePos` does, with case folding written out at
     generation: a folding single-rune instruction is written as the
     sorted ranges of its rune's `unicode.SimpleFold` orbit (`(?i)k`
     matches U+212A KELVIN SIGN), so no fold table ships.
-  - A program of more than 4096 instructions is refused. Load checks a
-    program (each instruction's op known, its `out` and `arg` within the
-    program, rune ranges in order and within Unicode, its start an
-    instruction, the count within the cap); the Go runtime compiles the
+  - A program of more than 4096 instructions, or of more than 16384
+    rune-range pairs in all (`\pL` is one instruction of hundreds of
+    ranges), is refused. Load checks a program (each instruction's op
+    known, its `out` and `arg` within the program, rune ranges in order
+    and within Unicode, its start an instruction, both counts within their
+    caps); the Go runtime compiles the
     text at load. A literal pattern that is not RE2 is written with its
     error and no program, and errs at each evaluation, after its
     arguments, as DomainForge's does.
@@ -1642,8 +1651,9 @@ Rules, guards and effects are CEL, checked as [CEL](#cel) and
   - `math.least(…)` and `math.greatest(…)` are macros that become calls
     of `math.@min` and `math.@max`: one argument (a number, or a list) as
     it is, two as the pair, three or more as a list literal of them. A
-    pair compares by CEL's `Compare` (cross-type, exact, as the
-    orderings) and keeps the first on a tie (`math.least(1, 1.0)` is the
+    pair compares by CEL's `Compare`, across types as [Mixed
+    numbers](#expressions) say (an int beside a double converts to the
+    nearest double, after the range checks) and keeps the first on a tie (`math.least(1, 1.0)` is the
     int 1, `math.least(1.0, 1)` the double 1.0); a NaN in a pair errs
     (`no_overload`, "NaN values cannot be ordered"); a pair of two types
     is `dyn`. A list folds its pairs from its first element: an empty
@@ -1675,9 +1685,9 @@ Rules, guards and effects are CEL, checked as [CEL](#cel) and
     `[1.0]`; NaN equals nothing, so every NaN stays; −0.0 and 0.0 are
     equal).
   - `l.flatten()` is `l.flatten(1)`. `l.flatten(k)`: `k < 0` errs
-    (`range`); else each element that is a list at run time is replaced
-    by its elements, flattened `k − 1` levels further, and every other
-    element kept.
+    (`range`); `k == 0` keeps the list as it is; `k > 0` replaces each
+    element that is a list at run time by its elements, flattened `k − 1`
+    levels further, and keeps every other element.
   - `a.hasAll(b)`: every element of `b` is in `a` (`in`'s CEL equality);
     `a.hasAny(b)`: some element of `a` is in `b`; `a.hasOnly(b)`: every
     element of `a` is in `b`; `a.hasExactly(b)`: `a.hasAll(b)` and
@@ -1696,11 +1706,31 @@ Rules, guards and effects are CEL, checked as [CEL](#cel) and
     `pdqsort_func` of Go 1.27, its insertion sort, heap sort fallback,
     pattern breaking and pivot choice), never their platform's sort, so
     they give the same order and the same comparisons; a test holds the
-    copy to `sort.Slice` on lists of 0 to 200 elements with many ties and
-    NaNs. A first key that is not comparable at run time (a null) errs
+    copy to `sort.Slice`, comparing the output and the sequence of
+    comparisons (the budget charges each), with cel-go's comparator
+    exactly (a type mismatch records the error, answers false and the
+    sort goes on), on sorted, reversed, sawtooth, all-equal and NaN-heavy
+    lists of 0 to 2000 elements, so the insertion sort, the ninther
+    pivot, `partialInsertionSort` and the heap sort fallback all run. A first key that is not comparable at run time (a null) errs
     before anything is compared, and keys of two types (a null among
     ints) err once the sort ends (`no_overload`, as cel-go's do: every
     key meets another in some comparison); an empty list is itself.
+- **Overloads over lists, by their first element.** Where a call's
+  overload is chosen at run time (several candidates under `dyn`, or a
+  guarded overload checking its argument), a value matches a `list(T)`
+  parameter when it is a list whose **first** element is a `T` (cel-go's
+  `IsAssignableRuntimeType`), or an empty list; the other elements are
+  not looked at, and a `map(K, V)` parameter likewise by its first key
+  and value. The candidates are tried in the checker's order, the first
+  that matches is called: `dyn([1, 2.5]).sum()` is `list_int_sum`, which
+  then errs adding 2.5 (`no_overload`), `dyn([2.5, 1]).sum()` errs too,
+  `dyn([]).sum()` is the int 0, and a `list(int)` field holding `[null,
+  1]` matches no `sum` (`no_overload`) while `[1, null]` matches and errs
+  at the null. `math.@min` and `math.@max` of a list are chosen so too, and then compare
+  across types as pairs do (`math.least(dyn([2.5, 1]))` is the int 1).
+  `sort` and `@sortByAssociatedKeys` are one implementation for every
+  overload (cel-go's singleton binding), which takes any list and checks
+  the keys itself (above).
 - **Lists**: an index out of range, or negative, errs; `+` concatenates.
   **Mappings**: a missing key errs; `in` tests keys. The order a mapping
   iterates in is not defined in cel-go: an expression whose result could
@@ -2307,7 +2337,12 @@ anything past a `too_costly` or DomainForge's time limit.
     - a strings-extension call (`charAt` … `strings.quote`): the bytes
       (UTF-8) of the string it scans (the receiver; `strings.quote`'s
       argument) divided by 16, rounded down, plus what it returns: a
-      string's bytes, or a list's elements (`split`);
+      string's bytes, or a list's elements (`split`); except `indexOf` and
+      `lastIndexOf`, whose port is a nested loop as cel-go's is (cel-go
+      charges their scan as the product too):
+      ⌊bytes(s) × max(1, bytes(t)) ÷ 16⌋ plus nothing more (the result is
+      an int), whatever search an implementation uses (the result does
+      not depend on it);
     - `matches`: ⌈(the string's bytes + 1) × the program's instruction
       count ÷ 32⌉, charged before it runs, from the count in the bundle
       (the Go runtime never recounts it), so both charge the same
@@ -2335,10 +2370,12 @@ anything past a `too_costly` or DomainForge's time limit.
     elements' pairs (`@dec.in` the same, by `@dec.eq`; on a map with a
     decimal operand, per key);
   - a map lookup (an index, a field, `in` on a map, `has`) is a hash
-    lookup and costs nothing beyond its node; a string comparison,
-    `size`, `contains`, `startsWith` and `endsWith` are one step whatever
-    the length (each is bounded by the strings' sizes, themselves charged
-    when built, or the payload's limit);
+    lookup and costs nothing beyond its node; strings are charged for
+    their scans, by bytes ÷ 16 rounded down, beyond the node or pair: each
+    pair of two strings an ordering or an equality compares (at any depth
+    of a list or map), by the shorter one's bytes; `size` of a string, by
+    its bytes; `contains`, `startsWith` and `endsWith`, by the receiver's
+    bytes;
   - a map's keys iterate in the order they were first set: a payload's
     mapping in its keys' code-point order (byte order of UTF-8, not
     JavaScript's UTF-16 order), a literal's in the order written;
