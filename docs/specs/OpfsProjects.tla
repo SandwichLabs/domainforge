@@ -4,7 +4,7 @@
 (* web/opfs.js): each tab's worker handles its requests one at a time      *)
 (* (worker.js onmessage's queue), and each await inside a handler is one  *)
 (* step here, so another tab, the lock manager, this tab's own wait()      *)
-(* callback (worker.js wait(), which runs outside the queue) and a tab    *)
+(* callback (worker-lock.js wait(), outside the queue) and a tab          *)
 (* closing interleave at every await. A tab closing (a crash) drops its    *)
 (* handler where it was, lets go of its locks, and its queued lock request *)
 (* goes; the tab is then a fresh one (a new tab on the same origin).       *)
@@ -57,7 +57,7 @@ CONSTANTS
     RemoveOrder,  \* "any" or "markerLast"
     MarkCanFail,  \* the rename's write of the old marker may fail
     FixRelook,    \* rename and consistent look at the kind again under the lock (V1's fix)
-    FixNames,     \* a name that is a project again drops its rename record (worker.js names)
+    FixNames,     \* a name that is a project again drops its rename record (worker-lock.js announce's names)
     RemoveCanFail,\* a delete's remove may throw part way (a held file, an I/O error)
     FixRemoveOpen,\* a failed remove of the open project closes it (V1 review)
     FixSentinel,  \* a write run marks its project (.domainforge-writing) for readers (V1 review)
@@ -84,7 +84,7 @@ VARIABLES
     tab,    \* tab -> [proj, writable]: worker.js state.project, state.writable
     cb,     \* tab -> name -> the wait() callback: "none", "granted", "looking", "msgs", "sweeping"
     h,      \* tab -> its handler in flight
-    rmap,   \* tab -> name -> [to, id]: worker.js renamed (from BroadcastChannel), with the project's identity
+    rmap,   \* tab -> name -> [to, id]: worker-lock.js renamed (from BroadcastChannel), with the project's identity
     msgs,   \* tab -> the BroadcastChannel messages on their way to it, in order: [from, new]
     g       \* ghost: counters and what the invariants look at
 
@@ -114,7 +114,7 @@ Mut(t, n, d) ==
     /\ dir' = [dir EXCEPT ![n] = [d EXCEPT !.ver = dir[n].ver + Bump]]
     /\ g' = [g EXCEPT !.badWrite = @ \/ lock[n].holder # t]
 
-\* close(t) (worker.js close) on locks L: state.release lets go of the
+\* close(t) (worker-lock.js close) on locks L: state.release lets go of the
 \* open project's lock (only when writable), and state.waiting.abort()
 \* drops a queued request (a granted one runs its callback, which sees the
 \* switch and lets go).
@@ -124,7 +124,7 @@ LocksAfterClose(t, L) ==
     ELSE [L EXCEPT ![p] = [holder |-> IF tab[t].writable /\ L[p].holder = t THEN NoTab ELSE L[p].holder,
                            queue |-> SelectSeq(L[p].queue, LAMBDA x : x # t)]]
 
-\* adopt(t, n, withLock) (worker.js adopt): close, then n is open, with
+\* adopt(t, n, withLock) (worker-lock.js adopt): close, then n is open, with
 \* the lock the caller holds, or read-only with a request queued (wait).
 Adopt(t, n, withLock, L) ==
     LET L1 == LocksAfterClose(t, L) IN
@@ -145,7 +145,7 @@ OpenCheck(n, ok) == g' = [g EXCEPT !.badOpen = @ \/ Kind(n) \notin ok]
 \* in the order posted (with two tabs, one queue per receiver is exact).
 Post(t, m) == [u \in Tabs |-> IF u = t THEN msgs[u] ELSE Append(msgs[u], m)]
 
-\* announce({names: [n]}) (worker.js announce): n is a project now, so this
+\* announce({names: [n]}) (worker-lock.js announce): n is a project now, so this
 \* tab drops its rename record for n and tells the others to (146-148).
 Ann(t, n) ==
     /\ rmap' = IF FixNames THEN [rmap EXCEPT ![t][n] = NoRec] ELSE rmap
@@ -181,7 +181,7 @@ Start(t, op, n, m) ==
     /\ h[t].st = "idle"
     /\ g.ops < MaxOps
     \* A rename's form captured the project's identity when it opened
-    \* (worker.js ident: domainforge.yaml's hash and the file count; the
+    \* (worker-lock.js ident: domainforge.yaml's hash and the file count; the
     \* marker is left out).
     /\ h' = [h EXCEPT ![t] = [IdleH EXCEPT !.op = op, !.st = "check", !.n = n, !.m = m,
                                           !.idn = IF op = "rename" THEN <<dir[n].yaml, dir[n].files>> ELSE <<>>]]
@@ -223,7 +223,7 @@ Rm(t) ==
     /\ UNCHANGED <<lock, tab, cb, rmap, msgs>>
 
 -----------------------------------------------------------------------------
-(* open (worker.js handlers.open, open()).                               *)
+(* open (worker.js handlers.open, worker-lock.js open()).                *)
 
 OpenStep(t) ==
     LET n == h[t].n IN
@@ -249,7 +249,7 @@ OpenStep(t) ==
     /\ UNCHANGED cb
 
 -----------------------------------------------------------------------------
-(* claim (worker.js claim) as the first steps of create, import and      *)
+(* claim (worker-lock.js claim) as the first steps of create, import and *)
 (* rename's target: the name's lock taken first, then the kind under it;  *)
 (* an unfinished import is removed and the kind looked at again.          *)
 
@@ -603,7 +603,7 @@ Grant(n) ==
        /\ cb' = [cb EXCEPT ![t][n] = "granted"]
     /\ UNCHANGED <<dir, tab, h, rmap, msgs, g>>
 
-\* The wait() callback (worker.js wait), outside the request queue.
+\* The wait() callback (worker-lock.js wait), outside the request queue.
 LetGo(t, n) ==
     /\ lock' = [lock EXCEPT ![n].holder = IF @ = t THEN NoTab ELSE @]
     /\ cb' = [cb EXCEPT ![t][n] = "none"]
@@ -646,7 +646,7 @@ Callback(t, n) ==
           /\ UNCHANGED rmap
     /\ UNCHANGED <<dir, h, msgs>>   \* sweep's clearing of a crashed run's sentinel (241) is not modelled here
 
-\* A broadcast arrives (worker.js projectsChannel.onmessage): names (new = NoName) drop the
+\* A broadcast arrives (worker-lock.js projectsChannel.onmessage): names (new = NoName) drop the
 \* records for those names (148); renamed sets old -> new, and drops the
 \* new name's own record (150-151, the defence FixNames turns on).
 Deliver(u) ==
