@@ -341,6 +341,7 @@ const check = (what, ok) => {
   const st = lib.stepWith(lib.evaluator, "Mx.Account", { balance: 1, big }, "Nope");
   const again = lib.stepWith(lib.evaluator, "Mx.Account", st.state, "Nope", undefined, { states: st.states });
   check("an int past 2^53 is a JsonNumber in a state", st.state.big instanceof lib.JsonNumber && JSON.stringify(st.state.big) === JSON.stringify(big.toString()));
+  check("String of a JsonNumber is its digits", String(st.state.big) === big.toString() && `${st.state.big}` === big.toString());
   check("a state with an int past 2^53 goes back to step", canon(again.state) === canon(st.state) && again.state.big.text === big.toString());
   const sim = lib.simulateWith(lib.evaluator, { object: "Mx.Account", state: st.state, states: st.states, events: [{ name: "Nope" }] });
   check("and to simulate", sim.state.big.text === big.toString());

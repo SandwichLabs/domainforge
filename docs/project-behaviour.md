@@ -1828,7 +1828,15 @@ for interruptions).
   `objects`, `payloads`, `failures`, `failurePayloads` or `interrupt` that
   is no mapping, or a `held` that is no list of strings, is `bad_value`
   first (Go's input is a struct). A key present, null included, is a
-  payload given. Each is `bad_value` (the whole call): a key of `objects` that
+  payload given (in Go a nil value under a key, or `Null{}` for the
+  interruption's `payload`, which `FlowInterrupt`'s JSON decoding sets
+  for a `"payload": null`; it reads `when` and `payload` as `UseNumber`
+  does, since a decoder's setting does not reach it). Go's `FlowInput`
+  takes the same JSON keys (`failurePayloads`, not snake case), and a
+  number given as any Go integer, a whole `float64` (JSON decoded
+  without `UseNumber`), a `json.Number` or a `JSONNumber` picks a failure
+  path or an interruption as a TypeScript `number`, `bigint` or
+  `JsonNumber` does. Each is `bad_value` (the whole call): a key of `objects` that
   names no instance of the run; a key of `payloads`, `failures` or
   `failurePayloads` that names no step; a payload given for a step with
   no event; a `when` string that names none of the step's failure paths,
@@ -2123,8 +2131,9 @@ anything past a `too_costly` or DomainForge's time limit.
   integer (|n| ≤ 2^53 − 1), or a `bigint` (TypeScript), never a string
   (an `integer` field refuses one, in `rule test` too, so the same JSON
   gives the same result through both); in Go, a Go integer or a
-  `json.Number` (JSON read with `UseNumber`, a whole number that fits
-  int64 an int, any other an exact decimal, as a payload number reads); a
+  `json.Number` or `JSONNumber` (JSON read with `UseNumber`, a whole
+  number that fits int64 an int, any other an exact decimal, as a payload
+  number reads); a
   double as a number; a decimal as a string of decimal
   text, or a number where a decimal is declared. In TypeScript, one
   `number` is both: a `number` that is a safe integer (`-0` and `2.0`
@@ -2138,16 +2147,22 @@ anything past a `too_costly` or DomainForge's time limit.
   object or a `Map` with string keys is a mapping; `undefined` in a list,
   a `Date`, a function or any other object is `bad_value`, as a Go value
   no payload holds is. Outputs are JSON-safe:
-  every decimal is its text, an int outside the safe range is its digits'
-  text (in Go a string; in TypeScript a `JsonNumber` whose `toJSON` is
-  that text, so `JSON.stringify` writes the same string, and which an int
-  field takes back: a state `step`, `simulate` or `runFlow` returns can be
-  given to any of them again), a timestamp UTC RFC 3339
-  (`time.RFC3339Nano`), a duration Go's `Duration.String` (`1h30m0s`).
-  (Core's `PayloadValue` writes decimals, timestamps and durations so; it
-  writes large ints as JSON numbers, which Go reads exactly. The text form
-  of a large int is the evaluator's, so `JSON.stringify` never throws. Go
-  is unaffected: an int64 output goes back as it is.)
+  every decimal is its text, an int outside the safe range is a
+  `JsonNumber` of its digits (Go's `JSONNumber`, a string type; in
+  TypeScript a class whose `text` is the digits and whose `toJSON` and
+  `toString` give them), so `JSON.stringify` and `encoding/json` both
+  write it as the string of its digits (`"9007199254740994"`), and an
+  int field takes the value back: a state `step`, `simulate` or `runFlow`
+  returns can be given to any of them again, in either language. That
+  holds for the value itself, not its JSON: after a JSON round trip it is
+  a plain string, which an int field refuses (read the digits with
+  `BigInt(x.text)` or `String(x)` in TypeScript, `string(x)` in Go, or
+  give it back as a `JsonNumber`). A timestamp is UTC
+  RFC 3339 (`time.RFC3339Nano`), a duration Go's `Duration.String`
+  (`1h30m0s`). (Core's `PayloadValue` writes decimals, timestamps and
+  durations so; it writes large ints as JSON numbers, which Go reads
+  exactly. The text form of a large int is the evaluator's, so
+  `JSON.stringify` never throws.)
 - **Refused by name** (`unsupported`, at generation a `gen.eval_unsupported`
   warning, or an error under `strict`): timestamp getters with an IANA zone
   name (`getHours('America/Chicago')`: the answer depends on a tz database;

@@ -399,6 +399,8 @@ export function loadDocument(data: string, partList: readonly Part[] = []): Load
 }
 
 const maxFlowTargets = 64;
+/** maxFlowNamed is the held instances a step names: its targets, holds and releases, each at most maxFlowTargets. */
+const maxFlowNamed = 3 * maxFlowTargets;
 
 /** localObject is the bundle's local object name names (no import), or undefined. */
 function localObject(e: Loaded, name: string): Obj | undefined {
@@ -468,8 +470,8 @@ function loadFlow(e: Loaded, d: GoStruct): Flow {
     if (utf8Len(ev) > MAX_NAME || (ev === "" && target !== "")) fail(`an event ${JSON.stringify(clipText(ev))} that is too long, or a target with no event`);
     if (target !== "" && localObject(e, target) === undefined) fail(`an event resolves to ${JSON.stringify(clipText(target))}, which is no local object of the bundle`);
   };
-  const lockNames = (names: string[]): void => {
-    if (names.length > maxFlowTargets) fail(`more than ${maxFlowTargets} locks`);
+  const lockNames = (names: string[], limit: number): void => {
+    if (names.length > limit) fail(`more than ${limit} locks`);
     names.forEach((n, i) => {
       if (!f.held.has(n) || names.slice(0, i).includes(n)) fail(`a lock ${JSON.stringify(clipText(n))} of no held instance, or named twice`);
     });
@@ -502,7 +504,9 @@ function loadFlow(e: Loaded, d: GoStruct): Flow {
     try {
       event(st.event, st.target);
       st.targets = targets(strs(ds.get("targets")));
-      for (const names of [st.named, st.holds, st.releases]) lockNames(names);
+      lockNames(st.named, maxFlowNamed);
+      lockNames(st.holds, maxFlowTargets);
+      lockNames(st.releases, maxFlowTargets);
     } catch (err) {
       if (err instanceof LoadError) fail(`step ${clipText(command)}: ${err.message}`);
       throw err;

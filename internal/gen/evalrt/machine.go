@@ -349,8 +349,8 @@ type SimResult struct {
 // StepOptions are Step's options: the machine followed (default the
 // object's first) and machines' states by name.
 type StepOptions struct {
-	Machine string
-	States  map[string]string
+	Machine string            `json:"machine,omitempty"`
+	States  map[string]string `json:"states,omitempty"`
 }
 
 // Step delivers one event to the object's machines, on the state given
@@ -1197,17 +1197,18 @@ func goJSON(v Value) string {
 const maxSafe = 1<<53 - 1
 
 // wire is a value in the wire form: PayloadValue's, with an int outside
-// ±(2^53 − 1) as the string of its digits.
+// ±(2^53 − 1) as a JSONNumber of its digits (JSON writes it as their
+// string, readPayload reads it back as the int).
 func wire(v Value) any {
 	switch x := v.(type) {
 	case int64:
 		if x > maxSafe || x < -maxSafe {
-			return strconv.FormatInt(x, 10)
+			return JSONNumber(strconv.FormatInt(x, 10))
 		}
 		return x
 	case Uint:
 		if uint64(x) > maxSafe {
-			return strconv.FormatUint(uint64(x), 10)
+			return JSONNumber(strconv.FormatUint(uint64(x), 10))
 		}
 		return int64(x)
 	case []Value:

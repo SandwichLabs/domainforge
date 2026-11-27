@@ -38,6 +38,28 @@ func readPayload(v any) (any, *Error) {
 	return readValue(v, 0)
 }
 
+// JSONNumber is a JSON number's text, TypeScript's JsonNumber: the wire
+// form gives an int outside ±(2^53 − 1) as one, which encoding/json
+// writes as the string of its digits (as JSON.stringify writes a
+// JsonNumber), and readPayload reads it as a json.Number (an int when it
+// is whole and fits int64, else an exact decimal). So a state step,
+// simulate or runFlow returns can be given to any of them again. Its text
+// after a JSON round trip is a plain string, which an int field refuses,
+// as TypeScript's is.
+type JSONNumber string
+
+// String is its text.
+func (n JSONNumber) String() string { return string(n) }
+
+// readNumber reads a JSON number's text as a json.Number reads.
+func readNumber(text string) (any, *Error) {
+	d, err := ParseDecimal(text)
+	if err != nil {
+		return nil, errorf(KindBadValue, "the number %s cannot be kept exactly", clip(text))
+	}
+	return wholeDecimal(d), nil
+}
+
 // readValue is readPayload of a value within the limits.
 func readValue(v any, depth int) (any, *Error) {
 	switch x := v.(type) {
@@ -64,11 +86,9 @@ func readValue(v any, depth int) (any, *Error) {
 	case float32:
 		return float64(x), nil
 	case json.Number:
-		d, err := ParseDecimal(x.String())
-		if err != nil {
-			return nil, errorf(KindBadValue, "the number %s cannot be kept exactly", clip(x.String()))
-		}
-		return wholeDecimal(d), nil
+		return readNumber(string(x))
+	case JSONNumber:
+		return readNumber(string(x))
 	case []any:
 		if len(x) > MaxPayloadItems {
 			return nil, errorf(KindTooLarge, "a list has %d items, at most %d", len(x), MaxPayloadItems)

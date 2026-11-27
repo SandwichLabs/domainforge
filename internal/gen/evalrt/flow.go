@@ -9,10 +9,12 @@ package evalrt
 // generation.
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"math"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 )
@@ -41,6 +43,9 @@ const (
 	maxFlowInputs  = 1000 // entries of each of runFlow's inputs
 	maxFlowSteps   = 1000
 	maxFlowTargets = 64
+	// maxFlowNamed is the held instances a step names: its targets, holds
+	// and releases, each at most maxFlowTargets.
+	maxFlowNamed = 3 * maxFlowTargets
 )
 
 type docFlow struct {
@@ -242,9 +247,9 @@ func (e *Evaluator) loadFlow(d *docFlow) (*flow, error) { //nolint:gocognit,gocy
 		}
 		return nil
 	}
-	lockNames := func(names []string) error {
-		if len(names) > maxFlowTargets {
-			return fmt.Errorf("more than %d locks", maxFlowTargets)
+	lockNames := func(names []string, limit int) error {
+		if len(names) > limit {
+			return fmt.Errorf("more than %d locks", limit)
 		}
 		for i, n := range names {
 			if !f.held[n] || slices.Contains(names[:i], n) {
@@ -281,8 +286,12 @@ func (e *Evaluator) loadFlow(d *docFlow) (*flow, error) { //nolint:gocognit,gocy
 		if st.targets, err = targets(ds.Targets); err != nil {
 			return nil, fmt.Errorf("step %s: %w", clip(ds.Command), err)
 		}
-		for _, names := range [][]string{ds.Named, ds.Holds, ds.Releases} {
-			if err := lockNames(names); err != nil {
+		for k, names := range [][]string{ds.Named, ds.Holds, ds.Releases} {
+			limit := maxFlowTargets
+			if k == 0 {
+				limit = maxFlowNamed
+			}
+			if err := lockNames(names, limit); err != nil {
 				return nil, fmt.Errorf("step %s: %w", clip(ds.Command), err)
 			}
 		}
@@ -358,7 +367,7 @@ type FlowInput struct {
 	Failures map[string]any `json:"failures,omitempty"`
 	// FailurePayloads are the payloads of the failure paths' events, by
 	// step command.
-	FailurePayloads map[string]any `json:"failure_payloads,omitempty"`
+	FailurePayloads map[string]any `json:"failurePayloads,omitempty"`
 	Interrupt       *FlowInterrupt `json:"interrupt,omitempty"`
 	// Held are held instances whose lock another run holds throughout.
 	Held []string `json:"held,omitempty"`
@@ -366,11 +375,69 @@ type FlowInput struct {
 
 // FlowInterrupt is the interruption that happens, by when (a string) or
 // number (an integer), in place of step At (a command); Payload is its
-// event's payload: nil when not given, Null{} for null.
+// event's payload: nil when not given, Null{} for null. Decoded from
+// JSON, a "payload" key that is null is Null{} (a payload given, as in
+// TypeScript), and when and payload are read with UseNumber (a decoder's
+// own setting does not reach a type's UnmarshalJSON).
 type FlowInterrupt struct {
 	When    any    `json:"when"`
 	At      string `json:"at"`
 	Payload any    `json:"payload,omitempty"`
+}
+
+// MarshalJSON writes an interrupt as UnmarshalJSON reads it: Null{} as
+// null.
+func (fi FlowInterrupt) MarshalJSON() ([]byte, error) {
+	out := struct {
+		When    any    `json:"when"`
+		At      string `json:"at"`
+		Payload any    `json:"payload,omitempty"`
+	}{fi.When, fi.At, fi.Payload}
+	if _, ok := fi.Payload.(Null); ok {
+		out.Payload = json.RawMessage("null")
+	}
+	b, err := json.Marshal(out)
+	if err != nil {
+		return nil, fmt.Errorf("write an interrupt: %w", err)
+	}
+	return b, nil
+}
+
+// UnmarshalJSON reads an interrupt, telling a null payload from none.
+func (fi *FlowInterrupt) UnmarshalJSON(data []byte) error {
+	var raw struct {
+		When    json.RawMessage `json:"when"`
+		At      string          `json:"at"`
+		Payload json.RawMessage `json:"payload"`
+	}
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return fmt.Errorf("read an interrupt: %w", err)
+	}
+	read := func(m json.RawMessage) (any, error) {
+		if len(m) == 0 {
+			return nil, nil // absent: nothing given
+		}
+		dec := json.NewDecoder(bytes.NewReader(m))
+		dec.UseNumber()
+		var v any
+		if err := dec.Decode(&v); err != nil {
+			return nil, fmt.Errorf("read an interrupt: %w", err)
+		}
+		return v, nil
+	}
+	out := FlowInterrupt{At: raw.At}
+	var err error
+	if out.When, err = read(raw.When); err != nil {
+		return err
+	}
+	if out.Payload, err = read(raw.Payload); err != nil {
+		return err
+	}
+	if len(raw.Payload) > 0 && out.Payload == nil {
+		out.Payload = Null{}
+	}
+	*fi = out
+	return nil
 }
 
 // FlowState is one machine's state.
@@ -538,22 +605,71 @@ func flowIndex(whens []string, ref any, what string) (int, *Error) {
 	return found, nil
 }
 
-// flowNumber reads an integer: a Go integer, or a json.Number that is one.
+// flowNumber reads an integer as TypeScript's does: a Go integer of any
+// width, a whole float within ±(2^53 − 1), or a json.Number or
+// JSONNumber of a whole number (JSON decoded without UseNumber gives a
+// float64, with it a json.Number). A whole number out of range is a
+// number, but none of the ones listed (math.MinInt64); a fraction, NaN
+// or an infinity is no number.
 func flowNumber(v any) (int64, bool) {
 	switch x := v.(type) {
 	case int:
 		return int64(x), true
-	case int64:
-		return x, true
+	case int8:
+		return int64(x), true
+	case int16:
+		return int64(x), true
 	case int32:
 		return int64(x), true
+	case int64:
+		return x, true
+	case uint:
+		return flowUint(uint64(x)), true
+	case uint8:
+		return int64(x), true
+	case uint16:
+		return int64(x), true
+	case uint32:
+		return int64(x), true
+	case uint64:
+		return flowUint(x), true
+	case float32:
+		return flowFloat(float64(x))
+	case float64:
+		return flowFloat(x)
 	case json.Number:
-		if n, err := x.Int64(); err == nil {
-			return n, true
-		}
-		return math.MinInt64, true
+		return flowDigits(string(x)), true
+	case JSONNumber:
+		return flowDigits(string(x)), true
 	}
 	return 0, false
+}
+
+func flowUint(u uint64) int64 {
+	if u > math.MaxInt64 {
+		return math.MinInt64
+	}
+	return int64(u)
+}
+
+func flowFloat(f float64) (int64, bool) {
+	switch {
+	case math.IsNaN(f) || math.IsInf(f, 0) || f != math.Trunc(f):
+		return 0, false
+	case f > maxSafe || f < -maxSafe:
+		return math.MinInt64, true
+	}
+	return int64(f), true
+}
+
+// flowDigits is a JSON number's text as an integer: math.MinInt64 for
+// one that is no whole number within int64.
+func flowDigits(s string) int64 {
+	n, err := strconv.ParseInt(s, 10, 64)
+	if err != nil {
+		return math.MinInt64
+	}
+	return n
 }
 
 func isNull(v any) bool {
@@ -581,8 +697,14 @@ func readFlowPayload(v any, what string) (any, *Error) {
 }
 
 func (e *Evaluator) newFlowRun(f *flow, in FlowInput) (*flowRun, *Error) { //nolint:gocognit,gocyclo // the checks, in the documented order
-	// 1. Counts.
-	if len(f.steps) > maxFlowSteps || len(f.instances) > maxFlowSteps {
+	// 1. Counts (declared instances, as model.RunFlow counts them).
+	declared := 0
+	for _, fi := range f.instances {
+		if !fi.implicit {
+			declared++
+		}
+	}
+	if len(f.steps) > maxFlowSteps || declared > maxFlowSteps {
 		return nil, errorf(KindTooLarge, "a flow run takes at most %d steps and %d instances", maxFlowSteps, maxFlowSteps)
 	}
 	for _, n := range []int{len(in.Objects), len(in.Payloads), len(in.Failures), len(in.FailurePayloads), len(in.Held)} {

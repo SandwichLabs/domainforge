@@ -11,7 +11,9 @@ import (
 	"context"
 	"encoding/json"
 	"slices"
+	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/SandwichLabs/domainforge/internal/model"
 )
@@ -82,11 +84,43 @@ type evalFlowExample struct {
 	At        int    `json:"at,omitempty"`
 }
 
-// flows lists every flow of the model, in model order.
+// The runtime loader's limits on a flow (evalrt's document.go and
+// flow.go): generation checks each flow against them, so a flow past one
+// is refused alone (unsupported, with the reason) and never makes the
+// whole bundle one Load refuses (gen.eval_unloadable).
+const (
+	evalMaxName    = 1024     // bytes of a name, a command or an event
+	evalMaxText    = 64 << 10 // bytes of a when, or an unsupported flow's reason
+	evalMaxTargets = 64       // instances a step, failure path or interruption names (model.MaxTargets)
+	// evalMaxNamed is the held instances a step names: its targets, holds
+	// and releases, each at most model.MaxTargets.
+	evalMaxNamed = 3 * evalMaxTargets
+	// evalMaxWithDepth is the levels of a with: value the loader reads (a
+	// payload's 32, as validate caps it).
+	evalMaxWithDepth = 32
+)
+
+// evalNameOK reports a name the loader takes: not empty, at most
+// evalMaxName bytes, UTF-8.
+func evalNameOK(s string) bool {
+	return s != "" && len(s) <= evalMaxName && utf8.ValidString(s)
+}
+
+// flows lists every flow of the model, in model order. A flow whose own
+// name the loader refuses (or a second flow of one name), which no valid
+// model has, is left out with a finding: even an unsupported flow carries
+// its name.
 func (b *evalBuild) flows() []*evalFlow {
 	var out []*evalFlow
+	seen := map[string]bool{}
 	for _, c := range b.g.p.Contexts {
 		for _, f := range c.Flows {
+			name := c.Name + "." + f.Name
+			if !evalNameOK(name) || seen[name] {
+				b.refused(b.g.src.flow(c, f), "the flow "+model.Clip(name), "its name is empty, too long, not UTF-8 or another flow's, so the bundle leaves it out")
+				continue
+			}
+			seen[name] = true
 			out = append(out, b.flow(c, f))
 		}
 	}
@@ -94,33 +128,107 @@ func (b *evalBuild) flows() []*evalFlow {
 }
 
 // flowRefusal is why the evaluator cannot run f exactly (what validate
-// reports as an error), or "".
+// reports as an error), or "". Names in a reason are clipped, so it stays
+// within what the loader takes.
 func (b *evalBuild) flowRefusal(f *model.Flow, insts []model.RunInstance) string {
 	r := b.g.r
+	names := map[string]bool{}
 	for _, ri := range insts {
+		name := model.Clip(ri.Name)
 		switch {
+		case !evalNameOK(ri.Name):
+			return "an instance's name " + strconv.Quote(name) + " is empty, too long or not UTF-8"
+		case names[ri.Name]:
+			return "two instances are named " + name
 		case ri.Object == nil:
-			return "the instance " + ri.Name + "'s aggregate does not resolve"
+			return "the instance " + name + "'s aggregate does not resolve"
 		case r.ImportOf(ri.Object) != nil || r.ContextOf(ri.Object) == nil:
-			return "the instance " + ri.Name + "'s aggregate is imported"
+			return "the instance " + name + "'s aggregate is imported"
+		case !ri.Implicit && ri.Name == r.ExprName(ri.Object):
+			return "the declared instance " + name + " is named as its aggregate, which only the implicit instance is"
 		}
+		names[ri.Name] = true
 		for _, mm := range ri.Object.Machines {
 			if st := model.InstanceStart(ri.Object, mm, ri.Decl); st != "" && model.StateNamed(mm, st) == nil {
-				return "the instance " + ri.Name + " starts in a state its machine does not have"
+				return "the instance " + name + " starts in a state its machine does not have"
 			}
 		}
 		if ri.Decl != nil && ri.Decl.Start != "" {
 			if mm, _ := model.StartState(ri.Object, ri.Decl.Start); mm == nil {
-				return "the instance " + ri.Name + "'s start names no machine"
+				return "the instance " + name + "'s start names no machine"
 			}
+		}
+		if ri.Decl != nil && evalDepth(ri.Decl.With) > evalMaxWithDepth {
+			return "the instance " + name + "'s with: nests more than " + strconv.Itoa(evalMaxWithDepth) + " levels"
 		}
 	}
 	seen := map[string]bool{}
 	for _, s := range f.Steps {
-		if seen[s.Command] || s.Command == "" {
-			return "two steps have the command " + s.Command
+		switch {
+		case !evalNameOK(s.Command):
+			return "a step's command " + strconv.Quote(model.Clip(s.Command)) + " is empty, too long or not UTF-8"
+		case seen[s.Command]:
+			return "two steps have the command " + model.Clip(s.Command)
 		}
 		seen[s.Command] = true
+	}
+	return ""
+}
+
+// evalDepth is the levels of a payload value: 0 for a scalar.
+func evalDepth(v any) int {
+	d := 0
+	switch x := v.(type) {
+	case []any:
+		for _, e := range x {
+			d = max(d, evalDepth(e))
+		}
+		return d + 1
+	case map[string]any:
+		for _, e := range x {
+			d = max(d, evalDepth(e))
+		}
+		return d + 1
+	}
+	return 0
+}
+
+// flowLoadable is why the lowered flow ef is past one of the loader's
+// limits (none a valid model reaches), or "".
+func flowLoadable(ef *evalFlow) string {
+	event := func(name string) bool { return len(name) <= evalMaxName && utf8.ValidString(name) }
+	when := func(w string) bool { return len(w) <= evalMaxText && utf8.ValidString(w) }
+	unique := func(names []string, limit int) bool {
+		if len(names) > limit {
+			return false
+		}
+		for i, n := range names {
+			if slices.Contains(names[:i], n) {
+				return false
+			}
+		}
+		return true
+	}
+	for _, s := range ef.Steps {
+		cmd := model.Clip(s.Command)
+		switch {
+		case !event(s.Event):
+			return "the step " + cmd + "'s event is too long or not UTF-8"
+		case !unique(s.Targets, evalMaxTargets):
+			return "the step " + cmd + " names more than " + strconv.Itoa(evalMaxTargets) + " instances, or one twice"
+		case !unique(s.Named, evalMaxNamed) || !unique(s.Holds, evalMaxTargets) || !unique(s.Releases, evalMaxTargets):
+			return "the step " + cmd + " holds or releases more than " + strconv.Itoa(evalMaxTargets) + " instances"
+		}
+		for _, fp := range s.Failures {
+			if !when(fp.When) || !event(fp.Event) || !unique(fp.Targets, evalMaxTargets) {
+				return "a failure path of " + cmd + " has a when or event too long or not UTF-8, or names more than " + strconv.Itoa(evalMaxTargets) + " instances"
+			}
+		}
+	}
+	for _, it := range ef.Interruptions {
+		if !when(it.When) || !event(it.Event) || !unique(it.Targets, evalMaxTargets) {
+			return "an interruption has a when or event too long or not UTF-8, or names more than " + strconv.Itoa(evalMaxTargets) + " instances"
+		}
 	}
 	return ""
 }
@@ -155,7 +263,7 @@ func (b *evalBuild) flow(c *model.Context, f *model.Flow) *evalFlow {
 	insts := model.FlowRunInstances(r, f)
 	ef.insts = insts
 	refuse := func(why string) *evalFlow {
-		ef.Unsupported = why
+		*ef = evalFlow{Name: ef.Name, Unsupported: why, src: ef.src, c: c, f: f, insts: insts}
 		b.refused(ef.src, "the flow "+ef.Name, why)
 		return ef
 	}
@@ -188,6 +296,9 @@ func (b *evalBuild) flow(c *model.Context, f *model.Flow) *evalFlow {
 		return refuse(why)
 	}
 	if why := b.flowInterruptions(ef, f, insts); why != "" {
+		return refuse(why)
+	}
+	if why := flowLoadable(ef); why != "" {
 		return refuse(why)
 	}
 	ef.Examples = b.flowExamples(c, f)

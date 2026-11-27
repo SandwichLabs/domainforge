@@ -208,10 +208,10 @@ type expression struct {
 
 // Case is one of a rule's test cases.
 type Case struct {
-	Rule    string
-	Name    string
-	Expect  string
-	Payload map[string]any
+	Rule    string         `json:"rule"`
+	Name    string         `json:"name"`
+	Expect  string         `json:"expect"`
+	Payload map[string]any `json:"payload"`
 }
 
 // Load reads a bundle document and checks it: its format, its caps and

@@ -1,6 +1,7 @@
 package gen
 
 import (
+	"encoding/json"
 	"errors"
 	"math"
 	"os"
@@ -165,6 +166,45 @@ func (c *tsCorpus) flowEdges(t *testing.T, id string) {
 `)
 	c.bundle("shared", p)
 	c.runFlowLine("shared", map[string]any{"flow": "S.F"}, evalrt.FlowInput{Flow: "S.F"})
+	// Inputs as JSON text, which Go decodes into FlowInput (its keys, a
+	// null interruption payload, numbers as float64) and TypeScript parses.
+	for _, text := range []string{
+		`{"flow":"Fl.Main","interrupt":{"when":"nothing happens","at":"Begin","payload":null}}`,
+		`{"flow":"Fl.Main","interrupt":{"when":1,"at":"Both","payload":null}}`,
+		`{"flow":"Fl.Main","interrupt":{"when":1.5,"at":"Both"}}`,
+		`{"flow":"Fl.Main","failures":{"Both":2}}`,
+		`{"flow":"Fl.Main","failures":{"Both":1.5}}`,
+		`{"flow":"Fl.Main","failurePayloads":{"Release":null}}`,
+		`{"flow":"Fl.Main","failurePayloads":{"Both":null}}`,
+	} {
+		var in map[string]any
+		require.NoError(t, json.Unmarshal([]byte(text), &in))
+		var goIn evalrt.FlowInput
+		require.NoError(t, json.Unmarshal([]byte(text), &goIn))
+		c.runFlowLine(id, in, goIn)
+	}
+	// A step naming 65 held instances loads and runs; a flow past a
+	// loader's limit is refused alone.
+	c.bundle("named-locks", projectFrom(t, evalNamedLocks()))
+	c.runFlowLine("named-locks", map[string]any{"flow": "N.F"}, evalrt.FlowInput{Flow: "N.F"})
+	c.runFlowLine("named-locks", map[string]any{"flow": "N.F", "held": []string{"x64"}}, evalrt.FlowInput{Flow: "N.F", Held: []string{"x64"}})
+	c.bundle("bad-flow", projectFrom(t, `contexts:
+  - name: Fl
+    objects:
+      - {name: Go, kind: event}
+      - name: Worker
+        kind: aggregate
+        fields: [{name: id, type: uuid, identity: true}, {name: status, type: string}]
+        machines: [{name: m, field: status, states: [{name: A, initial: true}, {name: B}], transitions: [{from: A, to: B, event: Go}]}]
+    flows:
+      - name: Good
+        steps: [{command: Go, aggregate: Worker, event: Go}]
+      - name: Bad
+        instances: [{name: Fl.Worker, aggregate: Worker}]
+        steps: [{command: Go, aggregate: Worker, event: Go}]
+`))
+	c.runFlowLine("bad-flow", map[string]any{"flow": "Fl.Bad"}, evalrt.FlowInput{Flow: "Fl.Bad"})
+	c.runFlowLine("bad-flow", map[string]any{"flow": "Fl.Good"}, evalrt.FlowInput{Flow: "Fl.Good"})
 }
 
 // flowLoads writes load lines of the flow fixture's bundle, whole and

@@ -199,8 +199,8 @@ class Run {
   constructor(ev: Evaluator, f: Flow, input: FlowInput) {
     this.ev = ev;
     this.f = f;
-    // 1. Counts.
-    if (f.steps.length > maxFlowSteps || f.instances.length > maxFlowSteps) fail(errorf(KindTooLarge, `a flow run takes at most ${maxFlowSteps} steps and ${maxFlowSteps} instances`));
+    // 1. Counts (declared instances, as model.RunFlow counts them).
+    if (f.steps.length > maxFlowSteps || f.instances.filter((x) => !x.implicit).length > maxFlowSteps) fail(errorf(KindTooLarge, `a flow run takes at most ${maxFlowSteps} steps and ${maxFlowSteps} instances`));
     const held = input.held ?? [];
     for (const n of [given(input.objects).length, given(input.payloads).length, given(input.failures).length, given(input.failurePayloads).length, held.length]) {
       if (n > maxFlowInputs) fail(errorf(KindTooLarge, `a flow run takes at most ${maxFlowInputs} entries of each input`));

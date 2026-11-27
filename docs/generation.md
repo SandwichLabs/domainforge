@@ -855,7 +855,15 @@ an int when whole and within int64, else an exact decimal); a string's
 lone surrogates read as U+FFFD; a key whose value is `undefined` is
 absent; a plain object (or a `Map` with string keys) is a mapping; any
 other value (a `Date`, a function, `undefined` in a list) is `bad_value`.
-Results are plain JSON-safe objects (`JSON.stringify` never throws), and
+Results are plain JSON-safe objects (`JSON.stringify` never throws): in
+a `step`, `simulate` or `runFlow` result (its `state`, a final state, a
+change's `before` and `after`) an int past 2^53 is a `JsonNumber`, no
+longer the string of its digits. Read it with `x.text` or `String(x)`
+(the digits), `BigInt(x.text)` for the int; `JSON.stringify` writes it
+as the digits' string, as before, and an int field takes the
+`JsonNumber` itself back. Go's results give it as a `JSONNumber` (a
+string type, written by `encoding/json` as the same string), which the
+Go runtime takes back the same way. And
 so is a case's payload, an input that reads back as itself (a decimal a
 `Decimal`, an int past 2^53 a `JsonNumber`, each written as its text; a
 whole double a `Double`). The value classes check what they are given: `new
