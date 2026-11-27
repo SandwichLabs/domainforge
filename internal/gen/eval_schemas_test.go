@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/SandwichLabs/domainforge/internal/contract"
 	"github.com/SandwichLabs/domainforge/internal/model"
 	"github.com/SandwichLabs/domainforge/internal/model/modeltest"
 )
@@ -226,8 +227,9 @@ contexts:
 	assert.Equal(t, "#/$defs/A.Node", doc.Defs["A.Node"].Properties["next"].Ref)
 }
 
-// Past the cap the target writes nothing, schemas.json named, as every
-// eval file; at the cap it is written.
+// Past the cap schemas.json alone is left out, with one finding naming
+// it (the bundle and the runtimes are written, as an oversized docs page
+// is stubbed); at the cap it is written.
 func TestEval_JSONSchemaCapped(t *testing.T) {
 	var fields []string
 	for i := range 300 {
@@ -251,13 +253,49 @@ func TestEval_JSONSchemaCapped(t *testing.T) {
 		}
 	}
 	require.Equal(t, evalSchemasPath, name, "the descriptions make schemas.json the largest file")
+	second := 0
+	for _, f := range files {
+		if f.Path != evalSchemasPath {
+			second = max(second, len(f.Data))
+		}
+	}
+	require.Less(t, second, largest-1, "every other file is under the cap tried")
+	for range 2 { // a second run is the same
+		g := newGenerator(p)
+		g.evalCap = largest - 1
+		got := genEval(g, cfg)
+		require.Len(t, got, len(files)-1, "only schemas.json is left out")
+		for _, f := range got {
+			assert.NotEqual(t, evalSchemasPath, f.Path)
+		}
+		paths := map[string]bool{}
+		for _, f := range got {
+			paths[f.Path] = true
+		}
+		assert.True(t, paths["gen/eval/bundle.json"] && paths["gen/eval/ts/index.ts"], "the bundle and the runtimes are written")
+		var capped []contract.Problem
+		for _, f := range g.findings {
+			if f.Code == CodeEvalTooLarge {
+				capped = append(capped, f)
+			}
+		}
+		require.Len(t, capped, 1)
+		assert.Contains(t, capped[0].Message, evalSchemasPath)
+		assert.Contains(t, capped[0].Message, "the rest of the eval target is")
+	}
 	g := newGenerator(p)
-	g.evalCap = largest - 1
-	assert.Empty(t, genEval(g, cfg))
-	last := g.findings[len(g.findings)-1]
-	assert.Equal(t, CodeEvalTooLarge, last.Code)
-	assert.Contains(t, last.Message, evalSchemasPath)
-	g = newGenerator(p)
 	g.evalCap = largest
 	assert.Len(t, genEval(g, cfg), len(files))
+}
+
+// The emitted eval.test.ts covers a passing validate: checkout's events
+// take the empty state, so its test puts {} through their validators.
+func TestEvalTS_TestCoversAPassingValidate(t *testing.T) {
+	p := loadExample(t)
+	evalOn(p, nil)
+	test := string(evalFiles(generate(t, p, nil))["gen/eval/ts/eval.test.ts"])
+	require.NotEmpty(t, test)
+	assert.Contains(t, test, "schema passes ${name}")
+	assert.Contains(t, test, `"Ordering.OrderCancelled"`)
+	assert.NotContains(t, test, `[ "Ordering.Order",`, "Order's empty state is not ok: no identity")
 }

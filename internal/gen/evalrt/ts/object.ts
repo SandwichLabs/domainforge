@@ -136,9 +136,11 @@ export class Evaluator {
    * segments (paths[i] is fields[i]'s): an object key a string, a list
    * index a number, built as the check walks, so a key holding "." or "["
    * is one segment (standard.ts's issues; the Go runtime has no
-   * counterpart). It throws as checkObject does.
+   * counterpart); and copy, the state as it was read and checked (each
+   * property read once, before any check) as a plain object, as
+   * toInput writes a payload value. It throws as checkObject does.
    */
-  checkObjectPaths(name: string, state: unknown): { check: ObjectCheck; paths: PathSegment[][] } {
+  checkObjectPaths(name: string, state: unknown): { check: ObjectCheck; paths: PathSegment[][]; copy: () => Record<string, unknown> } {
     const o = this.d.objects.get(name);
     if (o === undefined) throw new Error(`the bundle has no object ${JSON.stringify(clipText(name))}`);
     const raw = this.read(state);
@@ -155,7 +157,7 @@ export class Evaluator {
       ic.issues.length === 0 &&
       !rules.some((r) => r.severity === "error" && (r.result === "fail" || r.result === "error" || r.result === "unsupported"));
     const check: ObjectCheck = ic.truncated ? { ok, fields: ic.issues, truncated: true, rules } : { ok, fields: ic.issues, rules };
-    return { check, paths: ic.at.map(segments) };
+    return { check, paths: ic.at.map(segments), copy: () => mapInput(raw) };
   }
 
   private read(state: unknown): PMap {

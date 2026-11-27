@@ -196,6 +196,21 @@ type evalBuild struct {
 	// source (render's).
 	flowList []*evalFlow
 	lineSrc  []*Source
+	// emptyOK names the objects whose empty state the Go runtime finds
+	// ok: eval.test.ts's passing validates.
+	emptyOK []string
+}
+
+// evalEmptyOK lists, in model order, the objects ev's CheckObject finds
+// ok with the empty state: one check each, so linear in the model.
+func evalEmptyOK(ev *evalrt.Evaluator, objs []*evalObject) []string {
+	var out []string
+	for _, o := range objs {
+		if r, err := ev.CheckObject(o.Name, map[string]any{}); err == nil && r.OK {
+			out = append(out, o.Name)
+		}
+	}
+	return out
 }
 
 func genEval(g *generator, cfg *Config) []*File {
@@ -231,17 +246,18 @@ func genEval(g *generator, cfg *Config) []*File {
 	// What is written loads: the runtime's checks are the bundle's
 	// contract, and a model past one of its caps gets no bundle rather
 	// than one every runtime refuses.
-	if _, err := evalrt.Load(data); err != nil {
+	ev, err := evalrt.Load(data)
+	if err != nil {
 		g.find(CodeEvalUnloadable, contract.SeverityWarning, g.src.project,
 			"the eval bundle would not load in the evaluator's runtime ("+err.Error()+"), so the eval target writes nothing")
 		return nil
 	}
+	if evalWants(cfg, "ts") && cfg.Get("tests") == "true" {
+		b.emptyOK = evalEmptyOK(ev, objs)
+	}
 	out := []*File{b.file("bundle.json", data, objs)}
 	if evalWants(cfg, "ts") {
 		out = append(out, b.tsPackage(data, objs)...)
-		if cfg.Get("json_schema") == "true" {
-			out = append(out, b.jsonSchemas())
-		}
 	}
 	if evalWants(cfg, "go") {
 		out = append(out, b.goPackage(data, objs)...)
@@ -252,6 +268,17 @@ func genEval(g *generator, cfg *Config) []*File {
 			g.find(CodeEvalTooLarge, contract.SeverityWarning, g.src.project, fmt.Sprintf(
 				"the eval file %s would be %d bytes, over the cap of %d bytes, so the eval target writes nothing", f.Path, len(f.Data), limit))
 			return nil
+		}
+	}
+	// schemas.json is an extra: over the cap it alone is left out (as an
+	// oversized docs page is stubbed), and the evaluator is still written.
+	// Its finding is raised here: jsonSchemas drops the findings it makes.
+	if evalWants(cfg, "ts") && cfg.Get("json_schema") == "true" {
+		if f := b.jsonSchemas(); len(f.Data) > limit {
+			g.find(CodeEvalTooLarge, contract.SeverityWarning, g.src.project, fmt.Sprintf(
+				"the eval file %s would be %d bytes, over the cap of %d bytes, so it is not written (the rest of the eval target is)", f.Path, len(f.Data), limit))
+		} else {
+			out = append(out, f)
 		}
 	}
 	return out

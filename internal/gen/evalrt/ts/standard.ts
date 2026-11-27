@@ -8,7 +8,9 @@
 // package's src/index.ts, MIT licensed), as the spec asks of a library
 // that implements it, unchanged but for formatting.
 
-import type { Evaluator, PathSegment } from "./object.ts";
+import type { Decimal } from "./decimal.ts";
+import { MAX_ISSUES, type Evaluator, type PathSegment } from "./object.ts";
+import type { Double, JsonNumber } from "./payload.ts";
 
 /** The Standard Typed interface. This is a base type extended by other specs. */
 export interface StandardTypedV1<Input = unknown, Output = Input> {
@@ -109,21 +111,37 @@ export type SchemaIssue = { readonly message: string; readonly path?: readonly P
 /** SchemaResult is what validate returns, a StandardSchemaV1.Result: the value, or the issues (each path's segments a string or a number). */
 export type SchemaResult<T> = StandardSchemaV1.SuccessResult<T> | { readonly issues: readonly SchemaIssue[] };
 
+/**
+ * Checked is a state T as a validate with no issues gives it: no declared
+ * field and no list item null (checkObject refuses a null), every other
+ * type as T says (another key's value unknown).
+ */
+export type Checked<T> = T extends Decimal | Double | JsonNumber
+  ? T
+  : T extends readonly (infer E)[]
+    ? Checked<Exclude<E, null>>[]
+    : T extends object
+      ? { [K in keyof T]: Checked<Exclude<T[K], null>> }
+      : T;
+
 /** ObjectSchemaProps are a validator's ~standard: the spec's, with a synchronous validate. */
-export interface ObjectSchemaProps<T> extends StandardSchemaV1.Props<T, T> {
+export interface ObjectSchemaProps<T> extends StandardSchemaV1.Props<T, Checked<T>> {
   readonly vendor: "domainforge";
-  readonly validate: (value: unknown, options?: StandardSchemaV1.Options | undefined) => SchemaResult<T>;
+  readonly validate: (value: unknown, options?: StandardSchemaV1.Options | undefined) => SchemaResult<Checked<T>>;
 }
 
-/** ObjectSchema is one object's validator: a StandardSchemaV1 whose validate is synchronous. */
-export interface ObjectSchema<T> extends StandardSchemaV1<T, T> {
+/** ObjectSchema is one object's validator: a StandardSchemaV1 whose validate is synchronous, its input T and its output Checked<T>. */
+export interface ObjectSchema<T> extends StandardSchemaV1<T, Checked<T>> {
   readonly "~standard": ObjectSchemaProps<T>;
 }
 
-/** issuesOf is the issues checkObject's result gives (none when it is ok); it throws as checkObject does. */
-function issuesOf(ev: Evaluator, name: string, value: unknown): SchemaIssue[] {
-  const { check, paths } = ev.checkObjectPaths(name, value);
-  if (check.ok) return [];
+/** MORE_ISSUES is the last issue (no path) when checkObject listed only its first MAX_ISSUES field issues. */
+export const MORE_ISSUES = `and more field issues, not listed: checkObject lists at most ${MAX_ISSUES}`;
+
+/** checked is validate's result: the copy checkObject checked when it is ok, else the issues; it throws as checkObject does. */
+function checked(ev: Evaluator, name: string, value: unknown): SchemaResult<Record<string, unknown>> {
+  const { check, paths, copy } = ev.checkObjectPaths(name, value);
+  if (check.ok) return { value: copy() };
   const out: SchemaIssue[] = check.fields.map((f, i) => ({ message: f.message, path: paths[i] ?? [] }));
   for (const r of check.rules) {
     if (r.severity !== "error") continue;
@@ -131,7 +149,8 @@ function issuesOf(ev: Evaluator, name: string, value: unknown): SchemaIssue[] {
     else if (r.result === "error") out.push({ message: `rule ${r.id} could not be evaluated (${r.error?.kind ?? "error"}): ${r.error?.message ?? ""}` });
     else if (r.result === "unsupported") out.push({ message: `rule ${r.id} is not supported by this evaluator: ${r.error?.message ?? ""}` });
   }
-  return out;
+  if (check.truncated === true) out.push({ message: MORE_ISSUES });
+  return { issues: out };
 }
 
 /** thrown is the message of what checkObject threw, read without trusting it (a getter or a proxy may throw again). */
@@ -146,20 +165,22 @@ function thrown(e: unknown): string {
 
 /**
  * objectSchema is the object name's validator over ev: validate(value) is
- * { value } (the input itself) when checkObject(name, value) is ok, and
- * otherwise { issues }: each field issue, then each rule of severity
- * error that fails, errs or is unsupported. It never throws: a value
+ * { value } when checkObject(name, value) is ok, the value a copy of the
+ * input as it was read and checked (a plain object: each property is read
+ * once, before the check, so a getter cannot give the check one value and
+ * the caller another), and otherwise { issues }: each field issue, then
+ * each rule of severity error that fails, errs or is unsupported, then
+ * MORE_ISSUES when the field issues were cut. It never throws: a value
  * checkObject refuses whole is one issue.
  */
 export function objectSchema<T>(ev: Evaluator, name: string): ObjectSchema<T> {
-  const validate = (value: unknown): SchemaResult<T> => {
-    let issues: SchemaIssue[];
+  const validate = (value: unknown): SchemaResult<Checked<T>> => {
     try {
-      issues = issuesOf(ev, name, value);
+      // The copy has T's shape: checkObject found every declared field of its type and none null.
+      return checked(ev, name, value) as SchemaResult<Checked<T>>;
     } catch (e) {
-      issues = [{ message: thrown(e) }];
+      return { issues: [{ message: thrown(e) }] };
     }
-    return issues.length === 0 ? { value: value as T } : { issues };
   };
   return Object.freeze({ "~standard": Object.freeze({ version: 1 as const, vendor: "domainforge" as const, validate }) });
 }

@@ -18,11 +18,29 @@ for (const [i, c] of cases().entries()) {
   });
 }
 
-// Every rule case's payload through its object's validator (schemas):
-// issues exactly when checkObject finds it not ok, the input itself back
-// when none.
-
 import { checkObject, schemas, type ObjectName } from "./index.ts";
+
+// The objects whose empty state checkObject finds ok (in Go, at
+// generation): each validate passes, giving a plain copy, not the input
+// (a Map given comes back a plain object).
+
+for (const name of [ "Ordering.OrderCancelled", "Ordering.OrderDelivered", "Ordering.OrderRefunded", "Ordering.OrderShipped", "Payments.PaymentDeclined" ] as const) {
+  test(`schema passes ${name}`, () => {
+    const input = {};
+    const res = schemas[name]["~standard"].validate(input);
+    assert.ok(res.issues === undefined, `${name}: ${JSON.stringify(res.issues)}`);
+    assert.ok(res.value !== input);
+    assert.deepEqual(res.value, {});
+    const fromMap = schemas[name]["~standard"].validate(new Map());
+    assert.ok(fromMap.issues === undefined, `${name} from a Map: ${JSON.stringify(fromMap.issues)}`);
+    assert.equal(Object.getPrototypeOf(fromMap.value), Object.prototype);
+    assert.deepEqual(fromMap.value, {});
+  });
+}
+
+// Every rule case's payload through its object's validator (schemas):
+// issues exactly when checkObject finds it not ok, else a copy equal to
+// the input back, which passes again.
 
 const objectOf: Record<string, ObjectName> = { "R-001": "Ordering.Order", "R-002": "Ordering.Order" };
 
@@ -38,7 +56,11 @@ for (const [i, c] of cases().entries()) {
     }
     const res = schemas[name]["~standard"].validate(c.payload);
     assert.equal(res.issues === undefined, ok, `${name}: checkObject's ok is ${ok}, the validator's issues ${JSON.stringify(res.issues)}`);
-    if (res.issues === undefined) assert.equal(res.value, c.payload);
+    if (res.issues === undefined) {
+      assert.ok(res.value !== c.payload);
+      assert.deepEqual(res.value, c.payload);
+      assert.equal(schemas[name]["~standard"].validate(res.value).issues, undefined);
+    }
   });
 }
 

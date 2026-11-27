@@ -19,7 +19,7 @@ export { Decimal, decimal } from "./runtime/decimal.ts";
 export { Double, JsonNumber, double } from "./runtime/payload.ts";
 export { readJSON } from "./runtime/json.ts";
 export { bundle } from "./bundle.ts";
-export type { ObjectSchema, ObjectSchemaProps, SchemaIssue, SchemaResult, StandardSchemaV1, StandardTypedV1 } from "./runtime/standard.ts";
+export type { Checked, ObjectSchema, ObjectSchemaProps, SchemaIssue, SchemaResult, StandardSchemaV1, StandardTypedV1 } from "./runtime/standard.ts";
 
 /** parts are the runtime's optional parts this module was generated with (the ones its bundle uses). */
 const parts: readonly Part[] = [timePart, decimalPart, machinePart, flowPart];
@@ -129,7 +129,7 @@ export function cases(): Case[] {
   return evaluator.cases();
 }
 
-/** Schemas are a Standard Schema validator for each object (docs/generation.md, Standard Schema): keyed by its qualified name, and by its own name when exactly one local object has it. */
+/** Schemas are a Standard Schema validator for each object, keyed by its qualified name (docs/generation.md, Standard Schema). */
 export interface Schemas {
   readonly "Ordering.Customer": ObjectSchema<States["Ordering.Customer"]>;
   readonly "Ordering.Money": ObjectSchema<States["Ordering.Money"]>;
@@ -143,21 +143,10 @@ export interface Schemas {
   readonly "Ordering.PaymentReceived": ObjectSchema<States["Ordering.PaymentReceived"]>;
   readonly "Payments.PaymentDeclined": ObjectSchema<States["Payments.PaymentDeclined"]>;
   readonly "Payments.Payment": ObjectSchema<States["Payments.Payment"]>;
-  readonly "Customer": ObjectSchema<States["Ordering.Customer"]>;
-  readonly "Money": ObjectSchema<States["Ordering.Money"]>;
-  readonly "OrderCancelled": ObjectSchema<States["Ordering.OrderCancelled"]>;
-  readonly "OrderDelivered": ObjectSchema<States["Ordering.OrderDelivered"]>;
-  readonly "OrderLine": ObjectSchema<States["Ordering.OrderLine"]>;
-  readonly "OrderPlaced": ObjectSchema<States["Ordering.OrderPlaced"]>;
-  readonly "OrderRefunded": ObjectSchema<States["Ordering.OrderRefunded"]>;
-  readonly "OrderShipped": ObjectSchema<States["Ordering.OrderShipped"]>;
-  readonly "Order": ObjectSchema<States["Ordering.Order"]>;
-  readonly "PaymentReceived": ObjectSchema<States["Ordering.PaymentReceived"]>;
-  readonly "PaymentDeclined": ObjectSchema<States["Payments.PaymentDeclined"]>;
-  readonly "Payment": ObjectSchema<States["Payments.Payment"]>;
 }
 
-const byName = {
+/** schemas are each object's validator: validate(value) is { value } (a plain copy of the input as it was checked) when checkObject finds it ok, else { issues }; it never throws. */
+export const schemas: Schemas = Object.freeze({
   "Ordering.Customer": objectSchema<States["Ordering.Customer"]>(evaluator, "Ordering.Customer"),
   "Ordering.Money": objectSchema<States["Ordering.Money"]>(evaluator, "Ordering.Money"),
   "Ordering.OrderCancelled": objectSchema<States["Ordering.OrderCancelled"]>(evaluator, "Ordering.OrderCancelled"),
@@ -170,23 +159,6 @@ const byName = {
   "Ordering.PaymentReceived": objectSchema<States["Ordering.PaymentReceived"]>(evaluator, "Ordering.PaymentReceived"),
   "Payments.PaymentDeclined": objectSchema<States["Payments.PaymentDeclined"]>(evaluator, "Payments.PaymentDeclined"),
   "Payments.Payment": objectSchema<States["Payments.Payment"]>(evaluator, "Payments.Payment"),
-};
-
-/** schemas are each object's validator: validate(value) is { value } (the input itself) when checkObject finds it ok, else { issues }; it never throws. */
-export const schemas: Schemas = Object.freeze({
-  ...byName,
-  "Customer": byName["Ordering.Customer"],
-  "Money": byName["Ordering.Money"],
-  "OrderCancelled": byName["Ordering.OrderCancelled"],
-  "OrderDelivered": byName["Ordering.OrderDelivered"],
-  "OrderLine": byName["Ordering.OrderLine"],
-  "OrderPlaced": byName["Ordering.OrderPlaced"],
-  "OrderRefunded": byName["Ordering.OrderRefunded"],
-  "OrderShipped": byName["Ordering.OrderShipped"],
-  "Order": byName["Ordering.Order"],
-  "PaymentReceived": byName["Ordering.PaymentReceived"],
-  "PaymentDeclined": byName["Payments.PaymentDeclined"],
-  "Payment": byName["Payments.Payment"],
 });
 
 import { machineExamples as examplesOf, simulate as simulateOn, step as stepOn, type SimResult, type StepOutput } from "./runtime/machine.ts";

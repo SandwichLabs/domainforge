@@ -209,9 +209,11 @@ const prims = {
 // every checkObject line also goes through its object's
 // schemas[name]["~standard"].validate, compared with this module's own
 // checkObject on the same input: no issues exactly when it is ok (and
-// then the input itself back), else each field issue (its message, and
-// its path as segments that join to the issue's path) and each rule of
-// severity error that fails, errs or is unsupported (no path); where
+// then a plain copy back, not the input, that passes again and copies to
+// itself), else each field issue (its message, and its path as segments
+// that join to the issue's path), each rule of severity error that
+// fails, errs or is unsupported (no path), then the more-issues one when
+// checkObject truncated (no path); where
 // checkObject throws, one issue with its message and no path, never a
 // throw; and a deep-frozen copy of the input gives the same.
 function joinPath(segs) {
@@ -232,11 +234,18 @@ function wantIssues(r) {
     else if (x.result === "error") out.push({ message: `rule ${x.id} could not be evaluated (${x.error.kind}): ${x.error.message}` });
     else if (x.result === "unsupported") out.push({ message: `rule ${x.id} is not supported by this evaluator: ${x.error.message}` });
   }
+  if (r.truncated === true) out.push({ message: MORE_ISSUES });
   return out;
 }
-function gotIssues(res, value) {
+const MORE_ISSUES = "and more field issues, not listed: checkObject lists at most 1000";
+function gotIssues(res, value, validate) {
   if (res === null || typeof res !== "object") return { notAResult: String(res) };
-  if (res.issues === undefined) return res.value === value ? undefined : { notTheInput: true };
+  if (res.issues === undefined) {
+    const v = res.value;
+    if (v === value || v === null || typeof v !== "object" || Object.getPrototypeOf(v) !== Object.prototype) return { notAPlainCopy: true };
+    const again = validate(v);
+    return again.issues === undefined && canon(snapshot(again.value)) === canon(snapshot(v)) ? undefined : { copyDoesNotPass: true };
+  }
   if (!Array.isArray(res.issues) || res.issues.length === 0 || "value" in res) return { badIssues: true };
   return res.issues.map((i) => (i.path === undefined ? { message: i.message } : { message: i.message, path: joinPath(i.path) }));
 }
@@ -257,7 +266,7 @@ function standardAgrees(lib, l) {
     }
     let got;
     try {
-      got = gotIssues(validate(value), value);
+      got = gotIssues(validate(value), value, validate);
     } catch (e) {
       got = { threw: String(e) };
     }
@@ -675,26 +684,64 @@ for (const [id, lib] of bundles) {
   refused("a proxy whose every trap throws", new Proxy({}, { get() { throw new Error("x"); }, ownKeys() { throw new Error("x"); }, getPrototypeOf() { throw new Error("x"); }, has() { throw new Error("x"); } }), "bad_value");
   refused("a deep getter recursion", { get q() { const f = () => f(); return f(); } }, "bad_value");
   refused("a Map key that is no string", new Map([[badKey, 1]]), "bad_value");
-  const good = { q: 1 };
-  const okRes = validate(good);
-  check("validate gives the input itself back", ev.checkObject("Fz.Thing", good).ok ? okRes.value === good && okRes.issues === undefined : Array.isArray(okRes.issues));
+  // The value is a copy of the input as it was checked: each property
+  // read once, so a getter that flips cannot pass one value and hand back
+  // another; a Map comes back a plain object; another object is refused.
+  // Full.Thing: dur (an enum, 1h30m or 90s) is read by no rule, other
+  // keys are kept, and F-2 passes an amount of 1.50.
+  const full = bundles.get("full");
+  const fv = full.schemas["Full.Thing"]["~standard"].validate;
+  const good = { dur: "90s", extra: 1 };
+  const okRes = fv(good);
+  check("validate passes a good input", full.evaluator.checkObject("Full.Thing", good).ok && okRes.issues === undefined);
+  check("validate gives a copy, not the input", okRes.value !== good && canon(snapshot(okRes.value)) === canon(snapshot({ dur: "90s", extra: 1 })));
+  let flips = 0;
+  const flip = Object.defineProperty({}, "dur", { enumerable: true, get() { flips++; return flips === 1 ? "90s" : 12345; } });
+  const fr = fv(flip);
+  check("a flip-flopping getter is read once, and the value is what was checked", flips === 1 && fr.issues === undefined && fr.value.dur === "90s");
+  check("what the getter gives later fails", Array.isArray(fv({ dur: 12345 }).issues));
+  const fromMap = fv(new Map([["dur", "90s"], ["extra", new Map([["k", 1n]])]]));
+  check("a Map comes back a plain object, a nested one too",
+    fromMap.issues === undefined && Object.getPrototypeOf(fromMap.value) === Object.prototype && Object.getPrototypeOf(fromMap.value.extra) === Object.prototype && fromMap.value.extra.k === 1);
+  class Thing { constructor() { this.dur = "90s"; } }
+  for (const [what, v] of [["a class instance", new Thing()], ["a nested class instance", { extra: new Thing() }], ["a Date", new Date(0)], ["a nested Date", { extra: new Date(0) }], ["a Set", new Set()]]) {
+    const r = fv(v);
+    check(`${what} is an issue, as checkObject refuses it`, Array.isArray(r.issues) && r.issues.length === 1 && kind(() => full.evaluator.checkObject("Full.Thing", v)) === "throw:bad_value");
+  }
+  const proto = JSON.parse('{"__proto__": {"x": 1}, "dur": "90s"}');
+  const pr = fv(proto);
+  check("a __proto__ key is copied as an own key, the copy's prototype Object's",
+    pr.issues === undefined && Object.hasOwn(pr.value, "__proto__") && Object.getPrototypeOf(pr.value) === Object.prototype && pr.value.__proto__.x === 1);
+  const norm = fv({ z: 1n, dur: "90s", a: undefined, big: 2n ** 60n, j: new full.JsonNumber("7") });
+  check("the copy: keys sorted, undefined left out, ints read as numbers (past 2^53 a JsonNumber)",
+    norm.issues === undefined && canon(Object.keys(norm.value)) === canon(["big", "dur", "j", "z"]) && norm.value.z === 1 && norm.value.j === 7 && norm.value.big instanceof full.JsonNumber && norm.value.big.text === String(2n ** 60n));
+  const dec = full.decimal("1.50");
+  const dr = fv({ amount: dec });
+  check(`a Decimal passes (${canon(dr.issues)})`, dr.issues === undefined);
+  // Read as the evaluator reads it: the text 1.50 is the value 1.5.
+  check(`a Decimal comes back a fresh Decimal of the same value (${String(dr.value?.amount)}, given ${String(dec)})`,
+    dr.value?.amount !== dec && dr.value?.amount instanceof full.Decimal && String(dr.value?.amount) === "1.5");
   check("schemas are frozen", Object.isFrozen(lib.schemas) && Object.isFrozen(lib.schemas["Fz.Thing"]) && Object.isFrozen(lib.schemas["Fz.Thing"]["~standard"]));
   check("the interface", lib.schemas["Fz.Thing"]["~standard"].version === 1 && lib.schemas["Fz.Thing"]["~standard"].vendor === "domainforge" && !("types" in lib.schemas["Fz.Thing"]["~standard"]));
   check("validate is synchronous", !(validate({}) instanceof Promise));
 }
 
-// The short keys: an object's own name when one local object has it, the
-// same validator; a name two contexts share has none.
+// The keys: qualified names only (an object's own name is no key).
 {
   const co = bundles.get("checkout");
-  check("schemas.Order is schemas[\"Ordering.Order\"]", co.schemas.Order === co.schemas["Ordering.Order"] && co.schemas.Order !== undefined);
-  check("every object has a validator", co.evaluator.objects().every((n) => co.schemas[n] !== undefined));
+  check("schemas has no short key", co.schemas.Order === undefined && co.schemas["Ordering.Order"] !== undefined);
+  check("every object has a validator, and nothing else is a key", canon(Object.keys(co.schemas)) === canon(co.evaluator.objects()));
   const nm = bundles.get("names");
-  for (const n of nm.evaluator.objects()) check(`names: ${n} has a validator`, nm.schemas[n] !== undefined);
-  check("names: schemas.Order is Ev.Order's", nm.schemas.Order === nm.schemas["Ev.Order"]);
-  check("names: a name two contexts share has no short key", !Object.hasOwn(nm.schemas, "Twin") && nm.schemas["Ev.Twin"] !== nm.schemas["E.Twin"]);
-  check("names: an object named __proto__ has no short key, and schemas' prototype is Object's",
-    !Object.hasOwn(nm.schemas, "__proto__") && Object.getPrototypeOf(nm.schemas) === Object.prototype && nm.schemas["Ev.__proto__"] !== undefined);
+  check("names: every object has a validator, and nothing else is a key", canon(Object.keys(nm.schemas)) === canon(nm.evaluator.objects()));
+  check("names: no short keys, and schemas' prototype is Object's",
+    !Object.hasOwn(nm.schemas, "Order") && !Object.hasOwn(nm.schemas, "__proto__") && Object.getPrototypeOf(nm.schemas) === Object.prototype && nm.schemas["Ev.__proto__"] !== undefined);
+  // Truncation: past MAX_ISSUES field issues, a last issue says so (no path).
+  const tr = nm.schemas["Ev.Order"]["~standard"].validate({ "a.b[0]": new Array(1024).fill(null) });
+  const trc = nm.evaluator.checkObject("Ev.Order", { "a.b[0]": new Array(1024).fill(null) });
+  const last = tr.issues?.[tr.issues.length - 1];
+  check("names: a truncated check ends with the more-issues issue", trc.truncated === true && trc.fields.length === 1000 &&
+    tr.issues.length === 1001 + trc.rules.filter((x) => x.severity === "error" && ["fail", "error", "unsupported"].includes(x.result)).length &&
+    last.message === MORE_ISSUES && last.path === undefined);
   // A key holding "." and "[" is one segment of a path: built as the
   // check walks, never parsed from the path's text.
   const r = nm.schemas["Ev.Order"]["~standard"].validate({ "a.b[0]": [7, 1, "x"] });

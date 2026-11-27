@@ -33,6 +33,14 @@ const ULIDPattern = "^[0-9A-HJKMNP-TV-Z]{26}$"
 // (decimal: string).
 const DecimalPattern = `^-?(0|[1-9][0-9]*)(\.[0-9]+)?$`
 
+// DurationPattern is the pattern of a duration: the text Go's
+// time.ParseDuration reads, as every payload reader does (1h30m, -2.5s,
+// 300ms, 0), and no other, but for a total past int64 nanoseconds
+// (about 292 years), which it refuses and no pattern can see. It is
+// ECMA-262 and RE2 alike; µs is U+00B5 and μs U+03BC, both written as
+// themselves.
+const DurationPattern = `^[-+]?(0|(([0-9]+(\.[0-9]*)?|\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+)$`
+
 // schemaOpts is one target's mapping choices.
 type schemaOpts struct {
 	ids     string // model, uuid, ulid, opaque
@@ -374,7 +382,8 @@ func (g *generator) primitive(n *Node, prim string, opt schemaOpts) {
 	case "datetime":
 		format = "date-time"
 	case "duration":
-		format = "duration"
+		// No format: JSON Schema's duration is ISO 8601 (PT1H30M), which
+		// no payload reader takes; a pattern of Go's syntax instead.
 	case "uuid":
 		format = "uuid"
 	case "uri":
@@ -389,6 +398,9 @@ func (g *generator) primitive(n *Node, prim string, opt schemaOpts) {
 	if prim == "decimal" && opt.decimal == "string" {
 		n.set("pattern", str(DecimalPattern))
 		n.set("x-domainforge-decimal", boolean(true))
+	}
+	if prim == "duration" {
+		n.set("pattern", str(DurationPattern))
 	}
 }
 
