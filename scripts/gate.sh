@@ -33,9 +33,12 @@
 #                 tidy, gen:check, vet, lint, build, wasm)
 #   test          task test's go test -race on every package but
 #                 internal/tui
-#   test-tui      the same on internal/tui, the long pole: check, test and
-#                 test-tui together are task check, test for test, each gate
-#                 with its own clock (task check in one gate neared 540 s)
+#   test-tui      the same on internal/tui, the long pole (serial tests,
+#                 ~7 minutes in one process), as TUI_SHARDS (default 4)
+#                 go test -run processes at once over go test -list's names;
+#                 check, test and test-tui together are task check, test for
+#                 test, each gate with its own clock (task check in one gate
+#                 neared 540 s)
 #   tla-g-go      the Go checker on the generated modules (TLA_CHECKER=go
 #                 TLA_SCOPE=G)
 #   test-touched  go test -race -count=1 on the packages the change against
@@ -157,14 +160,44 @@ fresh() {
 	done | sed "s|^$mod\$|.|; s|^$mod/|./|" | sort -u
 }
 
-# TUI_PKGS are test-tui's packages; test runs every other one.
-TUI_PKGS=./internal/tui/...
+# TUI_PKG is test-tui's package; test runs every other one. Its tests are
+# serial (no t.Parallel), so test-tui runs them in TUI_SHARDS go test
+# processes at once, each a -run of every TUI_SHARDS-th top-level name.
+TUI_PKG=./internal/tui
+TUI_SHARDS=${TUI_SHARDS:-4}
 
-# notui_packages prints the import paths of every package but TUI_PKGS.
+# notui_packages prints the import paths of every package but TUI_PKG.
 notui_packages() {
 	local tui
-	tui=$(go list "$TUI_PKGS")
-	go list ./... | grep -vxFf <(echo "$tui")
+	tui=$(go list "$TUI_PKG")
+	go list ./... | grep -vxF "$tui"
+}
+
+# test_tui runs TUI_PKG's tests (task test's flags) in TUI_SHARDS shards,
+# under the time limit $1, and fails unless every shard passed. The shards
+# are the names go test -list prints, dealt round robin; each prints its
+# own ok line, so fresh sees the package only when the gate passed.
+test_tui() {
+	local lim=$1 names n i re pids=() bad=0
+	names=$(go test -list '.*' "$TUI_PKG" | grep -E '^(Test|Example|Fuzz)[[:alnum:]_]*$') || {
+		echo "gate.sh: go test -list failed"
+		return 1
+	}
+	n=$(echo "$names" | wc -l)
+	echo "test-tui: $n top-level names in $TUI_SHARDS shards"
+	for ((i = 0; i < TUI_SHARDS; i++)); do
+		re=$(echo "$names" | awk -v k="$TUI_SHARDS" -v i="$i" 'NR % k == i' | paste -sd'|')
+		[[ -n $re ]] || continue
+		timeout -k 10 "$lim" go test -race -timeout 10m -run "^($re)\$" "$TUI_PKG" >"$dir/test-tui.$i.out" 2>&1 &
+		pids+=($!)
+	done
+	for i in "${!pids[@]}"; do
+		wait "${pids[$i]}" || bad=$?
+		echo "-- shard $i"
+		cat "$dir/test-tui.$i.out"
+		rm -f "$dir/test-tui.$i.out"
+	done
+	return "$bad"
 }
 
 # run_gate GATE runs one gate and writes its .log and .result.
@@ -179,7 +212,7 @@ run_gate() {
 		case $g in
 		check) timeout -k 10 "$lim" task check:static || rc=$? ;;
 		test)
-			# task test's go test, less TUI_PKGS.
+			# task test's go test, less TUI_PKG.
 			if pkgs=$(notui_packages); then
 				# shellcheck disable=SC2086 # one package a word
 				timeout -k 10 "$lim" go test -race -timeout 10m $pkgs || rc=$?
@@ -188,7 +221,7 @@ run_gate() {
 				rc=1
 			fi
 			;;
-		test-tui) timeout -k 10 "$lim" go test -race -timeout 10m "$TUI_PKGS" || rc=$? ;;
+		test-tui) test_tui "$lim" || rc=$? ;;
 		tla-g-go) TLA_CHECKER=go TLA_SCOPE=G timeout -k 10 "$lim" scripts/tla-check.sh dist/domainforge || rc=$? ;;
 		tla-g) TLA_CHECKER=both TLA_SCOPE=G timeout -k 10 "$lim" scripts/tla-check.sh dist/domainforge || rc=$? ;;
 		tla-h)

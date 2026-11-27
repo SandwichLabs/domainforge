@@ -300,7 +300,7 @@ defaults) in the spec or the area's doc before building on them, not in review.
   matches the loop's own command line and it never exits. Never end a turn waiting on a background job.
 - Gates come in two tiers (`scripts/gate.sh`). A builder or fix agent runs `task gate:fast` every round
   (`task check` as three gates, check (`task check:static`), then test and test-tui together, each with its
-  own clock: in one gate it neared the limit, and `internal/tui`'s `go test -race` alone takes ~7 minutes;
+  own clock: in one gate it neared the limit; test-tui runs `internal/tui`'s serial tests in 4 shards at once;
   the Go checker on G, `go test -race` of the touched packages and their importers that
   those did not already run fresh, and `task scripts:test`). The
   lead runs the full tier once, on the final tree, one gate a call: `scripts/gate.sh full --only GATE`
