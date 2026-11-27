@@ -1349,13 +1349,24 @@ converted in the model*):
 
    The text grammars are Go's, exactly:
 
-   - **datetime** (`time.Parse` with `time.RFC3339Nano`, then
-     `2006-01-02T15:04:05`, then `2006-01-02`, the first that reads):
-     accepts a fraction after `,` as well as `.`, more than 9 fraction
-     digits (truncated to nanoseconds), a fraction on the zoneless layout,
-     year `0000`, and the offset `-00:00`; refuses a lowercase `t` or `z`,
-     second `60`, hour `24:00`, an offset without its colon (`+0530`) and a
-     time without seconds.
+   - **datetime**: the text must first have one of three fixed shapes,
+     every field its full width: cel-go's strict RFC 3339
+     (`isStrictRFC3339`, the shape `timestamp(s)` takes: [Timestamps and
+     durations](#expressions)), that shape without its zone
+     (`2006-01-02T15:04:05`, an optional `.` and fraction digits), or
+     `2006-01-02`; then Go's `time.Parse` reads it, with
+     `time.RFC3339Nano`, the zoneless layout (UTC) or `time.DateOnly`
+     (UTC midnight) by its shape. So it accepts more than 9 fraction
+     digits (truncated to nanoseconds), a fraction on the zoneless
+     layout, and the offset `-00:00`; refuses a fraction after `,`, a
+     one-digit field (`2024-01-01T1:00:00Z`), an offset past ±23:59
+     (`+24:00`) or without its colon (`+0530`), a lowercase `t` or `z`,
+     second `60`, hour `24`, a day its month lacks and a time without
+     seconds; and an instant outside years 1 to 9999 (its whole seconds
+     outside −62,135,596,800 … 253,402,300,799: `0000-01-01`,
+     `0001-01-01T00:00:00+00:01`, `9999-12-31T23:59:59-00:01`) is
+     refused too (`bad_value`). The value's location is UTC for offset 0
+     and a fixed zone of its offset otherwise, never the host's zone.
    - **decimal** (`decimal.Parse`): an optional sign (`+1`, `-1`), digits
      with an optional point and optional digits on either side (`.5`, `5.`),
      an optional exponent (`1e-2`, `1E+5`: `e` or `E`, then at most 5
@@ -1584,8 +1595,11 @@ Rules, guards and effects are CEL, checked as [CEL](#cel) and
     with its canonical text (`1.50` is `"1.5"`, `-0.0` is `"0"`). So `q >
     0.5` with `q` an int is `@dec.gt(q, 0.5)` and exact, and `n > 0.5`
     with `n` a `number` compares doubles.
-  - **Operands** of `@dec.*` (above), `decimals.*` and the decimal `sum`
-    convert as `toDec` does: a decimal is itself, an int and a uint
+  - **Operands** of the arithmetic and ordering `@dec.*` (`@dec.add`,
+    `@dec.sub`, `@dec.mul`, `@dec.neg`, `@dec.lt`, `@dec.le`, `@dec.gt`,
+    `@dec.ge`), of `decimals.*` and of the decimal `sum` convert as
+    `toDec` does (`@dec.eq`, `@dec.ne` and `@dec.in` never convert a
+    double: a decimal beside one errs, `no_overload`, as Equality says): a decimal is itself, an int and a uint
     exactly, a double by its shortest text (Go's
     `strconv.FormatFloat(x, 'g', -1, 64)`, the digits JavaScript's
     `Number.prototype.toString` gives, read as decimal text: `0.1` is
@@ -1644,12 +1658,15 @@ Rules, guards and effects are CEL, checked as [CEL](#cel) and
     does not rewrite), a decimal reaches `==` only through `dyn`, and the
     left value's `Equal` decides, as cel-go's does, and only `true`
     counts: a decimal on the left equals a decimal, an int or a uint of
-    its value and nothing else (beside a double cel-go's `Equal` errs and
-    the extension takes that as not equal); any other value on the left
-    is not equal to a decimal. The left value is the element looked for
-    (`hasAll`'s argument's element, `distinct`'s later element, compared
-    with each one kept): `[dyn(3), dyn(decimal(3))].distinct()` is `[3]`,
-    `[dyn(decimal(3)), dyn(3)].distinct()` keeps both.
+    its value and nothing else (beside a double DomainForge's
+    `decVal.Equal` errs, and the extension takes that as not equal); any
+    other value on the left is not equal to a decimal. The left value is
+    the element looked for (`hasAll`'s argument's element, `distinct`'s
+    later element, compared with each one kept):
+    `[dyn(3), dyn(decimal(3))].distinct()` is `[3]`,
+    `[dyn(decimal(3)), dyn(3)].distinct()` keeps both, and `hasExactly`
+    with a decimal on one side only is `false` in either order (it looks
+    each way, and one way finds nothing).
 - **Timestamps and durations** (cel-go v0.33.2's
   `common/types/timestamp.go`, `duration.go` and `overflow.go`, and
   `common/stdlib/standard.go`):
@@ -1663,19 +1680,13 @@ Rules, guards and effects are CEL, checked as [CEL](#cel) and
     equality, `t1 - t2`, `int(t)` and the getters are of the instant,
     the getters in UTC unless given a zone, and the wire form is UTC
     (`model.PayloadValue`).
-  - **The host's zone.** DomainForge's value is a Go `time.Time`,
-    whose location `time.Parse` makes the process's local zone when the
-    text's offset is the local zone's at that instant (a fixed zone
-    otherwise), and `t ± d` keeps the location, so after a move across
-    a transition of the local zone `string(t)` writes its new offset: on
-    a host in America/Chicago `string(timestamp('2024-03-09T12:00:00-06:00')
-    + duration('24h'))` is `"2024-03-10T13:00:00-05:00"`, with
-    `TZ=UTC` `"2024-03-10T12:00:00-06:00"`. DomainForge's answer depends
-    on its host there; the evaluator's never does: both runtimes give
-    the fixed offset (DomainForge's answer on a host whose zone is UTC,
-    or has no transitions), the Go runtime too (it fixes the location of
-    every timestamp it reads, never the host's), and the differential
-    tests pin `time.Local` to UTC.
+  - **The host's zone** is never used: DomainForge fixes the location
+    of every timestamp it reads (a payload's, and `timestamp(s)`'s, whose
+    cel-go conversion `internal/expr` redeclares), so
+    `string(timestamp('2024-03-09T12:00:00-06:00') + duration('24h'))`
+    is `"2024-03-10T12:00:00-06:00"` on any host
+    (`TestTimestamps_HostZoneIsNeverUsed` runs it under
+    `TZ=America/Chicago`).
   - **Comparisons.** `<`, `<=`, `>`, `>=`, `==` and `!=` of two
     timestamps compare the instants (`timestamp('2024-03-09T12:00:00+05:30')
     == timestamp('2024-03-09T06:30:00Z')`), of two durations the
@@ -1702,15 +1713,10 @@ Rules, guards and effects are CEL, checked as [CEL](#cel) and
       timestamp('0001-01-01T00:00:00Z')`).
     - Anything else through `dyn` errs (`no_overload`): `d * 2`, `1 +
       t`, `t + t`, `d - t`, `-t`.
-  - **Range.** A timestamp a conversion or an arithmetic result gives
-    is held to years 1 to 9999 (its whole seconds, as above). A payload's
-    `datetime` is not: its text has years 0000 to 9999 and offsets to
-    ±23:59, so its instant may lie in year −1 or 10000, and it compares,
-    subtracts and gives its getters (`getFullYear()` −1) as any other;
-    adding to it or subtracting a duration from it checks the result.
-    Such an instant's text is Go's `Format`: a year below 0 as `-` and
-    four digits (`"-0001-12-31T19:00:00Z"`), above 9999 with every digit
-    (`"10000-01-01T23:58:59Z"`).
+  - **Range.** Every timestamp is held to years 1 to 9999 (its whole
+    seconds, as above): a payload's ([Payload values](#payload-values)),
+    an enum value's, a conversion's and an arithmetic result's, so every
+    instant's text has a four-digit year and reads back.
   - **Conversions.**
     - `timestamp(s)`: `s` must have cel-go's strict RFC 3339 shape
       (`isStrictRFC3339`: a 4-digit year 0000 to 9999, `-`, month 01 to
@@ -2606,9 +2612,10 @@ anything past a `too_costly` or DomainForge's time limit.
     pair of two strings an ordering or an equality compares (at any depth
     of a list or map), by the shorter one's bytes; `size` of a string, by
     its bytes; `contains`, `startsWith` and `endsWith`, by the receiver's
-    bytes; `timestamp(s)`, `duration(s)` and `decimal(s)`, by the bytes
-    of `s` (they scan it whole; `int(s)`, `uint(s)`, `double(s)` and
-    `bool(s)` are charged their node only, as before);
+    bytes; `int(s)`, `uint(s)`, `double(s)`, `timestamp(s)`,
+    `duration(s)` and `decimal(s)`, by the bytes of `s` (they may scan it
+    whole; `decimal(s)` refuses text past 256 bytes without scanning it,
+    and is charged its bytes anyway); `bool(s)` its node only;
   - a decimal operation (`@dec.*` on a decimal, `decimals.round`,
     `decimals.divide`, `math.abs`, `math.sign`, a conversion), a
     timestamp or duration operation, a conversion and a getter cost their
@@ -2637,14 +2644,14 @@ anything past a `too_costly` or DomainForge's time limit.
   | Kind | When |
   |---|---|
   | `absent` | a variable, key or field the payload does not set; a field selected, a key indexed or a range iterated on a null (`tags[0]` on a null is "no such key: 0") |
-  | `no_overload` | an operator or function given a value of a type it does not take at run time (a null, a decimal beside a double under `dyn`, a non-bool in `&&`, a decimal reaching `sort`, `sortBy`, `math.least` or `math.greatest` through `dyn`, a timestamp beside a duration in an ordering); a comprehension's range that is neither a list, a mapping nor a null; a NaN `math.least` or `math.greatest` compares; sort keys that are not comparable or of two types |
+  | `no_overload` | an operator or function given a value of a type it does not take at run time (a null, a decimal beside a double in `==`, `!=` or `in` (`@dec.eq`, `@dec.ne`, `@dec.in`), a non-bool in `&&`, a decimal reaching `sort`, `sortBy`, `math.least` or `math.greatest` through `dyn`, a timestamp beside a duration in an ordering); a comprehension's range that is neither a list, a mapping nor a null; a NaN `math.least` or `math.greatest` compares; sort keys that are not comparable or of two types |
   | `overflow` | int or uint arithmetic or conversion out of range; `int(d)` of a decimal past int64 |
   | `divide_by_zero` | int or uint `/` or `%` by zero; `decimals.divide` by zero |
   | `index` | a list index out of range; a position or offset out of range in `charAt`, `indexOf`, `lastIndexOf`, `substring` and `slice` (and their reversed ranges) |
   | `no_such_key` | a mapping read with a key it lacks, inside an expression (not a payload's field) |
-  | `bad_value` | a payload value that does not convert (the whole call), a conversion function given text it cannot read (`int("x")`, `decimal("x")`, `timestamp("x")`, `duration("x")`); a NaN or an infinity meeting a decimal (`decimal(x)`, an operand of `@dec.*` or of the decimal `sum`); a zone literal that is not an offset cel-go reads (`getHours('+24:00')`); a literal `matches` pattern that is not RE2; an effect's value that does not fit its field (a type, a bytes value, a non-string map key, a `uint` past int64, a `date` with a time of day), is null, or is or holds a NaN or an infinity; a NaN or an infinity in a `step` or `simulate` state or payload (the whole call); a status value or state name that names no state, a machine `states` names that the object lacks; a NaN or an infinity in a `runFlow` object or payload; a name `runFlow` is given that names no instance, step, failure path, interruption or lock of the flow, and its other input refusals ([Flows outside DomainForge](#flows-outside-domainforge)) |
+  | `bad_value` | a payload value that does not convert (the whole call; a `datetime` outside years 1 to 9999 too), a conversion function given text it cannot read (`int("x")`, `decimal("x")`, `timestamp("x")`, `duration("x")`); a NaN or an infinity meeting a decimal (`decimal(x)`, an operand of `@dec.*` or of the decimal `sum`); a zone literal that is not an offset cel-go reads (`getHours('+24:00')`); a literal `matches` pattern that is not RE2; an effect's value that does not fit its field (a type, a bytes value, a non-string map key, a `uint` past int64, a `date` with a time of day), is null, or is or holds a NaN or an infinity; a NaN or an infinity in a `step` or `simulate` state or payload (the whole call); a status value or state name that names no state, a machine `states` names that the object lacks; a NaN or an infinity in a `runFlow` object or payload; a name `runFlow` is given that names no instance, step, failure path, interruption or lock of the flow, and its other input refusals ([Flows outside DomainForge](#flows-outside-domainforge)) |
   | `too_large` | a payload over the payload limits (the whole call, before anything runs); an effect's value nested past 64 levels; the object after an event's effects over the payload limits (the event is blocked); more than 1000 events in a call; a flow of more than 1000 steps or declared instances, or more than 1000 entries in one of `runFlow`'s inputs |
-  | `range` | a timestamp out of years 1 to 9999 from `timestamp(…)` or from adding or subtracting a duration; a duration past int64 nanoseconds from `+`, `-`, `-d` or `t1 - t2`; a negative `flatten` depth or bit shift; `math.least` or `math.greatest` of an empty list |
+  | `range` | a timestamp out of years 1 to 9999 from `timestamp(…)` or from adding or subtracting a duration; a duration past int64 nanoseconds from `+`, `-`, `-d` or `t1 - t2` (cel-go says "integer overflow"; `range` is the evaluator's kind for it); a negative `flatten` depth or bit shift; `math.least` or `math.greatest` of an empty list |
   | `scale` | a decimal past 38 digits or places (a result, `decimal(s)`, a finite double meeting a decimal), or past a field's `scale` |
   | `too_costly` | the step budget of one evaluation; a call's 10,000,000 steps across its evaluations (the whole call) |
   | `unsupported` | a construct the evaluator refuses (below); `step` and `simulate` on an object whose machines share a status field, and `runFlow` on a flow with an instance of one (the whole call) |
