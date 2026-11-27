@@ -649,10 +649,17 @@ interruptions:
   on the value (past CEL's cost limit), is `flow.with_value`. Without an
   expression checker (a write's structural validation) the constraints
   are not evaluated; the rest is. The constraints of every `with:` value
-  in one validation are evaluated within one time budget (the rule cases'
-  `ValidateTimeout`, 30 s, separate from theirs): the values the budget
-  does not reach are not constraint-checked, and one `rule.unchecked`
-  warning counts them. A literal effect (one that reads nothing) is
+  in one validation are evaluated within one time budget of 30 s (the
+  rule cases' `ValidateTimeout`, on its own clock, started at the first
+  `with:` value). It fails closed: a value whose check the budget did not
+  finish is a `flow.with_value` error, "its constraints were not checked:
+  the validation time budget ran out", so `validate --check` and `gen`
+  stop on it as on a value that does not fit. A value checked to the end
+  is remembered with the rule cases' outcomes (an edit's before and after
+  validations check it once and agree), and the unchecked error of one
+  key is a problem of its own, so an edit reports it as new when it is.
+  A literal effect is never cut by the budget (CEL's cost limit bounds
+  it). A literal effect (one that reads nothing) is
   checked the same way (`machine.effect_type`,
   [Effects](#effects)). All three are errors (semantic). A key inside a
   value that its type does not declare (`{amout: 1}` in a `Money`) is

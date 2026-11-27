@@ -134,13 +134,18 @@ type Options struct {
 	Expressions Expressions
 	// RuleBudget bounds running every rule case in one validation; zero
 	// is ValidateTimeout. Cases the budget does not reach are not run and
-	// are counted in one rule.unchecked warning. A budget as long bounds,
-	// separately, evaluating the constraints of the flow instances' with:
-	// values (those it does not reach are counted in another).
+	// are counted in one rule.unchecked warning.
 	RuleBudget time.Duration
+	// WithBudget bounds evaluating the constraints of the flow instances'
+	// with: values, from the first one: zero is RuleBudget's budget (its
+	// own clock), negative one already spent. A value it does not reach
+	// is a flow.with_value error that says it was not checked.
+	WithBudget time.Duration
 	// Cases, when set, remembers rule case outcomes (not run included)
-	// across validations of versions of one project, so an unchanged case
-	// is run once and comes out the same each time. nil runs every case.
+	// and with: value outcomes (checked to the end only) across
+	// validations of versions of one project, so an unchanged case or
+	// value is run once and comes out the same each time. nil runs every
+	// one.
 	Cases *CaseMemo
 }
 
@@ -149,12 +154,12 @@ type Options struct {
 // warnings and info do not.
 func Validate(ctx context.Context, p *Project, opts Options) []contract.Problem {
 	r := Resolve(p)
-	v := &validator{p: p, r: r, probs: []contract.Problem{}, exprs: opts.Expressions}
-	// The with: values' constraints have a budget of their own, as the
-	// rule cases do (checkExpressions).
-	withCtx, cancel := context.WithTimeout(ctx, budgetOf(opts))
-	defer cancel()
-	v.withCtx = withCtx
+	v := &validator{p: p, r: r, probs: []contract.Problem{}, exprs: opts.Expressions, ctx: ctx, opts: opts}
+	defer func() {
+		if v.withCancel != nil {
+			v.withCancel()
+		}
+	}()
 	v.probs = append(v.probs, blockingProblems(p)...)
 	v.checkProject()
 	v.checkValues()
@@ -178,7 +183,6 @@ func Validate(ctx context.Context, p *Project, opts Options) []contract.Problem 
 			v.checkFlow(c, f)
 		}
 	}
-	v.reportWithUnchecked(ctx)
 	v.checkRuleIDs()
 	v.checkImports()
 	v.checkGlossary()
@@ -202,12 +206,12 @@ type validator struct {
 	scope      *Scope
 	scopeErr   error
 	scopeBuilt bool
-	// withCtx bounds evaluating the with: values' constraints;
-	// withValues checks them (withCheck), and withUnchecked counts the
-	// values the budget cut.
-	withCtx       context.Context
-	withValues    *valueCheck
-	withUnchecked int
+	// ctx and opts are Validate's; withValues checks the with: values
+	// (withCheck) under a budget started with it (withCancel ends it).
+	ctx        context.Context
+	opts       Options
+	withValues *valueCheck
+	withCancel context.CancelFunc
 }
 
 // exprScope is the expression engine's scope over the project, built

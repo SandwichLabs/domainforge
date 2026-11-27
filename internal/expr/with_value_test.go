@@ -269,7 +269,7 @@ func TestWith_HostileValuesAreBounded(t *testing.T) {
 	p := build()
 	require.NoError(t, model.CheckPayload(p.Contexts[0].Flows[0].Instances[2].With, "a bulk with:"), "within the payload limits")
 	count := countingExprs{n: map[string]int{}}
-	probs := model.Validate(context.Background(), p, model.Options{Expressions: count})
+	probs := model.Validate(context.Background(), p, model.Options{Expressions: count, WithBudget: time.Hour})
 	var bulk []string
 	for _, pr := range probs {
 		if pr.Code == model.CodeWithValue {
@@ -279,20 +279,32 @@ func TestWith_HostileValuesAreBounded(t *testing.T) {
 	require.Len(t, bulk, instances, "one problem per instance")
 	assert.Contains(t, bulk[0], fmt.Sprintf(`lines[%d].sku: it does not match its pattern "^[A-Z]+$"`, lines-1))
 	assert.Equal(t, 1, count.n[`sku.matches("^[A-Z]+$")`], "the pattern compiles once: %v", count.n)
-	assert.NotContains(t, contract.CodesOf(probs), model.CodeRuleUnchecked)
 
-	// A budget that has run out: nothing is reported broken, and one
-	// warning counts the values left unchecked.
-	probs = model.Validate(context.Background(), build(), model.Options{Expressions: New(), RuleBudget: time.Nanosecond})
+	// A spent budget (injected): no value is reported broken, and each is
+	// an error that says it was not checked (fail closed).
+	probs = model.Validate(context.Background(), build(), model.Options{Expressions: New(), WithBudget: -1})
 	var unchecked []string
 	for _, pr := range probs {
-		assert.NotEqual(t, model.CodeWithValue, pr.Code, pr.Message)
-		if pr.Code == model.CodeRuleUnchecked && strings.Contains(pr.Message, "with:") {
+		if pr.Code == model.CodeWithValue {
+			assert.Equal(t, contract.SeverityError, pr.Severity)
 			unchecked = append(unchecked, pr.Message)
 		}
 	}
-	require.Len(t, unchecked, 1)
-	assert.Equal(t, fmt.Sprintf("the constraints of %d flow instance with: values were not checked: %s", instances, model.BudgetRanOut), unchecked[0])
+	require.Len(t, unchecked, instances, "one per instance")
+	assert.Equal(t, "flow PlaceOrder: the instance bulk0 starts with lines: "+model.WithUnchecked+model.BudgetRanOut, unchecked[0])
+
+	// A memo of values checked to the end: a second validation with a
+	// spent budget reuses them, so before and after an edit agree.
+	memo := model.NewCaseMemo()
+	model.Validate(context.Background(), build(), model.Options{Expressions: New(), Cases: memo, WithBudget: time.Hour})
+	again := 0
+	for _, pr := range model.Validate(context.Background(), build(), model.Options{Expressions: New(), Cases: memo, WithBudget: -1}) {
+		if pr.Code == model.CodeWithValue {
+			assert.NotContains(t, pr.Message, model.WithUnchecked)
+			again++
+		}
+	}
+	assert.Equal(t, instances, again)
 }
 
 // A constraint on an imported object's field is not validated in the

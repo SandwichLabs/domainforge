@@ -2,10 +2,13 @@ package model
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"io"
 	"math"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -320,7 +323,13 @@ func (v *validator) checkWith(c *Context, f *Flow, in *Instance, o *Object, at s
 		default:
 			msg, cut := vc.problem(o, fld, in.With[k])
 			if cut {
-				v.withUnchecked++
+				// Fail closed: a value the budget did not finish is not
+				// known to fit (docs/project-behaviour.md, Instances).
+				why := BudgetRanOut
+				if v.ctx.Err() != nil {
+					why = "the validation was cancelled"
+				}
+				msg = WithUnchecked + why
 			}
 			if msg == "" {
 				if unknown := vc.sc.UnknownKeys(FieldExpr(v.r, o, fld), in.With[k], k); len(unknown) > 0 {
@@ -347,28 +356,27 @@ func (v *validator) withCheck() *valueCheck {
 	if sc == nil || err != nil {
 		sc = &Scope{objects: ExprObjects(v.p, v.r)}
 	}
-	ctx := v.withCtx
-	if ctx == nil {
-		ctx = context.Background()
+	// Its own budget, from the first with: value (Options.WithBudget).
+	budget := v.opts.WithBudget
+	if budget == 0 {
+		budget = budgetOf(v.opts)
+	}
+	var ctx context.Context
+	if budget < 0 {
+		ctx, v.withCancel = context.WithDeadline(v.ctx, time.Time{}) // spent
+	} else {
+		ctx, v.withCancel = context.WithTimeout(v.ctx, budget)
 	}
 	v.withValues = newValueCheck(ctx, v.r, sc)
 	v.withValues.budget = true
+	v.withValues.memo = v.opts.Cases
 	return v.withValues
 }
 
-// reportWithUnchecked warns once of the with: values whose constraints
-// the budget did not reach.
-func (v *validator) reportWithUnchecked(parent context.Context) {
-	if v.withUnchecked == 0 {
-		return
-	}
-	why := BudgetRanOut
-	if parent.Err() != nil {
-		why = "the validation was cancelled"
-	}
-	v.add(CodeRuleUnchecked, contract.SeverityWarning, "", "",
-		"the constraints of %d flow instance with: %s not checked: %s", v.withUnchecked, plural(v.withUnchecked, "value was", "values were"), why)
-}
+// WithUnchecked starts the flow.with_value message of a with: value whose
+// constraints the validation's budget did not finish (fail closed: an
+// error, so gen and --check stop); the reason follows.
+const WithUnchecked = "its constraints were not checked: "
 
 // valueCheck checks one field's value as CheckInstance's per-field check
 // does (docs/project-behaviour.md, Checking an instance): a with: value,
@@ -382,6 +390,8 @@ type valueCheck struct {
 	bad    map[*Field]bool
 	// budget: a done ctx leaves the constraints unevaluated (cut).
 	budget bool
+	// memo, when set, keeps the outcomes of values checked to the end.
+	memo *CaseMemo
 }
 
 func newValueCheck(ctx context.Context, r *Resolution, sc *Scope) *valueCheck {
@@ -392,6 +402,28 @@ func newValueCheck(ctx context.Context, r *Resolution, sc *Scope) *valueCheck {
 // issue's message, and how many more, or "". cut says the budget left
 // some of its constraints unevaluated.
 func (vc *valueCheck) problem(o *Object, f *Field, x any) (msg string, cut bool) {
+	var key [sha256.Size]byte
+	keyed := false
+	if vc.memo != nil {
+		h := sha256.New()
+		_, _ = io.WriteString(h, "with\x00")
+		if vc.sc.canCompile() {
+			_, _ = io.WriteString(h, "cel\x00")
+		}
+		writeFieldSig(h, vc.r, o, f, map[*Object]bool{})
+		if writeTagged(h, x) {
+			h.Sum(key[:0])
+			keyed = true
+			if m, ok := vc.memo.values[key]; ok {
+				return m, false
+			}
+		}
+	}
+	defer func() {
+		if keyed && !cut {
+			vc.memo.values[key] = msg
+		}
+	}()
 	ic := &instanceChecker{ctx: vc.ctx, r: vc.r, sc: vc.sc, checks: vc.checks, bad: map[string]bool{}, drop: vc.dropped, budget: vc.budget}
 	ic.field(o, f, x, f.Name, f.Name)
 	if len(ic.issues) == 0 {
@@ -405,6 +437,40 @@ func (vc *valueCheck) problem(o *Object, f *Field, x any) (msg string, cut bool)
 		msg += fmt.Sprintf(" (and %d more)", more)
 	}
 	return msg, ic.cut
+}
+
+// writeFieldSig writes what checking a value of field f of o depends
+// on: f's type and constraints and, for an embedded object, each of its
+// fields', recursively (an object once), and whether it is imported.
+func writeFieldSig(w io.Writer, r *Resolution, o *Object, f *Field, seen map[*Object]bool) {
+	opt := func(p any) string {
+		switch x := p.(type) {
+		case *float64:
+			if x != nil {
+				return strconv.FormatFloat(*x, 'g', -1, 64)
+			}
+		case *int:
+			if x != nil {
+				return strconv.Itoa(*x)
+			}
+		}
+		return "-"
+	}
+	_, _ = fmt.Fprintf(w, "f%d:%s|%d:%s|%t|%t|%s|%s|%s|%s|%s|%d:%s|%q|%t;", len(f.Name), f.Name, len(f.Type), f.Type, f.Required, f.Identity,
+		opt(f.Min), opt(f.Max), opt(f.MinLength), opt(f.MaxLength), opt(f.Scale), len(f.Pattern), f.Pattern, f.Enum, r.ImportOf(o) != nil)
+	ic := &instanceChecker{r: r}
+	if t := ic.embedded(o, f); t != nil {
+		if seen[t] {
+			_, _ = io.WriteString(w, "^;")
+			return
+		}
+		seen[t] = true
+		_, _ = fmt.Fprintf(w, "o%d{", len(t.Fields))
+		for _, g := range t.Fields {
+			writeFieldSig(w, r, t, g, seen)
+		}
+		_, _ = io.WriteString(w, "}")
+	}
 }
 
 // dropped reports whether field f of o's constraint and

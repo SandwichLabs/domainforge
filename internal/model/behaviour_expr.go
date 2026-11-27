@@ -96,10 +96,16 @@ const BudgetRanOut = "the validation time budget ran out"
 // concurrent use.
 type CaseMemo struct {
 	outcomes map[[sha256.Size]byte]caseOutcome
+	// values are with: value outcomes (valueCheck.problem's message),
+	// keyed by the value and what its field's check depends on; only
+	// values checked to the end are kept.
+	values map[[sha256.Size]byte]string
 }
 
 // NewCaseMemo returns an empty memo.
-func NewCaseMemo() *CaseMemo { return &CaseMemo{outcomes: map[[sha256.Size]byte]caseOutcome{}} }
+func NewCaseMemo() *CaseMemo {
+	return &CaseMemo{outcomes: map[[sha256.Size]byte]caseOutcome{}, values: map[[sha256.Size]byte]string{}}
+}
 
 type caseOutcome struct {
 	res, error string
