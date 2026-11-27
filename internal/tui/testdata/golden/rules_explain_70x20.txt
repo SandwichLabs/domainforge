@@ -5,10 +5,10 @@
 │ ~ extension: only x-domainforge aware generators enforce it        │
 │  Editor   Tests   Output   Links   Sources                         │
 │────────────────────────────────────────────────────────────────────│
-│   ✓ one currency                          expects pass · got pass  │
 │     {"lines":[{"price":{"amount":10,"currency":"EUR"},"quantity"…  │
-│ ▸ ✖ mixed currencies                      expects pass · got fail  │
+│ ▸ · mixed currencies                                 expects pass  │
 │     {"lines":[{"price":{"amount":10,"currency":"USD"},"quantity"…  │
+│     ✖ got fail, expects pass                                       │
 │     why: lines.all(l, l.price.currency == total.currency) is       │
 │     false (lines =                                                 │
 │     [{"price":{"amount":"10","currency":"USD"},"quantity":1}])     │

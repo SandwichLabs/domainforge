@@ -860,7 +860,7 @@ func (m *Model) rulesHelp() []string {
 		{"S", "scaffold a valid and an invalid sample from the object's types; a adds them, v shows them in full"},
 		{"/", "filter [1] or [2]; enter keeps the filter, esc clears it"},
 		{"Tests tab", "n adds a case, e edits it, d deletes it"},
-		{"x", "in Tests, why the case gives its result (rule report --trace)"},
+		{"x", "in Tests, why the case gives its result (rule test --payload --trace)"},
 		{"z / J K", "every node of the trace, or the deciding ones / scroll the trace"},
 		{"Links tab", "L links a requirement the rule satisfies, d unlinks (after a confirm)"},
 		{"Output tab", "where the rule lands in each generated file; enter opens it in Generate"},

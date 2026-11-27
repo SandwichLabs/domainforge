@@ -22,24 +22,32 @@ func rulesExplain(h *harness) {
 	h.press("enter", "]", "j", "x")
 }
 
-// x on a case runs rule report --rule --trace (one read, logged with
-// --trace) and shows the case's why and the nodes that decided it under
-// the case; z shows every node and back; the run is t's too.
+// x on a case runs that case's payload alone with its trace (rule test
+// --payload --trace: one read, logged) and shows the result, the why and
+// the nodes that decided it under the case.
 func TestRules_ExplainCase(t *testing.T) {
 	h := newHarness(t, "checkout", 120, 36)
 	rulesExplain(h)
-	assert.Equal(t, "domainforge rule report --rule R-002 --trace", h.lastLog())
+	line := h.lastLog()
+	assert.True(t, strings.HasPrefix(line, "domainforge rule test R-002 --payload '{"), line)
+	assert.True(t, strings.HasSuffix(line, "' --trace"), line)
 	tr := h.m.rw.trace
 	require.NotNil(t, tr.res, tr.fail)
 	assert.Equal(t, "mixed currencies", tr.name)
+	assert.Equal(t, model.ResultFail, tr.res.Result)
+	assert.False(t, tr.res.OK, "it expects pass")
 	require.NotNil(t, tr.res.Trace)
 	require.NotEmpty(t, tr.res.Trace.Nodes)
 	frame := h.frame()
+	assert.Contains(t, frame, "✖ got fail, expects pass")
 	assert.Contains(t, frame, "why: lines.all(l, l.price.currency == total.currency) is false")
 	assert.True(t, hasLineWith(frame, "● ▾ lines.all(l, l.price.currency == total.currency)", "false"), frame)
-	run, ok := h.m.runShown("R-002")
-	require.True(t, ok, "x's run is the rule's run")
-	assert.Equal(t, 1, run.failed)
+
+	// t runs the cases again: the trace goes, as in the playground.
+	h.press("t")
+	assert.NotContains(t, h.frame(), "why: ")
+	h.press("x")
+	require.Contains(t, h.frame(), "why: ")
 
 	// A later reload (a change on disk) takes it away.
 	h.write(orderFile, h.read(orderFile)+"\n")
@@ -123,6 +131,38 @@ func TestRules_ExplainScrolls(t *testing.T) {
 	}
 	assert.Zero(t, h.m.rw.trace.off)
 	assert.NotContains(t, h.frame(), "above · K")
+
+	// z changes the lines: the scroll starts again, so K is never dead.
+	for range n + 3 {
+		h.press("J")
+	}
+	h.press("z")
+	assert.Zero(t, h.m.rw.trace.off)
+	h.press("J", "K")
+	assert.Zero(t, h.m.rw.trace.off)
+}
+
+// The files change on disk while x runs, before the poll has seen it (no
+// reload): the run loaded other files than the snapshot shown, so its
+// result is dropped, never drawn under the case.
+func TestRules_ExplainDroppedWhenFilesMovedBeforePoll(t *testing.T) {
+	h := newHarness(t, "checkout", 120, 36)
+	h.press("g", "r")
+	rulesShortCircuit(h)
+	toRules(h, "R-003")
+	h.press("enter", "]")
+	stamp := h.m.snap.stamp
+	h.hold()
+	h.press("x")
+	// The rule's expression changes on disk; nothing reloads.
+	h.write(moneyFile, strings.Replace(h.read(moneyFile), "amount > 100.0 && currency == 'EUR'", "amount > 1.0 || currency == 'EUR'", 1))
+	h.release()
+	require.Equal(t, stamp, h.m.snap.stamp, "no reload yet")
+	assert.Nil(t, h.m.rw.trace.res)
+	r := h.m.rwRule()
+	assert.Nil(t, h.m.caseTraceOf(*r, 0))
+	assert.Contains(t, h.m.toast, "changed since x")
+	assert.NotContains(t, h.frame(), "why: ")
 }
 
 // The trace lands on the case x was pressed on, by identity, whatever the

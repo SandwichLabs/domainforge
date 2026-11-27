@@ -5,19 +5,19 @@
 │    ○ Money           1 ✖ ││ ~ extension: only x-domainforge aware generators…│
 │    ● OrderLine         1 ││  Editor   Tests   Output   Links   Sources       │
 │    ◆ Order             4 ││──────────────────────────────────────────────────│
-│  Payments              1 ││ 2 cases · t runs · S scaffolds        ✖ 1/2 pass │
-│    ◆ Payment           1 ││ ▸ ✖ case 1              expects pass · got fail  │
+│  Payments              1 ││ 2 cases ·… not run on this version — t runs them │
+│    ◆ Payment           1 ││ ▸ · case 1                         expects pass  │
 ╰──────────────────────────╯│     {"amount":5,"currency":"USD"}                │
-╭─ [2] Rules · Order…─ 1/6 ╮│     why: amount > 100.0 is false (amount = 5)    │
-│▸ ~ R-003 Money … error ✖ ││     ● ▾ amount > 100.0 && currency == 'E… false  │
-│  ✓ OrderLine.qua…  error ││     ●   ▾ amount > 100.0                  false  │
-│  ~ R-001 Order to… error ││     ●       amount                            5  │
-│  ~ R-002 Order … warning ││     −     currency == 'EUR'       not evaluated  │
-│  ~ Draft:OrderPl…  error ││     every node · z shows the deciding ones only  │
-│  ~ Placed:Paymen…  error ││   ✓ case 2              expects pass · got pass  │
+╭─ [2] Rules · Order…─ 1/6 ╮│     ✖ got fail, expects pass                     │
+│▸ ~ R-003 Money … error ✖ ││     why: amount > 100.0 is false (amount = 5)    │
+│  ✓ OrderLine.qua…  error ││     ● ▾ amount > 100.0 && currency == 'E… false  │
+│  ~ R-001 Order to… error ││     ●   ▾ amount > 100.0                  false  │
+│  ~ R-002 Order … warning ││     ●       amount                            5  │
+│  ~ Draft:OrderPl…  error ││     −     currency == 'EUR'       not evaluated  │
+│  ~ Placed:Paymen…  error ││     every node · z shows the deciding ones only  │
+│                          ││   · case 2                         expects pass  │
 │                          ││     {"amount":500,"currency":"EUR"}              │
-│                          ││   + add a test case (n)                          │
-╰──────────────────────────╯│                                                  │
+╰──────────────────────────╯│   + add a test case (n)                          │
 ╭─ [3] Problems ────── 1/1 ╮│──────────────────────────────────────────────────│
 │▸ ✖ R-003 rule R-003: tes…││ ✖ rule R-003: test 1 ex…   domainforge rule test…│
 ╰──────────────────────────╯╰──────────────────────────────────────────────────╯

@@ -802,14 +802,15 @@ func (m *Model) caseCommands(r *model.DocRule) []palCmd {
 	if i >= len(r.Tests) {
 		return out
 	}
-	// Left out when the number would name another case (the keys refuse
-	// it too; x, which names no case, still explains it).
+	// Left out when the number would name another case, as the keys
+	// refuse e and d then (the x key, which sends the payload and names
+	// no case, still explains it).
 	ref, _, ok := caseRefOf(r.Tests, i)
 	if !ok {
 		return out
 	}
 	if deref(r.Expression) != "" {
-		add(explainLabel(r, i), "x", cli("rule.report", core.RuleReportIn{Rule: r.ID, Trace: true}))
+		add(explainLabel(r, i), "x", cli("rule.test", explainIn(r.ID, r.Tests[i])))
 	}
 	add("Edit case "+ref+" of "+r.ID, "e", cli("rule.case.edit", core.RuleCaseEditIn{Rule: r.ID, Case: ref, Payload: strPtr("{…}")}))
 	add("Delete case "+ref+" of "+r.ID, "d", cli("rule.case.rm", core.RuleCaseRmIn{Rule: r.ID, Case: ref, Yes: true}))

@@ -5,19 +5,19 @@
 │    ○ Money           1 ✖ ││ ~ extension: only x-domainforge aware generators…│
 │    ● OrderLine         1 ││  Editor   Tests   Output   Links   Sources       │
 │    ◆ Order           4 ✖ ││──────────────────────────────────────────────────│
-│  Payments              1 ││ 2 cases · t runs · S scaffolds        ✖ 1/2 pass │
-│    ◆ Payment           1 ││   ✓ one currency        expects pass · got pass  │
+│  Payments              1 ││ 2 cases ·… not run on this version — t runs them │
+│    ◆ Payment           1 ││   · one currency                   expects pass  │
 ╰──────────────────────────╯│     {"lines":[{"price":{"amount":10,"currency"…  │
-╭─ [2] Rules · Order…─ 4/6 ╮│ ▸ ✖ mixed currencies    expects pass · got fail  │
+╭─ [2] Rules · Order…─ 4/6 ╮│ ▸ · mixed currencies               expects pass  │
 │  ~ R-003 Money … error ✖ ││     {"lines":[{"price":{"amount":10,"currency"…  │
-│  ✓ OrderLine.qua…  error ││     why: lines.all(l, l.price.currency ==        │
-│  ~ R-001 Order to… error ││     total.currency) is false (lines =            │
-│▸ ~ R-002 line… warning ✖ ││     [{"price":{"amount":"10","currency":"USD"},  │
-│  ~ Draft:OrderPl…  error ││     "quantity":1}])                              │
-│  ~ Placed:Paymen…  error ││     ● ▾ lines.all(l, l.price.currency ==… false  │
-│                          ││     ●     lines               [{"price":{"amou…  │
-╰──────────────────────────╯│   + add a test case (n)                          │
-╭─ [3] Problems ────── 1/2 ╮│                                                  │
+│  ✓ OrderLine.qua…  error ││     ✖ got fail, expects pass                     │
+│  ~ R-001 Order to… error ││     why: lines.all(l, l.price.currency ==        │
+│▸ ~ R-002 line… warning ✖ ││     total.currency) is false (lines =            │
+│  ~ Draft:OrderPl…  error ││     [{"price":{"amount":"10","currency":"USD"},  │
+│  ~ Placed:Paymen…  error ││     "quantity":1}])                              │
+│                          ││     ● ▾ lines.all(l, l.price.currency ==… false  │
+╰──────────────────────────╯│     ●     lines               [{"price":{"amou…  │
+╭─ [3] Problems ────── 1/2 ╮│   + add a test case (n)                          │
 │▸ ✖ R-003 rule R-003 does…││──────────────────────────────────────────────────│
 │  ✖ R-002 rule R-002: tes…││ ✖ rule R-002: test 2 (m…   domainforge rule test…│
 ╰──────────────────────────╯╰──────────────────────────────────────────────────╯

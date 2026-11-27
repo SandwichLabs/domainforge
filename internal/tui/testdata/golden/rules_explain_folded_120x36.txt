@@ -5,18 +5,18 @@
 │    ○ Money                         1 ✖ ││ ~ extension: only x-domainforge aware generators enforce it                │
 │    ● OrderLine                       1 ││  Editor   Tests   Output   Links   Sources                                 │
 │    ◆ Order                           4 ││────────────────────────────────────────────────────────────────────────────│
-│  Payments                            1 ││ 2 cases · t runs · S scaffolds                                  ✖ 1/2 pass │
-│    ◆ Payment                         1 ││ ▸ ✖ case 1                                        expects pass · got fail  │
+│  Payments                            1 ││ 2 cases · t runs · S scaffolds       not run on this version — t runs them │
+│    ◆ Payment                         1 ││ ▸ · case 1                                                   expects pass  │
 ╰────────────────────────────────────────╯│     {"amount":5,"currency":"USD"}                                          │
-╭─ [2] Rules · Ordering ──────────── 1/6 ╮│     why: amount > 100.0 is false (amount = 5)                              │
-│▸ ~ R-003 Money amo… error ✖ 1/2 pass ✖ ││     ● ▸ amount > 100.0 && currency == 'EUR'                         false  │
-│  ✓ OrderLine.quantity qua… error field ││     ●   ▾ amount > 100.0                                            false  │
-│  ~ R-001 Order total.am… error 2 cases ││     ●       amount                                                      5  │
-│  ~ R-002 Order lines.… warning 2 cases ││     +1 node that did not decide it · z shows them                          │
-│  ~ Draft:OrderPlaced:Placed siz… error ││   ✓ case 2                                        expects pass · got pass  │
-│  ~ Placed:PaymentReceived:Paid … error ││     {"amount":500,"currency":"EUR"}                                        │
+╭─ [2] Rules · Ordering ──────────── 1/6 ╮│     ✖ got fail, expects pass                                               │
+│▸ ~ R-003 Money amount… error 2 cases ✖ ││     why: amount > 100.0 is false (amount = 5)                              │
+│  ✓ OrderLine.quantity qua… error field ││     ● ▸ amount > 100.0 && currency == 'EUR'                         false  │
+│  ~ R-001 Order total.am… error 2 cases ││     ●   ▾ amount > 100.0                                            false  │
+│  ~ R-002 Order lines.… warning 2 cases ││     ●       amount                                                      5  │
+│  ~ Draft:OrderPlaced:Placed siz… error ││     +1 node that did not decide it · z shows them                          │
+│  ~ Placed:PaymentReceived:Paid … error ││   · case 2                                                   expects pass  │
+│                                        ││     {"amount":500,"currency":"EUR"}                                        │
 │                                        ││   + add a test case (n)                                                    │
-│                                        ││                                                                            │
 │                                        ││                                                                            │
 │                                        ││                                                                            │
 │                                        ││                                                                            │
@@ -30,7 +30,7 @@
 │▸ ✖ R-003 rule R-003: test 1 expects pa…││ ✖ rule R-003: test 1 expects pass but the ru…   domainforge rule test R-003│
 ╰────────────────────────────────────────╯╰────────────────────────────────────────────────────────────────────────────╯
 ╭─ Command log ────────────────────────────────────────────────────────────────────────────────────────────────────────╮
-│ $ domainforge rule report --rule R-003 --trace                                                                       │
+│ $ domainforge rule test R-003 --payload '{"amount":5,"currency":"USD"}' --trace                                      │
 │                                                                                                                      │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
   NORMAL   n add case  e edit case  d delete case  t run  x why  z all nodes  J/K scroll why  S scaffold         ? help 

@@ -3,7 +3,7 @@
 package tui
 
 // The Tests tab's explain (x): why a case gives its result. x runs the
-// rule's cases with traces (rule report --rule R --trace, a read) and
+// case's payload with its trace (rule test R --payload P --trace, a read) and
 // shows the case's trace under it: the why, then the sub-expressions that
 // decided the result, indented by depth (z unfolds every node). The result
 // belongs to the case x was pressed on, by identity (the rule by fragment,
@@ -13,7 +13,9 @@ package tui
 // the project changed.
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -95,8 +97,12 @@ func sameSel(a, b selection) bool {
 	return a.name == b.name
 }
 
-// rwExplain is x in the Tests tab: the case under the cursor, run with its
-// trace.
+// rwExplain is x in the Tests tab: the case under the cursor, evaluated
+// alone with its trace (rule test R --payload P --trace: one case, so the
+// output's trace budget is its own). The read records the project's
+// fingerprint under its lock (stampedRun); a result is kept only when that
+// is the snapshot's x was pressed on, and that snapshot is still shown, so
+// a change on disk the poll has not seen yet never explains another case.
 func (m *Model) rwExplain() tea.Cmd {
 	r := m.rwRule()
 	switch {
@@ -118,57 +124,68 @@ func (m *Model) rwExplain() tea.Cmd {
 	seq := tr.seq + 1
 	*tr = caseTrace{seq: seq, rule: r.sel(), id: id, name: t.Name, index: i, payload: payloadText(t.Payload),
 		expect: t.Expect, stamp: stamp, busy: true, all: tr.all}
-	return readOp(m, m.ctx, core.RuleReport(), core.RuleReportIn{Rule: id, Trace: true}, func(m *Model, res core.Result[core.RuleReportOut], err error, line string) tea.Cmd {
+	ran := new(string) // the fingerprint the run loaded, set under its read lock
+	op := stampedRun(core.RuleTest(), ran)
+	return readOp(m, m.ctx, op, explainIn(id, t), func(m *Model, res core.Result[core.RuleTestOut], err error, line string) tea.Cmd {
 		tr := &m.rw.trace
 		if tr.seq != seq {
-			return nil // a newer x replaced it
+			return nil // a newer x (or t) replaced it
 		}
 		tr.busy = false
+		out, failed := res.Data, err != nil
+		var cf *core.CheckFailure
+		if errors.As(err, &cf) {
+			// An evaluation error fails rule test; its report has the trace.
+			if o, ok := cf.Report.(core.RuleTestOut); ok {
+				out, err = o, nil
+			}
+		}
+		m.logLine(line, failed, "")
 		if err != nil {
-			m.logLine(line, true, "")
 			tr.fail = err.Error()
 			if ps := contract.ProblemsOf(err); len(ps) > 0 {
 				tr.fail = ps[0].Message
 			}
 			return nil
 		}
-		m.logLine(line, false, "")
-		if stamp != m.snap.stamp {
-			// The project changed while it ran: what it explains is not
+		if *ran != stamp || stamp != m.snap.stamp {
+			// The files are not those shown at x: what it explains is not
 			// what is shown.
 			*tr = caseTrace{seq: seq, all: tr.all}
 			return m.say("The project changed since x: x explains the case again")
 		}
-		var run *core.RuleRun
-		for k := range res.Data.Rules {
-			if res.Data.Rules[k].Rule == id {
-				run = &res.Data.Rules[k]
-			}
-		}
-		if run == nil {
+		if len(out.Results) != 1 {
 			tr.fail = id + " gave no result"
 			return nil
 		}
-		// One evaluation for the row and its trace: the run is t's too.
-		if m.ruleRuns == nil {
-			m.ruleRuns = map[string]ruleRun{}
-		}
-		m.ruleRuns[id] = runOf(stamp, *run)
-		switch {
-		case len(run.Issues) > 0:
-			tr.fail = id + " does not type-check: no case ran (its Editor shows why)"
-		case i >= len(run.Results):
-			tr.fail = "not run: the time budget ran out"
-		case run.Results[i].Name != tr.name || run.Results[i].Expect != tr.expect:
-			// The files moved under the snapshot (a change the poll has not
-			// seen yet): the result is another case's.
-			tr.fail = "the cases changed while it ran: x explains it again"
-		default:
-			got := run.Results[i]
-			tr.res = &got
-		}
+		got := out.Results[0]
+		got.Name, got.Expect = t.Name, t.Expect
+		got.OK = got.Result == t.Expect
+		tr.res = &got
 		return nil
 	})
+}
+
+// explainIn is x's run of case t of rule id: its payload alone.
+func explainIn(id string, t *model.DocRuleTest) core.RuleTestIn {
+	return core.RuleTestIn{Rule: id, Payload: payloadText(t.Payload), Trace: true}
+}
+
+// stampedRun wraps a read so it records the project's fingerprint under
+// its lock, before it loads.
+func stampedRun[In, Out any](op core.Op[In, Out], stamp *string) core.Op[In, Out] {
+	run := op.Run
+	op.Run = func(ctx context.Context, d core.Deps, in In) (core.Result[Out], error) {
+		*stamp, _ = fingerprint(d)
+		return run(ctx, d, in)
+	}
+	return op
+}
+
+// dropTrace takes the shown trace away (t runs the cases again); a reply
+// still on its way is dropped.
+func (m *Model) dropTrace() {
+	m.rw.trace = caseTrace{seq: m.rw.trace.seq + 1, all: m.rw.trace.all}
 }
 
 // caseTraceOf is x's run when it belongs to case i of rule e, on the
@@ -212,6 +229,7 @@ func (m *Model) rwUnfold() tea.Cmd {
 		return m.say("z shows every node of a case's trace: x explains the case first")
 	}
 	m.rw.trace.all = !m.rw.trace.all
+	m.rw.trace.off = 0 // the lines are others now
 	return nil
 }
 
@@ -236,11 +254,16 @@ func (m *Model) caseTraceLines(tr *caseTrace, iw int) []string {
 	case tr.res == nil || tr.res.Trace == nil:
 		return []string{line(st.muted.Render("no trace"))}
 	}
+	// The case's result from this run: the row's own shows only after t.
+	head := st.success.Render(g.check + " got " + oneLine(tr.res.Result))
+	if !tr.res.OK {
+		head = st.er.Render(g.errG + " got " + oneLine(tr.res.Result) + ", expects " + oneLine(tr.res.Expect))
+	}
+	out := []string{line(head)}
 	t := tr.res.Trace
 	if t.Omitted != "" {
-		return []string{line(st.muted.Render("no trace: " + oneLine(t.Omitted)))}
+		return append(out, line(st.muted.Render("no trace: "+oneLine(t.Omitted))))
 	}
-	var out []string
 	for _, y := range t.Why {
 		for k, l := range wrap("why: "+oneLine(y), tw) {
 			if k == 0 {
