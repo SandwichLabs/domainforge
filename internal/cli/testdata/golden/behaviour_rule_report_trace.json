@@ -1,0 +1,288 @@
+{
+  "ok": true,
+  "data": {
+    "rules": [
+      {
+        "rule": "R-001",
+        "object": "Ordering.Order",
+        "uri": "df://com.example.checkout/ordering/Order/rule:R-001#01M7NQ08S4RNXJPKS0VYP8EZSA",
+        "expression": "total.amount == lines.map(l, l.price.amount * double(l.quantity)).sum()",
+        "results": [
+          {
+            "name": "lines add up",
+            "expect": "pass",
+            "result": "pass",
+            "ok": true,
+            "trace": {
+              "source": "total.amount == lines.map(l, l.price.amount * double(l.quantity)).sum()",
+              "nodes": [
+                {
+                  "id": 1,
+                  "parent": 0,
+                  "depth": 0,
+                  "start": 0,
+                  "end": 71,
+                  "text": "total.amount == lines.map(l, l.price.amount * double(l.quantity)).sum()",
+                  "op": "==",
+                  "state": "value",
+                  "value": true,
+                  "decided": true
+                },
+                {
+                  "id": 2,
+                  "parent": 1,
+                  "depth": 1,
+                  "start": 0,
+                  "end": 12,
+                  "text": "total.amount",
+                  "state": "value",
+                  "value": "25",
+                  "decided": true
+                },
+                {
+                  "id": 3,
+                  "parent": 1,
+                  "depth": 1,
+                  "start": 16,
+                  "end": 71,
+                  "text": "lines.map(l, l.price.amount * double(l.quantity)).sum()",
+                  "op": "sum",
+                  "state": "value",
+                  "value": "25",
+                  "decided": true
+                },
+                {
+                  "id": 4,
+                  "parent": 3,
+                  "depth": 2,
+                  "start": 16,
+                  "end": 65,
+                  "text": "lines.map(l, l.price.amount * double(l.quantity))",
+                  "op": "map",
+                  "state": "value",
+                  "value": [
+                    "20",
+                    "5"
+                  ],
+                  "decided": true
+                },
+                {
+                  "id": 5,
+                  "parent": 4,
+                  "depth": 3,
+                  "start": 16,
+                  "end": 21,
+                  "text": "lines",
+                  "state": "value",
+                  "value": [
+                    {
+                      "price": {
+                        "amount": "10",
+                        "currency": "EUR"
+                      },
+                      "quantity": 2
+                    },
+                    {
+                      "price": {
+                        "amount": "5",
+                        "currency": "EUR"
+                      },
+                      "quantity": 1
+                    }
+                  ],
+                  "decided": true
+                }
+              ],
+              "why": [
+                "total.amount == lines.map(l, l.price.amount * double(l.quantity)).sum() is true (total.amount = 25, lines.map(l, l.pric…e(l.quantity)).sum() = 25)"
+              ]
+            }
+          },
+          {
+            "name": "total too low",
+            "expect": "fail",
+            "result": "fail",
+            "ok": true,
+            "trace": {
+              "source": "total.amount == lines.map(l, l.price.amount * double(l.quantity)).sum()",
+              "nodes": [
+                {
+                  "id": 1,
+                  "parent": 0,
+                  "depth": 0,
+                  "start": 0,
+                  "end": 71,
+                  "text": "total.amount == lines.map(l, l.price.amount * double(l.quantity)).sum()",
+                  "op": "==",
+                  "state": "value",
+                  "value": false,
+                  "decided": true
+                },
+                {
+                  "id": 2,
+                  "parent": 1,
+                  "depth": 1,
+                  "start": 0,
+                  "end": 12,
+                  "text": "total.amount",
+                  "state": "value",
+                  "value": "20",
+                  "decided": true
+                },
+                {
+                  "id": 3,
+                  "parent": 1,
+                  "depth": 1,
+                  "start": 16,
+                  "end": 71,
+                  "text": "lines.map(l, l.price.amount * double(l.quantity)).sum()",
+                  "op": "sum",
+                  "state": "value",
+                  "value": "21",
+                  "decided": true
+                },
+                {
+                  "id": 4,
+                  "parent": 3,
+                  "depth": 2,
+                  "start": 16,
+                  "end": 65,
+                  "text": "lines.map(l, l.price.amount * double(l.quantity))",
+                  "op": "map",
+                  "state": "value",
+                  "value": [
+                    "21"
+                  ],
+                  "decided": true
+                },
+                {
+                  "id": 5,
+                  "parent": 4,
+                  "depth": 3,
+                  "start": 16,
+                  "end": 21,
+                  "text": "lines",
+                  "state": "value",
+                  "value": [
+                    {
+                      "price": {
+                        "amount": "10.5",
+                        "currency": "EUR"
+                      },
+                      "quantity": 2
+                    }
+                  ],
+                  "decided": true
+                }
+              ],
+              "why": [
+                "total.amount == lines.map(l, l.price.amount * double(l.quantity)).sum() is false (total.amount = 20, lines.map(l, l.pric…e(l.quantity)).sum() = 21)"
+              ]
+            }
+          },
+          {
+            "name": "wrong",
+            "expect": "fail",
+            "result": "pass",
+            "ok": false,
+            "trace": {
+              "source": "total.amount == lines.map(l, l.price.amount * double(l.quantity)).sum()",
+              "nodes": [
+                {
+                  "id": 1,
+                  "parent": 0,
+                  "depth": 0,
+                  "start": 0,
+                  "end": 71,
+                  "text": "total.amount == lines.map(l, l.price.amount * double(l.quantity)).sum()",
+                  "op": "==",
+                  "state": "value",
+                  "value": true,
+                  "decided": true
+                },
+                {
+                  "id": 2,
+                  "parent": 1,
+                  "depth": 1,
+                  "start": 0,
+                  "end": 12,
+                  "text": "total.amount",
+                  "state": "value",
+                  "value": "10",
+                  "decided": true
+                },
+                {
+                  "id": 3,
+                  "parent": 1,
+                  "depth": 1,
+                  "start": 16,
+                  "end": 71,
+                  "text": "lines.map(l, l.price.amount * double(l.quantity)).sum()",
+                  "op": "sum",
+                  "state": "value",
+                  "value": "10",
+                  "decided": true
+                },
+                {
+                  "id": 4,
+                  "parent": 3,
+                  "depth": 2,
+                  "start": 16,
+                  "end": 65,
+                  "text": "lines.map(l, l.price.amount * double(l.quantity))",
+                  "op": "map",
+                  "state": "value",
+                  "value": [
+                    "10"
+                  ],
+                  "decided": true
+                },
+                {
+                  "id": 5,
+                  "parent": 4,
+                  "depth": 3,
+                  "start": 16,
+                  "end": 21,
+                  "text": "lines",
+                  "state": "value",
+                  "value": [
+                    {
+                      "price": {
+                        "amount": "10",
+                        "currency": "EUR"
+                      },
+                      "quantity": 1
+                    }
+                  ],
+                  "decided": true
+                }
+              ],
+              "why": [
+                "total.amount == lines.map(l, l.price.amount * double(l.quantity)).sum() is true (total.amount = 10, lines.map(l, l.pric…e(l.quantity)).sum() = 10)"
+              ]
+            }
+          }
+        ],
+        "passed": 2,
+        "failed": 1,
+        "unchecked": 0,
+        "issues": []
+      }
+    ],
+    "passed": 2,
+    "failed": 1,
+    "unchecked": 0,
+    "broken": 0
+  },
+  "problems": [
+    {
+      "code": "rule.test_failed",
+      "severity": "error",
+      "message": "R-001: case 3 (wrong) expects fail but the rule holds: total.amount == lines.map(l, l.price.amount * double(l.quantity)).sum() is true (total.amount = 10, lines.map(l, l.pric…e(l.quantity)).sum() = 10)",
+      "uri": "df://com.example.checkout/ordering/Order/rule:R-001#01M7NQ08S4RNXJPKS0VYP8EZSA"
+    }
+  ],
+  "next": [
+    "domainforge rule test <rule-id>"
+  ]
+}

@@ -2086,6 +2086,7 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 		cmd.Flags().StringVar(&in.Payload, "payload", "", "a sample to evaluate instead of the rule's cases, as JSON or YAML: the object's fields (and, for a guard, event: the event's payload)")
 		cmd.Flags().StringVar(&in.Expect, "expect", "", "with payload: pass or fail; a different result is a failure")
 		cmd.Flags().StringVar(&in.Expression, "expression", "", "an ad-hoc CEL expression to type-check and evaluate on payload, instead of the rule's")
+		cmd.Flags().BoolVar(&in.Trace, "trace", false, "add each result's trace: the sub-expressions' values that decided it (results[].trace); a failure's message then ends with the why. It changes no result and no exit code")
 		group(root, "rule").AddCommand(cmd)
 	}
 	{ // rule.check
@@ -2123,6 +2124,7 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 		cmd.Flags().StringVar(&in.Object, "object", "", "only this object's rules: Context.Object; not with rule or context")
 		cmd.Flags().StringVar(&in.Context, "context", "", "only this context's rules; not with rule or object")
 		cmd.Flags().BoolVar(&in.Check, "check", false, "a gate (docs/contract.md, Checks): fail (exit 1) if a case fails or errs, a rule does not type-check or the budget left cases unrun, as rule test does; the report is printed in text mode")
+		cmd.Flags().BoolVar(&in.Trace, "trace", false, "add each result's trace: the sub-expressions' values that decided it (rules[].results[].trace), failures first within the output's budget; it changes no result, count or exit code")
 		group(root, "rule").AddCommand(cmd)
 	}
 	{ // rule.scaffold

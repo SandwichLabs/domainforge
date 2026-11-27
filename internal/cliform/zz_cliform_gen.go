@@ -1991,6 +1991,7 @@ func argsRuleTest(in core.RuleTestIn) []string {
 	b.str("payload", in.Payload)
 	b.str("expect", in.Expect)
 	b.str("expression", in.Expression)
+	b.boolean("trace", in.Trace)
 	return b.done()
 }
 
@@ -2013,6 +2014,7 @@ func argsRuleReport(in core.RuleReportIn) []string {
 	b.str("object", in.Object)
 	b.str("context", in.Context)
 	b.boolean("check", in.Check)
+	b.boolean("trace", in.Trace)
 	return b.done()
 }
 

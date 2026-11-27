@@ -1,0 +1,58 @@
+{
+  "ok": true,
+  "data": {
+    "rule": "R-002",
+    "expression": "lines.all(l, l.price.currency == total.currency)",
+    "results": [
+      {
+        "result": "fail",
+        "ok": true,
+        "trace": {
+          "source": "lines.all(l, l.price.currency == total.currency)",
+          "nodes": [
+            {
+              "id": 1,
+              "parent": 0,
+              "depth": 0,
+              "start": 0,
+              "end": 48,
+              "text": "lines.all(l, l.price.currency == total.currency)",
+              "op": "all",
+              "state": "value",
+              "value": false,
+              "decided": true
+            },
+            {
+              "id": 2,
+              "parent": 1,
+              "depth": 1,
+              "start": 0,
+              "end": 5,
+              "text": "lines",
+              "state": "value",
+              "value": [
+                {
+                  "price": {
+                    "amount": "5",
+                    "currency": "USD"
+                  },
+                  "quantity": 1
+                }
+              ],
+              "decided": true
+            }
+          ],
+          "why": [
+            "lines.all(l, l.price.currency == total.currency) is false (lines = [{\"price\":{\"amount\":\"5\",\"currency\":\"USD\"},\"quantity\":1}])"
+          ]
+        }
+      }
+    ],
+    "passed": 1,
+    "failed": 0
+  },
+  "problems": [],
+  "next": [
+    "domainforge rule show R-002"
+  ]
+}

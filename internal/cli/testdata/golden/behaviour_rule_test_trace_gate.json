@@ -1,0 +1,13 @@
+{
+  "ok": false,
+  "data": null,
+  "problems": [
+    {
+      "code": "rule.test_failed",
+      "severity": "error",
+      "message": "R-001: case 3 (wrong) expects fail but the rule holds: total.amount == lines.map(l, l.price.amount * double(l.quantity)).sum() is true (total.amount = 10, lines.map(l, l.pric…e(l.quantity)).sum() = 10)",
+      "uri": "df://com.example.checkout/ordering/Order/rule:R-001#01M7NQ08S4RNXJPKS0VYP8EZSA"
+    }
+  ],
+  "next": []
+}

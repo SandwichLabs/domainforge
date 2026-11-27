@@ -653,11 +653,20 @@ func (w *walker) finish() *model.Trace {
 	return t
 }
 
-// why words the decisive comparisons: each decided node whose decided
-// children are all leaves (reads, and constants: literals and calls on
-// literals only), "TEXT is VALUE (LEAF = VALUE, …)" without the
-// constants; an error nearest the leaves as "TEXT could not be evaluated:
-// ERROR". At most MaxTraceWhy, each one line, in source order.
+// comparisons are the operators a why clause names with their operands.
+var comparisons = []string{"==", "!=", "<", "<=", ">", ">=", "in"}
+
+// maxWhyOperand is the most code points of an operand's text in a clause.
+const maxWhyOperand = 40
+
+// why words what decided the result, in source order, at most
+// MaxTraceWhy clauses of one line each:
+//   - an error nearest the leaves: "TEXT could not be evaluated: ERROR";
+//   - each decided comparison with no decided comparison under it:
+//     "TEXT is VALUE (OPERAND = VALUE, …)", constants (literals, calls on
+//     literals) left out;
+//   - with no comparison decided, each decided node whose decided
+//     children are all leaves (reads and constants), worded the same.
 func why(nodes []model.TraceNode) []string {
 	kids := make([][]int, len(nodes))
 	for i, n := range nodes {
@@ -665,13 +674,42 @@ func why(nodes []model.TraceNode) []string {
 			kids[n.Parent-1] = append(kids[n.Parent-1], i)
 		}
 	}
-	// constant: a literal, or a node whose children are all constants.
+	// constant: a literal, or a node whose children are all constants;
+	// below: a decided comparison is under the node.
 	constant := make([]bool, len(nodes))
+	below := make([]bool, len(nodes))
+	isCmp := func(i int) bool { return nodes[i].Decided && slices.Contains(comparisons, nodes[i].Op) }
+	anyCmp := false
 	for i := len(nodes) - 1; i >= 0; i-- {
 		constant[i] = nodes[i].Op == "literal" ||
 			len(kids[i]) > 0 && !slices.ContainsFunc(kids[i], func(k int) bool { return !constant[k] })
+		below[i] = slices.ContainsFunc(kids[i], func(k int) bool { return isCmp(k) || below[k] })
+		anyCmp = anyCmp || isCmp(i) && !constant[i]
 	}
 	leaf := func(k int) bool { return len(kids[k]) == 0 || constant[k] }
+	decidedKids := func(i int) []int {
+		var out []int
+		for _, k := range kids[i] {
+			if nodes[k].Decided {
+				out = append(out, k)
+			}
+		}
+		return out
+	}
+	clause := func(i int, operands []int) string {
+		c := nodes[i].Text + " is " + nodes[i].Shown
+		var parts []string
+		for _, k := range operands {
+			if !constant[k] && nodes[k].State == model.TraceValue {
+				text, _ := cutMiddle([]rune(nodes[k].Text), maxWhyOperand)
+				parts = append(parts, text+" = "+nodes[k].Shown)
+			}
+		}
+		if len(parts) > 0 {
+			c += " (" + strings.Join(parts, ", ") + ")"
+		}
+		return c
+	}
 	var out []string
 	for i, n := range nodes {
 		if len(out) == model.MaxTraceWhy {
@@ -680,36 +718,29 @@ func why(nodes []model.TraceNode) []string {
 		if !n.Decided {
 			continue
 		}
-		var decided []int
-		for _, k := range kids[i] {
-			if nodes[k].Decided {
-				decided = append(decided, k)
-			}
-		}
-		var clause string
+		decided := decidedKids(i)
+		var c string
 		switch {
 		case n.State == model.TraceError:
 			if slices.ContainsFunc(decided, func(k int) bool { return nodes[k].State == model.TraceError }) {
 				continue
 			}
-			clause = n.Text + " could not be evaluated: " + n.Error
+			c = n.Text + " could not be evaluated: " + n.Error
+		case constant[i]:
+			continue
+		case anyCmp:
+			if !isCmp(i) || below[i] {
+				continue
+			}
+			c = clause(i, decided)
 		case i == 0 && leaf(i):
-			clause = n.Text + " is " + n.Shown // the whole is a read (or a constant)
+			c = n.Text + " is " + n.Shown // the whole is a read
 		case leaf(i) || len(decided) == 0 || slices.ContainsFunc(decided, func(k int) bool { return !leaf(k) }):
 			continue
 		default:
-			clause = n.Text + " is " + n.Shown
-			var leaves []string
-			for _, k := range decided {
-				if !constant[k] && nodes[k].State == model.TraceValue {
-					leaves = append(leaves, nodes[k].Text+" = "+nodes[k].Shown)
-				}
-			}
-			if len(leaves) > 0 {
-				clause += " (" + strings.Join(leaves, ", ") + ")"
-			}
+			c = clause(i, decided)
 		}
-		out = append(out, clipRunes(strings.Join(strings.Fields(clause), " "), model.MaxTraceWhyText))
+		out = append(out, clipRunes(strings.Join(strings.Fields(c), " "), model.MaxTraceWhyText))
 	}
 	return out
 }

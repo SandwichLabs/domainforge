@@ -1,0 +1,23 @@
+R-001: total.amount == lines.map(l, l.price.amount * double(l.quantity)).sum()
+  1 lines add up: pass (expected pass)
+    why: total.amount == lines.map(l, l.price.amount * double(l.quantity)).sum() is true (total.amount = 25, lines.map(l, l.pric…e(l.quantity)).sum() = 25)
+    * total.amount == lines.map(l, l.price.amount * double(l.qu…   true
+    *   total.amount                                               25
+    *   lines.map(l, l.price.amount * double(l.quantity)).sum()    25
+    *     lines.map(l, l.price.amount * double(l.quantity))        ["20","5"]
+    *       lines                                                  [{"price":{"amount":"10","curren…
+  2 total too low: fail (expected fail)
+    why: total.amount == lines.map(l, l.price.amount * double(l.quantity)).sum() is false (total.amount = 20, lines.map(l, l.pric…e(l.quantity)).sum() = 21)
+    * total.amount == lines.map(l, l.price.amount * double(l.qu…   false
+    *   total.amount                                               20
+    *   lines.map(l, l.price.amount * double(l.quantity)).sum()    21
+    *     lines.map(l, l.price.amount * double(l.quantity))        ["21"]
+    *       lines                                                  [{"price":{"amount":"10.5","curr…
+  3 wrong: pass (expected fail)
+    why: total.amount == lines.map(l, l.price.amount * double(l.quantity)).sum() is true (total.amount = 10, lines.map(l, l.pric…e(l.quantity)).sum() = 10)
+    * total.amount == lines.map(l, l.price.amount * double(l.qu…   true
+    *   total.amount                                               10
+    *   lines.map(l, l.price.amount * double(l.quantity)).sum()    10
+    *     lines.map(l, l.price.amount * double(l.quantity))        ["10"]
+    *       lines                                                  [{"price":{"amount":"10","curren…
+2 passed, 1 failed.

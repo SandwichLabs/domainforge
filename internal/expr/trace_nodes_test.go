@@ -3,7 +3,9 @@ package expr
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -59,6 +61,33 @@ func assertWellFormed(t *testing.T, tr *model.Trace) {
 			assert.True(t, p.Decided, "a decided node's parent is decided")
 		}
 		assert.NotEqual(t, model.TraceSkipped, p.State, "a skipped node's inside is not listed")
+	}
+}
+
+// The why: the deepest decided comparisons with their operands' values,
+// else the decided nodes over leaves; errors nearest the leaves; at most
+// three, cut to one line.
+func TestTrace_Why(t *testing.T) {
+	sc := traceScopeT(t)
+	cases := map[string][]string{
+		"n + 1 == xs.size()":              {"n + 1 == xs.size() is false (n + 1 = 3, xs.size() = 2)"},
+		"!(n > 5) && -n < 0":              {"n > 5 is false (n = 2)", "-n < 0 is true (-n = -2)"},
+		"a || items.all(i, i.qty > 0)":    {`items.all(i, i.qty > 0) is false (items = [{"price":"2.5","qty":1},{"price":"5","qty":0}])`},
+		"n > 0 && n > 1 && n < 3 && n > 0": {"n > 0 is true (n = 2)", "n > 1 is true (n = 2)", "n < 3 is true (n = 2)"},
+		"size(name) == 3 && xs[7] == 1":   {"xs[7] could not be evaluated: CEL: index out of bounds: 7"},
+		"total == 7.5":                    {"total == 7.5 is true (total = 7.5)"},
+	}
+	for src, want := range cases {
+		tr, _ := traceRun(t, sc, src, tracePayload)
+		require.Empty(t, tr.Omitted, src)
+		assert.Equal(t, want, tr.Why, src)
+	}
+	long := `{"name": "` + strings.Repeat("é", 300) + `"}`
+	tr, _ := traceRun(t, sc, `name == "x" || size(name) < 3`, long)
+	require.Len(t, tr.Why, 2)
+	for _, w := range tr.Why {
+		assert.LessOrEqual(t, utf8.RuneCountInString(w), model.MaxTraceWhyText)
+		assert.NotContains(t, w, "\n")
 	}
 }
 

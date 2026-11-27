@@ -1,0 +1,145 @@
+{
+  "ok": true,
+  "data": {
+    "rule": "Ordering.OrderLine.quantity",
+    "expression": "quantity >= 1 && quantity <= 99",
+    "results": [
+      {
+        "result": "fail",
+        "ok": true,
+        "trace": {
+          "source": "!has(self.quantity) || (quantity >= 1 && quantity <= 99)",
+          "nodes": [
+            {
+              "id": 1,
+              "parent": 0,
+              "depth": 0,
+              "start": 0,
+              "end": 56,
+              "text": "!has(self.quantity) || (quantity >= 1 && quantity <= 99)",
+              "op": "||",
+              "state": "value",
+              "value": false,
+              "decided": true
+            },
+            {
+              "id": 2,
+              "parent": 1,
+              "depth": 1,
+              "start": 0,
+              "end": 19,
+              "text": "!has(self.quantity)",
+              "op": "!",
+              "state": "value",
+              "value": false,
+              "decided": true
+            },
+            {
+              "id": 3,
+              "parent": 2,
+              "depth": 2,
+              "start": 1,
+              "end": 19,
+              "text": "has(self.quantity)",
+              "op": "has",
+              "state": "value",
+              "value": true,
+              "decided": true
+            },
+            {
+              "id": 4,
+              "parent": 1,
+              "depth": 1,
+              "start": 24,
+              "end": 55,
+              "text": "quantity >= 1 && quantity <= 99",
+              "op": "&&",
+              "state": "value",
+              "value": false,
+              "decided": true
+            },
+            {
+              "id": 5,
+              "parent": 4,
+              "depth": 2,
+              "start": 24,
+              "end": 37,
+              "text": "quantity >= 1",
+              "op": ">=",
+              "state": "value",
+              "value": true,
+              "decided": false
+            },
+            {
+              "id": 6,
+              "parent": 5,
+              "depth": 3,
+              "start": 24,
+              "end": 32,
+              "text": "quantity",
+              "state": "value",
+              "value": 100,
+              "decided": false
+            },
+            {
+              "id": 7,
+              "parent": 5,
+              "depth": 3,
+              "start": 36,
+              "end": 37,
+              "text": "1",
+              "op": "literal",
+              "state": "value",
+              "value": 1,
+              "decided": false
+            },
+            {
+              "id": 8,
+              "parent": 4,
+              "depth": 2,
+              "start": 41,
+              "end": 55,
+              "text": "quantity <= 99",
+              "op": "<=",
+              "state": "value",
+              "value": false,
+              "decided": true
+            },
+            {
+              "id": 9,
+              "parent": 8,
+              "depth": 3,
+              "start": 41,
+              "end": 49,
+              "text": "quantity",
+              "state": "value",
+              "value": 100,
+              "decided": true
+            },
+            {
+              "id": 10,
+              "parent": 8,
+              "depth": 3,
+              "start": 53,
+              "end": 55,
+              "text": "99",
+              "op": "literal",
+              "state": "value",
+              "value": 99,
+              "decided": true
+            }
+          ],
+          "why": [
+            "quantity <= 99 is false (quantity = 100)"
+          ]
+        }
+      }
+    ],
+    "passed": 1,
+    "failed": 0
+  },
+  "problems": [],
+  "next": [
+    "domainforge rule show Ordering.OrderLine.quantity"
+  ]
+}
