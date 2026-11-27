@@ -19,7 +19,6 @@ configuration commands and keys in [contract.md](contract.md#configuration-comma
   example touches, comments cut to 160 characters), extracted from a built database, for tests that need real
   domains and labels (suggest, `schema.out_of_domain`). Use `embed.Fake{Dims: 1024}` with it: at 64 dimensions
   word collisions rank noise.
-- MCP output schemas cannot be recursive, so tree output is a flat list with `parent` and `depth`.
 - Schema checks go through `SchemaDB.Lookup`, one batch per validation, which never pulls a database. Never
   use `Show` or `Search` for a check: on the lazy native DB they may auto-pull.
 

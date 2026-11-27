@@ -514,7 +514,7 @@ checkout example's). Run them from the project directory, or add `--project DIR`
 content is the same envelope the CLI prints with `--json`, and the tool result
 has `isError: true` exactly when `ok` is false. A parity test
 (`internal/cli/parity_test.go`) runs every case through both and compares the
-JSON.
+JSON. MCP output schemas cannot be recursive, so tree output (`schema tree`) is a flat list with `parent` and `depth`.
 
 One gap: when the MCP SDK rejects arguments before DomainForge sees them (a
 missing required argument, an unknown property), the tool result is a

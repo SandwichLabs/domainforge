@@ -156,6 +156,7 @@ scripts/              gate.sh (the gates, fast and full), tla-check.sh (execs to
   commands have `Tool: ""` (CLI only); agents use `model_apply` to add and change, and `model_rm`,
   `model_rename`, `schema_map`, `schema_unmap`, `schema_suggest`, `rule_test`, `machine_simulate`. A new op is
   CLI only unless an agent cannot do the job with those.
+- MCP output schemas cannot be recursive, so tree output is a flat list with `parent` and `depth`.
 - Platform differences come in through seams in `core.Deps` (`Schema`, `Assets`, `Files`, `Config`,
   `Expressions`, `IDs`, `Imports`, `RealPath`, `ProjectDir`, `OpenFiles`, `Projects`): what each is natively, in
   the browser and in tests is in [model-internals.md, Core seams in

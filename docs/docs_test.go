@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -39,7 +40,9 @@ var (
 	// A link or reference to a doc's anchor: x.md#a, ../x.md#a, docs/x.md#a.
 	anchorRef = regexp.MustCompile(`([A-Za-z0-9_./-]*[A-Za-z0-9_-]\.md)#([\p{L}\p{N}_%-]+)`)
 	// A prose citation: x.md, Section (the file named as the docs name it).
-	citeRef = regexp.MustCompile(`((?:docs/)?(?:specs/)?[a-z][a-z-]*\.md), +`)
+	citeRef = regexp.MustCompile(`((?:docs/)?(?:specs/)?(?:[a-z][a-z-]*|README|CLAUDE)\.md), +`)
+	// A link to a file with no anchor: [x](file.md), [x](../x.md).
+	fileLink = regexp.MustCompile(`\]\(([^)\s#:]+\.md)\)`)
 	// A heading's trailing parenthetical, which a citation may leave out:
 	// "The Go checker" for "The Go checker (`internal/tlacheck`)".
 	trailingParen = regexp.MustCompile(` +\([^()]*\)$`)
@@ -156,6 +159,7 @@ type finding struct{ at, what string }
 // counts what it checked.
 type checker struct {
 	docs           map[string]*doc
+	exists         func(path string) bool // a file at this slash path from the root
 	links, cites   int
 	findings       []finding
 	tocDocsChecked int
@@ -163,6 +167,7 @@ type checker struct {
 
 func newChecker(docs map[string]string) *checker {
 	c := &checker{docs: map[string]*doc{}}
+	c.exists = func(p string) bool { return c.docs[p] != nil }
 	for p, t := range docs {
 		c.docs[p] = parseDoc(t)
 	}
@@ -172,6 +177,9 @@ func newChecker(docs map[string]string) *checker {
 // resolve names the doc a reference in file from means, or "" for a
 // file that is not one of the docs (a generated page, a test fixture).
 func (c *checker) resolve(from, ref string) string {
+	if ref == "README.md" && !strings.HasSuffix(from, ".md") {
+		return "" // in code, a generated page's README as often as the repository's
+	}
 	if strings.HasSuffix(from, ".md") {
 		if p := path.Clean(path.Join(path.Dir(from), ref)); c.docs[p] != nil {
 			return p
@@ -229,6 +237,12 @@ func (c *checker) check(file, text string) {
 		}
 	}
 	if isDoc {
+		for _, m := range fileLink.FindAllStringSubmatchIndex(text, -1) {
+			c.links++
+			if ref := text[m[2]:m[3]]; !c.exists(path.Clean(path.Join(path.Dir(file), ref))) {
+				c.findings = append(c.findings, finding{fmt.Sprintf("%s:%d", file, lineOf(text, m[0])), "no such file: " + ref})
+			}
+		}
 		for _, m := range selfLink.FindAllStringSubmatchIndex(text, -1) {
 			c.links++
 			if a := text[m[2]:m[3]]; !c.docs[file].anchors[a] {
@@ -269,40 +283,21 @@ func firstWords(s string) string {
 	return strings.Join(f[:min(len(f), 6)], " ")
 }
 
-// readDocs reads every doc: docs/**/*.md, README.md
-// and CLAUDE.md, by slash path from the root.
-func readDocs(t *testing.T) map[string]string {
+// repoFiles lists the repository's files by slash path from the root:
+// the tracked ones (git ls-files), so a stray file in a working tree
+// fails nothing; without git, every file but those under skipDirs.
+func repoFiles(t *testing.T) []string {
 	t.Helper()
-	out := map[string]string{}
-	for _, p := range []string{"README.md", "CLAUDE.md"} {
-		b, err := os.ReadFile(filepath.Join(root, p))
-		require.NoError(t, err)
-		out[p] = string(b)
-	}
-	err := filepath.WalkDir(filepath.Join(root, "docs"), func(p string, e fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if e.IsDir() && skipDirs[e.Name()] {
-			return filepath.SkipDir
-		}
-		if !e.IsDir() && strings.HasSuffix(p, ".md") {
-			b, err := os.ReadFile(p)
-			if err != nil {
-				return err
+	if out, err := exec.Command("git", "-C", root, "ls-files", "-z").Output(); err == nil && len(out) > 0 {
+		var files []string
+		for f := range strings.SplitSeq(strings.TrimRight(string(out), "\x00"), "\x00") {
+			if info, err := os.Lstat(filepath.Join(root, f)); err == nil && info.Mode().IsRegular() {
+				files = append(files, f) // a tracked file removed in the tree is gone
 			}
-			rel, _ := filepath.Rel(root, p)
-			out[filepath.ToSlash(rel)] = string(b)
 		}
-		return nil
-	})
-	require.NoError(t, err)
-	return out
-}
-
-func TestDocs_ReferencesResolve(t *testing.T) {
-	docs := readDocs(t)
-	c := newChecker(docs)
+		return files
+	}
+	var files []string
 	err := filepath.WalkDir(root, func(p string, e fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -314,26 +309,61 @@ func TestDocs_ReferencesResolve(t *testing.T) {
 			return nil
 		}
 		rel, _ := filepath.Rel(root, p)
-		rel = filepath.ToSlash(rel)
-		if strings.HasPrefix(rel, "docs/archive/") {
-			return nil // history: what it cites is as it was
-		}
-		if !textExt[filepath.Ext(p)] || (strings.HasSuffix(rel, ".md") && docs[rel] == "" && !strings.HasPrefix(rel, "docs/")) {
-			// A markdown file that is not one of the docs (a generated
-			// page, a fixture) links within its own tree; not ours.
-			return nil
-		}
-		if info, err := e.Info(); err != nil || info.Size() > 4<<20 {
-			return err
-		}
-		b, err := os.ReadFile(p)
-		if err != nil {
-			return err
-		}
-		c.check(rel, string(b))
+		files = append(files, filepath.ToSlash(rel))
 		return nil
 	})
 	require.NoError(t, err)
+	return files
+}
+
+// readDocs reads every doc: docs/**/*.md, README.md and CLAUDE.md, by
+// slash path from the root.
+func readDocs(t *testing.T, files []string) map[string]string {
+	t.Helper()
+	out := map[string]string{}
+	for _, p := range files {
+		if p == "README.md" || p == "CLAUDE.md" || (strings.HasPrefix(p, "docs/") && strings.HasSuffix(p, ".md")) {
+			b, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(p)))
+			require.NoError(t, err)
+			out[p] = string(b)
+		}
+	}
+	require.Contains(t, out, "CLAUDE.md")
+	return out
+}
+
+func TestDocs_ReferencesResolve(t *testing.T) {
+	files := repoFiles(t)
+	docs := readDocs(t, files)
+	c := newChecker(docs)
+	all := map[string]bool{}
+	for _, f := range files {
+		all[f] = true
+	}
+	c.exists = func(p string) bool {
+		if all[p] {
+			return true
+		}
+		info, err := os.Stat(filepath.Join(root, filepath.FromSlash(p)))
+		return err == nil && info.IsDir() // a link to a directory's README is a file link; a directory is fine too
+	}
+	for _, rel := range files {
+		if strings.HasPrefix(rel, "docs/archive/") || rel == "docs/docs_test.go" {
+			continue // history, as it was; this file's fixtures break on purpose
+		}
+		if !textExt[path.Ext(rel)] || (strings.HasSuffix(rel, ".md") && docs[rel] == "") {
+			// A markdown file that is not one of the docs (a generated
+			// page, a fixture) links within its own tree; not ours.
+			continue
+		}
+		p := filepath.Join(root, filepath.FromSlash(rel))
+		if info, err := os.Stat(p); err != nil || info.Size() > 4<<20 {
+			continue
+		}
+		b, err := os.ReadFile(p)
+		require.NoError(t, err)
+		c.check(rel, string(b))
+	}
 	c.checkTOCs()
 	slices.SortFunc(c.findings, func(a, b finding) int { return strings.Compare(a.at, b.at) })
 	for _, f := range c.findings {
@@ -350,6 +380,7 @@ func TestDocs_ReferencesResolve(t *testing.T) {
 func TestDocs_CheckerFindsBreaks(t *testing.T) {
 	docs := map[string]string{
 		"docs/a.md": "# A\n\n- [One](#one)\n- [Two](#two)\n  - [Sub](#sub)\n\n## One\n\n```\n## Not a heading\n```\n\n## Two\n\n### Sub\n\n## Two\n",
+		"CLAUDE.md": "# C\n\n## Rules\n",
 		"docs/b.md": "# B\n\n## Running a flow\n\n## Checking the TLA+: `gen check`\n\nSee [one](a.md#one) and [here](#running-a-flow).\n",
 	}
 	cases := []struct {
@@ -372,6 +403,10 @@ func TestDocs_CheckerFindsBreaks(t *testing.T) {
 		{"a self link in a doc", "docs/c.md", "[x](#nowhere)", true},
 		{"a relative link in a doc", "docs/specs/c.md", "[x](../a.md#sub)", false},
 		{"a link to a missing doc", "docs/c.md", "[x](missing.md#a)", true},
+		{"a file link", "docs/c.md", "[x](a.md) and [y](specs/../b.md)", false},
+		{"a file link to a missing file", "docs/c.md", "[x](gone.md)", true},
+		{"a citation of CLAUDE.md", "x.go", "// (CLAUDE.md, Rules)", false},
+		{"a citation of a section CLAUDE.md lacks", "x.go", "// (CLAUDE.md, Nowhere)", true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
