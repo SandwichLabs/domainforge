@@ -3,7 +3,9 @@
 package bridge
 
 import (
+	"errors"
 	"io/fs"
+	"net/http"
 	"os"
 	"path/filepath"
 	"testing"
@@ -59,6 +61,67 @@ func TestGen_DroppedLanguageRemovesEmptyDirInTheBrowser(t *testing.T) {
 		_, err := os.Lstat(filepath.Join(d.dir, "gen", "eval", "go"))
 		require.ErrorIs(t, err, os.ErrNotExist)
 		_, err = os.Stat(filepath.Join(d.dir, "gen", "eval", "ts", "index.ts"))
+		require.NoError(t, err)
+	})
+}
+
+// A directory another writer fills between the run's listing and its
+// remove ("not empty" from OPFS, files.changed from a disk project) stays
+// with a gen.dir_kept warning; the run succeeds and is up to date after.
+func TestGen_PruneRefusedInTheBrowserIsAWarning(t *testing.T) {
+	prepare := func(t *testing.T, run func(words ...string) Reply) {
+		t.Helper()
+		for _, w := range [][]string{{"gen", "enable", "eval"}, {"gen", "all"}, {"gen", "set", "eval", "languages", "ts"}} {
+			res := run(append(w, "--json")...)
+			require.Equal(t, 0, res["exit"], w, res["stdout"], res["stderr"])
+		}
+	}
+	kept := func(t *testing.T, run func(words ...string) Reply) {
+		t.Helper()
+		res := run("gen", "all", "--json")
+		require.Equal(t, 0, res["exit"], res["stdout"], res["stderr"])
+		env := envelope(t, res)
+		n := 0
+		for _, p := range env.Problems {
+			if p.Code == "gen.dir_kept" {
+				n++
+				assert.Equal(t, "gen/eval/go", p.Location)
+			}
+		}
+		assert.Equal(t, 1, n, res["stdout"])
+		assert.Contains(t, res["stdout"], `"dirs": []`)
+		diff := run("gen", "diff", "--json")
+		assert.Contains(t, diff["stdout"], `"up_to_date": true`, "the manifest was written")
+	}
+
+	t.Run("OPFS", func(t *testing.T) {
+		b, mem := project(t)
+		at := Request{Project: "/projects/x", Writable: true}
+		run := func(words ...string) Reply { return b.Run(with(at, words...)) }
+		prepare(t, run)
+		mem.Fail = func(op, name string) error {
+			if op == "remove" && name == "gen/eval/go" {
+				return errors.New("InvalidModificationError: the directory is not empty")
+			}
+			return nil
+		}
+		kept(t, run)
+	})
+	t.Run("disk", func(t *testing.T) {
+		d := newDisk(t)
+		b := diskBridge()
+		run := func(words ...string) Reply { return b.Run(d.wreq("", words...)) }
+		prepare(t, run)
+		goDir := filepath.Join(d.dir, "gen", "eval", "go")
+		d.setBefore(func(call string, _ *http.Request) {
+			// The go files are gone and the directory's remove is next:
+			// another writer adds a file first.
+			if entries, err := os.ReadDir(goDir); call == "remove" && err == nil && len(entries) == 0 {
+				_ = os.WriteFile(filepath.Join(goDir, "theirs.txt"), []byte("theirs\n"), 0o644)
+			}
+		})
+		kept(t, run)
+		_, err := os.Stat(filepath.Join(goDir, "theirs.txt"))
 		require.NoError(t, err)
 	})
 }

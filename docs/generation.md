@@ -224,7 +224,7 @@ written through), then renamed over it; a link at the file's own path is
 replaced, not followed, and a directory on the way that is a symbolic link
 is refused. Links are seen through `model.Lstat`/`model.LinkAlong` on every
 FS (the listing where it has no `Lstat`), never through `fs.Stat`. Removals follow, then
-the directories they left empty, then the manifest. A directory goes only
+the manifest, then the directories the removals left empty. A directory goes only
 when the run's own removals emptied it, and only below the output of the
 target whose file it held (never the output itself, nor anything above it:
 `gen/eval/go/` after `languages: ts`, `ts/runtime/` then `ts/` after
@@ -236,9 +236,13 @@ the manifest (a case-insensitive disk); a directory emptied before (by hand,
 or by a version that left it) is not the run's to remove. The plan decides
 them from the files as they are, so a dry run lists what the real run
 removes (`dirs`); the real run removes each through `model.RemoveEmptyDirs`,
-only if it is still an empty real directory then, with the FS's `Remove` of
-an empty directory (native `os.Root`, OPFS's `removeEntry`, a disk
-project's `remove {dir: true}`). A manifest entry whose
+only if it is still an empty real directory then with no link on its way,
+with the FS's `Remove` of an empty directory (native `os.Root`, OPFS's
+`removeEntry`, a disk project's `remove {dir: true}`). Pruning is
+best-effort, after the manifest: a directory that cannot go (another writer
+added a file, a read-only parent, a link put on its way) stays, a
+`gen.dir_kept` warning names it, the run succeeds and its `dirs` lists only
+the directories removed. A manifest entry whose
 file is gone is dropped. Commit `gen/` with LF line endings (this
 repository's `.gitattributes` has `gen/** text eol=lf`): a CRLF checkout
 would not match the manifest's hashes and would read as edited. Because the operation removes files

@@ -81,6 +81,7 @@ const (
 	CodeNotGenerated   = "gen.not_generated"   // a file at a generated path that the generators did not write
 	CodeBadManifest    = "gen.bad_manifest"    // gen/.manifest does not read; every existing file counts as not generated
 	CodeStaleOutput    = "gen.stale_output"    // info: a generated file outside where its target writes now, left alone
+	CodeDirKept        = "gen.dir_kept"        // warning: a directory the removals left empty that a run could not remove
 )
 
 // Planned is one file a run would write, keep or remove.
@@ -509,8 +510,11 @@ func (m *Manifest) Hash(target string) string {
 }
 
 // Apply writes a plan: every new or changed file (to a temporary file
-// renamed over it), then removals, the directories they left empty, then
-// the manifest.
+// renamed over it), then removals, the manifest, and last the directories
+// the removals left empty. Pruning is best-effort: a directory that cannot
+// be removed (no longer empty, a link on its way now, a read-only parent)
+// stays, with a gen.dir_kept warning in pl.Problems, and pl.Dirs keeps only
+// the directories removed.
 func Apply(fsys model.FS, pl *Plan) error {
 	// Every path first, so a refused one leaves nothing half written.
 	for _, f := range pl.Files {
@@ -543,32 +547,38 @@ func Apply(fsys model.FS, pl *Plan) error {
 			}
 		}
 	}
-	if err := pl.removeDirs(fsys); err != nil {
-		return err
-	}
 	if manifest != nil && manifest.Status != StatusUnchanged {
-		return writeAtomic(fsys, manifest.Path, manifest.New)
+		if err := writeAtomic(fsys, manifest.Path, manifest.New); err != nil {
+			return err
+		}
 	}
+	pl.removeDirs(fsys)
 	return nil
 }
 
 // removeDirs removes the directories the removals left empty, deepest
-// first, each only if it is still an empty real directory.
-func (pl *Plan) removeDirs(fsys model.FS) error {
-	if len(pl.Dirs) == 0 {
-		return nil
-	}
-	dirs := make([]string, len(pl.Dirs))
-	for i, d := range pl.Dirs {
-		dirs[i] = d.Path
-	}
-	if _, err := model.RemoveEmptyDirs(fsys, dirs); err != nil {
-		if pe := (*model.PruneError)(nil); errors.As(err, &pe) {
-			return model.WriteFailed(pe.Dir, pe.Err)
+// first (pl.Dirs' order), each only if it is still an empty real directory
+// with no link on its way (model.RemoveEmptyDirs). One that stays is a
+// gen.dir_kept warning; pl.Dirs is left with the ones removed.
+func (pl *Plan) removeDirs(fsys model.FS) {
+	var removed []PlannedDir
+	for _, d := range pl.Dirs {
+		done, err := model.RemoveEmptyDirs(fsys, []string{d.Path})
+		if len(done) == 1 {
+			removed = append(removed, d)
+			continue
 		}
-		return model.WriteFailed(dirs[0], err)
+		why := "it is no longer an empty real directory"
+		if pe := (*model.PruneError)(nil); errors.As(err, &pe) {
+			why = "it could not be removed: " + pe.Err.Error()
+		}
+		pl.Problems = append(pl.Problems, contract.Problem{
+			Code: CodeDirKept, Severity: contract.SeverityWarning, Location: d.Path,
+			Message: d.Path + " was left empty by the removals but stays: " + why + "; the generated files are written",
+			Hint:    "remove it by hand if nothing needs it",
+		})
 	}
-	return nil
+	pl.Dirs = removed
 }
 
 // writeAtomic writes data to a new, randomly named temporary file beside

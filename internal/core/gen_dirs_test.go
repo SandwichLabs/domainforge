@@ -127,3 +127,49 @@ func TestGen_DroppedLanguageRemovesEmptyDirs(t *testing.T) {
 		require.NoError(t, err, "nothing removed through the link")
 	})
 }
+
+// A directory that cannot be removed (its parent read-only) stays with a
+// gen.dir_kept warning: the run succeeds, the manifest no longer lists the
+// removed files, and the next run changes nothing.
+func TestGen_ReadOnlyParentKeepsTheDirWithAWarning(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root ignores directory permissions")
+	}
+	ctx := context.Background()
+	dir := copyTree(t)
+	d := storeDeps(t, dir)
+	_, err := GenEnable().Run(ctx, d, GenToggleIn{Target: gen.TargetEval})
+	require.NoError(t, err)
+	_, err = GenAll().Run(ctx, d, GenAllIn{})
+	require.NoError(t, err)
+	_, err = GenSet().Run(ctx, d, GenSetIn{Target: gen.TargetEval, Key: "languages", Value: "ts"})
+	require.NoError(t, err)
+	out := filepath.Join(dir, "gen", "eval")
+	require.NoError(t, os.Chmod(out, 0o555))
+	t.Cleanup(func() { _ = os.Chmod(out, 0o755) })
+
+	run, err := GenAll().Run(ctx, d, GenAllIn{})
+	require.NoError(t, err, "a failed prune never fails the run")
+	assert.Empty(t, run.Data.Dirs)
+	n := 0
+	for _, p := range run.Problems {
+		if p.Code == gen.CodeDirKept {
+			n++
+			assert.Equal(t, "gen/eval/go", p.Location)
+		}
+	}
+	assert.Equal(t, 1, n)
+	entries, err := os.ReadDir(filepath.Join(out, "go"))
+	require.NoError(t, err)
+	assert.Empty(t, entries, "the go files are gone, the directory stays")
+	files, err := d.Files()
+	require.NoError(t, err)
+	m := gen.ReadManifest(files)
+	require.NotNil(t, m)
+	for _, e := range m.Files {
+		assert.NotContains(t, e.Path, "gen/eval/go/")
+	}
+	again, err := GenAll().Run(ctx, d, GenAllIn{})
+	require.NoError(t, err)
+	assert.Zero(t, again.Data.Totals.New+again.Data.Totals.Changed+again.Data.Totals.Removed)
+}
