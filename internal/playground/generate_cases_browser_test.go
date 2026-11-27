@@ -529,11 +529,23 @@ func TestBrowser_Guards(t *testing.T) {
 // cancels the first, and only its reply installs), a write cancels it and
 // says so, a model change marks the result stale; a read-only tab checks
 // too.
+//
+// The checks run under small bounds: at the defaults checkout's full
+// check explores about 58 000 states, some 8 s in the wasm engine, and
+// under a loaded runner a settle after it outlasted every poll. What this
+// test is about (which reply installs, what stops a check) does not
+// depend on the bounds; the 28 checks, their verdicts and Reachable_Paid's
+// trace are the same at both.
 func TestBrowser_GenerateCheck(t *testing.T) {
 	t.Parallel()
 	s := newSession(t)
 	one := s.tab(t, nil)
 	one.generated("check")
+	for _, kv := range [][2]string{{"int_min", "0"}, {"int_max", "1"}, {"list_max", "1"}} {
+		one.behind("gen", "set", "tla", kv[0], kv[1])
+	}
+	one.ping()
+	one.genSettled()
 	one.gkeys("C")
 	st := one.gen()
 	assert.Equal(t, "Check", st.Tab)

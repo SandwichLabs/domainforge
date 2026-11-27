@@ -76,6 +76,7 @@ type rulesWS struct {
 	scaf    scaffoldRun
 	// scafFull shows the proposal's samples in full (v), not one line each.
 	scafFull bool
+	trace    caseTrace // x's run of the case it was pressed on (rules_trace.go)
 }
 
 // scaffoldRun is S's proposal for one rule, for the snapshot it ran on.
@@ -515,6 +516,10 @@ func (m *Model) rulesKey(k tea.KeyPressMsg) tea.Cmd {
 			return nil
 		}
 		return m.say("v shows a proposal's samples in full: S proposes them first")
+	case "x":
+		return m.say("x explains a test case: in the Tests tab (enter, then [ ]), on the case")
+	case "z":
+		return m.rwUnfold()
 	case "L":
 		return m.rwLink()
 	case "o":
@@ -537,6 +542,43 @@ func (m *Model) rulesKey(k tea.KeyPressMsg) tea.Cmd {
 
 // rulesMainKey handles the keys of the main pane's tab; ok is false for
 // the keys it leaves to the workspace.
+// testsKey handles the Tests tab's keys on entry r; ok is false for the
+// keys it leaves to the workspace.
+func (m *Model) testsKey(r *ruleEntry, s string) (tea.Cmd, bool) {
+	rw := &m.rw
+	switch s {
+	case "x":
+		return m.rwExplain(), true
+	case "J", "K":
+		return m.rwTraceScroll(s), true
+	}
+	if r == nil || r.kind != rkRule {
+		return nil, false
+	}
+	tests := r.rule.Tests
+	switch s {
+	case "n":
+		return m.caseForm(r.rule.ID, objRef(r.c, r.o), nil, -1, m.rwSelectRule()), true
+	case "e", "enter":
+		if rw.caseCur.row >= len(tests) {
+			return m.caseForm(r.rule.ID, objRef(r.c, r.o), nil, -1, m.rwSelectRule()), true
+		}
+		if _, why, ok := caseRefOf(tests, rw.caseCur.row); !ok {
+			return m.say(why), true
+		}
+		return m.caseForm(r.rule.ID, objRef(r.c, r.o), tests[rw.caseCur.row], rw.caseCur.row, m.rwSelectRule()), true
+	case "d":
+		if rw.caseCur.row >= len(tests) {
+			return m.say("Select a case: d deletes it"), true
+		}
+		if _, why, ok := caseRefOf(tests, rw.caseCur.row); !ok {
+			return m.say(why), true
+		}
+		return m.removeCase(r.rule.ID, tests[rw.caseCur.row], rw.caseCur.row), true
+	}
+	return nil, false
+}
+
 func (m *Model) rulesMainKey(k tea.KeyPressMsg) (tea.Cmd, bool) {
 	rw := &m.rw
 	r := m.rwRule()
@@ -552,30 +594,7 @@ func (m *Model) rulesMainKey(k tea.KeyPressMsg) (tea.Cmd, bool) {
 			return m.rwEdit(), true
 		}
 	case rtTests:
-		if r == nil || r.kind != rkRule {
-			return nil, false
-		}
-		tests := r.rule.Tests
-		switch s {
-		case "n":
-			return m.caseForm(r.rule.ID, objRef(r.c, r.o), nil, -1, m.rwSelectRule()), true
-		case "e", "enter":
-			if rw.caseCur.row >= len(tests) {
-				return m.caseForm(r.rule.ID, objRef(r.c, r.o), nil, -1, m.rwSelectRule()), true
-			}
-			if _, why, ok := caseRefOf(tests, rw.caseCur.row); !ok {
-				return m.say(why), true
-			}
-			return m.caseForm(r.rule.ID, objRef(r.c, r.o), tests[rw.caseCur.row], rw.caseCur.row, m.rwSelectRule()), true
-		case "d":
-			if rw.caseCur.row >= len(tests) {
-				return m.say("Select a case: d deletes it"), true
-			}
-			if _, why, ok := caseRefOf(tests, rw.caseCur.row); !ok {
-				return m.say(why), true
-			}
-			return m.removeCase(r.rule.ID, tests[rw.caseCur.row], rw.caseCur.row), true
-		}
+		return m.testsKey(r, s)
 	case rtOutput:
 		if s == "enter" {
 			out := m.rwOutput()

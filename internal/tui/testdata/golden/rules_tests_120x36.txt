@@ -33,4 +33,4 @@
 │ $ domainforge rule report --rule R-002                                                                               │
 │                                                                                                                      │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
-  NORMAL   n add case  e edit case  d delete case  t run  S scaffold  [ ] tabs  esc back                         ? help 
+  NORMAL   n add case  e edit case  d delete case  t run  x why  S scaffold  [ ] tabs  esc back                  ? help 
