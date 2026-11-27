@@ -465,3 +465,15 @@ requirements:
     acceptance:
       - object check reports a state's field issues and rules as the doc defines them
       - the emitted Go and TypeScript runtimes agree with DomainForge on every fixture
+  - id: REQ-055
+    title: 'One check for a flow instance''s with: values (L3)'
+    status: done
+    body: 'A flow instance''s with: values, and literal effects, are checked by CheckInstance''s per-field check (docs/project-behaviour.md, Instances and Checking an instance), less top-level required, so they agree with payload checks: exact bounds, enum by value, pattern, per-element enum and null, and every level of an embedded value or list element. A constraint validate reports as rule.bad_constraint is left to that problem; the constraints run under a budget of their own.'
+    acceptance:
+      - every row of the case table D0-D22 has its verdict, and the problem is CheckInstance's first issue on the key (TestWith_AgreesWithCheckInstance)
+      - a literal effect is checked the same way, map literals and CEL's decimals, timestamps and durations included (TestWith_LiteralEffects)
+      - 'hostile with: values compile each constraint once; under an injected spent budget each value is a flow.with_value error saying it was not checked (fail closed), never reported broken, and a memo of values checked to the end is reused (TestWith_HostileValuesAreBounded)'
+      - 'a with: value left unchecked by the budget keys apart from rule.unchecked, so an edit reports it as new (TestNewProblems_WithUncheckedIsNew)'
+      - an imported object's field keeps its constraint issues (TestWith_ImportedFieldsKeepTheirIssues)
+      - 'CLI and MCP agree on a nested breach (TestParity_ProjectOperations: apply with: values breached inside; TestApply_WithValuesBreachedInside)'
+      - without an engine the constraints are skipped and the rest is checked (TestEffects_ValidateWithoutAnEngine)

@@ -160,12 +160,17 @@ transitions:
   `decimal` (converted, as payloads are; a value past the field's `scale`
   errs when it is evaluated); for an
   embedded object, that object's type or a map (`{'amount': 1,
-  'currency': 'EUR'}`, checked field by field when it is evaluated); for
+  'currency': 'EUR'}`, checked field by field when it is evaluated, or
+  at validate when it reads nothing, below); for
   a list, a list whose elements are assignable; `dyn` (checked when it is
   evaluated). A literal that the field cannot hold is a type error too: a
   string outside the field's `enum`, or a value that reads nothing (a
-  number or list literal, `7`, `['a', 'b']`) outside its `enum`, `min`,
-  `max`, `min_length` or `max_length`. Anything else, and an expression that does not parse or
+  number, list or map literal, `7`, `['a', 'b']`, `{'amount': 1}`) that
+  is not a valid value of the field: [Checking an
+  instance](#checking-an-instance)'s per-field check, as for a flow
+  instance's `with:` value (`enum` by value, `min`, `max`, lengths and
+  `pattern`, every level; so a map literal on an embedded `Money` that
+  leaves out its required `currency` is refused). Anything else, and an expression that does not parse or
   type-check, is `machine.effect_type` (error, semantic). There is no
   `null`: setting an optional field makes it present, and nothing
   removes one.
@@ -621,21 +626,51 @@ interruptions:
 - **`with`** (optional) maps fields of the instance's aggregate to the
   values it starts with: plain YAML values, like a rule case's payload
   (keys written sorted). A key the object does not have is
-  `flow.with_unknown_field`; a value that is not of the field's type
-  (converted as payloads are: `25` is fine for a `decimal`), or outside
-  its `enum`, `min`/`max` or length constraints, or a `with:` over the payload limits, is `flow.with_value`;
-  the status field of one of its machines is `flow.with_status` (`start`
-  says where it starts). All three are errors (semantic). The fields it
-  leaves out may hold any value of their type, as before. A key inside a
+  `flow.with_unknown_field`; the status field of one of its machines is
+  `flow.with_status` (`start` says where it starts); a value that is not
+  a valid value of its field, by the per-field check of
+  [Checking an instance](#checking-an-instance) on that one key (its type,
+  converted as payloads are: `25` is fine for a `decimal`; `scale`; `enum`
+  by value, per element on a list; `min`, `max`, `min_length`,
+  `max_length` and `pattern` as their CEL, exactly for an integer or a
+  decimal; and inside an embedded value or a list element, every level,
+  required and identity fields included), or a `with:` over the payload
+  limits, is `flow.with_value`, one problem per key naming its first issue
+  (and how many more: "N or more" past the 1000 issues one key lists).
+  A key is never required: the fields `with:` leaves out start as any
+  value of their type. But a value it gives is whole: a `Money` without
+  its `currency` is no `Money`. Null is no value at any level. A
+  constraint of a field that validate already reports as
+  `rule.bad_constraint` (error: `min` on text, a pattern that is not RE2)
+  is that problem's, not the value's: its `constraint` and
+  `constraint_error` issues are left out. On a field with no such problem
+  (an imported object's field, which this project's validate does not
+  check), a constraint that does not compile, or that cannot be evaluated
+  on the value (past CEL's cost limit), is `flow.with_value`. Without an
+  expression checker (a write's structural validation) the constraints
+  are not evaluated; the rest is. The constraints of every `with:` value
+  in one validation are evaluated within one time budget of 30 s (the
+  rule cases' `ValidateTimeout`, on its own clock, started at the first
+  `with:` value). It fails closed: a value whose check the budget did not
+  finish is a `flow.with_value` error, "its constraints were not checked:
+  the validation time budget ran out", so `validate --check` and `gen`
+  stop on it as on a value that does not fit. A value checked to the end
+  is remembered with the rule cases' outcomes (an edit's before and after
+  validations check it once and agree), and the unchecked error of one
+  key is a problem of its own, so an edit reports it as new when it is.
+  A literal effect is never cut by the budget (CEL's cost limit bounds
+  it). A literal effect (one that reads nothing) is
+  checked the same way (`machine.effect_type`,
+  [Effects](#effects)). All three are errors (semantic). A key inside a
   value that its type does not declare (`{amout: 1}` in a `Money`) is
-  `model.unknown_payload_key` (warning), as in a rule case. `machine
-  simulate --flow --instance` starts from these values (`--object`
-  overrides them key by key, at the top level: a field given there
-  replaces the instance's whole value), and the `tla` target's flow
-  module starts the instance's record there. Changing an instance's
-  aggregate (`flow instance edit --aggregate`) drops the `with:` values
-  that are not fields of the new one (or are its status fields), and
-  `also_refs` says which (`changed`).
+  `model.unknown_payload_key` (warning), as in a rule case, reported only
+  for a key with no other issue. `machine simulate --flow --instance`
+  starts from these values (`--object` overrides them key by key, at the
+  top level: a field given there replaces the instance's whole value),
+  and the `tla` target's flow module starts the instance's record there.
+  Changing an instance's aggregate (`flow instance edit --aggregate`)
+  drops the `with:` values that are not fields of the new one (or are its
+  status fields), and `also_refs` says which (`changed`).
 - **`shared`** (optional, `true`; absent is false) says the instance is
   one aggregate for every run of the flow when several runs are checked
   together (the `tla` target's `runs` setting, [What a flow
@@ -2891,10 +2926,15 @@ and never stops at the first.
      pattern at each evaluation: one `constraint_error` on each value
      (`TestEval_PatternsNotRE2OrPastTheCaps`). `format` is not checked:
      nothing in DomainForge checks it at run time.
-   - `with:` values in flows are still checked by `WithValueProblem`,
-     which differs (bounds as doubles, enum by text, no pattern, no
-     per-element enum); this section is the definition for instances, and
-     the two are to be brought together later.
+   - A flow instance's `with:` values are checked by this section's
+     per-field check, key by key, less the top level's `required` (a
+     `with:` is a partial start): every other issue is `flow.with_value`,
+     but a `constraint` or `constraint_error` issue on a field validate
+     reports as `rule.bad_constraint` is left to that problem
+     ([Instances and interruptions](#instances-and-interruptions)). A
+     literal effect is checked the same way, as `machine.effect_type`. A
+     top-level status field is never a `with:` key (`flow.with_status`),
+     though a payload may carry one.
    - Keys the object does not declare are not issues (`object check`
      warns of them, `model.unknown_payload_key`).
 3. **At most 1000 issues** are listed; past that the result says

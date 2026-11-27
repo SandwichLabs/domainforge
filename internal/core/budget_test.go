@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/SandwichLabs/domainforge/internal/contract"
 	"github.com/SandwichLabs/domainforge/internal/model"
 	"github.com/SandwichLabs/domainforge/internal/model/modeltest"
 )
@@ -123,4 +124,19 @@ func TestProjectShow_StopsRunningCasesWhenCancelled(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, 1, calls, "no case runs after the cancellation")
 	assert.Equal(t, 1, res.Data.Problems.Warnings, "the cases not run are one rule.unchecked warning")
+}
+
+// The budget's problems key apart: the rule.unchecked count of cases is
+// one key whatever the count, but a with: value the budget did not check
+// is a flow.with_value error of its own, so an edit reports a new one.
+func TestNewProblems_WithUncheckedIsNew(t *testing.T) {
+	cases := func(n int) contract.Problem {
+		return contract.Problem{Code: model.CodeRuleUnchecked, Severity: contract.SeverityWarning,
+			Message: fmt.Sprintf("%d rule cases not run: %s", n, model.BudgetRanOut)}
+	}
+	with := contract.Problem{Code: model.CodeWithValue, Severity: contract.SeverityError, URI: "df://x/ordering/PlaceOrder#01",
+		Message: "flow PlaceOrder: the instance order starts with lines: " + model.WithUnchecked + model.BudgetRanOut}
+	assert.Empty(t, newProblems([]contract.Problem{cases(3)}, []contract.Problem{cases(5)}, nil), "a changed count is not new")
+	assert.Equal(t, []contract.Problem{with}, newProblems([]contract.Problem{cases(3)}, []contract.Problem{cases(5), with}, nil))
+	assert.Empty(t, newProblems([]contract.Problem{cases(3), with}, []contract.Problem{with}, nil))
 }
