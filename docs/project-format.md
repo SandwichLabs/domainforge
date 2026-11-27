@@ -1139,7 +1139,12 @@ requirements](#sharded-glossary-and-requirements).)
 empty value clears (`--description ''`, `--enum ''`), and booleans take
 `--required=false`. `--synonym`, `--forbidden` and `--acceptance` repeat and
 are never split, so text may hold commas; on `edit` they replace the whole
-list. `--enum` is comma-separated.
+list. `--enum` is comma-separated. The one exception to "empty clears" is
+the per-field patches `--effect FIELD=EXPR` (`machine transition add|edit`)
+and `--with FIELD=VALUE` (`flow instance add|edit`): each names a field, so
+`FIELD=` removes that one, and `--effects-clear` or `--with-clear` removes
+them all first (with the flag repeated after it: replaces them). A bare
+empty value has no field and is `model.bad_value`.
 
 **Removal** (`rm` and the per-noun `rm`) removes the element and what it
 contains: a context with its objects, an object with its fields. References
