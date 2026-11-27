@@ -70,12 +70,12 @@ func assertWellFormed(t *testing.T, tr *model.Trace) {
 func TestTrace_Why(t *testing.T) {
 	sc := traceScopeT(t)
 	cases := map[string][]string{
-		"n + 1 == xs.size()":              {"n + 1 == xs.size() is false (n + 1 = 3, xs.size() = 2)"},
-		"!(n > 5) && -n < 0":              {"n > 5 is false (n = 2)", "-n < 0 is true (-n = -2)"},
-		"a || items.all(i, i.qty > 0)":    {`items.all(i, i.qty > 0) is false (items = [{"price":"2.5","qty":1},{"price":"5","qty":0}])`},
+		"n + 1 == xs.size()":               {"n + 1 == xs.size() is false (n + 1 = 3, xs.size() = 2)"},
+		"!(n > 5) && -n < 0":               {"n > 5 is false (n = 2)", "-n < 0 is true (-n = -2)"},
+		"a || items.all(i, i.qty > 0)":     {`items.all(i, i.qty > 0) is false (items = [{"price":"2.5","qty":1},{"price":"5","qty":0}])`},
 		"n > 0 && n > 1 && n < 3 && n > 0": {"n > 0 is true (n = 2)", "n > 1 is true (n = 2)", "n < 3 is true (n = 2)"},
-		"size(name) == 3 && xs[7] == 1":   {"xs[7] could not be evaluated: CEL: index out of bounds: 7"},
-		"total == 7.5":                    {"total == 7.5 is true (total = 7.5)"},
+		"size(name) == 3 && xs[7] == 1":    {"xs[7] could not be evaluated: CEL: index out of bounds: 7"},
+		"total == 7.5":                     {"total == 7.5 is true (total = 7.5)"},
 	}
 	for src, want := range cases {
 		tr, _ := traceRun(t, sc, src, tracePayload)
