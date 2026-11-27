@@ -78,26 +78,167 @@ func evalBases(o *model.Object) []map[string]any {
 	return append(bases, merged, merged)
 }
 
-// evalPayloadFor is a random payload for the event a flow names (nil: none).
-func evalPayloadFor(r *model.Resolution, f *model.Flow, event string, rnd *rand.Rand) map[string]any {
-	tg := r.FlowObject(f, event)
+// evalTypeKey is a field type with its context left out ("Ordering.Money"
+// and "Money" are one key).
+func evalTypeKey(ty string) string {
+	parts := strings.Fields(ty)
+	if len(parts) == 0 {
+		return ty
+	}
+	last := parts[len(parts)-1]
+	if i := strings.LastIndex(last, "."); i >= 0 {
+		parts[len(parts)-1] = last[i+1:]
+	}
+	return strings.Join(parts, " ")
+}
+
+// evalFlowGen makes a fixture's random flow runs. Inputs are well typed
+// by default: built from the fixture's own values by field type (its rule
+// cases' payloads, small integers), and each kept only when DomainForge's
+// conversion takes it. In about one call in seven one input is instead a
+// raw mutation (which may not convert), so a whole-call failure is that
+// input's. A coherent call gives every field of one type the same value
+// (so an event's amount can equal an object's total).
+type evalFlowGen struct {
+	r    *model.Resolution
+	sc   *model.Scope
+	rnd  *rand.Rand
+	pool map[string][]any
+	// coherent is this call's one value per type key, or nil.
+	coherent map[string]any
+}
+
+func newEvalFlowGen(or *evalOracle, rnd *rand.Rand) *evalFlowGen {
+	g := &evalFlowGen{r: or.r, sc: or.sc, rnd: rnd, pool: map[string][]any{"integer": {int64(0), int64(1), int64(2), int64(3)}}}
+	for _, c := range or.p.Contexts {
+		for _, o := range c.Objects {
+			for _, rl := range o.Rules {
+				for _, tc := range rl.Tests {
+					payload := model.PayloadOrEmpty(tc.Payload)
+					for _, fl := range o.Fields {
+						if v, ok := payload[fl.Name]; ok && v != nil {
+							k := evalTypeKey(fl.Type)
+							g.pool[k] = append(g.pool[k], model.ClonePayload(v))
+						}
+					}
+				}
+			}
+		}
+	}
+	return g
+}
+
+// fill is base with some fields (every one, in a coherent call) set to a
+// value of their type.
+func (g *evalFlowGen) fill(o *model.Object, base map[string]any) map[string]any {
+	m, _ := model.ClonePayload(base).(map[string]any)
+	if m == nil {
+		m = map[string]any{}
+	}
+	for _, fl := range o.Fields {
+		k := evalTypeKey(fl.Type)
+		if v, ok := g.coherent[k]; ok {
+			m[fl.Name] = model.ClonePayload(v)
+			continue
+		}
+		if vs := g.pool[k]; len(vs) > 0 && g.rnd.IntN(2) == 0 {
+			m[fl.Name] = model.ClonePayload(vs[g.rnd.IntN(len(vs))])
+		}
+	}
+	return m
+}
+
+// converts reports whether DomainForge converts v to o's fields.
+func (g *evalFlowGen) converts(t *testing.T, o *model.Object, v map[string]any) bool {
+	t.Helper()
+	c := g.r.ContextOf(o)
+	if c == nil || g.r.ImportOf(o) != nil {
+		return true
+	}
+	_, err := g.sc.Coerce(model.ExprType{Kind: model.ExprObject, Object: c.Name + "." + o.Name}, evalWireModel(t, v), "x")
+	return err == nil
+}
+
+// good is a well-typed value for o from its bases: one that converts, or
+// {} (which always does).
+func (g *evalFlowGen) good(t *testing.T, o *model.Object, bases []map[string]any) map[string]any {
+	t.Helper()
+	for range 8 {
+		v := g.fill(o, bases[g.rnd.IntN(len(bases))])
+		if g.converts(t, o, v) {
+			return v
+		}
+	}
+	return map[string]any{}
+}
+
+// hostile is a raw mutation of a value for o (nil o: of {}).
+func (g *evalFlowGen) hostile(o *model.Object, bases []map[string]any) map[string]any {
+	if o == nil {
+		o = &model.Object{}
+	}
+	ms := evalMutations(o, bases[g.rnd.IntN(len(bases))], g.rnd, 2)
+	return ms[1+g.rnd.IntN(len(ms)-1)]
+}
+
+// eventObject is the object a flow's event resolves to, or nil.
+func (g *evalFlowGen) eventObject(f *model.Flow, event string) *model.Object {
+	if event == "" {
+		return nil
+	}
+	return g.r.FlowObject(f, event)
+}
+
+// payload is a well-typed payload for the event a flow names ({} for
+// none).
+func (g *evalFlowGen) payload(t *testing.T, f *model.Flow, event string) map[string]any {
+	t.Helper()
+	tg := g.eventObject(f, event)
 	if tg == nil {
 		return map[string]any{}
 	}
-	base := map[string]any{}
-	for _, fl := range tg.Fields {
-		if fl.Type == "integer" {
-			base[fl.Name] = int64(rnd.IntN(4))
-		}
-	}
-	ms := evalMutations(tg, base, rnd, 2)
-	if rnd.IntN(3) == 0 {
-		return base
-	}
-	return ms[rnd.IntN(len(ms))]
+	return g.good(t, tg, []map[string]any{{}})
 }
 
-func evalRandomFlow(t *testing.T, r *model.Resolution, c *model.Context, f *model.Flow, rnd *rand.Rand) evalFlowCase {
+// evalFlowOpt directs a run: coherent and well typed, with the
+// interruption (its index, -1 none) and the held locks given; hostile,
+// with one input that does not convert.
+type evalFlowOpt struct {
+	directed, hostile bool
+	interrupt         int
+	held              []string
+}
+
+// evalFlowSlot is one input a call gives, which a hostile call may
+// replace by a mutation: an object (by instance), a step's payload or
+// failure payload (by step index), or the interruption's payload.
+type evalFlowSlot struct {
+	kind string
+	name string
+	i    int
+	o    *model.Object
+}
+
+// set gives slot s the value v, in each of the case's forms.
+func (fc *evalFlowCase) set(t *testing.T, s evalFlowSlot, v map[string]any) {
+	t.Helper()
+	switch s.kind {
+	case "object":
+		fc.raw.objects[s.name] = v
+		fc.in.Objects[s.name], fc.run.Objects[s.name] = evalWire(t, v), evalWireModel(t, v)
+	case "payload":
+		fc.raw.payloads[s.name] = v
+		fc.in.Payloads[s.name], fc.run.Payloads[s.i] = evalWire(t, v), evalWireModel(t, v)
+	case "fpayload":
+		fc.raw.fpayloads[s.name] = v
+		fc.in.FailurePayloads[s.name], fc.run.FailurePayloads[s.i] = evalWire(t, v), evalWireModel(t, v)
+	case "interrupt":
+		fc.raw.interrupt = v
+		fc.in.Interrupt.Payload, fc.run.Interrupt.Payload = evalWire(t, v), evalWireModel(t, v)
+	}
+}
+
+func (g *evalFlowGen) flow(t *testing.T, c *model.Context, f *model.Flow, opt evalFlowOpt) evalFlowCase {
 	t.Helper()
 	fc := evalFlowCase{
 		in: evalrt.FlowInput{Flow: c.Name + "." + f.Name, Objects: map[string]any{}, Payloads: map[string]any{}, Failures: map[string]any{}, FailurePayloads: map[string]any{}},
@@ -105,52 +246,98 @@ func evalRandomFlow(t *testing.T, r *model.Resolution, c *model.Context, f *mode
 			FailurePayloads: map[int]map[string]any{}},
 	}
 	fc.raw.objects, fc.raw.payloads, fc.raw.fpayloads = map[string]map[string]any{}, map[string]map[string]any{}, map[string]map[string]any{}
-	for _, ri := range model.FlowRunInstances(r, f) {
-		if ri.Object == nil || rnd.IntN(4) == 0 {
+	g.coherent = nil
+	if opt.directed || g.rnd.IntN(3) == 0 {
+		g.coherent = map[string]any{}
+		for k, vs := range g.pool {
+			g.coherent[k] = vs[g.rnd.IntN(len(vs))]
+		}
+	}
+	var slots []evalFlowSlot
+	for _, ri := range model.FlowRunInstances(g.r, f) {
+		if ri.Object == nil || (!opt.directed && g.rnd.IntN(4) == 0) {
 			continue
 		}
-		bases := evalBases(ri.Object)
-		base := bases[rnd.IntN(len(bases))]
-		muts := evalMutations(ri.Object, base, rnd, 1)
-		obj := muts[rnd.IntN(len(muts))]
-		if rnd.IntN(3) == 0 {
-			obj = base
-		}
-		fc.raw.objects[ri.Name] = obj
-		fc.in.Objects[ri.Name] = evalWire(t, obj)
-		fc.run.Objects[ri.Name] = evalWireModel(t, obj)
+		s := evalFlowSlot{kind: "object", name: ri.Name, o: ri.Object}
+		fc.set(t, s, g.good(t, ri.Object, evalBases(ri.Object)))
+		slots = append(slots, s)
 	}
-	evalRandomStepInputs(t, r, f, rnd, &fc)
-	if n := len(f.Interruptions); n > 0 && len(f.Steps) > 0 && rnd.IntN(3) == 0 {
-		ii, at := rnd.IntN(n), rnd.IntN(len(f.Steps))
-		fc.in.Interrupt = &evalrt.FlowInterrupt{When: ii + 1, At: f.Steps[at].Command}
-		fc.run.Interrupt = &model.FlowRunInterrupt{Index: ii, At: at}
-		if f.Interruptions[ii].Event != "" && rnd.IntN(2) == 0 {
-			p := evalPayloadFor(r, f, f.Interruptions[ii].Event, rnd)
-			fc.raw.interrupt = p
-			fc.in.Interrupt.Payload = evalWire(t, p)
-			fc.run.Interrupt.Payload = evalWireModel(t, p)
+	slots = append(slots, g.stepInputs(t, f, &fc, opt.directed)...)
+	interrupt := -1
+	if opt.directed {
+		interrupt = opt.interrupt
+	} else if n := len(f.Interruptions); n > 0 && g.rnd.IntN(3) == 0 {
+		interrupt = g.rnd.IntN(n)
+	}
+	if interrupt >= 0 && len(f.Steps) > 0 {
+		at := g.rnd.IntN(len(f.Steps))
+		fc.in.Interrupt = &evalrt.FlowInterrupt{When: interrupt + 1, At: f.Steps[at].Command}
+		fc.run.Interrupt = &model.FlowRunInterrupt{Index: interrupt, At: at}
+		if ev := f.Interruptions[interrupt].Event; ev != "" && g.rnd.IntN(2) == 0 {
+			s := evalFlowSlot{kind: "interrupt", o: g.eventObject(f, ev)}
+			fc.set(t, s, g.payload(t, f, ev))
+			slots = append(slots, s)
 		}
 	}
-	for _, in := range model.Held(f) {
-		if rnd.IntN(3) == 0 {
-			fc.in.Held = append(fc.in.Held, in.Name)
-			fc.run.Held = append(fc.run.Held, in.Name)
+	if opt.directed {
+		fc.in.Held, fc.run.Held = slices.Clone(opt.held), slices.Clone(opt.held)
+	} else {
+		for _, in := range model.Held(f) {
+			if g.rnd.IntN(3) == 0 {
+				fc.in.Held = append(fc.in.Held, in.Name)
+				fc.run.Held = append(fc.run.Held, in.Name)
+			}
 		}
+	}
+	if opt.hostile || (!opt.directed && len(slots) > 0 && g.rnd.IntN(7) == 0) {
+		g.mutate(t, &fc, slots, opt.hostile)
 	}
 	return fc
 }
 
-// evalRandomStepInputs adds random step payloads, failure choices (by
-// when or number) and failure payloads to fc.
-func evalRandomStepInputs(t *testing.T, r *model.Resolution, f *model.Flow, rnd *rand.Rand, fc *evalFlowCase) {
+// mutate replaces one of the slots' inputs by a mutation; sure, by one
+// that does not convert, if some slot's object has fields to break.
+func (g *evalFlowGen) mutate(t *testing.T, fc *evalFlowCase, slots []evalFlowSlot, sure bool) {
 	t.Helper()
+	if len(slots) == 0 {
+		return
+	}
+	bases := func(s evalFlowSlot) []map[string]any {
+		if s.kind == "object" {
+			return evalBases(s.o)
+		}
+		return []map[string]any{{}}
+	}
+	if sure {
+		for _, k := range g.rnd.Perm(len(slots)) {
+			s := slots[k]
+			if s.o == nil || len(s.o.Fields) == 0 {
+				continue
+			}
+			for range 16 {
+				if v := g.hostile(s.o, bases(s)); !g.converts(t, s.o, v) {
+					fc.set(t, s, v)
+					return
+				}
+			}
+		}
+	}
+	s := slots[g.rnd.IntN(len(slots))]
+	fc.set(t, s, g.hostile(s.o, bases(s)))
+}
+
+// stepInputs adds step payloads, failure choices (by when or number) and
+// failure payloads to fc (directed: every step's payload): the slots they
+// fill.
+func (g *evalFlowGen) stepInputs(t *testing.T, f *model.Flow, fc *evalFlowCase, directed bool) []evalFlowSlot {
+	t.Helper()
+	var slots []evalFlowSlot
+	rnd := g.rnd
 	for i, s := range f.Steps {
-		if s.Event != "" && rnd.IntN(5) != 0 {
-			p := evalPayloadFor(r, f, s.Event, rnd)
-			fc.raw.payloads[s.Command] = p
-			fc.in.Payloads[s.Command] = evalWire(t, p)
-			fc.run.Payloads[i] = evalWireModel(t, p)
+		if s.Event != "" && (directed || rnd.IntN(5) != 0) {
+			sl := evalFlowSlot{kind: "payload", name: s.Command, i: i, o: g.eventObject(f, s.Event)}
+			fc.set(t, sl, g.payload(t, f, s.Event))
+			slots = append(slots, sl)
 		}
 		if n := len(s.Failures); n > 0 && rnd.IntN(2) == 0 {
 			fi := rnd.IntN(n)
@@ -169,12 +356,13 @@ func evalRandomStepInputs(t *testing.T, r *model.Resolution, f *model.Flow, rnd 
 			}
 		}
 		if n := len(s.Failures); n > 0 && s.Failures[fc.run.Failures[i]].Event != "" && rnd.IntN(2) == 0 {
-			p := evalPayloadFor(r, f, s.Failures[fc.run.Failures[i]].Event, rnd)
-			fc.raw.fpayloads[s.Command] = p
-			fc.in.FailurePayloads[s.Command] = evalWire(t, p)
-			fc.run.FailurePayloads[i] = evalWireModel(t, p)
+			ev := s.Failures[fc.run.Failures[i]].Event
+			sl := evalFlowSlot{kind: "fpayload", name: s.Command, i: i, o: g.eventObject(f, ev)}
+			fc.set(t, sl, g.payload(t, f, ev))
+			slots = append(slots, sl)
 		}
 	}
+	return slots
 }
 
 // evalOracleFlow is flow simulate's answer: the op's conversions of the
@@ -418,56 +606,154 @@ func evalCompareDeliveries(t *testing.T, want []model.FlowRunDelivery, got []eva
 
 // evalFlowRuns is how many random runs each flow gets.
 func evalFlowRuns() int {
-	if os.Getenv("DOMAINFORGE_EVAL_TS") == "1" || os.Getenv("DF_PROPERTY") == "full" {
+	if os.Getenv("DF_PROPERTY") == "full" {
 		return 1500
 	}
-	return 40 // task check stays lean
+	return 10 // task check stays lean; the directed runs come on top
+}
+
+// evalModelKind is the evaluator's kind for a DomainForge run's error: a
+// limit too_large, a decimal past its field's scale scale, any other
+// conversion bad_value.
+func evalModelKind(err error) string {
+	var le *model.LimitError
+	switch {
+	case errors.As(err, &le):
+		return evalrt.KindTooLarge
+	case strings.Contains(err.Error(), "the field's scale is"):
+		return evalrt.KindScale
+	}
+	return evalrt.KindBadValue
+}
+
+// evalFlowTally is what a fixture's runs reached.
+type evalFlowTally struct {
+	runs, failed, steps, deliveries, unsure int
+	ends                                    map[string]int
+	locked, refused                         int
+}
+
+func (n *evalFlowTally) count(got evalrt.FlowRun) {
+	n.ends[got.Status]++
+	deliveries := func(f *evalrt.FlowFailure) {
+		for _, d := range f.Deliveries {
+			if d.Skipped == "locked" {
+				n.locked++
+			}
+		}
+	}
+	for _, s := range got.Steps {
+		switch s.Reason {
+		case evalrt.ReasonLocked:
+			n.locked++
+		case evalrt.ReasonInstanceRefused:
+			n.refused++
+		}
+		if s.Failure != nil {
+			deliveries(s.Failure)
+		}
+	}
+	if got.Interruption != nil {
+		deliveries(got.Interruption)
+	}
+}
+
+// evalFlowWants are the ends and outcomes each fixture's runs must reach
+// (what its flows allow): checkout has no interruption and no step
+// without a failure path, so done and failed.
+var evalFlowWants = map[string]struct {
+	ends            []string
+	locked, refused bool
+}{
+	"checkout":         {ends: []string{"done", "failed"}, refused: true},
+	"eval/flows.yaml":  {ends: []string{"done", "failed", "stuck", "interrupted"}, locked: true, refused: true},
+	"tla/locks.yaml":   {ends: []string{"done", "failed", "interrupted"}, locked: true},
+	"tla/locks3.yaml":  {ends: []string{"done", "failed", "interrupted"}, locked: true},
+	"tla/effects.yaml": {ends: []string{"done", "stuck"}},
+}
+
+// evalDirected are a flow's directed runs: coherent and well typed, once
+// plain, once with one input that does not convert, once with each held
+// lock held elsewhere, and once with each interruption (at most 8).
+func evalDirected(f *model.Flow) []evalFlowOpt {
+	out := []evalFlowOpt{{directed: true, interrupt: -1}, {directed: true, hostile: true, interrupt: -1}}
+	for _, in := range model.Held(f) {
+		out = append(out, evalFlowOpt{directed: true, interrupt: -1, held: []string{in.Name}})
+	}
+	for i := range min(len(f.Interruptions), 8) {
+		out = append(out, evalFlowOpt{directed: true, interrupt: i})
+	}
+	return out
 }
 
 // T1: RunFlow against model.RunFlow on every flow of every fixture, over
-// random objects, payloads, failure choices (by when and by number),
-// interruptions at every step and held locks: the same whole-call
-// failures, and the same run through the projection.
+// random well-typed objects and payloads (one call in seven with one
+// mutated input), failure choices (by when and by number), interruptions
+// at every step and held locks, plus each flow's directed runs: the same
+// whole-call failures with the same kind, and the same run through the
+// projection. Each fixture fails under 20% of its calls whole, and
+// reaches the ends and outcomes its flows allow.
 func TestEval_RunFlowAgreesWithModel(t *testing.T) {
 	for _, fx := range evalFlowFixtures(t) {
 		t.Run(fx.name, func(t *testing.T) {
 			ev, _ := evalBundle(t, fx.p)
 			or := newEvalOracle(t, fx.p)
-			rnd := rand.New(rand.NewPCG(11, 13))
-			runs, failed, steps, deliveries, unsure := 0, 0, 0, 0, 0
-			ends := map[string]int{}
+			g := newEvalFlowGen(or, rand.New(rand.NewPCG(11, 13)))
+			n := evalFlowTally{ends: map[string]int{}}
 			for _, c := range fx.p.Contexts {
 				for _, f := range c.Flows {
+					var opts []evalFlowOpt
 					for range evalFlowRuns() {
-						fc := evalRandomFlow(t, or.r, c, f, rnd)
+						opts = append(opts, evalFlowOpt{interrupt: -1})
+					}
+					for _, opt := range append(opts, evalDirected(f)...) {
+						fc := g.flow(t, c, f, opt)
 						want, werr := evalOracleFlow(or, c, f, fc)
 						got, gerr := ev.RunFlow(fc.in)
 						var xe *evalrt.Error
 						if errors.As(gerr, &xe) && (xe.Kind == evalrt.KindUnsupported || xe.Kind == evalrt.KindTooCostly) {
-							unsure++
+							n.unsure++
 							continue
 						}
 						if werr != nil && skipped(werr.Error()) {
-							unsure++
+							n.unsure++
 							continue
 						}
-						runs++
+						n.runs++
 						require.Equal(t, werr != nil, gerr != nil, "%s %+v: %v / %v", f.Name, fc.in, werr, gerr)
 						if werr != nil {
-							failed++
+							require.True(t, errors.As(gerr, &xe), "%s: %v", f.Name, gerr)
+							require.Equal(t, evalModelKind(werr), xe.Kind, "%s %+v: %v / %v", f.Name, fc.in, werr, gerr)
+							n.failed++
 							continue
 						}
 						if evalRunUnsure(want, got) {
-							unsure++
+							n.unsure++
 							continue
 						}
-						n, d := evalFlowCompare(t, want, got, f.Name, fc.in)
-						steps, deliveries = steps+n, deliveries+d
-						ends[got.Status]++
+						s, d := evalFlowCompare(t, want, got, f.Name, fc.in)
+						n.steps, n.deliveries = n.steps+s, n.deliveries+d
+						n.count(got)
 					}
 				}
 			}
-			t.Logf("%s: %d runs (%d failed whole), %d steps, %d deliveries compared, %d unsure; ends %v", fx.name, runs, failed, steps, deliveries, unsure, ends)
+			t.Logf("%s: %d runs (%d failed whole), %d steps, %d deliveries compared, %d unsure; ends %v; %d locked, %d refused",
+				fx.name, n.runs, n.failed, n.steps, n.deliveries, n.unsure, n.ends, n.locked, n.refused)
+			assert.Less(t, n.failed*100, max(n.runs, 1)*20, "whole-call failures under 20%%")
+			w, ok := evalFlowWants[fx.name]
+			if !ok {
+				return
+			}
+			assert.Positive(t, n.failed, "no call failed whole, so no kind was compared")
+			for _, end := range w.ends {
+				assert.Positive(t, n.ends[end], "no run ended %s", end)
+			}
+			if w.locked {
+				assert.Positive(t, n.locked, "no step or delivery was locked")
+			}
+			if w.refused {
+				assert.Positive(t, n.refused, "no step was refused by one of its instances")
+			}
 		})
 	}
 }

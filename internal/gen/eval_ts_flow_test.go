@@ -45,11 +45,11 @@ func (c *tsCorpus) typed(v map[string]any) (any, any) {
 // flows writes n random runs of every flow of p (bundle id).
 func (c *tsCorpus) flows(id string, p *model.Project, n int) {
 	c.t.Helper()
-	r := model.Resolve(p)
+	g := newEvalFlowGen(newEvalOracle(c.t, p), c.rnd)
 	for _, cx := range p.Contexts {
 		for _, f := range cx.Flows {
 			for range n {
-				fc := evalRandomFlow(c.t, r, cx, f, c.rnd)
+				fc := g.flow(c.t, cx, f, evalFlowOpt{interrupt: -1})
 				goIn := evalrt.FlowInput{Flow: fc.in.Flow, Objects: map[string]any{}, Payloads: map[string]any{}, Failures: fc.in.Failures,
 					FailurePayloads: map[string]any{}, Held: fc.in.Held}
 				in := map[string]any{"flow": fc.in.Flow}

@@ -1033,10 +1033,22 @@ instances across contexts, an object with no machine, a step with
 neither target nor event, failure paths with named targets and two with
 one when, a compensation a machine cannot take, a held lock,
 interruptions with and without an event and named targets) and the lock
-fixtures among them, over random objects, payloads, failure choices (by
-when and by number), interruptions at every step and held locks
-(`TestEval_RunFlowAgreesWithModel`: 40 runs a flow, 1500 under the same
-switches), the checkout runs `scripts/checkout.sh` makes, and the
+fixtures among them, over random objects and payloads that are well
+typed (built from the fixture's own values by field type, each kept only
+when DomainForge's conversion takes it, and in a coherent call one value
+a type, so an event's amount can equal an object's total) with one input
+in about one call in seven a raw mutation, failure choices (by when and
+by number), interruptions at every step and held locks, plus each flow's
+directed runs (plain, with one input that does not convert, with each
+held lock held, with each interruption)
+(`TestEval_RunFlowAgreesWithModel`: 10 random runs a flow in `task
+check`, 1500 under `DF_PROPERTY=full`): the same whole-call failures
+with the same kind (DomainForge's limit errors `too_large`, a scale
+error `scale`, any other conversion `bad_value`), under 20% of a
+fixture's calls failing whole, and each fixture reaching the ends its
+flows allow (checkout `done` and `failed`), locked steps or deliveries
+where it has a lock and refused steps where a step has several
+instances; the checkout runs `scripts/checkout.sh` makes, and the
 refusals one by one. The emitted package builds and its tests pass in a module of its
 own; output is deterministic. The TypeScript runtime is compared with the
 Go one on the same corpus (`task eval:ts`), `simulate`, `step` and `runFlow` lines
