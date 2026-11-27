@@ -119,7 +119,7 @@ func (c *tsCorpus) line(v map[string]any) {
 	c.written[call]++
 	// What the lines say, so the corpus is known to cover each outcome.
 	if w, ok := v["want"].(map[string]any); ok {
-		for _, k := range []string{"result", "kind", "throw", "ok"} {
+		for _, k := range []string{"result", "kind", "throw", "ok", "status"} {
 			if x, ok := w[k]; ok && x != "" {
 				c.outcomes[fmt.Sprintf("%s %s=%v", call, k, x)]++
 			}
@@ -415,7 +415,15 @@ func TestEvalTS_RuntimeAgreesWithGo(t *testing.T) {
 		if fx.name == "eval/machines.yaml" {
 			c.machineEdges(id)
 		}
+		c.flows(id, fx.p, 12)
 	}
+	for _, fx := range []evalFixture{{"eval/flows.yaml", evalFlowsFixture(t)}, {"tla/locks.yaml", evalLocksFixture(t)}} {
+		id := strings.NewReplacer("/", "-", ".yaml", "").Replace(fx.name)
+		c.fixture(id, fx.p)
+		c.machines(id, fx.p, 4)
+		c.flows(id, fx.p, 40)
+	}
+	c.flowEdges(t, "eval-flows")
 	c.fixture("names", projectFrom(t, evalTSHostileNames))
 	c.fixture("full", projectFrom(t, evalTSFull))
 	c.fixture("minimal", projectFrom(t, evalTSMinimal))
@@ -426,6 +434,7 @@ func TestEvalTS_RuntimeAgreesWithGo(t *testing.T) {
 	c.budget(t)
 	c.loads(t)
 	c.machineLoads(t)
+	c.flowLoads(t)
 	c.prims()
 	c.steps(t)
 	c.meta()
@@ -456,7 +465,9 @@ func TestEvalTS_RuntimeAgreesWithGo(t *testing.T) {
 		"testRule kind=absent", "testRule kind=no_overload", "testRule kind=index", "testRule kind=no_such_key", "testRule kind=divide_by_zero",
 		"testRule throw=error", "checkObject ok=true", "checkObject ok=false", "checkObject throw=too_large", "checkObject throw=bad_value",
 		"checkObject throw=error", "load ok=true", "load ok=false", "simulate throw=too_costly", "simulate throw=too_large",
-		"simulate throw=unsupported", "simulate throw=bad_value", "simulate throw=error", "step throw=bad_value"} {
+		"simulate throw=unsupported", "simulate throw=bad_value", "simulate throw=error", "step throw=bad_value",
+		"runFlow status=done", "runFlow status=failed", "runFlow status=stuck", "runFlow status=interrupted",
+		"runFlow throw=bad_value", "runFlow throw=too_large", "runFlow throw=unsupported", "runFlow throw=error"} {
 		assert.Positive(t, c.outcomes[o], "the corpus holds a line with %s", o)
 	}
 
@@ -693,6 +704,8 @@ contexts:
             states: [{name: Open, initial: true}, {name: Done, terminal: true}]
             transitions: [{from: Open, to: Done, event: Close, guard: "n > 0.0", effects: {dur: "duration('1h')"}}]
       - {name: Close, kind: event}
+    flows:
+      - {name: Shut, steps: [{command: Close, aggregate: Thing, event: Close}]}
 `
 
 // evalTSMinimal uses none of the optional parts: its emitted runtime is
@@ -1062,6 +1075,12 @@ func (c *tsCorpus) nodeTests(t *testing.T, node []string) {
 		for _, x := range ev.MachineExamples() {
 			tests++
 			if evalExampleUnsupported(ev, x) {
+				unsupported++
+			}
+		}
+		for _, x := range ev.FlowExamples() {
+			tests++
+			if evalFlowExampleUnsupported(ev, x) {
 				unsupported++
 			}
 		}

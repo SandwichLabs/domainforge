@@ -944,6 +944,31 @@ func (r *flowRun) step(i int, st *flowStep) FlowStep {
 		out.Reason, out.Note = ReasonNoTarget, "the step drives no instance"
 		return out
 	}
+	parts, drives, refused := r.decideParts(i, st)
+	if drives == 0 {
+		out.Reason, out.Note = parts[0].reason, parts[0].note
+		if len(parts) == 1 {
+			return out
+		}
+	} else {
+		r.settle(&out, st, parts, refused)
+	}
+	for k, p := range parts {
+		fp := p.report(&out, st)
+		if k == 0 {
+			out.Machines, out.Changes, out.Rules = fp.Machines, fp.Changes, fp.Rules
+		}
+		if len(parts) > 1 {
+			out.Instances = append(out.Instances, fp)
+		}
+	}
+	return out
+}
+
+// decideParts has each target of step i work out its part, applying
+// nothing: how many it drives, and the first that does not take the
+// event (-1: none).
+func (r *flowRun) decideParts(i int, st *flowStep) ([]*flowPart, int, int) {
 	parts := make([]*flowPart, len(st.targets))
 	drives, refused := 0, -1
 	for k, fi := range st.targets {
@@ -965,12 +990,12 @@ func (r *flowRun) step(i int, st *flowStep) FlowStep {
 			refused = k
 		}
 	}
+	return parts, drives, refused
+}
+
+// settle applies a step every driven target takes (fired), or blocks it.
+func (r *flowRun) settle(out *FlowStep, st *flowStep, parts []*flowPart, refused int) {
 	switch {
-	case drives == 0:
-		out.Reason, out.Note = parts[0].reason, parts[0].note
-		if len(parts) == 1 {
-			return out
-		}
 	case refused < 0:
 		for _, p := range parts {
 			if p.pre != nil {
@@ -978,43 +1003,38 @@ func (r *flowRun) step(i int, st *flowStep) FlowStep {
 			}
 		}
 		out.Outcome, out.Reason = StepFired, ReasonFired
-	default:
+	case len(parts) == 1:
 		out.Outcome = StepBlocked
-		if len(parts) == 1 {
-			out.Reason, out.Note = blockedWhy(parts[0].fi, parts[0].ev.name, parts[0].parts)
-		} else {
-			by := parts[refused].fi.name
-			out.Reason, out.RefusedBy = ReasonInstanceRefused, by
-			out.Note = "the instance " + by + " does not take " + st.event + ", so none moves"
-			for k, p := range parts {
-				if k != refused && p.reason == "" {
-					block(p.parts, ReasonInstanceRefused, by)
-				}
+		out.Reason, out.Note = blockedWhy(parts[0].fi, parts[0].ev.name, parts[0].parts)
+	default:
+		by := parts[refused].fi.name
+		out.Outcome, out.Reason, out.RefusedBy = StepBlocked, ReasonInstanceRefused, by
+		out.Note = "the instance " + by + " does not take " + st.event + ", so none moves"
+		for k, p := range parts {
+			if k != refused && p.reason == "" {
+				block(p.parts, ReasonInstanceRefused, by)
 			}
 		}
 	}
-	for k, p := range parts {
-		fp := FlowPart{Instance: p.fi.name, Reason: p.reason, Note: p.note, Machines: stepsOf(p.parts), Changes: p.res.Changes, Rules: p.res.Rules}
-		if p.reason == "" {
-			fp.Event = p.ev.name
-			switch {
-			case out.Outcome == StepFired:
-				fp.Reason = ReasonFired
-			case !p.ok:
-				fp.Reason, fp.Note = blockedWhy(p.fi, p.ev.name, p.parts)
-			default:
-				fp.Reason = ReasonInstanceRefused
-				fp.Note = "the instance " + out.RefusedBy + " does not take " + st.event + ", so none moves"
-			}
-		}
-		if k == 0 {
-			out.Machines, out.Changes, out.Rules = fp.Machines, fp.Changes, fp.Rules
-		}
-		if len(parts) > 1 {
-			out.Instances = append(out.Instances, fp)
-		}
+}
+
+// report is what one target of the step did.
+func (p *flowPart) report(out *FlowStep, st *flowStep) FlowPart {
+	fp := FlowPart{Instance: p.fi.name, Reason: p.reason, Note: p.note, Machines: stepsOf(p.parts), Changes: p.res.Changes, Rules: p.res.Rules}
+	if p.reason != "" {
+		return fp
 	}
-	return out
+	fp.Event = p.ev.name
+	switch {
+	case out.Outcome == StepFired:
+		fp.Reason = ReasonFired
+	case !p.ok:
+		fp.Reason, fp.Note = blockedWhy(p.fi, p.ev.name, p.parts)
+	default:
+		fp.Reason = ReasonInstanceRefused
+		fp.Note = "the instance " + out.RefusedBy + " does not take " + st.event + ", so none moves"
+	}
+	return fp
 }
 
 // lock takes and lets go of the locks of a step that was not blocked.

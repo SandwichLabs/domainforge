@@ -51,6 +51,13 @@ func evalFlowFixtures(t *testing.T) []evalFixture {
 type evalFlowCase struct {
 	in  evalrt.FlowInput
 	run model.FlowRunInput
+	// raw are the payload values the case was made from (the T2 corpus
+	// writes them in its typed form): objects, payloads and failure
+	// payloads by name, and the interruption's.
+	raw struct {
+		objects, payloads, fpayloads map[string]map[string]any
+		interrupt                    map[string]any
+	}
 }
 
 // evalBases are an object's starting points: {}, its rule cases, and
@@ -97,6 +104,7 @@ func evalRandomFlow(t *testing.T, r *model.Resolution, c *model.Context, f *mode
 		run: model.FlowRunInput{Objects: map[string]map[string]any{}, Payloads: map[int]map[string]any{}, Failures: map[int]int{},
 			FailurePayloads: map[int]map[string]any{}},
 	}
+	fc.raw.objects, fc.raw.payloads, fc.raw.fpayloads = map[string]map[string]any{}, map[string]map[string]any{}, map[string]map[string]any{}
 	for _, ri := range model.FlowRunInstances(r, f) {
 		if ri.Object == nil || rnd.IntN(4) == 0 {
 			continue
@@ -108,12 +116,39 @@ func evalRandomFlow(t *testing.T, r *model.Resolution, c *model.Context, f *mode
 		if rnd.IntN(3) == 0 {
 			obj = base
 		}
+		fc.raw.objects[ri.Name] = obj
 		fc.in.Objects[ri.Name] = evalWire(t, obj)
 		fc.run.Objects[ri.Name] = evalWireModel(t, obj)
 	}
+	evalRandomStepInputs(t, r, f, rnd, &fc)
+	if n := len(f.Interruptions); n > 0 && len(f.Steps) > 0 && rnd.IntN(3) == 0 {
+		ii, at := rnd.IntN(n), rnd.IntN(len(f.Steps))
+		fc.in.Interrupt = &evalrt.FlowInterrupt{When: ii + 1, At: f.Steps[at].Command}
+		fc.run.Interrupt = &model.FlowRunInterrupt{Index: ii, At: at}
+		if f.Interruptions[ii].Event != "" && rnd.IntN(2) == 0 {
+			p := evalPayloadFor(r, f, f.Interruptions[ii].Event, rnd)
+			fc.raw.interrupt = p
+			fc.in.Interrupt.Payload = evalWire(t, p)
+			fc.run.Interrupt.Payload = evalWireModel(t, p)
+		}
+	}
+	for _, in := range model.Held(f) {
+		if rnd.IntN(3) == 0 {
+			fc.in.Held = append(fc.in.Held, in.Name)
+			fc.run.Held = append(fc.run.Held, in.Name)
+		}
+	}
+	return fc
+}
+
+// evalRandomStepInputs adds random step payloads, failure choices (by
+// when or number) and failure payloads to fc.
+func evalRandomStepInputs(t *testing.T, r *model.Resolution, f *model.Flow, rnd *rand.Rand, fc *evalFlowCase) {
+	t.Helper()
 	for i, s := range f.Steps {
 		if s.Event != "" && rnd.IntN(5) != 0 {
 			p := evalPayloadFor(r, f, s.Event, rnd)
+			fc.raw.payloads[s.Command] = p
 			fc.in.Payloads[s.Command] = evalWire(t, p)
 			fc.run.Payloads[i] = evalWireModel(t, p)
 		}
@@ -135,27 +170,11 @@ func evalRandomFlow(t *testing.T, r *model.Resolution, c *model.Context, f *mode
 		}
 		if n := len(s.Failures); n > 0 && s.Failures[fc.run.Failures[i]].Event != "" && rnd.IntN(2) == 0 {
 			p := evalPayloadFor(r, f, s.Failures[fc.run.Failures[i]].Event, rnd)
+			fc.raw.fpayloads[s.Command] = p
 			fc.in.FailurePayloads[s.Command] = evalWire(t, p)
 			fc.run.FailurePayloads[i] = evalWireModel(t, p)
 		}
 	}
-	if n := len(f.Interruptions); n > 0 && len(f.Steps) > 0 && rnd.IntN(3) == 0 {
-		ii, at := rnd.IntN(n), rnd.IntN(len(f.Steps))
-		fc.in.Interrupt = &evalrt.FlowInterrupt{When: ii + 1, At: f.Steps[at].Command}
-		fc.run.Interrupt = &model.FlowRunInterrupt{Index: ii, At: at}
-		if f.Interruptions[ii].Event != "" && rnd.IntN(2) == 0 {
-			p := evalPayloadFor(r, f, f.Interruptions[ii].Event, rnd)
-			fc.in.Interrupt.Payload = evalWire(t, p)
-			fc.run.Interrupt.Payload = evalWireModel(t, p)
-		}
-	}
-	for _, in := range model.Held(f) {
-		if rnd.IntN(3) == 0 {
-			fc.in.Held = append(fc.in.Held, in.Name)
-			fc.run.Held = append(fc.run.Held, in.Name)
-		}
-	}
-	return fc
 }
 
 // evalOracleFlow is flow simulate's answer: the op's conversions of the

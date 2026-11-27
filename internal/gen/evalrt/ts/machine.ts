@@ -93,7 +93,17 @@ export function step(ev: Evaluator, object: string, state: unknown, event: strin
   return { ...(res.steps[0] as StepResult), state: res.state, states: res.states, unchecked: res.unchecked };
 }
 
-class CallCostly {}
+/** CallCostly stops a call past CALL_BUDGET (flow.ts catches it too). */
+export class CallCostly {}
+
+/** Budget is one call's steps across its evaluations, shared by a flow run's instances. */
+export class Budget {
+  n = 0;
+  spend(k: number): void {
+    this.n += k;
+    if (this.n > CALL_BUDGET) throw new CallCostly();
+  }
+}
 
 /**
  * simulate steps the object's machines through the events, as machine
@@ -111,17 +121,22 @@ export function simulate(ev: Evaluator, input: SimInput): SimResult {
   }
 }
 
-type BoundEvent = { name: string; target: string; value: Value };
+/** BoundEvent is an event's name, what it resolves to, and its payload bound to that (err: it does not convert there). */
+export type BoundEvent = { name: string; target: string; value: Value; err?: EvalErr | undefined };
 
-type MPart = { m: Machine; step: MachineStep; set: Map<Field, Value> | null; listen: boolean };
+/** MPart is one machine's part of an event. */
+export type MPart = { m: Machine; step: MachineStep; set: Map<Field, Value> | null; listen: boolean };
 
-const fail = (e: EvalErr): never => {
+/** Prepared is an event's fired transitions worked out and checked, not yet applied. */
+export type Prepared = { next: CelMap; effectFields: Field[]; moved: Map<Machine, string> };
+
+export const fail = (e: EvalErr): never => {
   throw new EvaluationError(e);
 };
 
-const objType = (name: string): DocType => ({ kind: "object", elem: null, object: name, scale: null, date: false });
+export const objType = (name: string): DocType => ({ kind: "object", elem: null, object: name, scale: null, date: false });
 
-function readMap(v: unknown): PMap {
+export function readMap(v: unknown): PMap {
   if (v === null || v === undefined) return new Map();
   const r = readPayload(v);
   if (r instanceof EvalErr) fail(r);
@@ -129,88 +144,27 @@ function readMap(v: unknown): PMap {
   return r as PMap;
 }
 
-/** Sim is one call. */
-class Sim {
-  private readonly ev: Evaluator;
-  private readonly o: Obj;
-  private m: Machine;
-  private readonly states = new Map<Machine, string>();
-  private obj: CelMap = new CelMap();
-  private readonly events: BoundEvent[] = [];
-  private steps = 0;
-  private readonly ruleWas = new Map<Rule, string>();
-  private readonly unchecked = new Map<Rule, string[]>();
+/** Engine is one object's machines, states and rules during a call (Sim's, and each instance's in a flow run, flow.ts). */
+export class Engine {
+  readonly ev: Evaluator;
+  readonly o: Obj;
+  /** m is the machine followed; null in a flow run. */
+  m: Machine | null = null;
+  readonly states = new Map<Machine, string>();
+  obj: CelMap = new CelMap();
+  readonly budget: Budget;
+  readonly ruleWas = new Map<Rule, string>();
+  readonly unchecked = new Map<Rule, string[]>();
+  /** evErr is why the event being delivered does not bind to its object: each guard and effect evaluated on it errs so. */
+  private evErr: EvalErr | undefined;
 
-  constructor(ev: Evaluator, o: Obj, input: SimInput) {
+  constructor(ev: Evaluator, o: Obj, budget: Budget) {
     this.ev = ev;
     this.o = o;
-    if (o.machines.length === 0) fail(errorf(KindUnsupported, `object ${clipText(o.name)} has no machine`));
-    const fields = new Set<string>();
-    for (const m of o.machines) {
-      if (m.field !== "" && fields.has(m.field)) fail(errorf(KindUnsupported, `two machines of ${clipText(o.name)} share the status field ${clipText(m.field)}`));
-      fields.add(m.field);
-    }
-    const events = input.events ?? [];
-    if (events.length > MAX_SIM_EVENTS) fail(errorf(KindTooLarge, `a simulation takes at most ${MAX_SIM_EVENTS} events; this one has ${events.length}`));
-    const raw = readMap(input.state);
-    const payloads: PMap[] = [];
-    events.forEach((e, i) => {
-      if (e === undefined || e === null || typeof e.name !== "string" || e.name === "") fail(errorf(KindBadValue, `event ${i + 1} has no name`));
-      payloads.push(readMap(e.payload));
-    });
-    this.m = o.machines[0] as Machine;
-    this.starts(input, raw);
-    events.forEach((e, i) => {
-      const be: BoundEvent = { name: e.name, target: this.resolve(e.name), value: null };
-      const pl = payloads[i] as PMap;
-      if (be.target !== "" && !be.target.includes(":") && ev.d.objects.has(be.target)) {
-        const v = coerce(ev.scope, objType(be.target), pl, "event", 0);
-        if (v instanceof EvalErr) fail(errorf(v.kind, `the payload of event ${i + 1} (${clipText(e.name)}): ${v.message}`));
-        be.value = v as Value;
-      } else be.value = value(pl);
-      this.events.push(be);
-    });
-    const bound = coerce(ev.scope, objType(o.name), raw, "object", 0);
-    if (bound instanceof EvalErr) fail(bound);
-    this.obj = bound as CelMap;
+    this.budget = budget;
   }
-
-  private starts(input: SimInput, raw: PMap): void {
-    const o = this.o;
-    const states = input.states ?? {};
-    if (input.machine !== undefined && input.machine !== "") {
-      const m = o.machines.find((x) => x.name === input.machine);
-      if (m === undefined) fail(errorf(KindBadValue, `${clipText(o.name)} has no machine ${clipText(String(input.machine))}`));
-      this.m = m as Machine;
-    }
-    for (const k of sortCodePoint(Object.keys(states))) {
-      if (!o.machines.some((m) => m.name === k)) fail(errorf(KindBadValue, `${clipText(o.name)} has no machine ${clipText(k)}`));
-    }
-    for (const m of o.machines) {
-      let st = Object.prototype.hasOwnProperty.call(states, m.name) ? String(states[m.name] ?? "") : "";
-      if (m === this.m && input.from !== undefined && input.from !== "") st = input.from;
-      if (st === "" && m.field !== "" && raw.has(m.field)) {
-        const v = raw.get(m.field);
-        if (typeof v !== "string") fail(errorf(KindBadValue, `${m.field}: the status value of ${m.name} is not a string`));
-        const named = m.states.filter((s) => s.value === v);
-        if (named.length !== 1) fail(errorf(KindBadValue, `${m.field}: ${JSON.stringify(clipText(v as string))} names ${named.length} states of ${m.name}; give its state in states`));
-        st = (named[0] as { name: string }).name;
-      }
-      if (st === "") {
-        const init = m.states.find((s) => s.initial);
-        if (init === undefined) {
-          if (m === this.m) fail(errorf(KindBadValue, `${m.name} has no initial state; give the state to start from`));
-          continue;
-        }
-        st = init.name;
-      }
-      if (!m.byName.has(st)) fail(errorf(KindBadValue, `${m.name} has no state ${clipText(st)}`));
-      this.states.set(m, st);
-    }
-  }
-
   /** resolve is the object name resolves to from the object (Resolution.Object), or "". */
-  private resolve(name: string): string {
+  resolve(name: string): string {
     const t = this.o.names.get(name);
     if (t !== undefined) return t;
     if (name.includes(":")) return this.ev.d.imported.has(name) ? name : "";
@@ -219,12 +173,11 @@ class Sim {
     return this.ev.d.objects.has(full) ? full : "";
   }
 
-  private spend(n: number): void {
-    this.steps += n;
-    if (this.steps > CALL_BUDGET) throw new CallCostly();
+  spend(n: number): void {
+    this.budget.spend(n);
   }
 
-  private setStatus(): void {
+  setStatus(): void {
     for (const m of this.o.machines) {
       const st = this.states.get(m);
       if (st !== undefined && m.field !== "") this.obj.set(m.field, (m.byName.get(st) as { value: string }).value);
@@ -232,11 +185,11 @@ class Sim {
     this.obj = sortedMap(this.obj);
   }
 
-  private exprRules(): Rule[] {
+  exprRules(): Rule[] {
     return this.o.rules.filter((r) => r.ex !== null);
   }
 
-  private evalRule(rl: Rule): RuleResult {
+  evalRule(rl: Rule): RuleResult {
     const [res, n] = baselineSteps(rl, this.obj);
     this.spend(n);
     if (res.result === "unchecked") this.unchecked.set(rl, res.missing ?? []);
@@ -244,55 +197,17 @@ class Sim {
     return res;
   }
 
-  run(): SimResult {
-    this.setStatus();
-    const startRules: RuleChange[] = [];
-    for (const rl of this.exprRules()) {
-      const res = this.evalRule(rl);
-      this.ruleWas.set(rl, was(res.result));
-      if (res.result === "fail" || res.result === "error" || res.result === "unsupported") startRules.push(ruleChange(rl.id, res.result, "", res.error));
-    }
-    const start = this.states.get(this.m) as string;
-    const steps: StepResult[] = [];
-    let completed = true;
-    for (const e of this.events) {
-      const st = this.event(e);
-      completed = completed && st.outcome === "fired";
-      steps.push(st);
-    }
-    const final = this.states.get(this.m) as string;
-    const unchecked: Unchecked[] = [];
-    for (const rl of this.o.rules) {
-      const missing = this.unchecked.get(rl);
-      if (missing !== undefined) unchecked.push({ id: rl.id, missing: [...missing] });
-    }
-    const states: Record<string, string> = {};
-    for (const [m, st] of this.states) states[m.name] = st;
-    return {
-      machine: this.m.name,
-      start,
-      final,
-      terminal: (this.m.byName.get(final) as { terminal: boolean }).terminal,
-      completed,
-      start_rules: startRules,
-      unchecked,
-      steps,
-      state: wire(this.obj) as Record<string, unknown>,
-      states,
-    };
-  }
-
-  private on(t: Transition, e: BoundEvent): boolean {
+  on(t: Transition, e: BoundEvent): boolean {
     return t.event === e.name || (e.target !== "" && t.target === e.target);
   }
 
-  private vars(e: BoundEvent): Map<string, Value> {
+  vars(e: BoundEvent): Map<string, Value> {
     const vars = objectVars(this.obj);
     if (!this.o.byName.has("event")) vars.set("event", e.value);
     return vars;
   }
 
-  private evaluate(ex: Expression, vars: Map<string, Value>): Value {
+  evaluate(ex: Expression, vars: Map<string, Value>): Value {
     if (ex.typeError !== "") return errorf(KindTypeError, `it does not type-check: ${ex.typeError}`);
     if (ex.unsupported !== "") return errorf(KindUnsupported, ex.unsupported);
     const r = new Run(vars);
@@ -301,15 +216,18 @@ class Sim {
     return v;
   }
 
-  private guard(t: Transition, vars: Map<string, Value>): [Candidate["result"], EvalErr | undefined] {
+  guard(t: Transition, vars: Map<string, Value>): [Candidate["result"], EvalErr | undefined] {
+    const g = t.guard as Expression;
+    if (this.evErr !== undefined && g.typeError === "" && g.unsupported === "") return ["error", this.evErr];
     const v = this.evaluate(t.guard as Expression, vars);
     if (typeof v === "boolean") return [v ? "pass" : "fail", undefined];
     if (v instanceof EvalErr) return ["error", v];
     return ["error", errorf(KindNoOverload, `the guard gave a ${typeName(v)}, not true or false`)];
   }
 
-  private effects(t: Transition, vars: Map<string, Value>): Map<Field, Value> | EvalErr {
+  effects(t: Transition, vars: Map<string, Value>): Map<Field, Value> | EvalErr {
     const set = new Map<Field, Value>();
+    if (this.evErr !== undefined && !t.effects.some((ef) => ef.ex.typeError !== "" || ef.ex.unsupported !== "")) return this.evErr;
     for (const ef of t.effects) {
       const v = this.evaluate(ef.ex, vars);
       if (v instanceof EvalErr) return errorf(v.kind, `the effect on ${ef.field.name}: ${v.message}`);
@@ -324,7 +242,7 @@ class Sim {
     return set;
   }
 
-  private deliver(m: Machine, e: BoundEvent, vars: Map<string, Value>): MPart {
+  deliver(m: Machine, e: BoundEvent, vars: Map<string, Value>): MPart {
     const state = this.states.get(m) as string;
     const st: MachineStep = { machine: m.name, from: state, to: state, outcome: "rejected", candidates: [], reason: "" };
     const p: MPart = { m, step: st, set: null, listen: m.transitions.some((t) => this.on(t, e)) };
@@ -377,69 +295,7 @@ class Sim {
     return p;
   }
 
-  private event(e: BoundEvent): StepResult {
-    const vars = this.vars(e);
-    const parts: MPart[] = [this.deliver(this.m, e, vars)];
-    for (const m of this.o.machines) {
-      if (m === this.m || !this.states.has(m)) continue;
-      const p = this.deliver(m, e, vars);
-      if (p.listen) parts.push(p);
-    }
-    let refuser = -1;
-    let anyFired = false;
-    parts.forEach((p, i) => {
-      if (p.listen && p.step.outcome !== "fired" && refuser < 0) refuser = i;
-      anyFired = anyFired || p.step.outcome === "fired";
-    });
-    const out: StepResult = { event: e.name, outcome: "rejected", taken: false, machines: [], changes: [], rules: [] };
-    if (refuser >= 0 && anyFired) block(parts, "machine_refused", (parts[refuser] as MPart).m.name);
-    if (refuser < 0 && anyFired) out.taken = this.apply(parts, out);
-    out.machines = parts.map((p) => p.step);
-    out.outcome = (parts[0] as MPart).step.outcome;
-    return out;
-  }
-
-  private apply(parts: MPart[], out: StepResult): boolean {
-    const next = new CelMap();
-    this.obj.keys.forEach((k, i) => next.set(k, this.obj.vals[i] as Value));
-    const effectFields: Field[] = [];
-    const moved = new Map<Machine, string>();
-    for (const p of parts) {
-      if (p.step.outcome !== "fired") continue;
-      moved.set(p.m, p.step.to);
-      for (const f of this.o.fields) {
-        const v = p.set?.get(f);
-        if (p.set !== null && p.set.has(f)) {
-          next.set(f.name, v as Value);
-          effectFields.push(f);
-        }
-      }
-    }
-    for (const m of this.o.machines) {
-      const to = moved.get(m);
-      if (to !== undefined && m.field !== "") next.set(m.field, (m.byName.get(to) as { value: string }).value);
-    }
-    const sorted = sortedMap(next);
-    if (checkPayload(payloadValue(sorted) as P) !== undefined) {
-      block(parts, "too_large", "");
-      return false;
-    }
-    const changed = new Set<string>();
-    sorted.keys.forEach((k, i) => {
-      const before = this.obj.get(k as string);
-      if (goJSON(before) !== goJSON(sorted.vals[i] as Value)) changed.add(k as string);
-    });
-    for (const f of this.o.fields) {
-      if (!effectFields.includes(f)) continue;
-      out.changes.push(...changes(f.name, this.obj.get(f.name), sorted.get(f.name)));
-    }
-    this.obj = sorted;
-    for (const [m, to] of moved) this.states.set(m, to);
-    out.rules = this.ruleChanges(changed);
-    return true;
-  }
-
-  private ruleChanges(changed: Set<string>): RuleChange[] {
+  ruleChanges(changed: Set<string>): RuleChange[] {
     const out: RuleChange[] = [];
     for (const rl of this.exprRules()) {
       const ex = rl.ex as Expression;
@@ -454,20 +310,223 @@ class Sim {
     }
     return out;
   }
+
+  /** parts works out each machine's part of e on the object before it, applying nothing: the followed machine's first (when there is one), then each other with a transition on the event. */
+  parts(e: BoundEvent): MPart[] {
+    const vars = this.vars(e);
+    this.evErr = e.err;
+    try {
+      const parts: MPart[] = [];
+      if (this.m !== null) parts.push(this.deliver(this.m, e, vars));
+      for (const m of this.o.machines) {
+        if (m === this.m || !this.states.has(m)) continue;
+        const p = this.deliver(m, e, vars);
+        if (p.listen) parts.push(p);
+      }
+      return parts;
+    } finally {
+      this.evErr = undefined;
+    }
+  }
+
+  /** decide works out what every machine does with e: ok when they take it together; else those that fired are blocked, naming the first that did not. */
+  decide(e: BoundEvent): [MPart[], boolean] {
+    const parts = this.parts(e);
+    let refuser = -1;
+    let anyFired = false;
+    parts.forEach((p, i) => {
+      if (p.listen && p.step.outcome !== "fired" && refuser < 0) refuser = i;
+      anyFired = anyFired || p.step.outcome === "fired";
+    });
+    if (refuser >= 0 && anyFired) block(parts, "machine_refused", (parts[refuser] as MPart).m.name);
+    return [parts, refuser < 0 && anyFired];
+  }
+
+  /** prepare works out the object after the fired transitions (values and status fields at once) and checks it against the payload limits: null when it would pass them (every part that fired is then blocked). */
+  prepare(parts: MPart[]): Prepared | null {
+    const next = new CelMap();
+    this.obj.keys.forEach((k, i) => next.set(k, this.obj.vals[i] as Value));
+    const effectFields: Field[] = [];
+    const moved = new Map<Machine, string>();
+    for (const p of parts) {
+      if (p.step.outcome !== "fired") continue;
+      moved.set(p.m, p.step.to);
+      for (const f of this.o.fields) {
+        if (p.set !== null && p.set.has(f)) {
+          next.set(f.name, p.set.get(f) as Value);
+          effectFields.push(f);
+        }
+      }
+    }
+    for (const m of this.o.machines) {
+      const to = moved.get(m);
+      if (to !== undefined && m.field !== "") next.set(m.field, (m.byName.get(to) as { value: string }).value);
+    }
+    const sorted = sortedMap(next);
+    if (checkPayload(payloadValue(sorted) as P) !== undefined) {
+      block(parts, "too_large", "");
+      return null;
+    }
+    return { next: sorted, effectFields, moved };
+  }
+
+  /** commit applies a prepared event, and lists the changes and the rules whose result changed. */
+  commit(pre: Prepared, out: { changes: Change[]; rules: RuleChange[] }): void {
+    const sorted = pre.next;
+    const changed = new Set<string>();
+    sorted.keys.forEach((k, i) => {
+      const before = this.obj.get(k as string);
+      if (goJSON(before) !== goJSON(sorted.vals[i] as Value)) changed.add(k as string);
+    });
+    for (const f of this.o.fields) {
+      if (!pre.effectFields.includes(f)) continue;
+      out.changes.push(...changes(f.name, this.obj.get(f.name), sorted.get(f.name)));
+    }
+    this.obj = sorted;
+    for (const [m, to] of pre.moved) this.states.set(m, to);
+    out.rules = this.ruleChanges(changed);
+  }
 }
 
-function ruleChange(id: string, result: string, was0: string, error: ErrorInfo | undefined): RuleChange {
+/** Sim is one call. */
+class Sim extends Engine {
+  private readonly events: BoundEvent[] = [];
+
+  constructor(ev: Evaluator, o: Obj, input: SimInput) {
+    super(ev, o, new Budget());
+    if (o.machines.length === 0) fail(errorf(KindUnsupported, `object ${clipText(o.name)} has no machine`));
+    const fields = new Set<string>();
+    for (const m of o.machines) {
+      if (m.field !== "" && fields.has(m.field)) fail(errorf(KindUnsupported, `two machines of ${clipText(o.name)} share the status field ${clipText(m.field)}`));
+      fields.add(m.field);
+    }
+    const events = input.events ?? [];
+    if (events.length > MAX_SIM_EVENTS) fail(errorf(KindTooLarge, `a simulation takes at most ${MAX_SIM_EVENTS} events; this one has ${events.length}`));
+    const raw = readMap(input.state);
+    const payloads: PMap[] = [];
+    events.forEach((e, i) => {
+      if (e === undefined || e === null || typeof e.name !== "string" || e.name === "") fail(errorf(KindBadValue, `event ${i + 1} has no name`));
+      payloads.push(readMap(e.payload));
+    });
+    this.m = o.machines[0] as Machine;
+    this.starts(input, raw);
+    events.forEach((e, i) => {
+      const be: BoundEvent = { name: e.name, target: this.resolve(e.name), value: null };
+      const pl = payloads[i] as PMap;
+      if (be.target !== "" && !be.target.includes(":") && ev.d.objects.has(be.target)) {
+        const v = coerce(ev.scope, objType(be.target), pl, "event", 0);
+        if (v instanceof EvalErr) fail(errorf(v.kind, `the payload of event ${i + 1} (${clipText(e.name)}): ${v.message}`));
+        be.value = v as Value;
+      } else be.value = value(pl);
+      this.events.push(be);
+    });
+    const bound = coerce(ev.scope, objType(o.name), raw, "object", 0);
+    if (bound instanceof EvalErr) fail(bound);
+    this.obj = bound as CelMap;
+  }
+
+  private starts(input: SimInput, raw: PMap): void {
+    const o = this.o;
+    const states = input.states ?? {};
+    if (input.machine !== undefined && input.machine !== "") {
+      const m = o.machines.find((x) => x.name === input.machine);
+      if (m === undefined) fail(errorf(KindBadValue, `${clipText(o.name)} has no machine ${clipText(String(input.machine))}`));
+      this.m = m as Machine;
+    }
+    const followed = this.m as Machine;
+    for (const k of sortCodePoint(Object.keys(states))) {
+      if (!o.machines.some((m) => m.name === k)) fail(errorf(KindBadValue, `${clipText(o.name)} has no machine ${clipText(k)}`));
+    }
+    for (const m of o.machines) {
+      let st = Object.prototype.hasOwnProperty.call(states, m.name) ? String(states[m.name] ?? "") : "";
+      if (m === followed && input.from !== undefined && input.from !== "") st = input.from;
+      if (st === "" && m.field !== "" && raw.has(m.field)) {
+        const v = raw.get(m.field);
+        if (typeof v !== "string") fail(errorf(KindBadValue, `${m.field}: the status value of ${m.name} is not a string`));
+        const named = m.states.filter((s) => s.value === v);
+        if (named.length !== 1) fail(errorf(KindBadValue, `${m.field}: ${JSON.stringify(clipText(v as string))} names ${named.length} states of ${m.name}; give its state in states`));
+        st = (named[0] as { name: string }).name;
+      }
+      if (st === "") {
+        const init = m.states.find((s) => s.initial);
+        if (init === undefined) {
+          if (m === followed) fail(errorf(KindBadValue, `${m.name} has no initial state; give the state to start from`));
+          continue;
+        }
+        st = init.name;
+      }
+      if (!m.byName.has(st)) fail(errorf(KindBadValue, `${m.name} has no state ${clipText(st)}`));
+      this.states.set(m, st);
+    }
+  }
+
+  run(): SimResult {
+    this.setStatus();
+    const followed = this.m as Machine;
+    const startRules: RuleChange[] = [];
+    for (const rl of this.exprRules()) {
+      const res = this.evalRule(rl);
+      this.ruleWas.set(rl, was(res.result));
+      if (res.result === "fail" || res.result === "error" || res.result === "unsupported") startRules.push(ruleChange(rl.id, res.result, "", res.error));
+    }
+    const start = this.states.get(followed) as string;
+    const steps: StepResult[] = [];
+    let completed = true;
+    for (const e of this.events) {
+      const st = this.event(e);
+      completed = completed && st.outcome === "fired";
+      steps.push(st);
+    }
+    const final = this.states.get(followed) as string;
+    const unchecked: Unchecked[] = [];
+    for (const rl of this.o.rules) {
+      const missing = this.unchecked.get(rl);
+      if (missing !== undefined) unchecked.push({ id: rl.id, missing: [...missing] });
+    }
+    const states: Record<string, string> = {};
+    for (const [m, st] of this.states) states[m.name] = st;
+    return {
+      machine: followed.name,
+      start,
+      final,
+      terminal: (followed.byName.get(final) as { terminal: boolean }).terminal,
+      completed,
+      start_rules: startRules,
+      unchecked,
+      steps,
+      state: wire(this.obj) as Record<string, unknown>,
+      states,
+    };
+  }
+
+  private event(e: BoundEvent): StepResult {
+    const [parts, ok] = this.decide(e);
+    const out: StepResult = { event: e.name, outcome: "rejected", taken: false, machines: [], changes: [], rules: [] };
+    if (ok) {
+      const pre = this.prepare(parts);
+      if (pre !== null) {
+        this.commit(pre, out);
+        out.taken = true;
+      }
+    }
+    out.machines = parts.map((p) => p.step);
+    out.outcome = (parts[0] as MPart).step.outcome;
+    return out;
+  }
+}
+
+export function ruleChange(id: string, result: string, was0: string, error: ErrorInfo | undefined): RuleChange {
   const r: RuleChange = { id, result };
   if (was0 !== "") r.was = was0;
   if (error !== undefined) r.error = error;
   return r;
 }
 
-function was(res: string): string {
+export function was(res: string): string {
   return res === "unchecked" ? "" : res;
 }
 
-function block(parts: MPart[], reason: string, by: string): void {
+export function block(parts: MPart[], reason: string, by: string): void {
   for (const p of parts) {
     const st = p.step;
     if (st.outcome !== "fired") continue;
@@ -670,7 +729,7 @@ export function goDuration(ns: bigint): string {
 const maxSafe = 9007199254740991n;
 
 /** wire is a value in the wire form: JSON-safe, an int outside ±(2^53 − 1) the string of its digits. */
-function wire(v: Value | undefined): unknown {
+export function wire(v: Value | undefined): unknown {
   if (v === undefined || v === null) return null;
   if (typeof v === "bigint") return v > maxSafe || v < -maxSafe ? v.toString() : Number(v);
   if (v instanceof Uint) return v.u > maxSafe ? v.u.toString() : Number(v.u);

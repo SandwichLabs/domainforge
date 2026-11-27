@@ -320,18 +320,7 @@ func evalBundleBytes(t *testing.T, p *model.Project) []byte {
 // A hand-edited flow that names what the bundle lacks is refused whole.
 func TestEval_FlowDocumentsRefused(t *testing.T) {
 	data := string(evalBundleBytes(t, evalFlowsFixture(t)))
-	for _, edit := range [][2]string{
-		{`"targets":["t"]`, `"targets":["zz"]`},
-		{`"targets":["t","l","b"]`, `"targets":["t","t"]`},
-		{`"object":"Fl.Lamp"`, `"object":"Fl.Nope"`},
-		{`"target":"Fl.Open"`, `"target":"X:Fl.Open"`},
-		{`"holds":["w"]`, `"holds":["t"]`},
-		{`"held":["w"]`, `"held":["t","t"]`},
-		{`"command":"Jot"`, `"command":"Begin"`},
-		{`"starts":[{"machine":"lifecycle","state":"Open"}]`, `"starts":[{"machine":"lifecycle","state":"Nope"}]`},
-		{`"name":"Fl.Main","instances"`, `"name":"","instances"`},
-		{`"status":"done"`, `"status":"maybe"`},
-	} {
+	for _, edit := range evalFlowDocEdits {
 		require.Contains(t, data, edit[0])
 		_, err := evalrt.Load([]byte(strings.Replace(data, edit[0], edit[1], 1)))
 		assert.Error(t, err, "%s", edit[1])
@@ -355,4 +344,19 @@ func TestEval_RunFlowLeavesInputs(t *testing.T) {
 	assert.Equal(t, mk(), in)
 	assert.Equal(t, a, b)
 	assert.True(t, slices.ContainsFunc(a.Steps, func(s evalrt.FlowStep) bool { return s.Failure != nil }))
+}
+
+// evalFlowDocEdits are hand edits of the flow fixture's bundle that the
+// loaders refuse.
+var evalFlowDocEdits = [][2]string{
+	{`"targets":["t"]`, `"targets":["zz"]`},
+	{`"targets":["t","l","b"]`, `"targets":["t","t"]`},
+	{`"object":"Fl.Lamp"`, `"object":"Fl.Nope"`},
+	{`"target":"Fl.Open"`, `"target":"X:Fl.Open"`},
+	{`"holds":["w"]`, `"holds":["t"]`},
+	{`"held":["w"]`, `"held":["t","t"]`},
+	{`"command":"Jot"`, `"command":"Begin"`},
+	{`"starts":[{"machine":"lifecycle","state":"Open"}]`, `"starts":[{"machine":"lifecycle","state":"Nope"}]`},
+	{`"name":"Fl.Main","instances"`, `"name":"","instances"`},
+	{`"status":"done"`, `"status":"maybe"`},
 }

@@ -44,3 +44,29 @@ for (const [i, x] of machineExamples().entries()) {
     assert.deepEqual([st.outcome, res.final], [x.outcome, x.to]);
   });
 }
+
+// Every flow example (a run DomainForge made at generation) through
+// runFlow: the end it gave.
+
+import { evaluator as flowEvaluator, flowExamples, runFlowWith } from "./index.ts";
+
+for (const [i, x] of flowExamples().entries()) {
+  test(`flow ${i + 1} ${x.flow}`, (t) => {
+    let res;
+    try {
+      res = runFlowWith(flowEvaluator, { flow: x.flow, ...(x.interrupt !== undefined ? { interrupt: { when: x.interrupt, at: x.interrupt_at ?? "" } } : {}) });
+    } catch (e) {
+      if ((e as { kind?: string }).kind === "unsupported") {
+        t.skip(`${x.flow}: unsupported`);
+        return;
+      }
+      throw e;
+    }
+    const all = [...res.steps.flatMap((s) => [...s.machines, ...(s.instances ?? []).flatMap((p) => p.machines), ...(s.failure?.deliveries ?? []).flatMap((d) => d.machines)]), ...(res.interruption?.deliveries ?? []).flatMap((d) => d.machines)];
+    if (all.some((m) => m.reason === "unsupported")) {
+      t.skip(`${x.flow}: a guard or effect is unsupported`);
+      return;
+    }
+    assert.deepEqual([res.status, res.at ?? 0], [x.status, x.at ?? 0]);
+  });
+}

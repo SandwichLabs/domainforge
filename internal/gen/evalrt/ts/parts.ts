@@ -30,7 +30,7 @@ export type DecimalHooks = {
 
 /** Part is one optional part: its name, the overloads it adds, its hooks. */
 export type Part = {
-  readonly name: "time" | "decimal" | "float" | "machine";
+  readonly name: "time" | "decimal" | "float" | "machine" | "flow";
   readonly overloads: readonly Overload[];
   readonly time?: TimeHooks;
   readonly decimal?: DecimalHooks;

@@ -43,8 +43,8 @@ type evalStart struct {
 	State   string `json:"state"`
 }
 
-// evalFlowEvent is an event a flow names, as written, with the object it
-// resolves to in the flow ("" for none).
+// evalFlowStep is a step: its event as written, with the object it
+// resolves to in the flow ("" for none), its targets and locks.
 type evalFlowStep struct {
 	Command  string            `json:"command"`
 	Event    string            `json:"event,omitempty"`
@@ -181,6 +181,20 @@ func (b *evalBuild) flow(c *model.Context, f *model.Flow) *evalFlow {
 			ef.Held = append(ef.Held, in.Name)
 		}
 	}
+	if why := b.flowSteps(ef, f, insts, held); why != "" {
+		return refuse(why)
+	}
+	if why := b.flowInterruptions(ef, f, insts); why != "" {
+		return refuse(why)
+	}
+	ef.Examples = b.flowExamples(c, f)
+	return ef
+}
+
+// flowSteps lowers f's steps into ef: each one's targets, locks (held
+// instances only) and failure paths; why one cannot be, or "".
+func (b *evalBuild) flowSteps(ef *evalFlow, f *model.Flow, insts []model.RunInstance, held map[string]bool) string {
+	r := b.g.r
 	onlyHeld := func(names []string) []string {
 		var out []string
 		for _, n := range names {
@@ -194,34 +208,39 @@ func (b *evalBuild) flow(c *model.Context, f *model.Flow) *evalFlow {
 		es := evalFlowStep{Command: s.Command, Event: s.Event, Named: onlyHeld(s.Named()), Holds: onlyHeld(s.Holds), Releases: onlyHeld(s.Releases)}
 		var ok bool
 		if es.Target, ok = b.flowTarget(f, s.Event); !ok {
-			return refuse("the step " + s.Command + "'s event is imported")
+			return "the step " + s.Command + "'s event is imported"
 		}
-		stepAt := model.RunTargetsOf(r, f, insts, s)
-		es.Targets = runNames(insts, stepAt)
+		es.Targets = runNames(insts, model.RunTargetsOf(r, f, insts, s))
 		for _, fp := range s.Failures {
 			efp := evalFlowFailure{When: fp.When, Event: fp.Event}
 			if efp.Target, ok = b.flowTarget(f, fp.Event); !ok {
-				return refuse("a failure path of " + s.Command + " names an imported event")
+				return "a failure path of " + s.Command + " names an imported event"
 			}
+			efp.Targets = es.Targets
 			if names := fp.Targets(); len(names) > 0 {
+				efp.Targets = nil
 				if ts, ok := model.DeclaredTargets(r, f, names); ok {
 					efp.Targets = runNames(insts, runIndexesOf(insts, ts))
 				}
-			} else {
-				efp.Targets = es.Targets
 			}
 			es.Failures = append(es.Failures, efp)
 		}
 		ef.Steps = append(ef.Steps, es)
 	}
+	return ""
+}
+
+// flowInterruptions lowers f's interruptions into ef, each with its
+// targets (every instance when it names none); why one cannot be, or "".
+func (b *evalBuild) flowInterruptions(ef *evalFlow, f *model.Flow, insts []model.RunInstance) string {
 	for _, it := range f.Interruptions {
 		ei := evalInterruption{When: it.When, Event: it.Event}
 		var ok bool
 		if ei.Target, ok = b.flowTarget(f, it.Event); !ok {
-			return refuse("an interruption names an imported event")
+			return "an interruption names an imported event"
 		}
 		if names := it.Targets(); len(names) > 0 {
-			if ts, ok := model.DeclaredTargets(r, f, names); ok {
+			if ts, ok := model.DeclaredTargets(b.g.r, f, names); ok {
 				ei.Targets = runNames(insts, runIndexesOf(insts, ts))
 			}
 		} else {
@@ -231,8 +250,7 @@ func (b *evalBuild) flow(c *model.Context, f *model.Flow) *evalFlow {
 		}
 		ef.Interruptions = append(ef.Interruptions, ei)
 	}
-	ef.Examples = b.flowExamples(c, f)
-	return ef
+	return ""
 }
 
 // runIndexesOf are the indexes in insts of the declared targets ts.

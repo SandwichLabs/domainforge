@@ -159,6 +159,60 @@ const sObject: Shape = {
     ["machines", () => ({ k: "slice", of: () => sMachine })],
   ],
 };
+const sFlowEvent: Shape = {
+  k: "struct",
+  fields: [
+    ["when", () => sString],
+    ["event", () => sString],
+    ["target", () => sString],
+    ["targets", () => sStrings],
+  ],
+};
+const sFlow: Shape = {
+  k: "struct",
+  fields: [
+    ["name", () => sString],
+    ["unsupported", () => sString],
+    [
+      "instances",
+      () => ({
+        k: "slice",
+        of: () => ({
+          k: "struct",
+          fields: [
+            ["name", () => sString],
+            ["object", () => sString],
+            ["implicit", () => sBool],
+            ["starts", () => ({ k: "slice", of: () => ({ k: "struct", fields: [["machine", () => sString], ["state", () => sString]] }) })],
+            ["with", () => sRaw],
+          ],
+        }),
+      }),
+    ],
+    [
+      "steps",
+      () => ({
+        k: "slice",
+        of: () => ({
+          k: "struct",
+          fields: [
+            ["command", () => sString],
+            ["event", () => sString],
+            ["target", () => sString],
+            ["targets", () => sStrings],
+            ["named", () => sStrings],
+            ["holds", () => sStrings],
+            ["releases", () => sStrings],
+            ["failures", () => ({ k: "slice", of: () => sFlowEvent })],
+          ],
+        }),
+      }),
+    ],
+    ["interruptions", () => ({ k: "slice", of: () => sFlowEvent })],
+    ["held", () => sStrings],
+    ["examples", () => ({ k: "slice", of: () => ({ k: "struct", fields: [["interrupt", () => sInt], ["status", () => sString], ["at", () => sInt]] }) })],
+  ],
+};
 const sDocument: Shape = {
   k: "struct",
   fields: [
@@ -169,6 +223,7 @@ const sDocument: Shape = {
     ["fingerprint", () => sString],
     ["imported", () => sStrings],
     ["objects", () => ({ k: "slice", of: () => sObject })],
+    ["flows", () => ({ k: "slice", of: () => sFlow })],
   ],
 };
 
@@ -223,6 +278,37 @@ export type Obj = {
 
 export type DocCase = { rule: string; name: string; expect: string; payload: PMap };
 
+/** FlowInstance is an instance a flow run drives: a declared one, or the implicit instance of an object (named by it). */
+export type FlowInstance = { name: string; o: Obj; implicit: boolean; starts: Map<string, string>; with: PMap | null };
+
+/** FlowEvent is a failure path or an interruption (when names it): its event as the flow writes it, what that resolves to, and its targets. */
+export type FlowEvent = { when: string; event: string; target: string; targets: FlowInstance[] };
+
+export type FlowStep = {
+  command: string;
+  event: string;
+  target: string;
+  targets: FlowInstance[];
+  named: string[];
+  holds: string[];
+  releases: string[];
+  failures: FlowEvent[];
+};
+
+export type Flow = {
+  name: string;
+  unsupported: string;
+  instances: FlowInstance[];
+  byName: Map<string, FlowInstance>;
+  steps: FlowStep[];
+  byCommand: Map<string, number>;
+  interruptions: FlowEvent[];
+  held: Set<string>;
+};
+
+/** FlowExample is one run DomainForge made at generation: with no inputs, or with interruption interrupt (1 the first) before the first step. */
+export type FlowExample = { flow: string; interrupt?: number; interrupt_at?: string; status: string; at?: number };
+
 export type Loaded = {
   /** parts are the runtime parts the document was loaded with. */
   parts: Parts;
@@ -235,6 +321,9 @@ export type Loaded = {
   cases: DocCase[];
   imported: Set<string>;
   examples: MachineExample[];
+  flows: Map<string, Flow>;
+  flowOrder: Flow[];
+  flowExamples: FlowExample[];
 };
 
 /** jsonFloat is strconv.ParseFloat of a JSON number's text (no hex, underscores or infinities: the same correctly rounded double as Number), undefined past the double range. */
@@ -244,7 +333,7 @@ function jsonFloat(text: string): number | undefined {
 }
 
 /** needs refuses a document that needs a part the runtime was generated without. */
-function needs(parts: Parts, part: "time" | "decimal" | "machine", what: string): void {
+function needs(parts: Parts, part: "time" | "decimal" | "machine" | "flow", what: string): void {
   if (!parts.names.has(part)) {
     fail(`${what} needs the runtime's ${part} part, which this module was generated without (the bundle it was generated for has none): regenerate it from a model that uses it`);
   }
@@ -279,6 +368,9 @@ export function loadDocument(data: string, partList: readonly Part[] = []): Load
     cases: [],
     imported: new Set(),
     examples: [],
+    flows: new Map(),
+    flowOrder: [],
+    flowExamples: [],
   };
   for (const d of objs) {
     const o = loadObject(out, d);
@@ -289,7 +381,153 @@ export function loadDocument(data: string, partList: readonly Part[] = []): Load
     for (const f of o.fields) checkRefs(out, o, f, f.typ);
   }
   loadMachines(out, doc, objs);
+  for (const df of items(doc.get("flows")) as GoStruct[]) {
+    needs(parts, "flow", "a flow");
+    let f: Flow;
+    try {
+      f = loadFlow(out, df);
+    } catch (err) {
+      if (err instanceof LoadError) fail(`flow ${clipText(str(df, "name"))}: ${err.message}`);
+      throw err;
+    }
+    if (out.flows.has(f.name)) fail(`flow ${f.name} is in the bundle twice`);
+    out.flows.set(f.name, f);
+    out.flowOrder.push(f);
+  }
   return out;
+}
+
+const maxFlowTargets = 64;
+
+/** localObject is the bundle's local object name names (no import), or undefined. */
+function localObject(e: Loaded, name: string): Obj | undefined {
+  return name.includes(":") ? undefined : e.objects.get(name);
+}
+
+/** loadFlow reads and checks one flow (evalrt's flow.go). */
+function loadFlow(e: Loaded, d: GoStruct): Flow {
+  const name = str(d, "name");
+  checkName("a flow's name", name);
+  const f: Flow = { name, unsupported: str(d, "unsupported"), instances: [], byName: new Map(), steps: [], byCommand: new Map(), interruptions: [], held: new Set() };
+  const dis = items(d.get("instances")) as GoStruct[];
+  const dss = items(d.get("steps")) as GoStruct[];
+  const dits = items(d.get("interruptions")) as GoStruct[];
+  const held = strs(d.get("held")) ?? [];
+  const dxs = items(d.get("examples")) as GoStruct[];
+  if (f.unsupported !== "") {
+    if (dis.length + dss.length + dits.length + held.length + dxs.length > 0) fail("an unsupported flow has nothing else");
+    if (utf8Len(f.unsupported) > MAX_TEXT) fail(`its reason is longer than ${MAX_TEXT} bytes`);
+    return f;
+  }
+  for (const di of dis) {
+    const iname = str(di, "name");
+    checkName("an instance's name", iname);
+    if (f.byName.has(iname)) fail(`instance ${clipText(iname)} is listed twice`);
+    const o = localObject(e, str(di, "object"));
+    if (o === undefined) fail(`instance ${clipText(iname)}: its object ${JSON.stringify(clipText(str(di, "object")))} is no local object of the bundle`);
+    const obj = o as Obj;
+    const implicit = di.get("implicit") as boolean;
+    if (implicit !== (iname === obj.name)) fail(`instance ${clipText(iname)}: an implicit instance is named by its object, and only it`);
+    const inst: FlowInstance = { name: iname, o: obj, implicit, starts: new Map(), with: null };
+    for (const ds of items(di.get("starts")) as GoStruct[]) {
+      const mn = str(ds, "machine");
+      const st = str(ds, "state");
+      const m = obj.machines.find((x) => x.name === mn);
+      if (m === undefined || !m.byName.has(st) || (inst.starts.get(mn) ?? "") !== "") {
+        fail(`instance ${clipText(iname)}: a start names no state of its object's machines, or one machine twice`);
+      }
+      inst.starts.set(mn, st);
+    }
+    const w = di.get("with") as Raw;
+    if (w !== undefined) {
+      const v = decodeTyped(w, 0);
+      if (!(v instanceof Map)) fail(`instance ${clipText(iname)}: with: is not a mapping`);
+      inst.with = v as PMap;
+    }
+    f.byName.set(iname, inst);
+    f.instances.push(inst);
+  }
+  for (const n of held) {
+    const inst = f.byName.get(n);
+    if (inst === undefined || inst.implicit || f.held.has(n)) fail(`a held instance ${JSON.stringify(clipText(n))} is no declared instance, or is listed twice`);
+    f.held.add(n);
+  }
+  const targets = (names: string[] | null): FlowInstance[] => {
+    const ns = names ?? [];
+    if (ns.length > maxFlowTargets) fail(`more than ${maxFlowTargets} targets`);
+    const out: FlowInstance[] = [];
+    for (const n of ns) {
+      const inst = f.byName.get(n);
+      if (inst === undefined || out.includes(inst)) fail(`a target ${JSON.stringify(clipText(n))} is no instance, or is named twice`);
+      out.push(inst as FlowInstance);
+    }
+    return out;
+  };
+  const event = (ev: string, target: string): void => {
+    if (utf8Len(ev) > MAX_NAME || (ev === "" && target !== "")) fail(`an event ${JSON.stringify(clipText(ev))} that is too long, or a target with no event`);
+    if (target !== "" && localObject(e, target) === undefined) fail(`an event resolves to ${JSON.stringify(clipText(target))}, which is no local object of the bundle`);
+  };
+  const lockNames = (names: string[]): void => {
+    if (names.length > maxFlowTargets) fail(`more than ${maxFlowTargets} locks`);
+    names.forEach((n, i) => {
+      if (!f.held.has(n) || names.slice(0, i).includes(n)) fail(`a lock ${JSON.stringify(clipText(n))} of no held instance, or named twice`);
+    });
+  };
+  const flowEv = (df: GoStruct, what: string): FlowEvent => {
+    const when = str(df, "when");
+    if (utf8Len(when) > MAX_TEXT) fail(`${what}: its when is longer than ${MAX_TEXT} bytes or not UTF-8`);
+    try {
+      event(str(df, "event"), str(df, "target"));
+      return { when, event: str(df, "event"), target: str(df, "target"), targets: targets(strs(df.get("targets"))) };
+    } catch (err) {
+      if (err instanceof LoadError) fail(`${what}: ${err.message}`);
+      throw err;
+    }
+  };
+  dss.forEach((ds, k) => {
+    const command = str(ds, "command");
+    checkName("a step's command", command);
+    if (f.byCommand.has(command)) fail(`step ${clipText(command)} is listed twice`);
+    const st: FlowStep = {
+      command,
+      event: str(ds, "event"),
+      target: str(ds, "target"),
+      targets: [],
+      named: strs(ds.get("named")) ?? [],
+      holds: strs(ds.get("holds")) ?? [],
+      releases: strs(ds.get("releases")) ?? [],
+      failures: [],
+    };
+    try {
+      event(st.event, st.target);
+      st.targets = targets(strs(ds.get("targets")));
+      for (const names of [st.named, st.holds, st.releases]) lockNames(names);
+    } catch (err) {
+      if (err instanceof LoadError) fail(`step ${clipText(command)}: ${err.message}`);
+      throw err;
+    }
+    (items(ds.get("failures")) as GoStruct[]).forEach((df, j) => st.failures.push(flowEv(df, `step ${clipText(command)} failure ${j + 1}`)));
+    f.byCommand.set(command, k);
+    f.steps.push(st);
+  });
+  dits.forEach((di, j) => f.interruptions.push(flowEv(di, `interruption ${j + 1}`)));
+  for (const dx of dxs) {
+    const status = str(dx, "status");
+    if (!["done", "failed", "stuck", "interrupted"].includes(status)) fail(`an example's status ${JSON.stringify(clipText(status))}`);
+    const it = dx.get("interrupt") as number;
+    const at = dx.get("at") as number;
+    if (it < 0 || it > f.interruptions.length || (it > 0 && f.steps.length === 0) || at < 0 || at > f.steps.length || (status === "done") !== (at === 0)) {
+      fail("an example names no interruption or step of the flow");
+    }
+    const x: FlowExample = { flow: f.name, status };
+    if (it > 0) {
+      x.interrupt = it;
+      x.interrupt_at = (f.steps[0] as FlowStep).command;
+    }
+    if (at > 0) x.at = at;
+    e.flowExamples.push(x);
+  }
+  return f;
 }
 
 /** loadMachines reads and checks every object's machines and names, and the imported names (evalrt's machine.go). */

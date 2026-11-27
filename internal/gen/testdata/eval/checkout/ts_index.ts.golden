@@ -11,6 +11,7 @@ import type { Double, JsonNumber } from "./runtime/payload.ts";
 import { timePart } from "./runtime/time.ts";
 import { decimalPart } from "./runtime/decfield.ts";
 import { machinePart } from "./runtime/machine.ts";
+import { flowPart } from "./runtime/flow.ts";
 
 export { Evaluator, EvaluationError, type Case, type ErrorInfo, type FieldIssue, type ObjectCheck, type RuleResult } from "./runtime/object.ts";
 export { Decimal, decimal } from "./runtime/decimal.ts";
@@ -19,7 +20,7 @@ export { readJSON } from "./runtime/json.ts";
 export { bundle } from "./bundle.ts";
 
 /** parts are the runtime's optional parts this module was generated with (the ones its bundle uses). */
-const parts: readonly Part[] = [timePart, decimalPart, machinePart];
+const parts: readonly Part[] = [timePart, decimalPart, machinePart, flowPart];
 
 /** load reads and checks a bundle document with this module's runtime; it throws when the document is refused (one that needs a part this module lacks included). */
 export function load(data: string): Evaluator {
@@ -176,4 +177,48 @@ export function simulate<K extends MachineObject>(input: {
 /** machineExamples lists every machine's examples: one step DomainForge took at generation, from a state on an event, with an empty state and payload. */
 export function machineExamples(): MachineExample[] {
   return examplesOf(evaluator);
+}
+
+import { flowExamples as flowExamplesOf, flows as flowsOf, runFlow as runFlowOn, type FlowRun } from "./runtime/flow.ts";
+import type { FlowExample } from "./runtime/document.ts";
+
+export { runFlow as runFlowWith } from "./runtime/flow.ts";
+export type { FlowDelivery, FlowFailure, FlowFinal, FlowInput, FlowInterruption, FlowPart, FlowRun, FlowStart, FlowState, FlowStatus, FlowStepResult, StepOutcome } from "./runtime/flow.ts";
+export type { FlowExample } from "./runtime/document.ts";
+
+/** Flows names each flow's instances (by name, with their objects), steps, steps with an event, failure paths (by step), interruptions and held instances. */
+export interface Flows {
+  "Ordering.PlaceOrder": {
+    instances: { "order": "Ordering.Order"; "payment": "Payments.Payment" };
+    steps: "CapturePayment" | "PlaceOrder";
+    eventSteps: "CapturePayment" | "PlaceOrder";
+    failures: { "PlaceOrder": "The order has no lines"; "CapturePayment": "The amount received is not the payment's amount or the order's total"; };
+    interruptions: never;
+    held: never;
+  };
+}
+
+export type FlowName = keyof Flows;
+
+/** flowNames are the model's flows, in model order. */
+export const flowNames: readonly FlowName[] = flowsOf(evaluator) as FlowName[];
+
+type Payload = Record<string, unknown> | null;
+
+/** runFlow runs a flow with sample inputs, as "flow simulate" does; every name is exact, a failure path or an interruption is its when or its number (1 the first). */
+export function runFlow<F extends FlowName>(input: {
+  flow: F;
+  objects?: { [I in keyof Flows[F]["instances"]]?: (Flows[F]["instances"][I] extends keyof States ? States[Flows[F]["instances"][I]] : never) | null };
+  payloads?: Partial<Record<Flows[F]["eventSteps"], Payload>>;
+  failures?: { [S in keyof Flows[F]["failures"]]?: Flows[F]["failures"][S] | number };
+  failurePayloads?: { [S in keyof Flows[F]["failures"]]?: Payload };
+  interrupt?: { when: Flows[F]["interruptions"] | number; at: Flows[F]["steps"]; payload?: Payload };
+  held?: Flows[F]["held"][];
+}): FlowRun {
+  return runFlowOn(evaluator, input as Parameters<typeof runFlowOn>[1]);
+}
+
+/** flowExamples lists every flow's examples: a run DomainForge made at generation, with no inputs or with an interruption before the first step. */
+export function flowExamples(): FlowExample[] {
+  return flowExamplesOf(evaluator);
 }

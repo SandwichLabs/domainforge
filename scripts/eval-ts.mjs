@@ -40,7 +40,7 @@ for (const id of ids) {
 // the bundle "full", which has every optional part (parts.ts); every
 // bundle's own calls run through its own module, whose runtime has only
 // the parts its bundle uses.
-const partFiles = { time: "time.ts", decimal: "decfield.ts", float: "strconv.ts", machine: "machine.ts" };
+const partFiles = { time: "time.ts", decimal: "decfield.ts", float: "strconv.ts", machine: "machine.ts", flow: "flow.ts" };
 const rt = join(dir, "b", "full", "ts", "runtime");
 for (const f of Object.values(partFiles)) {
   if (!existsSync(join(rt, f))) {
@@ -60,7 +60,8 @@ const objectMod = await mod(join(rt, "object.ts"));
 const payloadMod = await mod(join(rt, "payload.ts"));
 const { mergeParts } = await mod(join(rt, "parts.ts"));
 const machineMod = await mod(join(rt, "machine.ts"));
-const allParts = [time.timePart, decfield.decimalPart, strconv.floatPart, machineMod.machinePart];
+const flowMod = await mod(join(rt, "flow.ts"));
+const allParts = [time.timePart, decfield.decimalPart, strconv.floatPart, machineMod.machinePart, flowMod.flowPart];
 const load = (text) => loadWith(text, allParts);
 const decFromFloat = decfield.decFromFloat;
 
@@ -212,6 +213,22 @@ function run(l) {
             : lib.stepWith(lib.evaluator, l.in.object, state, events[0].name, events[0].payload, opts);
         return stripMessages(JSON.parse(JSON.stringify(r)));
       });
+    }
+    case "runFlow": {
+      const lib = bundles.get(l.b);
+      const rec = (r) => (r === undefined ? undefined : Object.fromEntries(Object.entries(r).map(([k, v]) => [k, input(v, lib)])));
+      const it = l.in.interrupt;
+      const fin = {
+        flow: l.in.flow,
+        objects: rec(l.in.objects),
+        payloads: rec(l.in.payloads),
+        failures: rec(l.in.failures),
+        failurePayloads: rec(l.in.failurePayloads),
+        held: l.in.held,
+        interrupt:
+          it === undefined ? undefined : { when: input(it.when, lib), at: it.at, ...(Object.prototype.hasOwnProperty.call(it, "payload") ? { payload: input(it.payload, lib) } : {}) },
+      };
+      return attempt(() => stripMessages(JSON.parse(JSON.stringify(lib.runFlowWith(lib.evaluator, fin)))));
     }
     case "load": {
       try {
