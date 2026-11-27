@@ -3,8 +3,9 @@
 DomainForge models a domain in domain-driven design terms: bounded contexts,
 aggregates, entities, value objects and events. It grounds each object in a
 schema.org type through local hybrid search, and generates OpenAPI 3.1,
-JSON Schema and (when enabled) TLA+ for model checking and Markdown
-documentation from the model.
+JSON Schema and, when enabled, TLA+ for model checking, Markdown
+documentation and an evaluator (TypeScript and Go) of the model's rules,
+constraints, machines and flows.
 
 It is one Go core behind four front ends:
 
@@ -35,24 +36,34 @@ It is one Go core behind four front ends:
   simulation, CEL rules with sample payloads and test cases, field
   constraints and flows (instances, failure paths, interruptions, several
   runs and locks), each rule classified by how generators enforce it.
+  `rule test --trace` says why a rule passed or failed, node by node, and
+  `object check` checks a state against an object's fields and rules.
 - **Generation**: `gen all` writes OpenAPI 3.1 and one JSON Schema 2020-12
   file per object into `gen/`, deterministically, and `gen trace` maps any
   generated line back to the model element it came from
-  ([docs/generation.md](docs/generation.md)). A third target, `tla` (off
-  unless `gen enable tla`), writes a TLA+ module and TLC configuration per
-  machine, flow and object with rules, for bounded model checking: reachable
-  states, dead ends, flows that get stuck, rules that cannot hold;
-  `gen check` checks it with DomainForge's own Go model checker (no Java),
-  and `task tla:check` runs TLC beside it. A fourth target, `docs` (off
-  unless `gen enable docs`), writes Markdown pages per context with Mermaid
-  diagrams. `examples/checkout/gen/` is the example's output.
+  ([docs/generation.md](docs/generation.md)). Three more targets are off
+  until enabled (`gen enable NAME`):
+  - `tla` writes a TLA+ module and TLC configuration per machine, flow and
+    object with rules, for bounded model checking: reachable states, dead
+    ends, flows that get stuck, rules that cannot hold; `gen check` checks
+    it with DomainForge's own Go model checker (no Java), and
+    `task tla:check` runs TLC beside it ([docs/tla.md](docs/tla.md)).
+  - `docs` writes Markdown pages per context with Mermaid diagrams.
+  - `eval` writes an evaluator, in TypeScript and in Go, that checks a state
+    against the model's field constraints and rules, steps its machines and
+    runs its flows with no CEL, DomainForge or wasm, giving DomainForge's own
+    answers; the TypeScript module also has a Standard Schema validator per
+    object ([docs/eval.md](docs/eval.md)).
+
+  `examples/checkout/gen/` is the example's output.
 - **The TUI**: the Projects, Domain, Schema, Flows, Rules and Generate
   workspaces, the command palette, the problems panel, undo, responsive
   layouts, four themes and the mouse ([docs/tui-guide.md](docs/tui-guide.md)).
 - **The browser playground**: the Projects, Domain, Schema, Flows, Rules and
   Generate workspaces and the Log, run by the real core in WebAssembly, with
   zip export and import, and a Simplified layout for phones and tablets
-  ([docs/playground-guide.md](docs/playground-guide.md)).
+  ([docs/playground-guide.md](docs/playground-guide.md)). `serve --project
+  DIR` also lets it open and edit a project directory on disk in place.
 - **Agents**: `agent describe`, `agent init` and the MCP server; `config`
   helps agents and people drive it. `spec/` models DomainForge itself.
 
@@ -144,6 +155,7 @@ domainforge gen settings                    # each target's keys as domainforge.
 domainforge gen locate Ordering.Order       # every generated line that comes from it
 domainforge gen disable jsonschema          # gen all skips it (gen.jsonschema.enabled in domainforge.yaml)
 domainforge gen set openapi pagination offset  # a target's setting or output, checked; gen unset goes back to the default
+domainforge gen enable eval && domainforge gen eval  # gen/eval/: the evaluator, TypeScript and Go
 ```
 
 Generation refuses while `validate` reports errors, and never overwrites a
@@ -197,7 +209,7 @@ domainforge rm Ordering.Order.status                      # lists what would bre
 ```
 
 Lifecycles, rules and flows are part of the model too
-([Machines, rules and flows](docs/project-format.md#machines-rules-and-flows)):
+([Machines, rules and flows](docs/project-behaviour.md)):
 
 ```sh
 domainforge machine add Ordering.Order --field status       # the Order#lifecycle machine
@@ -212,6 +224,8 @@ domainforge object field add Ordering.Order items integer --min 1 --max 99
 domainforge rule add Ordering.Order --expression "status == 'draft' || items > 0" --message "A placed order has items."
 domainforge rule case add R-001 --payload '{"status": "placed", "items": 0}' --expect fail
 domainforge rule test R-001                                 # exit 1 if a case is not what it expects
+domainforge rule test R-001 --payload '{"status": "placed", "items": 0}' --trace   # why it fails, node by node
+domainforge object check Ordering.Order --payload '{"status": "placed", "items": 0}'  # fields and rules
 domainforge rule list                                       # kind and enforcement: native, extension, docs
 domainforge flow add Ordering.PlaceOrder
 domainforge flow step add Ordering.PlaceOrder PlaceOrder --actor Customer --aggregate Order --event OrderPlaced
@@ -257,8 +271,14 @@ task web:serve            # builds dist/domainforge and dist/web, then serves ht
 ```
 
 Projects are the same YAML files the CLI writes, kept in the browser's
-private storage (OPFS) until you export them as a zip. Its workspaces and
-keys are in [docs/playground-guide.md](docs/playground-guide.md).
+private storage (OPFS) until you export them as a zip. To work on a
+project directory in place instead, serve it:
+
+```sh
+./dist/domainforge serve --project ../shop   # repeatable; open the URL it prints (it holds the token)
+```
+
+Its workspaces and keys are in [docs/playground-guide.md](docs/playground-guide.md).
 
 
 ## Agents

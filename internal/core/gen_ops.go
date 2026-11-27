@@ -179,7 +179,7 @@ func GenAll() Op[GenAllIn, GenOut] {
 func GenDiff() Op[GenerateIn, GenOut] {
 	return Op[GenerateIn, GenOut]{
 		Meta: Meta{Name: "gen.diff", Path: []string{"gen", "diff"}, Tool: "generate", Destructive: genDestructive,
-			Summary: "Generate OpenAPI, JSON Schema, TLA+ and docs from the model: a dry run with each file's diff unless dry_run is false"},
+			Summary: "Generate OpenAPI, JSON Schema, TLA+, docs and an evaluator from the model: a dry run with each file's diff unless dry_run is false"},
 		Run: func(ctx context.Context, d Deps, in GenerateIn) (Result[GenOut], error) {
 			dry := in.DryRun == nil || *in.DryRun
 			if in.Check && !dry {

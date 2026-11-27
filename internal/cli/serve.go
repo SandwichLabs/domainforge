@@ -20,7 +20,7 @@ func newServeCmd(a *app) *cobra.Command {
 	var projects []string
 	cmd := &cobra.Command{
 		Use:   "serve",
-		Short: "Serve the browser playground and its schema API on loopback",
+		Short: "Serve the browser playground, its schema API and (with --project) its files API on loopback",
 		Long: "Serve the browser playground: the page, the wasm bundle (task web:build puts it in dist/web) " +
 			"and a read-only schema.org API backed by the local database, on 127.0.0.1. Projects live in the " +
 			"browser's own storage; --project DIR (repeatable) also serves that directory to the page " +

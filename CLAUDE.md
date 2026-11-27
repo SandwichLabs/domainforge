@@ -79,7 +79,7 @@ internal/
   playground/         domainforge serve (!js): page, wasm bundle, schema API on loopback; browser_test.go (tag browser)
   schemaapi/          /api/schema/*: Handler (serves a SchemaDB) and Client (the browser's SchemaDB); plain Go
   filesapi/           /api/files/* (serve --project, REQ-053): the wire (plain Go); Handler, the walk that follows no link,
-                      OpenProjects (roots, ids, the case probe) and the token (!js); A1 read-only
+                      OpenProjects (roots, ids, the case probe), the token, the write lease and the slots, and a disk project's imports (!js)
   bridge/             the worker's domainforge object: requests and their caps, options, guard/stamp, read-only
                       refusal, zip calls, one reply shape; plain Go, tested natively over store.MemBackend; the
                       js.Value glue in js_js.go (not in jsbridge: store imports jsbridge)
@@ -127,7 +127,7 @@ tools/tlarun/         task tla:check's runner (scripts/tla-check.sh builds and e
 tools/dbbuild/        builds dist/db/v1/{schemaorg-<v>-<sha12>.db.zst, manifest.json}
 deploy/data/          Worker serving the R2 bucket at domainforge.sandwichlabs.dev/data/
 spec/                 DomainForge modelled as a DomainForge project (dogfood); must stay valid; its TLA+ (tla off, as in the example) is generated and checked from a copy by tla:check
-docs/specs/           hand-written TLA+ of DomainForge's own protocols (OPFS projects, the TUI's and the page's session switch, disk projects' /api/files design)
+docs/specs/           hand-written TLA+ of DomainForge's own protocols (OPFS projects, the TUI's and the page's session switch, disk projects' /api/files protocol)
 scripts/              gate.sh (the gates, fast and full), tla-check.sh (execs tools/tlarun) with tla-expect.txt (task tla:check), web-smoke.sh (web
                       smoke with the flake rule), wasm-smoke.mjs, checkout.sh (the checkout example built from the edit
                       commands), pele-check.mjs (task docs:diagrams), eval-ts.mjs (task eval:ts's T2 runner), check-blobs.sh, lint-openapi.sh with redocly.yaml,
