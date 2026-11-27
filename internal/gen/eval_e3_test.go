@@ -1,6 +1,7 @@
 package gen
 
 import (
+	"context"
 	"fmt"
 	"math"
 	"math/rand/v2"
@@ -175,6 +176,21 @@ func (c *tsCorpus) sorts() {
 			c.line(map[string]any{"call": "sort", "keys": typed, "want": map[string]any{"order": idx, "calls": calls}})
 		}
 	}
+	// A comparator that is always true: every partition unbalanced, so the
+	// heap sort fallback runs.
+	for _, n := range []int{64, 200} {
+		idx := make([]int, n)
+		typed := make([]any, n)
+		for i := range idx {
+			idx[i], typed[i] = i, map[string]any{"num": float64(i)}
+		}
+		calls := [][2]int{}
+		sort.Slice(idx, func(i, j int) bool {
+			calls = append(calls, [2]int{idx[i], idx[j]})
+			return true
+		})
+		c.line(map[string]any{"call": "sort", "always": true, "keys": typed, "want": map[string]any{"order": idx, "calls": calls}})
+	}
 }
 
 // Bombs: nested comprehensions over the payload's largest list, a
@@ -206,6 +222,50 @@ func TestEval_ComprehensionAndStringBombsAreCostly(t *testing.T) {
 		require.NoError(t, err)
 		require.NotNil(t, got.Error, "%s: %s", src, got.Result)
 		assert.Equal(t, evalrt.KindTooCostly, got.Error.Kind, src)
+	}
+}
+
+// A pattern that is not RE2 and one past the program caps: the
+// evaluator's field issues are CheckInstance's, kind for kind, but for the
+// refused one (unsupported, never no issue).
+func TestEval_PatternsNotRE2OrPastTheCaps(t *testing.T) {
+	p := projectFrom(t, `
+contexts:
+  - name: Pt
+    objects:
+      - name: Thing
+        kind: aggregate
+        fields:
+          - {name: bad, type: string, pattern: '('}
+          - {name: huge, type: string, pattern: '[ab]{1000}[cd]{1000}[ef]{1000}[gh]{1000}[ij]{200}'}
+          - {name: fine, type: string, pattern: '^[A-Z]{2}$'}
+`)
+	ev, _ := evalBundle(t, p)
+	or := newEvalOracle(t, p)
+	o := p.Contexts[0].Objects[0]
+	for _, pl := range []map[string]any{{"bad": "x"}, {"huge": "a"}, {"fine": "AB"}, {"fine": "ab"}, {"bad": "", "huge": "", "fine": ""}} {
+		fields, err := model.CheckInstance(context.Background(), p, or.sc, o, evalWireModel(t, pl))
+		require.NoError(t, err)
+		got, err := ev.CheckObject("Pt.Thing", evalWire(t, pl))
+		require.NoError(t, err)
+		var theirs, mine []evalIssue
+		for _, is := range fields.Issues {
+			if is.Path != "huge" {
+				theirs = append(theirs, evalIssue{is.Path, is.Kind})
+			}
+		}
+		huge := false
+		for _, is := range got.Fields {
+			if is.Path == "huge" {
+				assert.Equal(t, "unsupported", is.Kind, "%v", pl)
+				huge = true
+				continue
+			}
+			mine = append(mine, evalIssue{is.Path, is.Kind})
+		}
+		assert.Equal(t, theirs, mine, "%v", pl)
+		_, hasHuge := pl["huge"]
+		assert.Equal(t, hasHuge, huge, "%v", pl)
 	}
 }
 

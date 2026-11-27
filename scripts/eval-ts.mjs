@@ -283,6 +283,7 @@ function run(l) {
       listsMod.pdqSlice(idx.length, {
         less: (i, j) => {
           calls.push([idx[i], idx[j]]);
+          if (l.always) return true;
           const a = keys[idx[i]];
           const b = keys[idx[j]];
           if (typeof a !== typeof b) return false;

@@ -74,6 +74,8 @@ func TestEval_CapsFitTheWorstCase(t *testing.T) {
 		"a list":                   "[" + long("1", ",") + "] == []",
 		"macros":                   long("xs.all(a,b)", "&&"),
 		"nested macros":            long("xs.all(a,xs.exists(c,b))", "||"),
+		"31 nested sortBys":        strings.Repeat("xs.sortBy(a, ", 31) + "q" + strings.Repeat(")[0]", 31) + " == 0",
+		"62 nested maps":           strings.Repeat("xs.map(a, ", 62) + "q" + strings.Repeat(")", 62) + " == []",
 	}
 	p := projectFrom(t, evalFuzzObject)
 	r := model.Resolve(p)
@@ -88,11 +90,16 @@ func TestEval_CapsFitTheWorstCase(t *testing.T) {
 			continue
 		}
 		d, n := evalASTSize(a.Expr())
-		t.Logf("%s: depth %d, %d nodes", name, d, n)
+		_, why := lowerEval(a)
+		t.Logf("%s: depth %d, %d nodes, lowered: %q", name, d, n, why)
+		assert.Empty(t, why, "%s lowers", name)
 		maxDepth, maxNodes = max(maxDepth, d), max(maxNodes, n)
 	}
 	assert.Positive(t, maxDepth)
-	assert.LessOrEqual(t, 2*maxDepth, evalrt.MaxDepth, "the depth cap leaves room")
+	// The deepest validate accepts, with comprehensions lowered (62 nested
+	// maps, 31 nested sortBys: about 188 levels, its recursion limit), fits
+	// the depth cap; each case above lowers whole.
+	assert.Less(t, maxDepth, evalrt.MaxDepth, "the depth cap holds the deepest")
 	assert.LessOrEqual(t, 2*maxNodes, evalrt.MaxNodes, "the node cap leaves room")
 	assert.GreaterOrEqual(t, evalrt.MaxDepth, 256)
 }

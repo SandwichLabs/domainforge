@@ -89,6 +89,9 @@ func TestSort_CopyIsSortSliceOnARandomComparator(t *testing.T) {
 				less := func(i, j int) bool {
 					x, y := idx[i], idx[j]
 					calls = append(calls, [2]int{x, y})
+					if seed == 3 {
+						return true // every partition unbalanced: the heap sort fallback
+					}
 					if seed >= 2 {
 						return r.IntN(3) == 0
 					}

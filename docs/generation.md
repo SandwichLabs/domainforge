@@ -907,7 +907,7 @@ document that needs a part it was generated without refuses it (a
 and an overload a missing part would add is one this runtime does not
 implement (`unsupported`), as any other: regenerate from the model to
 evaluate such a hand-edited bundle. For checkout, minified with esbuild
-and gzipped, the module is about 19 KB; a model of rules over strings and
+and gzipped, the module was about 19 KB before E3 (comprehensions are now in the core); a model of rules over strings and
 numbers alone, about 16 KB.
 
 From a browser, a bundler that understands TypeScript takes `ts/` as
@@ -976,9 +976,11 @@ arg, runes…]`, or `err`), `list`, `map`, `comp` (`iter`, `accu`,
 `range`, `init`, `cond`, `step`, `result`: a comprehension as cel-go
 expands it). Nothing exact is a bare JSON number: a case's payload tags its
 numbers (`{"int": "…"}`, `{"dec": "…"}`, `{"double": …}`) and a mapping
-(`{"map": {…}}`). One expression is at most 256 levels and 8192 nodes,
-twice the deepest and largest validate accepts
-(`TestEval_CapsFitTheWorstCase`: 60 nested comprehensions are 122 levels),
+(`{"map": {…}}`). One expression is at most 256 levels and 8192 nodes:
+the deepest validate accepts with its comprehensions expanded fits
+(`TestEval_CapsFitTheWorstCase`: 62 nested `map`s or 31 nested `sortBy`s,
+about 188 levels, where CEL's recursion limit stops), and the nodes twice
+the largest; a hand-edited deeper one is refused by name,
 and the document at most 4 MiB (past it, `gen.eval_too_large`, nothing is
 written). The document's size is the only cap on how many objects,
 fields, rules, cases, enum values and requirements it holds and on how

@@ -2384,8 +2384,9 @@ anything past a `too_costly` or DomainForge's time limit.
     JavaScript's UTF-16 order), a literal's in the order written;
   - the vectors: `TestSteps_ExactCounts` and `testdata/steps.golden`
     hold a vector for each comprehension macro (stopping early, running
-    out, erring, over a mapping, nested), each append, and each
-    extension function and its charge, which the TypeScript runtime
+    out, erring, over a mapping, nested), the append, and the
+    extensions' charges (sort, the list functions, sum, the string scans
+    and searches, matches), which the TypeScript runtime
     replays (the vectors from before keep their counts).
 
   The two limits are not the same limit: results are defined to agree
@@ -2600,12 +2601,15 @@ and never stops at the first.
      `rule test` errs exactly where there is a `constraint_error`; on an
      object with a field named `self`, `rule test` cannot compile the
      field's check, and CheckInstance is the definition. A constraint
-     whose CEL does not compile (`min` on text, `pattern` on a list, a
-     pattern that is not RE2: validate's `rule.bad_constraint` errors; a
-     pattern past its length cap, `model.invalid`, can be past CEL's
-     expression size too) is not evaluated: it is one issue of kind
-     `constraint` per such constraint, on each value it would apply to,
-     naming it, with the compile error clipped. `format` is not checked:
+     whose CEL does not compile (`min` on text, `pattern` on a list:
+     validate's `rule.bad_constraint` errors; a pattern past its length
+     cap, `model.invalid`, can be past CEL's expression size too) is not
+     evaluated: it is one issue of kind `constraint` per such constraint,
+     on each value it would apply to, naming it, with the compile error
+     clipped. A pattern that is not RE2 (also `rule.bad_constraint`)
+     compiles as CEL and errs when it runs, since cel-go compiles the
+     pattern at each evaluation: one `constraint_error` on each value
+     (`TestEval_PatternsNotRE2OrPastTheCaps`). `format` is not checked:
      nothing in DomainForge checks it at run time.
    - `with:` values in flows are still checked by `WithValueProblem`,
      which differs (bounds as doubles, enum by text, no pattern, no
