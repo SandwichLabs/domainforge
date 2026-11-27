@@ -786,12 +786,15 @@ gen/eval/
                      Simulate, every flow example through RunFlow (tests: true)
   ts/bundle.ts       export const bundle: the same text as bundle.json, one string a line
   ts/index.ts        the typed API: States (each object's state type), ObjectName, RuleId,
-                     checkObject, testRule, cases, over the bundle loaded at import; with
+                     checkObject, testRule, cases, schemas (a Standard Schema validator per
+                     object), over the bundle loaded at import; with
                      machines, Machines, Events, step, simulate, machineExamples; with flows,
                      Flows, FlowName, flowNames, runFlow, flowExamples
   ts/runtime/*.ts    the runtime: internal/gen/evalrt/ts's files, each under a header (the core,
                      and the optional parts the bundle uses: time.ts, decfield.ts, strconv.ts,
-                     machine.ts, flow.ts, which runs on machine.ts and brings it)
+                     machine.ts, flow.ts, which runs on machine.ts and brings it; standard.ts,
+                     the Standard Schema types and validator, imported by index.ts alone)
+  ts/schemas.json    every object's JSON Schema 2020-12 under $defs (json_schema: true)
   ts/eval.test.ts    every rule case through testRule, machine example through
                      simulate and flow example through runFlow, under node:test (tests: true)
 ```
@@ -813,6 +816,7 @@ gen:
 | `languages` | `ts,go` | the runtimes, comma-separated: `ts` writes `ts/`, `go` writes `go/` (`bundle.json` is always written); dropping one removes its files and the directories they leave empty (`dirs`) |
 | `go_package` | `domaineval` | the Go package's name, an ASCII Go identifier, not a keyword |
 | `tests` | `true` | write `go/eval_test.go` and `ts/eval.test.ts` |
+| `json_schema` | `false` | write `ts/schemas.json`, each object's JSON Schema as the jsonschema target writes it (below, [Standard Schema](#standard-schema)); only with `ts` among the `languages` |
 | `strict` | `false` | a gate: an expression the evaluator refuses is an error (`gen.eval_unsupported`, one each), the target writes nothing and removes the files it wrote, and the run fails: `gen eval`, `gen all` and `gen diff --dry-run=false` exit 1 (the other targets written first), `gen diff --check` fails (exit 1) even with nothing left to remove, a dry run reports `up_to_date: false` with the errors (exit 0, as a dry run of a model with errors does), and `gen targets` shows the target `failing` |
 
 **The Go API** (`internal/gen/evalrt`, standard library only):
@@ -860,11 +864,13 @@ interruption before its first step.
 
 **The TypeScript API** (`internal/gen/evalrt/ts`, a port of the Go
 runtime, reading the same document): ES modules, erasable
-syntax only (no enums, namespaces or parameter properties), no
+syntax only (no enums, namespaces or parameter properties; the one
+namespace is `standard.ts`'s `declare namespace` of the Standard Schema
+types, ambient and erased), no
 dependencies and no `package.json`; every import names its `.ts` file.
 `index.ts` loads the bundle when it is imported (a malformed one throws)
-and exports `checkObject(name, state)`, `testRule(id, payload)` and
-`cases()`, typed by the model: `ObjectName` and `RuleId` are unions of
+and exports `checkObject(name, state)`, `testRule(id, payload)`,
+`cases()` and `schemas` ([Standard Schema](#standard-schema)), typed by the model: `ObjectName` and `RuleId` are unions of
 its names, `States[name]` an object's state (every field optional, of its
 input type, other keys allowed); `load(text)` and `Evaluator` take any
 bundle the module's runtime has the parts for (below). `checkObject` throws an `Error` for an unknown object and an
@@ -1205,6 +1211,199 @@ guard through `string()`), in the corpus too; the conversion and decimal
 (`TestEval_CheckoutLowersWhole`: R-001 too, and a complete order is
 `ok`); and DomainForge itself never uses the host's zone
 (`TestTimestamps_HostZoneIsNeverUsed`, under `TZ=America/Chicago`).
+
+### Standard Schema
+
+`index.ts` exports `schemas`: a [Standard Schema](https://standardschema.dev)
+validator (`StandardSchemaV1`, the `~standard` interface Zod, Valibot and
+ArkType implement and tRPC, TanStack Form, Hono's validators and others
+consume) for each object, so a codebase that takes any Standard Schema
+can use the model's exact checks with no dependency added. The
+interface's types are copied into `runtime/standard.ts`, as the spec asks
+of a library that implements it (the source is credited there); it is
+TypeScript only, and the Go runtime is unchanged.
+
+- **The keys.** `schemas` has one validator for each `ObjectName` (every
+  object of the bundle: services and the imported objects it embeds too),
+  keyed by it (`schemas["Ordering.Order"]`). A local object's own name is a
+  second key for the same validator (`schemas.Order ===
+  schemas["Ordering.Order"]`) when exactly one local object of the bundle
+  has that name; a name two contexts share (`Money` in two contexts) has no
+  short key, and an imported object has only its qualified one
+  (`Import:Context.Name`). `Schemas` is the object's type, and
+  `ObjectSchema<States[K]>` each validator's.
+- **The interface.** `schemas[K]["~standard"]` is `{version: 1, vendor:
+  "domainforge", validate}` (no `types` at run time; the type declares
+  them, so `StandardSchemaV1.InferInput` and `InferOutput` of a validator
+  are `States[K]`). `validate(value)` is synchronous: it returns the result,
+  never a promise, so a caller needs no `await` (the type says so:
+  `ObjectSchema`'s `validate` returns `StandardSchemaV1.Result`, which is
+  assignable to the spec's). It is a closure, so `const { validate } =
+  schemas.Order["~standard"]` works. Its options are ignored.
+- **The verdict is `checkObject`'s `ok`.** `validate(value)` runs
+  `checkObject(K, value)`. When `ok` is true the result is `{ value }`,
+  the input itself (the same object, unchanged: nothing is coerced,
+  converted or copied, so a decimal given as a number stays a number);
+  otherwise it is `{ issues }`, in this order:
+  - each field issue, `{message, path}`: the issue's message, and its path
+    as segments, an object key a string and a list index a number
+    (`lines[0].price.amount` is `["lines", 0, "price", "amount"]`; a key
+    with a `.` or `[` in it is one segment, since the path is built as the
+    check walks the state, never parsed from its text);
+  - then each rule of severity `error` whose result is `fail`, `error` or
+    `unsupported`, in the object's rule order, with no `path`
+    (`checkObject` names no field for a rule): a failure's message is the
+    rule's `message` (or `rule R-1 fails` when it has none), an error's
+    `rule R-1 could not be evaluated (KIND): …`, and an unsupported rule's
+    `rule R-1 is not supported by this evaluator: …`. A rule that cannot be
+    evaluated is an issue: the check fails closed.
+  - Not issues, as `ok` counts them: a rule of severity `warning` (or any
+    other but `error`) whatever its result, a rule that is `unchecked` (a
+    field it reads is absent, which only a `required` field issue can
+    make an issue) and a rule that is `prose`. To see them, call
+    `checkObject(K, value)` and read its `rules`.
+  - **Never a throw.** A value that `checkObject` refuses whole (one over
+    the payload limits, `too_large`; one that is no mapping, `null` or
+    `undefined` included, or holds a value no payload can, or a getter or
+    proxy that throws, `bad_value`) is one issue with the error's message
+    and no path, and so is anything else `checkObject` throws (an
+    `Error`'s message, else a fixed text): `validate` does not throw for any
+    input.
+- **Zod.** Zod's own schemas do not run CEL rules, so the checks join a
+  Zod schema through `.superRefine` (or `.check`): see the recipes below,
+  with the JSON Schema of `json_schema: true` as the shape.
+
+`json_schema: true` (with `ts` among the `languages`) writes
+`ts/schemas.json`: one JSON Schema 2020-12 document, `$schema` and
+`$comment` (the generated note), whose `$defs` hold every object the
+jsonschema target gives a schema (services have none), and the imported
+objects they embed, each keyed by its `ObjectName` (`"Ordering.Order"`),
+in model order, imported ones after. Each is the jsonschema target's own
+schema of the object ([The JSON Schema mapping](#the-json-schema-mapping),
+the same code), with that target's default settings whatever
+`gen.jsonschema` sets (`ids: model`, `decimal: string`, `source_keys:
+ref,url`), so its shape is what `gen/schemas/<Object>.json` holds by
+default; only a reference to another object differs: `#/$defs/<ObjectName>`,
+not a file name, so the document is whole and a library that resolves only
+local references (Zod's `fromJSONSchema` does) reads it. To validate one
+object, give the document with a `$ref` at its root: `{ ...doc, $ref:
+"#/$defs/Ordering.Order" }`. One document rather than a file per object:
+its size is linear in the model (a file per object would repeat each
+object's closure). It is capped as every eval file is (4 MiB: past it,
+`gen.eval_too_large` and the target writes nothing), total as the
+jsonschema target is (a model with errors still gets one), and its
+findings are the jsonschema target's, so it adds none of its own. Without
+the setting, or after it is turned off, there is no `schemas.json` (a run
+removes the one it wrote). Read it with an import attribute (`import doc
+from "./gen/eval/ts/schemas.json" with { type: "json" }`; with tsc,
+`resolveJsonModule`) or `JSON.parse`.
+
+The JSON Schema is not the evaluator's check, and a value can pass one and
+not the other: it is the read shape of the jsonschema target, closed
+(`additionalProperties: false`, where `checkObject` allows other keys),
+requiring only an aggregate root's identity and status fields and the
+`required` ones (where `checkObject` requires identity fields at every
+level), giving a status field with no `enum` its states' names as one
+(where `checkObject` has no enum check for it), and taking a decimal as a
+string only (where `checkObject` takes a number, a `bigint` or a
+`Decimal` too); rules are in it only as `x-domainforge-rules` text. Its
+`pattern`s are ECMA-262 for RE2 ones (`gen.pattern_dialect` when they may
+differ). Use it for the shape a library wants (a form's fields, a Zod
+type), and `schemas` for the verdict.
+
+**Recipes.** A consumer of Standard Schema takes a validator as it is
+(these follow each library's documentation; the gate checks the
+interface, not the libraries):
+
+```ts
+import { schemas } from "./gen/eval/ts/index.ts";
+
+// tRPC (v11): the input is checked, and typed States["Ordering.Order"].
+const place = publicProcedure.input(schemas.Order).mutation(({ input }) => save(input));
+
+// TanStack Form: a form-level validator.
+const form = useForm({ defaultValues: {}, validators: { onChange: schemas.Order } });
+
+// Hono, with @hono/standard-validator.
+app.post("/orders", sValidator("json", schemas.Order), (c) => c.json(c.req.valid("json")));
+
+// Any other caller.
+const r = schemas.Order["~standard"].validate(value);
+if (r.issues) for (const i of r.issues) console.log(i.path?.join("."), i.message);
+```
+
+Zod 4 (checked by hand with zod 4.6.7 against the checkout example's
+output, not by a gate; `fromJSONSchema` is "semi-experimental" in Zod):
+the shape from `schemas.json` through `z.fromJSONSchema`, the verdict
+through `.superRefine`:
+
+```ts
+import { z } from "zod";
+import doc from "./gen/eval/ts/schemas.json" with { type: "json" };
+import { schemas } from "./gen/eval/ts/index.ts";
+
+const { validate } = schemas["Ordering.Order"]["~standard"];
+export const Order = z.fromJSONSchema({ ...doc, $ref: "#/$defs/Ordering.Order" }).superRefine((value, ctx) => {
+  const r = validate(value);
+  for (const issue of r.issues ?? []) ctx.addIssue({ code: "custom", message: issue.message, path: [...(issue.path ?? [])] });
+});
+```
+
+What that check found: `fromJSONSchema` reads every `$defs` entry of the
+checkout example's document (the `#/$defs/…` references, the decimal
+string `pattern`, `format` `uuid`, `email`, `date-time`, the status
+`enum`, `additionalProperties: false`, and the `x-schema-org` and
+`x-domainforge-*` keys, which it ignores); it refuses a file of the
+jsonschema target itself (`$ref: "Money.json"`: "External $ref is not
+supported"), which is why `schemas.json` exists. A complete order
+parses; a wrong total is one issue, the rule's message, with no path;
+a quantity of 0 is two at `["lines", 0, "quantity"]` (Zod's `too_small`
+and the evaluator's `min`). And the differences above show:
+- Zod runs `.superRefine` only when its own check leaves the value
+  whole: after a missing required key, a value of the wrong type or a
+  status outside the enum it reports its issue alone (a bad `uuid` or
+  `date-time` format still lets the refinement run). Call `validate`
+  yourself where every issue is wanted.
+- A decimal given as a number (`10`) fails Zod's `type: string`, which
+  `schemas` takes; give decimals as text.
+- An entity's identity inside an aggregate (`lines[0].id`) is required
+  by `schemas`, not by the JSON Schema: Zod passes a line without one
+  and the refinement reports it.
+- **A `duration` field cannot pass both**: the JSON Schema says `format:
+  duration`, ISO 8601 (`PT1H30M`, as the wire form of the OpenAPI target
+  is), and the evaluator reads Go's `time.ParseDuration` syntax (`1h30m`),
+  as DomainForge does. For such a model, remove `format` from each
+  duration property of the document before `fromJSONSchema` (or validate
+  those fields with `schemas` alone). The jsonschema target is unchanged
+  (its wire form is ISO 8601 on purpose).
+- A `date` or `datetime` the evaluator takes without an offset
+  (`2024-01-01T10:00:00`) fails Zod's `date-time`; give RFC 3339 with an
+  offset.
+
+Valibot and ArkType read no JSON Schema in their core packages, so they
+have no recipe as short as Zod's; where they take a Standard Schema (as
+their ecosystems' consumers do), `schemas.X` is one already.
+
+**Tested** (`scripts/eval-ts.mjs`, `task eval:ts`): every `checkObject`
+line of the T2 corpus also goes through its object's
+`schemas[name]["~standard"].validate`, compared with that call's own
+`checkObject` result: issues exactly when `ok` is false, the messages and
+paths the rules above give (each path's text, joined as `checkObject`
+writes it, is the issue's `path`), the input itself as the value, a
+deep-frozen input unchanged, and one issue, never a throw, where
+`checkObject` throws; the hostile inputs (deep nesting, a 64 MiB string,
+non-objects, `null`, `undefined`, a throwing getter and proxy, a cycle)
+each give one issue. Each emitted `eval.test.ts` puts every rule case
+through it too (issues exactly when `checkObject` is not `ok`). tsc checks
+that `StandardSchemaV1.InferOutput<typeof schemas["Ordering.Order"]>` and
+`InferInput` are `States["Ordering.Order"]`, that a validator is assignable
+to the spec's `StandardSchemaV1`, and that the short key is the same type
+(`evalTSRoundTrip`); `index.ts`'s golden holds the export
+(`TestEval_CheckoutGolden`); `TestEvalTS_PartsByUse` that no runtime file
+but `index.ts` imports `standard.ts`; and `TestEval_JSONSchemaSetting` that
+`schemas.json` is the jsonschema target's schemas with local references,
+only with the setting and `ts`, removed when it is turned off, capped, and
+adds no finding.
 
 ## Imports
 

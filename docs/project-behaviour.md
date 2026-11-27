@@ -1414,6 +1414,7 @@ The calls and their oracles:
 | `testRule(rule, payload)` | `rule test RULE --payload P`: `model.Evaluate` on the bound payload |
 | `checkObject(object, state)`'s `rules` | the simulator's rule baseline (`evalRule`): [Rules in a simulation](#rules-in-a-simulation) |
 | `checkObject(object, state)`'s `fields` | `model.CheckInstance`, and `object check OBJECT --payload P` ([Checking an instance](#checking-an-instance)) |
+| `schemas[object]["~standard"].validate(state)` (TypeScript only) | `checkObject`'s, projected: no issues exactly when it is `ok`, each field issue and each failing, erring or unsupported rule of severity error an issue ([generation.md, Standard Schema](generation.md#standard-schema)) |
 | `step`, `simulate` | `model.Simulate` ([Analysis and simulation](#analysis-and-simulation)) |
 | `runFlow` | `model.RunFlow` ([Running a flow](#running-a-flow); [Flows outside DomainForge](#flows-outside-domainforge)) |
 

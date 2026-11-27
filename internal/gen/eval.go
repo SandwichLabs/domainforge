@@ -64,6 +64,7 @@ func evalTarget() *Target {
 			{Key: "languages", Doc: "the runtimes to write, comma-separated: ts and go", def: fixed("ts,go"), check: checkLanguages},
 			{Key: "go_package", Doc: "the Go package's name: an identifier", def: fixed("domaineval"), check: checkGoPackage},
 			{Key: "tests", Doc: "write each runtime's test of every rule case (eval_test.go, eval.test.ts)", Values: bools, def: fixed("true")},
+			{Key: "json_schema", Doc: "write ts/schemas.json: every object's JSON Schema 2020-12 under $defs, as the jsonschema target writes it with its defaults (with ts among the languages)", Values: bools, def: fixed("false")},
 			{Key: "strict", Doc: "an expression the evaluator cannot evaluate exactly is an error and nothing is written (false: a warning, and it evaluates as unsupported)", Values: bools, def: fixed("false")},
 		},
 		generate: genEval,
@@ -238,6 +239,9 @@ func genEval(g *generator, cfg *Config) []*File {
 	out := []*File{b.file("bundle.json", data, objs)}
 	if evalWants(cfg, "ts") {
 		out = append(out, b.tsPackage(data, objs)...)
+		if cfg.Get("json_schema") == "true" {
+			out = append(out, b.jsonSchemas())
+		}
 	}
 	if evalWants(cfg, "go") {
 		out = append(out, b.goPackage(data, objs)...)

@@ -205,6 +205,73 @@ const prims = {
   },
 };
 
+// The Standard Schema validators (docs/generation.md, Standard Schema):
+// every checkObject line also goes through its object's
+// schemas[name]["~standard"].validate, compared with this module's own
+// checkObject on the same input: no issues exactly when it is ok (and
+// then the input itself back), else each field issue (its message, and
+// its path as segments that join to the issue's path) and each rule of
+// severity error that fails, errs or is unsupported (no path); where
+// checkObject throws, one issue with its message and no path, never a
+// throw; and a deep-frozen copy of the input gives the same.
+function joinPath(segs) {
+  let s = "";
+  for (const [i, k] of segs.entries()) {
+    if (typeof k === "number") s += `[${k}]`;
+    else if (typeof k === "string") s += i === 0 ? k : "." + k;
+    else return { notASegment: String(typeof k) };
+  }
+  return s;
+}
+function wantIssues(r) {
+  if (r.ok) return undefined;
+  const out = r.fields.map((f) => ({ message: f.message, path: f.path }));
+  for (const x of r.rules) {
+    if (x.severity !== "error") continue;
+    if (x.result === "fail") out.push({ message: x.message !== "" ? x.message : `rule ${x.id} fails` });
+    else if (x.result === "error") out.push({ message: `rule ${x.id} could not be evaluated (${x.error.kind}): ${x.error.message}` });
+    else if (x.result === "unsupported") out.push({ message: `rule ${x.id} is not supported by this evaluator: ${x.error.message}` });
+  }
+  return out;
+}
+function gotIssues(res, value) {
+  if (res === null || typeof res !== "object") return { notAResult: String(res) };
+  if (res.issues === undefined) return res.value === value ? undefined : { notTheInput: true };
+  if (!Array.isArray(res.issues) || res.issues.length === 0 || "value" in res) return { badIssues: true };
+  return res.issues.map((i) => (i.path === undefined ? { message: i.message } : { message: i.message, path: joinPath(i.path) }));
+}
+function standardAgrees(lib, l) {
+  compared.standard = (compared.standard ?? 0) + 1;
+  const sch = lib.schemas[l.name];
+  if (sch === undefined) {
+    check(`${l.b}: schemas has every object (${l.name})`, !lib.evaluator.objects().includes(l.name));
+    return;
+  }
+  const validate = sch["~standard"].validate; // a closure: no this
+  const one = (value) => {
+    let want;
+    try {
+      want = wantIssues(lib.evaluator.checkObject(l.name, value));
+    } catch (e) {
+      want = [{ message: e.message }];
+    }
+    let got;
+    try {
+      got = gotIssues(validate(value), value);
+    } catch (e) {
+      got = { threw: String(e) };
+    }
+    return [want, got];
+  };
+  const [want, got] = one(input(l.in, lib));
+  if (canon(got) !== canon(want)) {
+    diffs++;
+    if (diffs <= 50) console.log(`DIFF standard ${l.b} ${l.name} ${JSON.stringify(l.in).slice(0, 300)}\n  checkObject: ${canon(want).slice(0, 600)}\n  validate:    ${canon(got).slice(0, 600)}`);
+  }
+  const [fwant, fgot] = one(deepFreeze(input(l.in, lib)));
+  check(`${l.b} ${l.name}: a frozen input gives the same issues`, canon(fwant) === canon(want) && canon(fgot) === canon(got));
+}
+
 function run(l) {
   switch (l.call) {
     case "testRule": {
@@ -213,6 +280,7 @@ function run(l) {
     }
     case "checkObject": {
       const lib = bundles.get(l.b);
+      standardAgrees(lib, l);
       return attempt(() => {
         const r = lib.evaluator.checkObject(l.name, input(l.in, lib));
         return {
@@ -567,6 +635,70 @@ for (const [id, lib] of bundles) {
   const badKey = { toString() { throw new Error("no text"); } };
   check("a Map key that is no string", kind(obj(new Map([[badKey, 1]]))) === "throw:bad_value");
   check("a deep getter recursion is bad_value", kind(() => ev.testRule("R-0-0", { get q() { const f = () => f(); return f(); } })) === "bad_value");
+
+  // The Standard Schema validator never throws: each input checkObject
+  // refuses whole is one issue, with no path and checkObject's message.
+  const { validate } = lib.schemas["Fz.Thing"]["~standard"];
+  let deep = {};
+  for (let i = 0; i < 100000; i++) deep = { q: deep };
+  let deepList = [];
+  for (let i = 0; i < 100000; i++) deepList = [deepList];
+  const refused = (what, v, kindWant) => {
+    let res;
+    try {
+      res = validate(v);
+    } catch (e) {
+      check(`validate(${what}) does not throw: ${e}`, false);
+      return;
+    }
+    const k = kind(() => ev.checkObject("Fz.Thing", v));
+    check(
+      `validate(${what}) is one issue, as checkObject refuses it (${k})`,
+      k === "throw:" + kindWant && Array.isArray(res.issues) && res.issues.length === 1 && res.issues[0].path === undefined && typeof res.issues[0].message === "string" && res.issues[0].message !== "" && !("value" in res),
+    );
+  };
+  refused("deep nesting", deep, "too_large");
+  refused("a deep list", { xs: deepList }, "too_large");
+  refused("a 64 MiB string", { s: huge }, "too_large");
+  refused("a 64 MiB key", { [huge]: 1 }, "too_large");
+  refused("a huge list", { xs: new Array(1e7) }, "too_large");
+  refused("a cycle", { c: cyc }, "too_large");
+  refused("null", null, "bad_value");
+  refused("undefined", undefined, "bad_value");
+  refused("a number", 5, "bad_value");
+  refused("a string", "x", "bad_value");
+  refused("a list", [1], "bad_value");
+  refused("a function", () => 1, "bad_value");
+  refused("a Date", new Date(0), "bad_value");
+  refused("a throwing getter", getter, "bad_value");
+  refused("a throwing proxy", proxy, "bad_value");
+  refused("a proxy whose every trap throws", new Proxy({}, { get() { throw new Error("x"); }, ownKeys() { throw new Error("x"); }, getPrototypeOf() { throw new Error("x"); }, has() { throw new Error("x"); } }), "bad_value");
+  refused("a deep getter recursion", { get q() { const f = () => f(); return f(); } }, "bad_value");
+  refused("a Map key that is no string", new Map([[badKey, 1]]), "bad_value");
+  const good = { q: 1 };
+  const okRes = validate(good);
+  check("validate gives the input itself back", ev.checkObject("Fz.Thing", good).ok ? okRes.value === good && okRes.issues === undefined : Array.isArray(okRes.issues));
+  check("schemas are frozen", Object.isFrozen(lib.schemas) && Object.isFrozen(lib.schemas["Fz.Thing"]) && Object.isFrozen(lib.schemas["Fz.Thing"]["~standard"]));
+  check("the interface", lib.schemas["Fz.Thing"]["~standard"].version === 1 && lib.schemas["Fz.Thing"]["~standard"].vendor === "domainforge" && !("types" in lib.schemas["Fz.Thing"]["~standard"]));
+  check("validate is synchronous", !(validate({}) instanceof Promise));
+}
+
+// The short keys: an object's own name when one local object has it, the
+// same validator; a name two contexts share has none.
+{
+  const co = bundles.get("checkout");
+  check("schemas.Order is schemas[\"Ordering.Order\"]", co.schemas.Order === co.schemas["Ordering.Order"] && co.schemas.Order !== undefined);
+  check("every object has a validator", co.evaluator.objects().every((n) => co.schemas[n] !== undefined));
+  const nm = bundles.get("names");
+  for (const n of nm.evaluator.objects()) check(`names: ${n} has a validator`, nm.schemas[n] !== undefined);
+  check("names: schemas.Order is Ev.Order's", nm.schemas.Order === nm.schemas["Ev.Order"]);
+  check("names: a name two contexts share has no short key", !Object.hasOwn(nm.schemas, "Twin") && nm.schemas["Ev.Twin"] !== nm.schemas["E.Twin"]);
+  check("names: an object named __proto__ has no short key, and schemas' prototype is Object's",
+    !Object.hasOwn(nm.schemas, "__proto__") && Object.getPrototypeOf(nm.schemas) === Object.prototype && nm.schemas["Ev.__proto__"] !== undefined);
+  // A key holding "." and "[" is one segment of a path: built as the
+  // check walks, never parsed from the path's text.
+  const r = nm.schemas["Ev.Order"]["~standard"].validate({ "a.b[0]": [7, 1, "x"] });
+  check("names: a path segment holding . and [", canon(r.issues?.map((i) => i.path)) === canon([["a.b[0]", 2]]));
 }
 
 // Machines: inputs only TypeScript can give, Go's JSON text of a lone

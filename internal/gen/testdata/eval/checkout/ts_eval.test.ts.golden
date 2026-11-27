@@ -18,6 +18,30 @@ for (const [i, c] of cases().entries()) {
   });
 }
 
+// Every rule case's payload through its object's validator (schemas):
+// issues exactly when checkObject finds it not ok, the input itself back
+// when none.
+
+import { checkObject, schemas, type ObjectName } from "./index.ts";
+
+const objectOf: Record<string, ObjectName> = { "R-001": "Ordering.Order", "R-002": "Ordering.Order" };
+
+for (const [i, c] of cases().entries()) {
+  const name = objectOf[c.rule];
+  if (name === undefined) continue;
+  test(`schema ${i + 1} ${name} ${c.rule} ${c.name}`, () => {
+    let ok = false;
+    try {
+      ok = checkObject(name, c.payload as never).ok;
+    } catch {
+      ok = false;
+    }
+    const res = schemas[name]["~standard"].validate(c.payload);
+    assert.equal(res.issues === undefined, ok, `${name}: checkObject's ok is ${ok}, the validator's issues ${JSON.stringify(res.issues)}`);
+    if (res.issues === undefined) assert.equal(res.value, c.payload);
+  });
+}
+
 // Every machine example (one step DomainForge took at generation) through
 // simulate: the outcome and state it gave.
 

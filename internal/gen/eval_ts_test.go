@@ -530,6 +530,8 @@ func TestEvalTS_RuntimeAgreesWithGo(t *testing.T) {
 	assert.Zero(t, sum.Diffs, log)
 	assert.Positive(t, sum.Compared["ts"], "the runner's own checks ran")
 	delete(sum.Compared, "ts")
+	assert.Equal(t, c.written["checkObject"], sum.Compared["standard"], "every checkObject line went through its object's validator too")
+	delete(sum.Compared, "standard")
 	assert.Equal(t, c.written, sum.Compared, "every line compared")
 	t.Logf("compared %v", sum.Compared)
 	t.Logf("outcomes %v", c.outcomes)
@@ -926,11 +928,18 @@ contexts:
         fields:
           - {name: "�", type: decimal, scale: 1}
           - {name: "😀", type: integer}
+          - {name: "a.b[0]", type: list integer, min: 5}
         rules:
           - {id: O-1, expression: "true"}
+      - name: Twin
+        kind: value_object
+        fields: [{name: q, type: integer}]
   - name: E
     objects:
       - name: "x y"
+        kind: value_object
+        fields: [{name: q, type: integer}]
+      - name: Twin
         kind: value_object
         fields: [{name: q, type: integer}]
 `
@@ -1229,7 +1238,7 @@ func (c *tsCorpus) nodeTests(t *testing.T, node []string) {
 				unsupported++
 			}
 		}
-		tests := len(ev.Cases())
+		tests := 2 * len(ev.Cases()) // each case through testRule, and its payload through its object's validator
 		for _, x := range ev.MachineExamples() {
 			tests++
 			if evalExampleUnsupported(ev, x) {
@@ -1279,7 +1288,7 @@ declare module "node:assert/strict" {
 // a step's and a simulation's state and states back as input, and reads
 // the reasons and outcomes as their literal unions, with no cast: tsc
 // checks it with the modules.
-const evalTSRoundTrip = `import { runFlow, simulate, step, type DeliveryReason, type MachineStep, type Reason, type RuleChange, type StepReason } from "./b/checkout/ts/index.ts";
+const evalTSRoundTrip = `import { runFlow, schemas, simulate, step, type DeliveryReason, type MachineStep, type Reason, type RuleChange, type SchemaIssue, type StandardSchemaV1, type States, type StepReason } from "./b/checkout/ts/index.ts";
 
 const first = step("Ordering.Order", {}, "OrderPlaced");
 const second = step("Ordering.Order", first.state, "OrderShipped", null, { states: first.states });
@@ -1321,7 +1330,21 @@ const stepped = order === undefined ? first : step("Ordering.Order", order.state
 const status: "done" | "failed" | "stuck" | "interrupted" = back.status;
 const stepReason: StepReason = flow.steps[0]?.reason ?? "fired";
 const delivered: DeliveryReason | undefined = flow.steps[0]?.failure?.deliveries[0]?.reason;
-export { reason, outcome, result, was, said, status, stepReason, delivered, stepped };
+// The Standard Schema validators: each infers its object's state, in and
+// out; the short key is the same validator's type; a validator is the
+// spec's StandardSchemaV1, and its validate is synchronous (a Result, no
+// promise), narrowing on issues.
+type Same<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
+const outIsState: Same<StandardSchemaV1.InferOutput<(typeof schemas)["Ordering.Order"]>, States["Ordering.Order"]> = true;
+const inIsState: Same<StandardSchemaV1.InferInput<(typeof schemas)["Ordering.Order"]>, States["Ordering.Order"]> = true;
+const paymentIsState: Same<StandardSchemaV1.InferOutput<(typeof schemas)["Payments.Payment"]>, States["Payments.Payment"]> = true;
+const shortIsSame: Same<typeof schemas.Order, (typeof schemas)["Ordering.Order"]> = true;
+const spec: StandardSchemaV1<States["Ordering.Order"]> = schemas.Order;
+const validated = schemas.Order["~standard"].validate({});
+const sync: StandardSchemaV1.Result<States["Ordering.Order"]> = validated;
+const valid: States["Ordering.Order"] | undefined = validated.issues === undefined ? validated.value : undefined;
+const issue: SchemaIssue | undefined = validated.issues?.[0];
+export { reason, outcome, result, was, said, status, stepReason, delivered, stepped, outIsState, inIsState, paymentIsState, shortIsSame, spec, sync, valid, issue };
 `
 
 // tsc type-checks every emitted module with the pinned TypeScript
