@@ -1125,7 +1125,7 @@ declare module "node:assert/strict" {
 // a step's and a simulation's state and states back as input, and reads
 // the reasons and outcomes as their literal unions, with no cast: tsc
 // checks it with the modules.
-const evalTSRoundTrip = `import { simulate, step, type MachineStep, type Reason, type RuleChange } from "./b/checkout/ts/index.ts";
+const evalTSRoundTrip = `import { runFlow, simulate, step, type DeliveryReason, type MachineStep, type Reason, type RuleChange, type StepReason } from "./b/checkout/ts/index.ts";
 
 const first = step("Ordering.Order", {}, "OrderPlaced");
 const second = step("Ordering.Order", first.state, "OrderShipped", null, { states: first.states });
@@ -1152,7 +1152,22 @@ function said(st: MachineStep): Reason {
       return st.reason;
   }
 }
-export { reason, outcome, result, was, said };
+// A flow run, typed by the model's names: objects by instance, a failure
+// path by its when and by its number; its final state goes back to
+// runFlow and to step.
+const flow = runFlow({
+  flow: "Ordering.PlaceOrder",
+  objects: { order: { lines: [] }, payment: null },
+  failures: { PlaceOrder: "The order has no lines", CapturePayment: 1 },
+  payloads: { CapturePayment: { amount: { amount: 10, currency: "EUR" } } },
+});
+const order = flow.final[0];
+const back = order === undefined ? flow : runFlow({ flow: "Ordering.PlaceOrder", objects: { order: order.state } });
+const stepped = order === undefined ? first : step("Ordering.Order", order.state, "OrderCancelled", null, { states: order.states });
+const status: "done" | "failed" | "stuck" | "interrupted" = back.status;
+const stepReason: StepReason = flow.steps[0]?.reason ?? "fired";
+const delivered: DeliveryReason | undefined = flow.steps[0]?.failure?.deliveries[0]?.reason;
+export { reason, outcome, result, was, said, status, stepReason, delivered, stepped };
 `
 
 // tsc type-checks every emitted module with the pinned TypeScript

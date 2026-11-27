@@ -3,6 +3,7 @@ package gen
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math"
 	"slices"
 	"strings"
@@ -384,4 +385,61 @@ var evalFlowDocEdits = [][2]string{
 	{`"starts":[{"machine":"lifecycle","state":"Open"}]`, `"starts":[{"machine":"lifecycle","state":"Nope"}]`},
 	{`"name":"Fl.Main","instances"`, `"name":"","instances"`},
 	{`"status":"done"`, `"status":"maybe"`},
+}
+
+// A flow of many instances and interruptions to every instance: the
+// bundle grows with instances plus interruptions (never their product),
+// generation records at most 8 interruption examples, and it loads and
+// runs: every instance gets the interruption's event.
+func TestEval_FlowManyInstancesIsBounded(t *testing.T) {
+	const insts, its = 300, 50
+	var sb strings.Builder
+	sb.WriteString("contexts:\n  - name: B\n    objects:\n      - {name: Go, kind: event}\n      - {name: Stop, kind: event}\n")
+	sb.WriteString("      - name: Lamp\n        kind: aggregate\n        fields: [{name: id, type: uuid, identity: true}, {name: status, type: string}]\n")
+	sb.WriteString("        machines: [{name: m, field: status, states: [{name: A, initial: true}, {name: B}], transitions: [{from: A, to: B, event: Go}, {from: B, to: A, event: Stop}]}]\n")
+	sb.WriteString("    flows:\n      - name: F\n        instances:\n")
+	for i := range insts {
+		fmt.Fprintf(&sb, "          - {name: i%d, aggregate: Lamp}\n", i)
+	}
+	sb.WriteString("        steps: [{command: One, instance: i0, event: Go}, {command: Two, instance: i1, event: Go}]\n        interruptions:\n")
+	for i := range its {
+		fmt.Fprintf(&sb, "          - {when: w%d, event: Stop}\n", i)
+	}
+	data := evalBundleBytes(t, projectFrom(t, sb.String()))
+	ev, err := evalrt.Load(data)
+	require.NoError(t, err)
+	assert.Less(t, len(data), 64<<10, "instances plus interruptions, not their product")
+	assert.Len(t, ev.FlowExamples(), 1+8)
+	run, err := ev.RunFlow(evalrt.FlowInput{Flow: "B.F", Interrupt: &evalrt.FlowInterrupt{When: its, At: "Two"}})
+	require.NoError(t, err)
+	require.NotNil(t, run.Interruption)
+	assert.Len(t, run.Interruption.Deliveries, insts)
+	taken := 0
+	for _, d := range run.Interruption.Deliveries {
+		if d.Reason == evalrt.ReasonTaken {
+			taken++
+		}
+	}
+	assert.Equal(t, 1, taken, "only i0 had moved to B")
+}
+
+// An event's payload binds to what the spelt name resolves to from the
+// instance's object: a hand-edited bundle where that is another object
+// than the flow's event makes each guard evaluated on it err with the
+// conversion's error (bad_value), and blocks the step.
+func TestEval_FlowEventBindsPerInstance(t *testing.T) {
+	data := string(evalBundleBytes(t, evalFlowsFixture(t)))
+	from := `{"name":"Go","target":"Fl.Go"}`
+	require.Contains(t, data, from)
+	ev, err := evalrt.Load([]byte(strings.Replace(data, from, `{"name":"Go","target":"Fl.Cancel"}`, 1)))
+	require.NoError(t, err)
+	run, err := ev.RunFlow(evalrt.FlowInput{Flow: "Fl.Started", Payloads: map[string]any{"Go": map[string]any{"n": int64(2), "reason": int64(5)}}})
+	require.NoError(t, err, "it converts to Fl.Go, the flow's event")
+	st := run.Steps[0]
+	require.Equal(t, evalrt.StepBlocked, st.Outcome)
+	require.NotEmpty(t, st.Machines)
+	c := st.Machines[0].Candidates
+	require.NotEmpty(t, c)
+	require.NotNil(t, c[0].Error)
+	assert.Equal(t, []string{evalrt.ResultError, evalrt.KindBadValue, evalrt.ReasonGuardError}, []string{c[0].Result, c[0].Error.Kind, st.Machines[0].Reason})
 }

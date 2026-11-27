@@ -8,7 +8,7 @@
 
 import { EvaluationError } from "./brand.ts";
 import type { Flow, FlowEvent, FlowExample, FlowInstance, FlowStep as DocStep, Machine } from "./document.ts";
-import { Budget, CallCostly, CALL_BUDGET, Engine, block, fail, finitePayload, objType, ruleChange, was, wire, type BoundEvent, type Change, type MachineStep, type MPart, type Prepared, type RuleChange, type Unchecked } from "./machine.ts";
+import { Budget, CallCostly, CALL_BUDGET, Engine, block, fail, finitePayload, objType, ruleChange, was, wire, type BoundEvent, type Change, type MachineStep, type MPart, type Prepared, type Reason, type RuleChange, type Unchecked } from "./machine.ts";
 import type { Evaluator } from "./object.ts";
 import { JsonNumber, checkPayload, coerce, readPayload, value, type P, type PMap } from "./payload.ts";
 import type { Part } from "./parts.ts";
@@ -22,6 +22,15 @@ const maxFlowInputs = 1000;
 const maxFlowSteps = 1000;
 
 export type FlowStatus = "done" | "failed" | "stuck" | "interrupted";
+
+/** NothingReason is why a target drives nothing (the step just completes). */
+export type NothingReason = "no_machine" | "no_event" | "unknown_event";
+/** PartReason is the stable code for one target's part of a step (docs/project-behaviour.md, Flows outside DomainForge, the reason table). */
+export type PartReason = NothingReason | Reason | "no_listener";
+/** StepReason is the stable code for a step's outcome. */
+export type StepReason = PartReason | "no_target" | "locked";
+/** DeliveryReason is the stable code for a compensation delivered to one instance. */
+export type DeliveryReason = "taken" | "not_taken" | "no_listener" | "too_large" | "locked";
 export type StepOutcome = "fired" | "completed" | "blocked";
 
 /** FlowInput is a flow run's input; a key present (null included, undefined not) is an input given. */
@@ -36,9 +45,9 @@ export type FlowInput = {
 };
 
 export type FlowState = { machine: string; state: string; terminal: boolean };
-export type FlowStart = { instance: string; object: string; implicit: boolean; reason?: string; note?: string; machines: FlowState[]; start_rules: RuleChange[] };
-export type FlowPart = { instance: string; event?: string; reason: string; note?: string; machines: MachineStep[]; changes: Change[]; rules: RuleChange[] };
-export type FlowDelivery = { instance: string; event: string; reason: string; note?: string; machines: MachineStep[]; changes: Change[]; rules: RuleChange[]; skipped?: "locked" };
+export type FlowStart = { instance: string; object: string; implicit: boolean; reason?: "no_machine"; note?: string; machines: FlowState[]; start_rules: RuleChange[] };
+export type FlowPart = { instance: string; event?: string; reason: PartReason; note?: string; machines: MachineStep[]; changes: Change[]; rules: RuleChange[] };
+export type FlowDelivery = { instance: string; event: string; reason: DeliveryReason; note?: string; machines: MachineStep[]; changes: Change[]; rules: RuleChange[]; skipped?: "locked" };
 export type FlowFailure = { when: string; number: number; event?: string; deliveries: FlowDelivery[] };
 export type FlowInterruption = FlowFailure;
 export type FlowStepResult = {
@@ -47,7 +56,7 @@ export type FlowStepResult = {
   instance?: string;
   event?: string;
   outcome: StepOutcome;
-  reason: string;
+  reason: StepReason;
   note?: string;
   machines: MachineStep[];
   changes: Change[];
@@ -64,7 +73,7 @@ export type FlowRun = {
   status: FlowStatus;
   at?: number;
   at_step?: string;
-  reason?: string;
+  reason?: "interruption_not_reached";
   note?: string;
   instances: FlowStart[];
   steps: FlowStepResult[];
@@ -171,7 +180,7 @@ function stepsOf(parts: MPart[]): MachineStep[] {
   return parts.map((p) => p.step);
 }
 
-type Part0 = { fi: FlowInstance; reason: string; note: string; ev: BoundEvent; parts: MPart[]; ok: boolean; pre: Prepared | null; res: { changes: Change[]; rules: RuleChange[] } };
+type Part0 = { fi: FlowInstance; reason: NothingReason | ""; note: string; ev: BoundEvent; parts: MPart[]; ok: boolean; pre: Prepared | null; res: { changes: Change[]; rules: RuleChange[] } };
 
 /** Run is one call. */
 class Run {
@@ -389,7 +398,7 @@ class Run {
   }
 
   private step(i: number, st: DocStep): FlowStepResult {
-    const out: FlowStepResult = { step: i + 1, command: st.command, outcome: "completed", reason: "", machines: [], changes: [], rules: [] };
+    const out: FlowStepResult = { step: i + 1, command: st.command, outcome: "completed", reason: "no_target", machines: [], changes: [], rules: [] };
     if (st.targets.length > 0) out.instance = (st.targets[0] as FlowInstance).name;
     if (st.event !== "") out.event = st.event;
     for (const n of st.named) {
@@ -426,7 +435,7 @@ class Run {
     });
     const first = parts[0] as Part0;
     if (drives === 0) {
-      out.reason = first.reason;
+      out.reason = first.reason as NothingReason;
       out.note = first.note;
       if (parts.length === 1) return out;
     } else if (refused < 0) {
@@ -447,7 +456,7 @@ class Run {
       }
     }
     parts.forEach((p, k) => {
-      const fp: FlowPart = { instance: p.fi.name, reason: p.reason, machines: stepsOf(p.parts), changes: p.res.changes, rules: p.res.rules };
+      const fp: FlowPart = { instance: p.fi.name, reason: p.reason === "" ? "fired" : p.reason, machines: stepsOf(p.parts), changes: p.res.changes, rules: p.res.rules };
       let note = p.note;
       if (p.reason === "") {
         fp.event = p.ev.name;
@@ -481,7 +490,7 @@ class Run {
     const s = this.eng(fi);
     const ev = this.bind(fi, target, p);
     const parts = s.parts(ev);
-    const d: FlowDelivery = { instance: fi.name, event: ev.name, reason: "", machines: [], changes: [], rules: [] };
+    const d: FlowDelivery = { instance: fi.name, event: ev.name, reason: "taken", machines: [], changes: [], rules: [] };
     const fired = parts.some((x) => x.step.outcome === "fired");
     if (parts.length === 0) {
       d.reason = "no_listener";
@@ -548,7 +557,7 @@ function listens(s: Engine, name: string): boolean {
 }
 
 /** drivesNothing is why step st drives nothing on fi, or "". */
-function drivesNothing(fi: FlowInstance, st: DocStep): [string, string] {
+function drivesNothing(fi: FlowInstance, st: DocStep): [NothingReason | "", string] {
   if (fi.o.machines.length === 0) return ["no_machine", `${fi.o.name} has no machine`];
   if (st.event === "") return ["no_event", "the step has no event"];
   if (st.target === "") return ["unknown_event", `the event ${st.event} resolves to nothing`];
@@ -556,7 +565,7 @@ function drivesNothing(fi: FlowInstance, st: DocStep): [string, string] {
 }
 
 /** blockedWhy is the reason and note of an instance that did not take an event: no listener, or the first machine listed that did not fire. */
-function blockedWhy(fi: FlowInstance, ev: string, parts: MPart[]): [string, string] {
+function blockedWhy(fi: FlowInstance, ev: string, parts: MPart[]): [Reason | "no_listener", string] {
   for (const p of parts) {
     if (p.step.outcome !== "fired") return [p.step.reason, `machine ${p.m.name} is ${p.step.outcome}: ${p.step.reason}`];
   }

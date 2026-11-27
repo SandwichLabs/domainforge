@@ -551,7 +551,7 @@ import { flowExamples as flowExamplesOf, flows as flowsOf, runFlow as runFlowOn,
 import type { FlowExample } from "./runtime/document.ts";
 
 export { runFlow as runFlowWith } from "./runtime/flow.ts";
-export type { FlowDelivery, FlowFailure, FlowFinal, FlowInput, FlowInterruption, FlowPart, FlowRun, FlowStart, FlowState, FlowStatus, FlowStepResult, StepOutcome } from "./runtime/flow.ts";
+export type { DeliveryReason, FlowDelivery, FlowFailure, FlowFinal, FlowInput, FlowInterruption, FlowPart, FlowRun, FlowStart, FlowState, FlowStatus, FlowStepResult, NothingReason, PartReason, StepOutcome, StepReason } from "./runtime/flow.ts";
 export type { FlowExample } from "./runtime/document.ts";
 
 /** Flows names each flow's instances (by name, with their objects), steps, steps with an event, failure paths (by step), interruptions and held instances. */

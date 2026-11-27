@@ -82,6 +82,8 @@ type docFlowFailure struct {
 	Event   string   `json:"event,omitempty"`
 	Target  string   `json:"target,omitempty"`
 	Targets []string `json:"targets,omitempty"`
+	// Every (an interruption's only): its event goes to every instance.
+	Every bool `json:"every,omitempty"`
 }
 
 type docInterruption = docFlowFailure
@@ -289,6 +291,9 @@ func (e *Evaluator) loadFlow(d *docFlow) (*flow, error) { //nolint:gocognit,gocy
 			if err != nil {
 				return nil, err
 			}
+			if df.Every {
+				return nil, fmt.Errorf("step %s failure %d: every is an interruption's", clip(ds.Command), j+1)
+			}
 			st.failures = append(st.failures, fe)
 		}
 		f.byCommand[st.command] = k
@@ -298,6 +303,12 @@ func (e *Evaluator) loadFlow(d *docFlow) (*flow, error) { //nolint:gocognit,gocy
 		fe, err := flowEv(di, fmt.Sprintf("interruption %d", j+1))
 		if err != nil {
 			return nil, err
+		}
+		if di.Every {
+			if len(di.Targets) > 0 {
+				return nil, fmt.Errorf("interruption %d names targets and every instance", j+1)
+			}
+			fe.targets = f.instances
 		}
 		f.interruptions = append(f.interruptions, fe)
 	}

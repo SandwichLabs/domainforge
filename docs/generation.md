@@ -939,7 +939,24 @@ again after every taken event). A guard or effect of an object with a
 field named `self` or `event` is refused, as its rules are. Load also
 checks the machines (states, transitions' states and targets, effects'
 fields, at most 64 a transition, names listed once and resolving into
-the bundle). A node is `lit` (int and uint as decimal
+the bundle). After the objects, `flows`, one a line, hold only what
+`model.RunFlow` reads, every name worked out at generation: the flow's
+qualified name; its `instances` (`model.FlowRunInstances`: name, local
+object, `implicit`, the `starts` `InstanceStarts` gives, `with:` as a
+typed payload); its `steps` (command, the event as written and its
+`target` resolved in the flow, the `targets` `RunTargetsOf` gives, and
+`named`, `holds`, `releases` cut to the held instances), each with its
+`failures` (`when`, event, target, the `targets` it names or else the
+step's); its `interruptions` (the same, or `every` for one that names no
+instance: never listed out, so a bundle grows with instances plus
+interruptions); `held` (`HeldNames`) and the `examples` (a run with no
+inputs, and with each of at most 8 interruptions before the first step).
+A flow generation cannot run exactly (an instance whose object does not
+resolve or is imported, a `start` naming no state, two steps with one
+command: validate's errors, so never in a written bundle) is
+`{name, unsupported}`, one `gen.eval_unsupported` each, an error under
+`strict`. Load checks a flow's names (instances, targets, locks of held
+instances, steps once each, local objects only). A node is `lit` (int and uint as decimal
 strings, a double as its shortest JSON number or `"NaN"`, `"+Inf"`,
 `"-Inf"`), `var`, `sel` (`test` for `has()`), `call` (the function, its
 overload IDs, its arguments, a member call's target first), `list`,

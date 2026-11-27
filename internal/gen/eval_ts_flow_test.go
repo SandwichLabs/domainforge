@@ -2,6 +2,7 @@ package gen
 
 import (
 	"errors"
+	"math"
 	"os"
 	"strings"
 	"testing"
@@ -136,6 +137,8 @@ func (c *tsCorpus) flowEdges(t *testing.T, id string) {
 		{map[string]any{"held": []string{"zz"}}, evalrt.FlowInput{Held: []string{"zz"}}},
 		{map[string]any{"held": []string{"t"}}, evalrt.FlowInput{Held: []string{"t"}}},
 		{map[string]any{"held": []string{"w", "w"}}, evalrt.FlowInput{Held: []string{"w", "w"}}},
+		{map[string]any{"objects": map[string]any{"t": map[string]any{"map": map[string]any{"zz": map[string]any{"double": "NaN"}}}}},
+			evalrt.FlowInput{Objects: map[string]any{"t": map[string]any{"zz": math.NaN()}}}},
 		{map[string]any{"payloads": many}, evalrt.FlowInput{Payloads: manyGo}},
 		{map[string]any{"objects": map[string]any{"t": map[string]any{"map": map[string]any{"note": strings.Repeat("x", 70<<10)}}}},
 			evalrt.FlowInput{Objects: map[string]any{"t": map[string]any{"note": strings.Repeat("x", 70<<10)}}}},

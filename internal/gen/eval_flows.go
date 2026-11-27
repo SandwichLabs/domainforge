@@ -68,6 +68,9 @@ type evalInterruption struct {
 	Event   string   `json:"event,omitempty"`
 	Target  string   `json:"target,omitempty"`
 	Targets []string `json:"targets,omitempty"`
+	// Every: it names no instance, so its event goes to every instance
+	// of the run (not listed: a flow may have 1000).
+	Every bool `json:"every,omitempty"`
 }
 
 // evalFlowExample is one run DomainForge made at generation: with no
@@ -244,9 +247,7 @@ func (b *evalBuild) flowInterruptions(ef *evalFlow, f *model.Flow, insts []model
 				ei.Targets = runNames(insts, runIndexesOf(insts, ts))
 			}
 		} else {
-			for _, ri := range insts {
-				ei.Targets = append(ei.Targets, ri.Name)
-			}
+			ei.Every = true
 		}
 		ef.Interruptions = append(ef.Interruptions, ei)
 	}
@@ -283,12 +284,16 @@ func (b *evalBuild) flowExamples(c *model.Context, f *model.Flow) []evalFlowExam
 	}
 	add(0, model.FlowRunInput{})
 	if len(f.Steps) > 0 {
-		for i := range f.Interruptions {
+		for i := range min(len(f.Interruptions), evalMaxInterruptExamples) {
 			add(i+1, model.FlowRunInput{Interrupt: &model.FlowRunInterrupt{Index: i}})
 		}
 	}
 	return out
 }
+
+// evalMaxInterruptExamples caps a flow's interruption examples (each is a
+// run of the whole flow's instances).
+const evalMaxInterruptExamples = 8
 
 // evalRunNotAuthoritative reports a run DomainForge decided past a cost
 // or time limit somewhere.

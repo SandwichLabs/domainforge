@@ -166,6 +166,7 @@ const sFlowEvent: Shape = {
     ["event", () => sString],
     ["target", () => sString],
     ["targets", () => sStrings],
+    ["every", () => sBool],
   ],
 };
 const sFlow: Shape = {
@@ -506,11 +507,22 @@ function loadFlow(e: Loaded, d: GoStruct): Flow {
       if (err instanceof LoadError) fail(`step ${clipText(command)}: ${err.message}`);
       throw err;
     }
-    (items(ds.get("failures")) as GoStruct[]).forEach((df, j) => st.failures.push(flowEv(df, `step ${clipText(command)} failure ${j + 1}`)));
+    (items(ds.get("failures")) as GoStruct[]).forEach((df, j) => {
+      const fe = flowEv(df, `step ${clipText(command)} failure ${j + 1}`);
+      if (df.get("every") as boolean) fail(`step ${clipText(command)} failure ${j + 1}: every is an interruption's`);
+      st.failures.push(fe);
+    });
     f.byCommand.set(command, k);
     f.steps.push(st);
   });
-  dits.forEach((di, j) => f.interruptions.push(flowEv(di, `interruption ${j + 1}`)));
+  dits.forEach((di, j) => {
+    const fe = flowEv(di, `interruption ${j + 1}`);
+    if (di.get("every") as boolean) {
+      if (fe.targets.length > 0) fail(`interruption ${j + 1} names targets and every instance`);
+      fe.targets = f.instances;
+    }
+    f.interruptions.push(fe);
+  });
   for (const dx of dxs) {
     const status = str(dx, "status");
     if (!["done", "failed", "stuck", "interrupted"].includes(status)) fail(`an example's status ${JSON.stringify(clipText(status))}`);
