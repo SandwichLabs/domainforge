@@ -339,7 +339,6 @@ func TestEval_DecimalTimeFuzzAgreesWithCEL(t *testing.T) {
 			o.Rules = append(o.Rules, &model.Rule{ID: fmt.Sprintf("R-%d-%d", round, i), Expression: src})
 		}
 		values := evalE4ValueRules(t, p, g, rnd, 60, strconv.Itoa(round))
-		valued += len(values)
 		n, res := evalE4Compare(t, p, func() []map[string]any {
 			out := make([]map[string]any, 10)
 			for i := range out {
@@ -352,7 +351,7 @@ func TestEval_DecimalTimeFuzzAgreesWithCEL(t *testing.T) {
 			results[k] += v
 		}
 		ev, _ := evalBundle(t, p)
-		evalE4CheckValues(t, p, ev, values)
+		valued += evalE4CheckValues(t, p, ev, values)
 	}
 	t.Logf("%d compared %v, %d values compared, %d generated expressions did not type-check, refused %v", total, results, valued, typeErrors, refused)
 	// Most comparisons reach an operator's result (pass or fail), not an
@@ -725,8 +724,10 @@ func evalE4ValueRules(t *testing.T, p *model.Project, g evalE4Gen, rnd *rand.Ran
 }
 
 // evalE4CheckValues runs each value rule on its payload through the
-// evaluator and DomainForge: both pass (the same value).
-func evalE4CheckValues(t *testing.T, p *model.Project, ev *evalrt.Evaluator, cases []evalValueCase) {
+// evaluator and DomainForge: both pass (the same value), unless the
+// evaluator refuses the expression at generation (a string() of a dyn,
+// say). It returns the cases compared.
+func evalE4CheckValues(t *testing.T, p *model.Project, ev *evalrt.Evaluator, cases []evalValueCase) (compared int) {
 	t.Helper()
 	c, o := p.Contexts[0], p.Contexts[0].Objects[1]
 	or := newEvalOracle(t, p)
@@ -742,6 +743,12 @@ func evalE4CheckValues(t *testing.T, p *model.Project, ev *evalrt.Evaluator, cas
 		require.Equal(t, model.ResultPass, want.Result, "%s on %v: %s", byID[vc.rule], vc.payload, want.Error)
 		got, err := ev.TestRule(vc.rule, evalWire(t, vc.payload))
 		require.NoError(t, err)
+		if got.Result == evalrt.ResultUnsupported {
+			require.NotContains(t, got.Error.Message, "not implemented by this runtime", "only generation refuses")
+			continue
+		}
 		require.Equal(t, evalrt.ResultPass, got.Result, "%s\npayload %v: %v", byID[vc.rule], vc.payload, got.Error)
+		compared++
 	}
+	return compared
 }

@@ -1064,8 +1064,12 @@ Schema keep `format: date`, `date-time`, `duration`). With a unit:
   duration's `getHours()`, `getMinutes()`, `getSeconds()` (CEL's: the
   whole units, truncated), the ticks multiplied by the unit's seconds.
 - **CEL's errors**: a literal that does not parse (`duration('2d')`: CEL
-  has no `d` unit) or a timestamp past year 9999 errs in CEL, so it is an
-  unknown at the nearest spine position (an error boolean in a flow);
+  has no `d` unit; a timestamp outside cel-go's strict RFC 3339 shape,
+  `'2024-01-01T1:00:00Z'`, a `,0` fraction or a `+24:00` offset, which
+  Go's `time.Parse` alone would read) or a timestamp past year 9999 errs
+  in CEL, so it is an unknown at the nearest spine position (an error
+  boolean in a flow); a `with:` text is read as a payload's
+  (`model.ParseTime`: those shapes, zoneless as UTC, or a date);
   `t - t` past CEL's duration range and years past 9999 cannot arise
   within TLC's integers.
 - **Not translated**: getters with a zone, `getMilliseconds()`,

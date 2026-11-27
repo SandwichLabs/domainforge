@@ -260,7 +260,8 @@ rules:
   A constraint on the wrong type, a `min` above `max`, or a pattern that
   does not compile is `rule.bad_constraint` (error); an unknown format is a
   warning, as is an `enum` value that is not a value of the field's type
-  (`high` on an `integer`, `yes` on a `boolean`: generators would write it
+  (`high` on an `integer`, `yes` on a `boolean`, `2024-03-01T10:00:00Z`
+  on a `date`: generators would write it
   as a string, which no valid instance can be). A pattern over 4 KiB or a format over 128 bytes is
   `model.invalid` (structural: a write refuses it, before compiling it).
   Constraints cannot be cleared through `apply` (a number has no
@@ -2839,8 +2840,9 @@ and never stops at the first.
      `decimal.Parse`), compared as decimals (`1.50` is the enum value
      `1.5`); a boolean by `strconv.ParseBool` (`"1"`, `"t"`, `"T"`,
      `"TRUE"`, `"true"`, `"True"` are true, and their counterparts false);
-     a `date` or `datetime` as an instant (read as a payload string is), a
-     `duration` as a duration. An enum value that does not read as the
+     a `date` or `datetime` as an instant (read as a payload string is; a
+     `date`'s only at a UTC midnight, as a date payload is), a `duration`
+     as a duration. An enum value that does not read as the
      type matches nothing (validate warns of it, `rule.bad_constraint`).
      A value equal to none is one issue, kind `enum`; its message names the
      value by its type (`the decimal 0.05`, `the date 2024-03-01`) and at

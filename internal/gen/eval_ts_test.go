@@ -594,7 +594,7 @@ func (c *tsCorpus) fuzzE4(t *testing.T) {
 		ev := c.bundle(id, p)
 		// The value rules pass in Go (DomainForge's value), so their lines
 		// hold the TypeScript runtime to the value too.
-		evalE4CheckValues(t, p, ev, values)
+		assert.GreaterOrEqual(t, evalE4CheckValues(t, p, ev, values), 30, "value rules compared")
 		for _, vc := range values {
 			c.testRule(id, vc.rule, vc.payload)
 		}
