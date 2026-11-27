@@ -189,7 +189,7 @@ contexts:
 			}
 		}
 	}
-	assert.Equal(t, 7, n)
+	assert.Equal(t, len(evalFixtures(t))+1, n)
 }
 
 // The cap holds for every file the target writes, not the bundle alone:

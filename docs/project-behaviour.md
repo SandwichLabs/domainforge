@@ -43,6 +43,7 @@ are there; how the tla target translates what is here is in
   - [Payload values](#payload-values)
   - [Expressions](#expressions)
   - [Effects outside DomainForge](#effects-outside-domainforge)
+  - [Machines outside DomainForge](#machines-outside-domainforge)
   - [Limits and errors](#limits-and-errors)
   - [What the evaluator's results add](#what-the-evaluators-results-add)
   - [Checking an instance](#checking-an-instance)
@@ -183,7 +184,9 @@ transitions:
   the payload limits (64 KiB, 1024 items, depth 32): an object an effect
   would grow past them is an error of that effect.
 - **An effect that errs** when evaluated (it reads a field the object
-  leaves out, a cost overrun, a value that does not fit the field) stops
+  leaves out, a cost overrun, a value that does not fit the field, a
+  value that is or holds a NaN or an infinity, which no payload can
+  carry) stops
   the event as an erring guard does: the transition does not fire, nor
   any after it. A rule that the new values break is no error of the
   effect: rules are checked by `validate` on their test cases, and
@@ -1134,7 +1137,7 @@ with `flow` and no `machine`, its output in `run`): one run of the flow by
 [What a flow means](#what-a-flow-means), with concrete payloads, through the
 simulator `machine simulate` uses (so an event does the same in both:
 the instance's machines take it together, the first transition whose
-guard passes fires, a guard or effect that errs stops the event, effects
+guard passes fires, a guard or effect that errs stops the event (an effect giving a NaN or an infinity errs, in a step and in a compensation alike), effects
 apply at once from the values before, rules are reported as they
 change). Read-only.
 
@@ -1282,7 +1285,7 @@ The calls and their oracles:
 | `testRule(rule, payload)` | `rule test RULE --payload P`: `model.Evaluate` on the bound payload |
 | `checkObject(object, state)`'s `rules` | the simulator's rule baseline (`evalRule`): [Rules in a simulation](#rules-in-a-simulation) |
 | `checkObject(object, state)`'s `fields` | `model.CheckInstance`, and `object check OBJECT --payload P` ([Checking an instance](#checking-an-instance)) |
-| `step`, `simulate` (from E1) | `model.Simulate` ([Analysis and simulation](#analysis-and-simulation)) |
+| `step`, `simulate` | `model.Simulate` ([Analysis and simulation](#analysis-and-simulation)) |
 | `runFlow` (from E2) | `model.RunFlow` ([Running a flow](#running-a-flow)) |
 
 What is compared with DomainForge is a value, or the fact that the call
@@ -1531,7 +1534,11 @@ event. Its value then goes through `Effect.Eval`'s tail, in this order:
    duration, list or mapping is kept; a `uint` becomes an int, and one past
    int64 errs; a null is null; a mapping key that is not a string errs; a
    value nested more than 64 levels deep errs; any other value (a type, a
-   bytes value) errs ("cannot be stored in a field").
+   bytes value) errs ("cannot be stored in a field"). A double that is NaN
+   or ±Inf, as the whole value or anywhere inside a list or mapping, errs
+   too (`bad_value`): a payload cannot carry one (`.nan` is "not a finite
+   number"), so neither can an object, and what a simulation returns is
+   always JSON.
 2. **To the field's type**, as a payload value converts (the table in
    [Payload values](#payload-values)): an int into a `number` field is a
    double, a decimal into a `number` its nearest double, a double into a
@@ -1553,10 +1560,234 @@ An effect that errs at any step blocks the event, as [Effects in a
 simulation](#effects-in-a-simulation) says. A field counts as changed when
 its value's JSON text (of its `PayloadValue` form, as Go's
 `encoding/json` writes it) differs: an int `1` set to a double `1.0` is no
-change. The rest of a step (candidates, several machines, rules after each
-step, the 256-byte clip of a change) is the simulator's
-([Analysis and simulation](#analysis-and-simulation)) and lands with
-`step` (E1).
+change. The rest of a step is the next section's.
+
+### Machines outside DomainForge
+
+`step` and `simulate` are `machine simulate`: `model.Simulate`
+([Analysis and simulation](#analysis-and-simulation), [Every machine of
+the object takes the event](#every-machine-of-the-object-takes-the-event),
+[Effects in a simulation](#effects-in-a-simulation), [Rules in a
+simulation](#rules-in-a-simulation)) after the op's payload checks,
+without a flow, written out here.
+
+```
+step(object, state, event, payload, {machine?, states?})
+simulate({object, machine?, from?, states?, state, events: [{name, payload}]})
+```
+
+**Inputs.** `object` is the object's qualified name; `state` its payload
+(the instance; `{}` when left out or null, as `machine simulate --object
+null` reads it, unlike `checkObject`; any other non-mapping is
+`bad_value`); `machine` the machine the result follows, by its name in
+the object (default the object's first machine; an unknown machine is
+`bad_value`, and an object with no machine is `unsupported`: there is
+nothing to step); `event` and each `events[i].name` an event's name,
+exact (not trimmed, as `machine simulate --event` trims it; an empty
+name is `bad_value`); `payload` its payload (`{}` when left out or null;
+any other non-mapping is `bad_value`). `from: ""` is `from` left out.
+
+- **Each machine's state** before the first event: for the machine
+  followed, `from` (simulate) or else `states[machine]`; for another,
+  `states[name]`; else, when the machine has a status field and `state`
+  sets it, the state that value names; else its initial state. A state
+  given by name must be one of the machine's, exactly (`StateNamed`), else
+  `bad_value`, as `model.Simulate` refuses one. A status value names the
+  state whose `StateValue` it is, exactly (the enum value `placed` names
+  `Placed` when the enum has it; with no enum value for a state, its
+  name). (`machine simulate` never reads the status field: it starts in
+  `--from` or the initial state. The evaluator's call with a status value
+  is `model.Simulate` with that state as `From` or in `Starts`.) Then
+  every status field is set to its machine's state as `StateValue` writes
+  it (the enum value that names it, else the state's name: a string,
+  whatever the field's type), replacing the value given.
+- **The evaluator's own refusals** (each `bad_value`), where
+  `model.Simulate` has nothing to refuse, since it ignores an unknown
+  `Starts` key and never reads a status value: a name in `states` that
+  is no machine of the object; a status value that is not a string; one
+  that is the `StateValue` of no state, or of several (two states one
+  value, `machine.state_mismatch`: tell them apart with `states`); a NaN
+  or an infinity anywhere in `state` or an event's payload, under any key
+  (declared or not) and at any depth (no JSON holds one, so no state or
+  payload DomainForge reads does, and a result holding one could not be
+  written as JSON; `checkObject` and `testRule`, whose results hold no
+  payload value, take one as `model.Check.Bind` does).
+- **Two machines bound to one status field** (`machine.shared_field`, a
+  warning) are refused: `step` and `simulate` on such an object fail
+  `unsupported`, since the value DomainForge writes when both move
+  depends on map order.
+- **Checks before anything runs**, each failing the whole call, in this
+  order, the first that fails deciding the error (both runtimes; DomainForge's
+  order differs, and error kinds are compared between the two runtimes
+  only):
+  1. (TypeScript only, what a JSON caller cannot give) an input that is
+     not an object, or `events` that is neither a list nor left out or
+     null (`bad_value`);
+  2. an unknown object (a plain error, not an evaluation error);
+  3. an object with no machine, then two machines bound to one status
+     field (`unsupported`);
+  4. more than 1000 events (`too_large`);
+  5. the state read: over the payload limits (`too_large`), a value no
+     payload holds (`bad_value`), not a mapping (`bad_value`), then a NaN
+     or an infinity in it (`bad_value`);
+  6. each event in order: an empty name (`bad_value`), then its payload
+     read as the state is in 5 (so event 1's empty name is refused before
+     event 2's payload over the limits, and event 1's payload over them
+     before event 2's empty name);
+  7. the machine followed (`bad_value`), the names in `states`, then each
+     machine's state in declaration order, as above (`bad_value`);
+  8. each event's payload converted to the fields of the object its name
+     resolves to, in order (`bad_value`, `scale`; a name that resolves to
+     nothing, or to an imported object, converts nothing);
+  9. the state converted to the object's fields (`bad_value`, `scale`).
+
+  Keys a payload does not declare are kept (DomainForge warns of them;
+  the evaluator does not).
+
+**Event names.** A name resolves as the object resolves it
+(`Resolution.Object`): a name the object writes (a transition's event, a
+field's type, its aggregate) to what it refers to (through `meta.refs`,
+so after a rename too); else `Import:Context.Name` in a loaded import,
+`Context.Name`, or a bare name in the object's context; else to
+nothing. A transition is **on** the event when its event as written is
+the name, or resolves to the object the name resolves to. The bundle
+lists each object's written names with what they resolve to, and the
+name of every object a name can resolve to (imported ones as
+`Import:Context.Name`). (Transitions never resolve to an imported
+object, [project-federation.md](project-federation.md); a name that does
+converts nothing and no transition is on it, unless one writes it.)
+
+A bundle is never written for a model with errors ([generation.md,
+Errors block writing](generation.md#errors-block-writing): a dry run
+generates, and writes nothing), so effect conflicts, unknown states and
+events, guards or effects that do not type-check, and a machine without
+a field, with no initial state or with several
+(`behaviour_validate.go`'s errors) do not occur in one. What warnings
+allow (`machine.not_an_event`, `machine.state_mismatch`,
+`machine.overlapping_guards`, `machine.field_type`) is covered above, and
+`machine.shared_field` is refused.
+
+**One event** (a `step`, and each event of `simulate` in turn, on the
+object and states the one before left):
+
+1. **Each machine's part**, on the object before the event: the machine
+   followed first, then each other machine with a transition on the
+   event from any state, in declaration order (the rest take no part).
+   Its **candidates** are its transitions from its current state on the
+   event, in declaration order. Each one's guard is evaluated (no guard:
+   `pass`) to `pass`, `fail` or `error` (it errs, gives a non-bool, does
+   not type-check, or is `unsupported`). The first that passes
+   **fires**, and then its effects (only the first's) are evaluated: one
+   that errs makes that candidate `error`. Candidates after the one that
+   fires are still evaluated, guards only, and listed (an error there
+   stops nothing). A candidate that is `error` before any fired stops the
+   machine: it is the last listed. The machine's outcome is `fired`; else
+   `blocked` when a candidate erred; else `unknown` when the name
+   resolves to nothing and the machine has no transition on it; else
+   `rejected` when it had no candidate; else `blocked` (no guard passed).
+2. **Together or not at all.** The event is **taken** when some machine
+   fired and every machine with a transition on it fired. When some fired
+   and one did not, none moves: each that fired becomes `blocked`, naming
+   the first that did not. (So the machine followed may be `rejected`, as
+   it has no transition on the event, while others take it.)
+3. **Applied at once.** When taken, the object after the event is the
+   one before with every fired machine's effect values set ([Effects
+   outside DomainForge](#effects-outside-domainforge)), then each moved
+   machine's status field. That object, in its `PayloadValue` form, is
+   checked against the payload limits: over them, the event is not
+   taken, every machine that fired becomes `blocked` (reason
+   `too_large`) and nothing changes. Else the object and states are the
+   new ones.
+4. **Changes**, of a taken event: the fields the fired effects set, in
+   the object's field order. Each field's value before (null when
+   absent) and after compare in their `PayloadValue` form: two mappings
+   key by key (both sides' keys, sorted by byte order, at the path
+   `field.key`, recursively); anything else (a list, a scalar, a mapping
+   beside a non-mapping) as one value, changed when its JSON text differs.
+   That text is Go's `encoding/json` of the `PayloadValue` form, not of
+   the wire form: an int is a JSON number of any size, a decimal, a
+   timestamp and a duration their strings. Exactly: mapping keys sorted
+   by byte order; in strings `"` and `\` escaped as `\"` and `\\`,
+   `\n`, `\r`, `\t`, `\b` and `\f` as themselves, any other control
+   character below U+0020 and `<`, `>`, `&`, U+2028 and U+2029 as `\u`
+   and four lowercase hex digits (`<`, `>`, `&`,
+   ` `, ` `, `\u0001`), invalid UTF-8 as `�`, everything
+   else as itself; a double in the shortest digits that read back, as
+   `strconv.FormatFloat` format `'f'` when 1e-6 ≤ |x| < 1e21 (or x is
+   0), else format `'e'` with the exponent's leading zero dropped (Go's
+   `1e-07` is written `1e-7`; `1e+21`, `1.5e-10`), and −0 as `-0` (where
+   JavaScript writes `0`); `true`, `false`, `null`. A change is
+   `{path, before, after}` with full values. When a side's JSON text is
+   over 256 bytes DomainForge shows it cut, and marks the change
+   `truncated`: the text's first 256 bytes, less the whole multi-byte
+   UTF-8 sequence the 256th byte belongs to (complete or not), then
+   `… (truncated: N bytes)`, N the whole text's length. The evaluator
+   gives that text too (`clipped.before`, `clipped.after`) beside the
+   full values.
+5. **Rules**, after a taken event: a rule with an expression is
+   evaluated again when a field it reads (`reads`) is one of the object's
+   keys whose JSON text changed (status fields and undeclared keys
+   included), or when it reaches below its fields and reads none by name
+   (`deep` with no `reads`: `[self][0].q > 0`, as `self['q']` does not
+   type-check on a typed `self`), or when it does not
+   type-check. Its result is `evalRule`'s ([Expressions](#expressions),
+   *Rule results*), in this order: `error` when it does not type-check;
+   else `unchecked` when a declared field it reads is absent (before any
+   refusal: a rule the evaluator refuses is `unchecked` too then); else
+   evaluated, to `pass`, `fail`, `error` or `unsupported`. The step's
+   `rules` are the rules evaluated again whose result is not `unchecked`
+   and differs from their last one, with `was`: that last result, and
+   `unchecked` when its last evaluation was unchecked (the start
+   included; `machine simulate` leaves `was` out then). In the object's
+   rule order.
+
+**Results.** A step is `{event, outcome, taken, machines, changes,
+rules}`: `outcome` is the followed machine's; each of `machines` is
+`{machine, from, to, outcome, fired?, candidates, reason}` (`to` is
+`from` unless the event was taken and the machine fired), a candidate
+`{transition (From:Event:To), to, result, error?}`, and `reason` a
+stable code where DomainForge writes a note: `fired`, `no_transition`
+(rejected), `unknown_event` (unknown), `no_guard_passed`, `guard_error`,
+`effect_error`, `unsupported` (the error that stopped it is
+`unsupported`), `machine_refused` (another machine did not take the
+event; `refused_by` names it) or `too_large`. `step` adds `state` (the
+object after the event, or as it was), `states` (every machine's state)
+and `unchecked`. `simulate` is `{machine, start, final, terminal,
+completed, start_rules, unchecked, steps, state, states}`, as
+`model.SimOutput`: `start_rules` the rules that `fail`, `error` or are
+`unsupported` on the starting object (status fields set), in rule order;
+`completed` when every step's `outcome` (the followed machine's) is
+`fired`: true with no events, false when the followed machine is
+`rejected` though others take the event; `terminal` when the final state
+is; `unchecked` each rule whose last evaluation was `unchecked`, with the
+fields it missed (sorted). `state` is the object at the end in
+`PayloadValue` form, written in the wire form ([Limits and
+errors](#limits-and-errors)), so it can be given back as a state. Neither
+call changes its inputs.
+
+**Budget.** Each guard, effect and rule is one evaluation of at most
+1,000,000 steps ([Limits and errors](#limits-and-errors)). A call also
+has a budget across its evaluations, in place of DomainForge's ten
+seconds: once the steps of the evaluations it has run pass 10,000,000
+(checked after each evaluation), the whole call fails `too_costly`, as
+`machine simulate` fails past its time limit. As one evaluation takes at
+most 1,000,000 steps, a call runs fewer than 11,000,000 in all. Neither
+is an authoritative answer.
+
+**What the tests compare** with DomainForge: each machine's outcome,
+from, to, fired and candidates (transition, to, result), the machines
+other than the one followed through a simulation that follows each;
+changes (path, before and after as DomainForge shows them, the clipped
+text where there is one, and `truncated`); rules (`id`, `result`, `was`,
+whether there is an error); `start_rules`, `unchecked`, the final object,
+start, final, terminal and completed; and which inputs fail the whole
+call (the evaluator's own refusals above aside: the tests give
+`model.Simulate` the states as `From` and `Starts` directly). Not
+compared: notes and error messages (the evaluator's are reason
+codes and its own words), `others` (DomainForge's summary of the other
+machines' parts), `changes_cut` and the 64 KiB cut of a run's changes
+(the evaluator never cuts; the tests stay below it), and anything past a
+`too_costly` or DomainForge's time limit.
 
 ### Limits and errors
 
@@ -1612,12 +1843,12 @@ step, the 256-byte clip of a change) is the simulator's
   | `divide_by_zero` | int or uint `/` or `%` by zero; `decimals.divide` by zero |
   | `index` | a list index out of range |
   | `no_such_key` | a mapping read with a key it lacks, inside an expression (not a payload's field) |
-  | `bad_value` | a payload value that does not convert (the whole call), a conversion function given text it cannot read (`int("x")`, `decimal("x")`, `timestamp("x")`); an effect's value that does not fit its field (a type, a bytes value, a non-string map key, a `uint` past int64, a `date` with a time of day) or is null |
-  | `too_large` | a payload over the payload limits (the whole call, before anything runs); an effect's value nested past 64 levels; the object after an event's effects over the payload limits (the event is blocked) |
+  | `bad_value` | a payload value that does not convert (the whole call), a conversion function given text it cannot read (`int("x")`, `decimal("x")`, `timestamp("x")`); an effect's value that does not fit its field (a type, a bytes value, a non-string map key, a `uint` past int64, a `date` with a time of day), is null, or is or holds a NaN or an infinity; a NaN or an infinity in a `step` or `simulate` state or payload (the whole call); a status value or state name that names no state, a machine `states` names that the object lacks |
+  | `too_large` | a payload over the payload limits (the whole call, before anything runs); an effect's value nested past 64 levels; the object after an event's effects over the payload limits (the event is blocked); more than 1000 events in a call |
   | `range` | a timestamp or duration out of its range |
   | `scale` | a decimal past 38 digits or places, or past a field's `scale` |
-  | `too_costly` | the step budget |
-  | `unsupported` | a construct the evaluator refuses (below) |
+  | `too_costly` | the step budget of one evaluation; a call's 10,000,000 steps across its evaluations (the whole call) |
+  | `unsupported` | a construct the evaluator refuses (below); `step` and `simulate` on an object whose machines share a status field (the whole call) |
   | `type_error` | an expression that does not type-check in the model (`rule.type_error`, `machine.effect_type`) |
 
 - **The wire form.** Inputs take an int as a JSON number when it is a safe
@@ -1685,6 +1916,15 @@ eval](generation.md#eval)):
   check --payload null` is; `{}` is the empty state. `testRule` takes a
   null payload as `{}`, as a rule case without one is.
 - **`too_costly`** is never authoritative, nor `constraint_error`.
+- **Machines** ([Machines outside
+  DomainForge](#machines-outside-domainforge)): the states a status
+  value names; `taken`; a reason code for each machine's part; the
+  candidates of every machine, not only the one followed; each change's
+  full values beside DomainForge's clipped text; `unsupported` (a guard
+  or effect the evaluator refuses is a candidate `error` of kind
+  `unsupported` and blocks the event, never passes; a rule is
+  `unsupported`, listed in `start_rules` as a failure is); and the
+  refusal of an object whose machines share a status field.
 
 ### Checking an instance
 

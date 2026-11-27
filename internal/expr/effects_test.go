@@ -2,6 +2,7 @@ package expr
 
 import (
 	"context"
+	"encoding/json"
 	"slices"
 	"strconv"
 	"strings"
@@ -327,4 +328,41 @@ func TestValidate_EffectConflictsEveryPair(t *testing.T) {
 		}
 	}
 	assert.Equal(t, 3, n, "lifecycle and pm, lifecycle and qm, pm and qm")
+}
+
+// An effect that gives a NaN or an infinity, whole or inside a list,
+// errs and blocks the event: no payload can carry one, so the object and
+// the output stay JSON (json.Marshal fails on a NaN).
+func TestSimulate_EffectNonFiniteBlocks(t *testing.T) {
+	for _, src := range []string{"x / 0.0 - x / 0.0", "x / 0.0", "-x / 0.0", "x * 1e308 * 10.0"} {
+		t.Run(src, func(t *testing.T) {
+			p := effectsProject(t)
+			_, o := object(p, "Ops", "Ticket")
+			o.Fields = append(o.Fields, &model.Field{Name: "x", Type: "number"}, &model.Field{Name: "xs", Type: "list number"})
+			tr := o.Machines[0].Transitions[3] // Open:Tagged:Open
+			tr.Effects = map[string]string{"x": src}
+			out := simulate(t, p, model.SimInput{Object: map[string]any{"x": 1.0}, Events: []model.SimEvent{{Name: "Tagged"}}})
+			require.Len(t, out.Steps, 1)
+			assert.Equal(t, model.SimBlocked, out.Steps[0].Outcome)
+			require.Len(t, out.Steps[0].Candidates, 1)
+			assert.Contains(t, out.Steps[0].Candidates[0].Error, "NaN or an infinity")
+			_, err := json.Marshal(out)
+			require.NoError(t, err)
+
+			tr.Effects = map[string]string{"xs": "[1.0, " + src + "]"}
+			out = simulate(t, p, model.SimInput{Object: map[string]any{"x": 1.0}, Events: []model.SimEvent{{Name: "Tagged"}}})
+			assert.Equal(t, model.SimBlocked, out.Steps[0].Outcome)
+			_, err = json.Marshal(out)
+			require.NoError(t, err)
+		})
+	}
+	// A finite double still fires.
+	p := effectsProject(t)
+	_, o := object(p, "Ops", "Ticket")
+	o.Fields = append(o.Fields, &model.Field{Name: "x", Type: "number"})
+	o.Machines[0].Transitions[3].Effects = map[string]string{"x": "x / 4.0"}
+	out := simulate(t, p, model.SimInput{Object: map[string]any{"x": 1.0}, Events: []model.SimEvent{{Name: "Tagged"}}})
+	assert.Equal(t, model.SimFired, out.Steps[0].Outcome)
+	_, err := json.Marshal(out)
+	require.NoError(t, err)
 }

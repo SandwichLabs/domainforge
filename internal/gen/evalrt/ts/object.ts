@@ -4,7 +4,7 @@
 
 import { EvaluationError, isDuration, isTimestamp } from "./brand.ts";
 import { Decimal } from "./decimal.ts";
-import { loadDocument, type DocCase, type Expression, type Field, type Loaded, type Obj, type Rule } from "./document.ts";
+import { loadDocument, type DocCase, type Expression, type Field, type Loaded, type MachineExample, type Obj, type Rule } from "./document.ts";
 import { Run } from "./expr.ts";
 import type { Part } from "./parts.ts";
 import { checkPayload, coerce, describe, readPayload, sortedKeys, type DocType, type P, type PMap, type Scope } from "./payload.ts";
@@ -49,7 +49,7 @@ export type Case = { rule: string; name: string; expect: "pass" | "fail"; payloa
 
 export { EvaluationError };
 
-function info(e: EvalErr): ErrorInfo {
+export function info(e: EvalErr): ErrorInfo {
   return { kind: e.kind, message: e.message };
 }
 
@@ -80,8 +80,9 @@ function mapInput(m: PMap): Record<string, unknown> {
 
 /** Evaluator evaluates one bundle. */
 export class Evaluator {
-  private readonly d: Loaded;
-  private readonly scope: Scope;
+  /** d is the loaded bundle and scope its conversions' (machine.ts reads them). */
+  readonly d: Loaded;
+  readonly scope: Scope;
   constructor(d: Loaded) {
     this.d = d;
     const cache = new Map<string, Map<string, DocType>>();
@@ -114,6 +115,10 @@ export class Evaluator {
   /** cases lists every rule's test cases, in model order (fresh copies). */
   cases(): Case[] {
     return this.d.cases.map((c: DocCase) => ({ rule: c.rule, name: c.name, expect: c.expect as "pass" | "fail", payload: mapInput(c.payload) }));
+  }
+  /** machineExamples lists every machine's examples (one step DomainForge took at generation), in model order. */
+  machineExamples(): MachineExample[] {
+    return this.d.examples.map((x) => ({ ...x }));
   }
 
   /**
@@ -200,23 +205,38 @@ function ruleResult(rl: Rule): { id: string; severity: string; message: string; 
 type Base = ReturnType<typeof ruleResult>;
 
 function baseline(rl: Rule, obj: CelMap): RuleResult {
+  return baselineSteps(rl, obj)[0];
+}
+
+/** baselineSteps is a rule on a bound object as the simulator's baseline evaluates it, and the steps its evaluation took. */
+export function baselineSteps(rl: Rule, obj: CelMap): [RuleResult, number] {
   const res = ruleResult(rl);
-  if (rl.ex === null) return { ...res, result: "prose" };
-  if (rl.ex.typeError !== "") return { ...res, result: "error", error: { kind: KindTypeError, message: `it does not type-check: ${rl.ex.typeError}` } };
+  if (rl.ex === null) return [{ ...res, result: "prose" }, 0];
+  if (rl.ex.typeError !== "") return [{ ...res, result: "error", error: { kind: KindTypeError, message: `it does not type-check: ${rl.ex.typeError}` } }, 0];
   const missing = rl.ex.reads.filter((f) => obj.get(f) === undefined);
-  if (missing.length > 0) return { ...res, result: "unchecked", missing };
+  if (missing.length > 0) return [{ ...res, result: "unchecked", missing }, 0];
+  return outcomeSteps(res, rl.ex, objectVars(obj));
+}
+
+/** objectVars binds a bound object to a rule's variables: each key it has, and self (unless it has a key self). */
+export function objectVars(obj: CelMap): Map<string, Value> {
   const vars = new Map<string, Value>();
   for (let i = 0; i < obj.keys.length; i++) vars.set(obj.keys[i] as string, obj.vals[i] as Value);
   if (!vars.has("self")) vars.set("self", obj);
-  return outcome(res, rl.ex, vars);
+  return vars;
 }
 
 function outcome(res: Base, ex: Expression, vars: Map<string, Value>): RuleResult {
-  if (ex.unsupported !== "") return { ...res, result: "unsupported", error: { kind: KindUnsupported, message: ex.unsupported } };
-  const v = new Run(vars).evaluate(ex.node as NonNullable<Expression["node"]>);
-  if (typeof v === "boolean") return { ...res, result: v ? "pass" : "fail" };
-  if (v instanceof EvalErr) return { ...res, result: v.kind === KindUnsupported ? "unsupported" : "error", error: info(v) };
-  return { ...res, result: "error", error: { kind: KindNoOverload, message: `it gave a ${typeName(v)}, not true or false` } };
+  return outcomeSteps(res, ex, vars)[0];
+}
+
+function outcomeSteps(res: Base, ex: Expression, vars: Map<string, Value>): [RuleResult, number] {
+  if (ex.unsupported !== "") return [{ ...res, result: "unsupported", error: { kind: KindUnsupported, message: ex.unsupported } }, 0];
+  const r = new Run(vars);
+  const v = r.evaluate(ex.node as NonNullable<Expression["node"]>);
+  if (typeof v === "boolean") return [{ ...res, result: v ? "pass" : "fail" }, r.steps];
+  if (v instanceof EvalErr) return [{ ...res, result: v.kind === KindUnsupported ? "unsupported" : "error", error: info(v) }, r.steps];
+  return [{ ...res, result: "error", error: { kind: KindNoOverload, message: `it gave a ${typeName(v)}, not true or false` } }, r.steps];
 }
 
 /** InstanceCheck is one checkObject's field checks (model.CheckInstance). */

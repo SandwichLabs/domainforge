@@ -409,7 +409,12 @@ func TestEvalTS_RuntimeAgreesWithGo(t *testing.T) {
 	dir := t.TempDir()
 	c := newTSCorpus(t, dir)
 	for _, fx := range evalFixtures(t) {
-		c.fixture(strings.NewReplacer("/", "-", ".yaml", "").Replace(fx.name), fx.p)
+		id := strings.NewReplacer("/", "-", ".yaml", "").Replace(fx.name)
+		c.fixture(id, fx.p)
+		c.machines(id, fx.p, 12)
+		if fx.name == "eval/machines.yaml" {
+			c.machineEdges(id)
+		}
 	}
 	c.fixture("names", projectFrom(t, evalTSHostileNames))
 	c.fixture("full", projectFrom(t, evalTSFull))
@@ -420,6 +425,7 @@ func TestEvalTS_RuntimeAgreesWithGo(t *testing.T) {
 	c.hostile(t)
 	c.budget(t)
 	c.loads(t)
+	c.machineLoads(t)
 	c.prims()
 	c.steps(t)
 	c.meta()
@@ -449,7 +455,12 @@ func TestEvalTS_RuntimeAgreesWithGo(t *testing.T) {
 		"testRule result=prose", "testRule kind=too_costly", "testRule kind=too_large", "testRule kind=bad_value", "testRule kind=overflow",
 		"testRule kind=absent", "testRule kind=no_overload", "testRule kind=index", "testRule kind=no_such_key", "testRule kind=divide_by_zero",
 		"testRule throw=error", "checkObject ok=true", "checkObject ok=false", "checkObject throw=too_large", "checkObject throw=bad_value",
-		"checkObject throw=error", "load ok=true", "load ok=false"} {
+		"checkObject throw=error", "load ok=true", "load ok=false", "simulate throw=too_costly", "simulate throw=too_large",
+		"simulate throw=unsupported", "simulate throw=bad_value", "simulate throw=error", "step throw=bad_value",
+		"simulate outcome=fired", "simulate outcome=rejected", "simulate outcome=blocked", "simulate outcome=unknown",
+		"simulate reason=fired", "simulate reason=no_transition", "simulate reason=unknown_event", "simulate reason=no_guard_passed",
+		"simulate reason=guard_error", "simulate reason=effect_error", "simulate reason=unsupported", "simulate reason=machine_refused",
+		"simulate reason=too_large", "simulate rule changes"} {
 		assert.Positive(t, c.outcomes[o], "the corpus holds a line with %s", o)
 	}
 
@@ -680,6 +691,12 @@ contexts:
           - {id: F-1, expression: "double(text) > 1.0", tests: [{name: big, expect: pass, payload: {text: "1.5"}}, {name: hex, expect: pass, payload: {text: "0x1p1"}}]}
           - {id: F-2, expression: "amount == 1.5", tests: [{name: eq, expect: pass, payload: {amount: "1.50"}}]}
           - {id: F-3, expression: "has(self.at) && n > 0.0"}
+        machines:
+          - name: lifecycle
+            field: text
+            states: [{name: Open, initial: true}, {name: Done, terminal: true}]
+            transitions: [{from: Open, to: Done, event: Close, guard: "n > 0.0", effects: {dur: "duration('1h')"}}]
+      - {name: Close, kind: event}
 `
 
 // evalTSMinimal uses none of the optional parts: its emitted runtime is
@@ -1045,6 +1062,13 @@ func (c *tsCorpus) nodeTests(t *testing.T, node []string) {
 				unsupported++
 			}
 		}
+		tests := len(ev.Cases())
+		for _, x := range ev.MachineExamples() {
+			tests++
+			if evalExampleUnsupported(ev, x) {
+				unsupported++
+			}
+		}
 		test := filepath.Join(c.dir, "b", id, "ts", "eval.test.ts")
 		cmd := exec.Command(node[0], append(node[1:], "--test", "--test-reporter=tap", test)...) //nolint:gosec // the test's own files
 		var out bytes.Buffer
@@ -1059,11 +1083,11 @@ func (c *tsCorpus) nodeTests(t *testing.T, node []string) {
 			return n
 		}
 		assert.Zero(t, count("fail"), "%s\n%s", id, log)
-		if len(ev.Cases()) == 0 {
+		if tests == 0 {
 			continue // node counts the file as one passing test
 		}
 		assert.Equal(t, unsupported, count("skipped"), "%s: skipped exactly the unsupported cases\n%s", id, log)
-		assert.Equal(t, len(ev.Cases())-unsupported, count("pass"), "%s\n%s", id, log)
+		assert.Equal(t, tests-unsupported, count("pass"), "%s\n%s", id, log)
 	}
 }
 
@@ -1073,9 +1097,42 @@ const evalTSShim = `declare module "node:test" {
   export function test(name: string, fn: (t: { skip(message?: string): void }) => void | Promise<void>): void;
 }
 declare module "node:assert/strict" {
-  const assert: { equal(actual: unknown, expected: unknown, message?: string): void };
+  const assert: { equal(actual: unknown, expected: unknown, message?: string): void; ok(value: unknown, message?: string): asserts value; deepEqual(actual: unknown, expected: unknown, message?: string): void };
   export default assert;
 }
+`
+
+// evalTSRoundTrip is a caller of the checkout bundle's module that gives
+// a step's and a simulation's state and states back as input, and reads
+// the reasons and outcomes as their literal unions, with no cast: tsc
+// checks it with the modules.
+const evalTSRoundTrip = `import { simulate, step, type MachineStep, type Reason, type RuleChange } from "./b/checkout/ts/index.ts";
+
+const first = step("Ordering.Order", {}, "OrderPlaced");
+const second = step("Ordering.Order", first.state, "OrderShipped", null, { states: first.states });
+const run = simulate({ object: "Ordering.Order", state: second.state, states: second.states, events: [{ name: "OrderDelivered" }] });
+const again = simulate({ object: "Ordering.Order", from: run.final, state: run.state, states: run.states, events: [] });
+const reason: "fired" | "no_transition" | "unknown_event" | "no_guard_passed" | "guard_error" | "effect_error" | "unsupported" | "machine_refused" | "too_large" =
+  first.machines[0]?.reason ?? "fired";
+const outcome: "fired" | "rejected" | "blocked" | "unknown" = again.steps[0]?.outcome ?? first.outcome;
+const result: "pass" | "fail" | "error" | "unsupported" = (run.start_rules[0] as RuleChange | undefined)?.result ?? "pass";
+const was: "pass" | "fail" | "error" | "unsupported" | "unchecked" | undefined = run.steps[0]?.rules[0]?.was;
+// A switch over a reason is exhaustive: a code the union lacks fails here.
+function said(st: MachineStep): Reason {
+  switch (st.reason) {
+    case "fired":
+    case "no_transition":
+    case "unknown_event":
+    case "no_guard_passed":
+    case "guard_error":
+    case "effect_error":
+    case "unsupported":
+    case "machine_refused":
+    case "too_large":
+      return st.reason;
+  }
+}
+export { reason, outcome, result, was, said };
 `
 
 // tsc type-checks every emitted module with the pinned TypeScript
@@ -1091,7 +1148,9 @@ func (c *tsCorpus) tsc(t *testing.T, node []string) {
 	}
 	shim := filepath.Join(c.dir, "node-test.d.ts")
 	require.NoError(t, os.WriteFile(shim, []byte(evalTSShim), 0o644))
-	files := []string{shim}
+	roundTrip := filepath.Join(c.dir, "roundtrip.ts")
+	require.NoError(t, os.WriteFile(roundTrip, []byte(evalTSRoundTrip), 0o644))
+	files := []string{shim, roundTrip}
 	for _, id := range c.ids {
 		ts := filepath.Join(c.dir, "b", id, "ts")
 		files = append(files, filepath.Join(ts, "index.ts"), filepath.Join(ts, "eval.test.ts"))

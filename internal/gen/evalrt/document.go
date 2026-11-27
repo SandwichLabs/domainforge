@@ -49,14 +49,17 @@ type document struct {
 	Version     string      `json:"domainforge"`
 	Model       string      `json:"model"`
 	Fingerprint string      `json:"fingerprint"`
+	Imported    []string    `json:"imported,omitempty"`
 	Objects     []docObject `json:"objects"`
 }
 
 type docObject struct {
-	Name   string     `json:"name"`
-	Kind   string     `json:"kind"`
-	Fields []docField `json:"fields"`
-	Rules  []docRule  `json:"rules"`
+	Name     string       `json:"name"`
+	Kind     string       `json:"kind"`
+	Fields   []docField   `json:"fields"`
+	Rules    []docRule    `json:"rules"`
+	Names    []docName    `json:"names,omitempty"`
+	Machines []docMachine `json:"machines,omitempty"`
 }
 
 // docType is a field's expression type (model.ExprType).
@@ -89,6 +92,7 @@ type docConstraint struct {
 type docExpr struct {
 	Src         string   `json:"src"`
 	Reads       []string `json:"reads,omitempty"`
+	Deep        bool     `json:"deep,omitempty"`
 	Node        *Node    `json:"node,omitempty"`
 	Unsupported string   `json:"unsupported,omitempty"`
 	TypeError   string   `json:"type_error,omitempty"`
@@ -147,6 +151,9 @@ type Evaluator struct {
 	order   []*object
 	rules   map[string]*rule
 	cases   []Case
+	// imported are the names of a loaded import's objects (machine.go).
+	imported map[string]bool
+	examples []MachineExample
 }
 
 type object struct {
@@ -155,6 +162,9 @@ type object struct {
 	fields []*field
 	byName map[string]*field
 	rules  []*rule
+	// machines and names are machine.go's.
+	machines []*machine
+	names    map[string]string
 }
 
 type field struct {
@@ -185,6 +195,7 @@ type rule struct {
 type expression struct {
 	src         string
 	reads       []string
+	deep        bool
 	node        *enode
 	unsupported string
 	typeError   string
@@ -237,6 +248,9 @@ func Load(data []byte) (*Evaluator, error) {
 				return nil, fmt.Errorf("object %s field %s: %w", o.name, f.name, err)
 			}
 		}
+	}
+	if err := e.loadMachines(); err != nil {
+		return nil, err
 	}
 	return e, nil
 }
@@ -403,7 +417,7 @@ func loadExpr(d *docExpr) (*expression, error) {
 	if len(d.Src) > maxText {
 		return nil, fmt.Errorf("its source is longer than %d bytes", maxText)
 	}
-	ex := &expression{src: d.Src, reads: d.Reads, unsupported: d.Unsupported, typeError: d.TypeError}
+	ex := &expression{src: d.Src, reads: d.Reads, deep: d.Deep, unsupported: d.Unsupported, typeError: d.TypeError}
 	set := 0
 	for _, s := range []string{d.Unsupported, d.TypeError} {
 		if s != "" {

@@ -1,0 +1,242 @@
+# The eval target's machine fixture (E1): several machines on one event,
+# candidates in order, guards and effects that err, effects that swap
+# fields, grow the object past the payload limits, give a NaN or overflow,
+# set an embedded object and a long string (the 256-byte clip), rules that
+# read the status fields and fields effects set, status values that differ
+# from the states' names by case and underscores, a condo-style object
+# with a multi-guard machine, two machines sharing a status field
+# (refused), a guard the evaluator refuses (Odd: unsupported), and Ledger:
+# a rule that reads no field by name but reaches below (deep), a list of
+# embedded objects and an embedded object in an embedded one set by
+# effects, two machines whose effects on one event set different fields.
+# TestEval_SimulateAgreesWithModel runs random event sequences through
+# the evaluator and model.Simulate.
+contexts:
+  - name: Mx
+    objects:
+      - name: Money
+        kind: value_object
+        fields:
+          - {name: amount, type: integer, required: true}
+          - {name: cur, type: string, required: true}
+      - name: Tick
+        kind: event
+      - name: Pay
+        kind: event
+        fields:
+          - {name: amount, type: integer, required: true}
+      - name: Note
+        kind: event
+        fields:
+          - {name: text, type: string}
+      - {name: Swap, kind: event}
+      - {name: Grow, kind: event}
+      - {name: Bad, kind: event}
+      - {name: Nan, kind: event}
+      - {name: Big, kind: event}
+      - {name: Advance, kind: event}
+      - {name: Heavy, kind: event}
+      - {name: Odd, kind: event}
+      - name: Post
+        kind: event
+        fields:
+          - {name: k, type: integer}
+      - name: Wrap
+        kind: value_object
+        fields:
+          - {name: inner, type: Money, required: true}
+          - {name: tag, type: string}
+      # A rule that reaches below its fields and reads none by name
+      # (deep, no reads: evaluated again after every taken event), a list
+      # of embedded objects and an embedded object in an embedded one set
+      # by effects, two machines whose effects on one event set different
+      # fields, and rules on each.
+      - name: Ledger
+        kind: aggregate
+        fields:
+          - {name: id, type: uuid, identity: true}
+          - {name: status, type: string}
+          - {name: stage, type: string}
+          - {name: q, type: integer, required: true}
+          - {name: lines, type: list Money}
+          - {name: wrap, type: Wrap}
+          - {name: s, type: string}
+        rules:
+          - id: R-020
+            expression: "[self][0].q > 0"
+            tests:
+              - {expect: pass, payload: {q: 1, lines: [], wrap: {inner: {amount: 1, cur: EUR}}, s: ab}}
+              - {expect: fail, payload: {q: 0}}
+          - id: R-021
+            expression: "size(lines) < 2"
+            tests:
+              - {expect: pass, payload: {lines: [{amount: 1, cur: EUR}]}}
+              - {expect: fail, payload: {lines: [{amount: 1, cur: EUR}, {amount: 2, cur: EUR}]}}
+          - id: R-022
+            expression: "wrap.inner.amount < 4"
+            tests:
+              - {expect: pass, payload: {wrap: {inner: {amount: 1, cur: EUR}}}}
+              - {expect: fail, payload: {wrap: {inner: {amount: 9, cur: EUR}}}}
+          - id: R-023
+            severity: warning
+            expression: "size(lines) == 0 || lines[0].amount >= 0"
+            tests:
+              - {expect: pass, payload: {lines: [{amount: 1, cur: EUR}]}}
+              - {expect: fail, payload: {lines: [{amount: -1, cur: EUR}]}}
+        machines:
+          - name: main
+            field: status
+            states:
+              - {name: M0, initial: true}
+              - {name: M1}
+            transitions:
+              - {from: M0, to: M1, event: Post, effects: {q: q - 1, lines: "dyn(lines) + [{'amount': q, 'cur': 'EUR'}]"}}
+              - {from: M1, to: M0, event: Post, guard: "event.k != 0", effects: {q: q + event.k}}
+              - {from: M1, to: M1, event: Post, effects: {lines: "[]"}}
+              - {from: M0, to: M0, event: Tick, effects: {q: q * 2}}
+          - name: side
+            field: stage
+            states:
+              - {name: S0, initial: true}
+              - {name: S1}
+            transitions:
+              - {from: S0, to: S1, event: Post, effects: {wrap: "{'inner': {'amount': q + 2, 'cur': 'USD'}, 'tag': s}"}}
+              - {from: S1, to: S0, event: Post, effects: {s: s + s}}
+              - {from: S1, to: S1, event: Grow, effects: {wrap: "{'inner': {'amount': wrap.inner.amount - 3, 'cur': wrap.inner.cur}}"}}
+      - name: Account
+        kind: aggregate
+        fields:
+          - {name: id, type: uuid, identity: true}
+          - {name: status, type: string, enum: [open, On_Hold, CLOSED]}
+          - {name: phase, type: string}
+          - {name: balance, type: integer, required: true}
+          - {name: limit, type: integer}
+          - {name: a, type: string}
+          - {name: b, type: string}
+          - {name: note, type: string}
+          - {name: tags, type: list string}
+          - {name: total, type: Money}
+          - {name: big, type: integer}
+          - {name: x, type: number}
+          - {name: s, type: string}
+        rules:
+          - id: R-001
+            expression: balance >= 0
+            tests:
+              - {expect: pass, payload: {balance: 5, limit: 2, a: x, b: y, tags: [t], total: {amount: 5, cur: EUR}, big: 4611686018427387904, x: 1.5, s: "0123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789"}}
+              - {expect: fail, payload: {balance: -1}}
+          - id: R-002
+            expression: "status != 'CLOSED' || balance == 0"
+            tests:
+              - {expect: pass, payload: {status: open, balance: 3}}
+              - {expect: fail, payload: {status: CLOSED, balance: 3}}
+          - id: R-003
+            severity: warning
+            expression: size(tags) <= 3
+            tests:
+              - {expect: pass, payload: {tags: [a, b]}}
+              - {expect: fail, payload: {tags: [a, b, c, d]}}
+          - id: R-004
+            expression: total.amount == balance
+            tests:
+              - {expect: pass, payload: {total: {amount: 2, cur: EUR}, balance: 2}}
+              - {expect: fail, payload: {total: {amount: 1, cur: EUR}, balance: 2}}
+          - id: R-005
+            expression: "!has(self.note) || size(note) > 0"
+            tests:
+              - {expect: pass, payload: {note: hi}}
+              - {expect: fail, payload: {note: ''}}
+          - id: R-006
+            expression: "phase == 'P1' || balance < 100"
+            tests:
+              - {expect: pass, payload: {phase: P1, balance: 500}}
+              - {expect: fail, payload: {phase: P0, balance: 500}}
+          - id: R-007
+            severity: info
+            expression: "a != b"
+            tests:
+              - {expect: pass, payload: {a: x, b: y}}
+              - {expect: fail, payload: {a: x, b: x}}
+        machines:
+          - name: lifecycle
+            field: status
+            states:
+              - {name: Open, initial: true}
+              - {name: OnHold}
+              - {name: Closed, terminal: true}
+            transitions:
+              - {from: Open, to: Open, event: Pay, guard: event.amount > 0, effects: {balance: balance + event.amount, total: "{'amount': total.amount + event.amount, 'cur': total.cur}"}}
+              - {from: Open, to: OnHold, event: Pay, guard: event.amount < 0}
+              - {from: Open, to: Closed, event: Pay, guard: event.amount == 0, effects: {balance: '0'}}
+              - {from: Open, to: Open, event: Swap, effects: {a: b, b: a}}
+              - {from: Open, to: Open, event: Grow, effects: {tags: tags + tags, s: s + s}}
+              - {from: Open, to: Open, event: Bad, guard: balance / limit > 1}
+              - {from: Open, to: Closed, event: Bad}
+              - {from: Open, to: Open, event: Note, effects: {note: event.text}}
+              - {from: Open, to: Open, event: Nan, effects: {x: x / 0.0}}
+              - {from: Open, to: Open, event: Big, effects: {big: big * 2}}
+              - {from: OnHold, to: Open, event: Tick}
+              - {from: Open, to: Open, event: Heavy, guard: "size(s + s) >= 0"}
+              - {from: Open, to: Open, event: Odd, guard: "a.matches(b)"}
+          - name: phases
+            field: phase
+            states:
+              - {name: P0, initial: true}
+              - {name: P1}
+              - {name: P2, terminal: true}
+            transitions:
+              - {from: P0, to: P1, event: Pay, guard: event.amount > 5}
+              - {from: P0, to: P0, event: Swap}
+              - {from: P1, to: P2, event: Tick}
+              - {from: P0, to: P0, event: Tick}
+      # A condo-style project: several guards on one event, the first that
+      # passes fires.
+      - name: Project
+        kind: aggregate
+        fields:
+          - {name: id, type: uuid, identity: true}
+          - {name: status, type: string, required: true, enum: [planning, summary_filed, offering, control_transferred]}
+          - {name: unitCount, type: integer, required: true, min: 1, max: 500}
+          - {name: disclosureSummaryFiled, type: boolean, required: true}
+          - {name: propertyReportPrepared, type: boolean, required: true}
+          - {name: daysBeforeFirstOffering, type: integer, required: true, min: 0, max: 365}
+          - {name: waterCertObtained, type: boolean, required: true}
+        rules:
+          - id: R-010
+            expression: "status != 'control_transferred' || waterCertObtained"
+            tests:
+              - {expect: pass, payload: {status: planning, unitCount: 10, disclosureSummaryFiled: true, propertyReportPrepared: true, daysBeforeFirstOffering: 120, waterCertObtained: false}}
+              - {expect: fail, payload: {status: control_transferred, waterCertObtained: false}}
+          - id: R-011
+            expression: "unitCount <= 6 || propertyReportPrepared"
+            tests:
+              - {expect: pass, payload: {unitCount: 4, propertyReportPrepared: false}}
+              - {expect: fail, payload: {unitCount: 40, propertyReportPrepared: false}}
+        machines:
+          - name: lifecycle
+            field: status
+            states:
+              - {name: Planning, initial: true}
+              - {name: SummaryFiled}
+              - {name: Offering}
+              - {name: ControlTransferred, terminal: true}
+            transitions:
+              - {from: Planning, to: Offering, event: Advance, guard: disclosureSummaryFiled && propertyReportPrepared && daysBeforeFirstOffering >= 90}
+              - {from: Planning, to: SummaryFiled, event: Advance, guard: disclosureSummaryFiled}
+              - {from: SummaryFiled, to: Offering, event: Advance, guard: propertyReportPrepared && daysBeforeFirstOffering >= 90}
+              - {from: Offering, to: ControlTransferred, event: Advance, guard: unitCount > 0}
+      # Two machines on one status field: the evaluator refuses the object.
+      - name: Shared
+        kind: aggregate
+        fields:
+          - {name: id, type: uuid, identity: true}
+          - {name: st, type: string}
+        machines:
+          - name: one
+            field: st
+            states: [{name: A, initial: true}, {name: B, terminal: true}]
+            transitions: [{from: A, to: B, event: Tick}]
+          - name: two
+            field: st
+            states: [{name: C, initial: true}, {name: D, terminal: true}]
+            transitions: [{from: C, to: D, event: Tick}]

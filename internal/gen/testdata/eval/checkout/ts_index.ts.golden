@@ -10,6 +10,7 @@ import type { Part } from "./runtime/parts.ts";
 import type { Double, JsonNumber } from "./runtime/payload.ts";
 import { timePart } from "./runtime/time.ts";
 import { decimalPart } from "./runtime/decfield.ts";
+import { machinePart } from "./runtime/machine.ts";
 
 export { Evaluator, EvaluationError, type Case, type ErrorInfo, type FieldIssue, type ObjectCheck, type RuleResult } from "./runtime/object.ts";
 export { Decimal, decimal } from "./runtime/decimal.ts";
@@ -18,7 +19,7 @@ export { readJSON } from "./runtime/json.ts";
 export { bundle } from "./bundle.ts";
 
 /** parts are the runtime's optional parts this module was generated with (the ones its bundle uses). */
-const parts: readonly Part[] = [timePart, decimalPart];
+const parts: readonly Part[] = [timePart, decimalPart, machinePart];
 
 /** load reads and checks a bundle document with this module's runtime; it throws when the document is refused (one that needs a part this module lacks included). */
 export function load(data: string): Evaluator {
@@ -123,4 +124,56 @@ export function testRule<R extends RuleId>(id: R, payload?: States[RuleObjects[R
 /** cases lists every rule's test cases, in model order. */
 export function cases(): Case[] {
   return evaluator.cases();
+}
+
+import { machineExamples as examplesOf, simulate as simulateOn, step as stepOn, type SimResult, type StepOutput } from "./runtime/machine.ts";
+import type { MachineExample } from "./runtime/document.ts";
+
+export { goDuration, simulate as simulateWith, step as stepWith, CALL_BUDGET, MAX_SIM_EVENTS } from "./runtime/machine.ts";
+export type { Candidate, Change, MachineStep, Outcome, Reason, RuleChange, RuleNow, SimEvent, SimInput, SimResult, StepOptions, StepOutput, StepResult, Unchecked } from "./runtime/machine.ts";
+export type { MachineExample } from "./runtime/document.ts";
+
+/** Machines names each object's machines, by the object's qualified name. */
+export interface Machines {
+  "Ordering.Order": "lifecycle";
+  "Payments.Payment": "lifecycle";
+}
+
+/** Events names the events each object's machines take, as their transitions write them and qualified. */
+export interface Events {
+  "Ordering.Order": "OrderCancelled" | "OrderDelivered" | "OrderPlaced" | "OrderRefunded" | "OrderShipped" | "Ordering.OrderCancelled" | "Ordering.OrderDelivered" | "Ordering.OrderPlaced" | "Ordering.OrderRefunded" | "Ordering.OrderShipped" | "Ordering.PaymentReceived" | "PaymentReceived" | "Payments.PaymentDeclined";
+  "Payments.Payment": "Ordering.PaymentReceived" | "PaymentDeclined" | "Payments.PaymentDeclined";
+}
+
+export type MachineObject = keyof Machines;
+
+/** EventName is an event an object's machines take, or any other name (unknown or rejected). */
+export type EventName<K extends MachineObject> = Events[K] | (string & {});
+
+/** step delivers one event to the object's machines, on a state (never changed): "machine simulate" with one event. */
+export function step<K extends MachineObject>(
+  object: K,
+  state: States[K] | null | undefined,
+  event: EventName<K>,
+  payload?: Record<string, unknown> | null,
+  opts?: { machine?: Machines[K]; states?: Partial<Record<Machines[K], string>> },
+): StepOutput {
+  return stepOn(evaluator, object, state, event, payload, opts as { machine?: string; states?: Record<string, string> } | undefined);
+}
+
+/** simulate steps the object's machines through events, as "machine simulate" does. */
+export function simulate<K extends MachineObject>(input: {
+  object: K;
+  machine?: Machines[K];
+  from?: string;
+  states?: Partial<Record<Machines[K], string>>;
+  state?: States[K] | null;
+  events: { name: EventName<K>; payload?: Record<string, unknown> | null }[];
+}): SimResult {
+  return simulateOn(evaluator, input as Parameters<typeof simulateOn>[1]);
+}
+
+/** machineExamples lists every machine's examples: one step DomainForge took at generation, from a state on an event, with an empty state and payload. */
+export function machineExamples(): MachineExample[] {
+  return examplesOf(evaluator);
 }

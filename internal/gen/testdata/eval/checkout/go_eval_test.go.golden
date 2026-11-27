@@ -28,3 +28,33 @@ func TestRuleCases(t *testing.T) {
 		})
 	}
 }
+
+// TestMachineExamples replays every machine example (one step from a
+// state on an event, with an empty state and payload) through Simulate:
+// the outcome and state DomainForge gave.
+func TestMachineExamples(t *testing.T) {
+	ev, err := New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, x := range ev.MachineExamples() {
+		t.Run(fmt.Sprintf("%d_%s_%s", i+1, x.Machine, x.Event), func(t *testing.T) {
+			res, err := ev.Simulate(SimInput{Object: x.Object, Machine: x.Machine, From: x.From, Events: []SimEvent{{Name: x.Event}}})
+			if xe, ok := err.(*Error); ok && xe.Kind == KindUnsupported {
+				t.Skipf("%s %s: unsupported: %v", x.Object, x.Machine, xe)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			st := res.Steps[0]
+			for _, p := range st.Machines {
+				if p.Reason == ReasonUnsupported {
+					t.Skipf("%s %s from %s on %s: unsupported", x.Object, x.Machine, x.From, x.Event)
+				}
+			}
+			if st.Outcome != x.Outcome || res.Final != x.To {
+				t.Errorf("%s %s from %s on %s expects %s to %s but gives %s to %s", x.Object, x.Machine, x.From, x.Event, x.Outcome, x.To, st.Outcome, res.Final)
+			}
+		})
+	}
+}

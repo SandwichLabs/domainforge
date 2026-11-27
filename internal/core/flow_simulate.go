@@ -408,10 +408,11 @@ func (a runArgs) ignored(run model.FlowRunInput, out model.FlowRunOutput) []cont
 
 // eventPayloadCheck converts payload to target's fields (model.bad_value,
 // exit 2, when a value does not fit, as for an object) and warns of the
-// keys target does not declare. A target that does not resolve, or no
+// keys target does not declare. A target that does not resolve, one in an
+// import (no transition resolves to one: project-federation.md), or no
 // payload, checks nothing.
 func eventPayloadCheck(sc *model.Scope, r *model.Resolution, target *model.Object, payload map[string]any, what string) ([]contract.Problem, error) {
-	if sc == nil || target == nil || payload == nil || r.ContextOf(target) == nil {
+	if sc == nil || target == nil || payload == nil || r.ContextOf(target) == nil || r.ImportOf(target) != nil {
 		return nil, nil
 	}
 	t := model.ExprType{Kind: model.ExprObject, Object: r.ContextOf(target).Name + "." + target.Name}

@@ -17,3 +17,30 @@ for (const [i, c] of cases().entries()) {
     assert.equal(res.result, c.expect, `rule ${c.rule} case ${JSON.stringify(c.name)} expects ${c.expect} but gives ${res.result} (${res.error?.message ?? ""})`);
   });
 }
+
+// Every machine example (one step DomainForge took at generation) through
+// simulate: the outcome and state it gave.
+
+import { machineExamples, simulateWith, evaluator } from "./index.ts";
+
+for (const [i, x] of machineExamples().entries()) {
+  test(`machine ${i + 1} ${x.object}#${x.machine} ${x.from} ${x.event}`, (t) => {
+    let res;
+    try {
+      res = simulateWith(evaluator, { object: x.object, machine: x.machine, from: x.from, events: [{ name: x.event }] });
+    } catch (e) {
+      if ((e as { kind?: string }).kind === "unsupported") {
+        t.skip(`${x.object}: unsupported`);
+        return;
+      }
+      throw e;
+    }
+    const st = res.steps[0];
+    assert.ok(st !== undefined);
+    if (st.machines.some((p) => p.reason === "unsupported")) {
+      t.skip(`${x.object}#${x.machine} from ${x.from} on ${x.event}: unsupported`);
+      return;
+    }
+    assert.deepEqual([st.outcome, res.final], [x.outcome, x.to]);
+  });
+}

@@ -56,7 +56,7 @@ func TestEval_CheckoutGolden(t *testing.T) {
 		assert.NotContains(t, body, "package evalrt")
 		n++
 	}
-	assert.Equal(t, 7, n, "eval, document, expr, value, payload, object, decimal")
+	assert.Equal(t, 8, n, "eval, document, expr, machine, value, payload, object, decimal")
 	assert.Equal(t, files["gen/eval/bundle.json"], files["gen/eval/go/bundle.json"], "one document for every language")
 	m := 0
 	for _, rf := range evalTSRuntimeFiles() {
@@ -72,7 +72,7 @@ func TestEval_CheckoutGolden(t *testing.T) {
 		assert.Equal(t, rf.src, body, rf.name)
 		m++
 	}
-	assert.Equal(t, 12, m, "brand, decimal, document, expr, json, object, parts, payload, text, value; the parts time and decimal (decfield)")
+	assert.Equal(t, 13, m, "brand, decimal, document, expr, json, object, parts, payload, text, value; the parts time, decimal (decfield) and machine")
 	assert.Equal(t, string(files["gen/eval/bundle.json"]), evalTSBundleText(t, files["gen/eval/ts/bundle.ts"]), "bundle.ts exports bundle.json's text")
 	assert.Len(t, files, 3+n+1+3+m, "bundle.json, go/bundle.json, the Go runtime, bundle.go, eval_test.go, bundle.ts, index.ts, the TS runtime, eval.test.ts")
 	for _, f := range out.Files {
@@ -198,8 +198,26 @@ func TestEval_EmittedPackageBuildsAndPasses(t *testing.T) {
 	if err != nil {
 		t.Skip("no go command")
 	}
-	p := evalFixtureProject(t)
-	evalOn(p, map[string]string{"go_package": "fixtureeval"})
+	log := evalGoTest(t, gobin, evalFixtureProject(t), "fixtureeval")
+	assert.Contains(t, log, "--- PASS: TestRuleCases")
+	assert.Equal(t, 6, strings.Count(log, "--- SKIP:"), "the cases of R-150 to R-155 (and none else) are unsupported: %s", log)
+	assert.Positive(t, strings.Count(log, "--- PASS: TestRuleCases/"))
+	assert.NotContains(t, log, "--- FAIL")
+	// The machine examples replay, the shared-field object's and the one
+	// whose guard the evaluator refuses (Account on Odd) skipped.
+	log = evalGoTest(t, gobin, evalMachinesFixture(t), "machineeval")
+	assert.Contains(t, log, "--- PASS: TestMachineExamples")
+	assert.GreaterOrEqual(t, strings.Count(log, "--- PASS: TestMachineExamples/"), 10, log)
+	assert.Equal(t, 3, strings.Count(log, "--- SKIP: TestMachineExamples/"), "the Shared object's two and Odd's: %s", log)
+	assert.Contains(t, log, "--- SKIP: TestMachineExamples/16_lifecycle_Odd")
+	assert.NotContains(t, log, "--- FAIL")
+}
+
+// evalGoTest writes p's Go package into a module of its own and runs its
+// tests: their log.
+func evalGoTest(t *testing.T, gobin string, p *model.Project, pkg string) string {
+	t.Helper()
+	evalOn(p, map[string]string{"go_package": pkg})
 	dir := t.TempDir()
 	for path, data := range evalFiles(generate(t, p, nil)) {
 		rel, ok := strings.CutPrefix(path, "gen/eval/go/")
@@ -208,18 +226,14 @@ func TestEval_EmittedPackageBuildsAndPasses(t *testing.T) {
 		}
 		require.NoError(t, os.WriteFile(filepath.Join(dir, rel), data, 0o644))
 	}
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module example.com/fixtureeval\n\ngo 1.24\n"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module example.com/"+pkg+"\n\ngo 1.24\n"), 0o644))
 	cmd := exec.Command(gobin, "test", "-count=1", "-v", "./...")
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), "GOFLAGS=-mod=mod", "GOPROXY=off", "GOWORK=off", "CGO_ENABLED=0")
 	var buf bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &buf, &buf
 	require.NoError(t, cmd.Run(), buf.String())
-	log := buf.String()
-	assert.Contains(t, log, "--- PASS: TestRuleCases")
-	assert.Equal(t, 6, strings.Count(log, "--- SKIP:"), "the cases of R-150 to R-155 (and none else) are unsupported: %s", log)
-	assert.Positive(t, strings.Count(log, "--- PASS: TestRuleCases/"))
-	assert.NotContains(t, log, "--- FAIL")
+	return buf.String()
 }
 
 // A Dir target with subdirectories: a file it stops writing (tests off)
@@ -367,6 +381,10 @@ func TestEvalTS_PartsByUse(t *testing.T) {
 		{"a decimal", object("{name: d, type: decimal}", ""), []string{"decimal"}},
 		{"string to double", object("{name: s, type: string}", `{id: R-1, expression: "double(s) > 1.0"}`), []string{"float"}},
 		{"in a constraint", object("{name: s, type: string, max_length: 3}", ""), nil},
+		{"a machine", object("{name: st, type: string}", "") + "        machines: [{name: m, field: st, states: [{name: A, initial: true}]}]\n", []string{"machine"}},
+		{"a machine's guard", object("{name: st, type: string}, {name: s, type: string}", "") +
+			"        machines: [{name: m, field: st, states: [{name: A, initial: true}], transitions: [{from: A, to: A, event: E, guard: \"double(s) > 1.0\"}]}]\n      - {name: E, kind: event}\n",
+			[]string{"float", "machine"}},
 		{"every part", object("{name: at, type: datetime}, {name: d, type: decimal}, {name: s, type: string}", `{id: R-1, expression: "double(s) > 1.0"}`),
 			[]string{"decimal", "float", "time"}},
 	} {
