@@ -1343,7 +1343,7 @@ converted in the model*):
    | `integer` | an int; a decimal or double that is whole and fits int64 (a double when −2^63 ≤ x < 2^63, checked before converting) | a fraction, a whole number past int64, a string |
    | `number` | an int or a double; a decimal as its nearest double | a string |
    | `decimal` | an int; a decimal; a double by its shortest text; a string of decimal text (`"10.50"`) | more places than the field's `scale` (never rounded); text that is no decimal |
-   | `datetime` | a string in RFC 3339 (with fractions), or `2006-01-02T15:04:05` (read as UTC), or `2006-01-02` (UTC midnight) | any other string or value |
+   | `datetime` | a string in RFC 3339 (with fractions), or `2006-01-02T15:04:05` (read as UTC), or `2006-01-02` (UTC midnight); the value keeps the offset its text gives, as a fixed offset ([Timestamps and durations](#expressions)) | any other string or value |
    | `date` | the same, when it is a UTC midnight | a time of day |
    | `duration` | a string in Go's `time.ParseDuration` syntax (`1h30m`, `-2.5s`, `300ms`) | any other |
 
@@ -1358,8 +1358,16 @@ converted in the model*):
      time without seconds.
    - **decimal** (`decimal.Parse`): an optional sign (`+1`, `-1`), digits
      with an optional point and optional digits on either side (`.5`, `5.`),
-     an optional exponent (`1e-2`); no spaces, no `_`, at most 38
-     significant digits and 38 places. The value is normalised (trailing
+     an optional exponent (`1e-2`, `1E+5`: `e` or `E`, then at most 5
+     characters read by Go's `strconv.Atoi`, so `1e00005` reads and
+     `1e000005` and `1e+-5` do not); no spaces, no `_`, at most 256
+     bytes, at most 38 significant digits and 38 places; and text whose
+     written places (the fraction's digits less the exponent) are below
+     −76 or above 152 is refused before anything is normalised, a zero
+     included (`0e-200`, `0e200`). In a payload every refusal is
+     `bad_value`; `decimal(s)` in an expression tells them apart: text
+     past 256 bytes or not of this shape is `bad_value`, a value past
+     the digits or places (or those written places) `scale`. The value is normalised (trailing
      zeros dropped) before its places are counted against `scale`, so
      `"10.500"` fits scale 2.
    - **duration** (`time.ParseDuration`): `0`, an optional sign (`+1h`),
@@ -1559,6 +1567,221 @@ Rules, guards and effects are CEL, checked as [CEL](#cel) and
     operator on the values. Results past 38 digits or places err; nothing
     rounds but `decimals.round` and `decimals.divide` ([Decision
     table](#decision-table)).
+- **Decimals** (`internal/decimal`, written again in each runtime, on
+  Go's `math/big` and TypeScript's `bigint`): a decimal is an exact
+  `c × 10^-p`, kept canonical (no exponent, no trailing zeros, no `-0`),
+  of at most 38 significant digits and 38 places. Every result is
+  normalised first and then held to those limits: past either it errs
+  (`scale`), never rounded (`0.5 * 0.2` is `0.1`, one place;
+  `decimal('99999999999999999999999999999999999999') + 1` errs).
+  - **Literals.** Which fractional literals are decimals is the checker's
+    decision ([Decision table](#decision-table)), never the
+    evaluator's: generation lowers the expression DomainForge checked (a
+    rule or a constraint as `validate` checks it, an effect through
+    `Checker.CheckValue` with its field's type, so `rootWant` types a
+    literal effect as its field), where each decimal literal is a folded
+    constant, written into the bundle as a literal of type `decimal`
+    with its canonical text (`1.50` is `"1.5"`, `-0.0` is `"0"`). So `q >
+    0.5` with `q` an int is `@dec.gt(q, 0.5)` and exact, and `n > 0.5`
+    with `n` a `number` compares doubles.
+  - **Operands** of `@dec.*` (above), `decimals.*` and the decimal `sum`
+    convert as `toDec` does: a decimal is itself, an int and a uint
+    exactly, a double by its shortest text (Go's
+    `strconv.FormatFloat(x, 'g', -1, 64)`, the digits JavaScript's
+    `Number.prototype.toString` gives, read as decimal text: `0.1` is
+    0.1, `1e22` is 10^22); a NaN or an infinity errs (`bad_value`), a
+    finite double past the limits errs (`scale`: `1e38`, which has 39
+    digits, `5e-324`); an error is the result (the left operand's
+    first); any other value, a null included, errs (`no_overload`,
+    `dyn(d) + dyn(s)` and `dyn(s) + dyn(d)` alike). `d + e` and `d - e`
+    align the places, `d * e` multiplies the coefficients and adds the
+    places, `-d` never errs, an ordering compares the exact values.
+  - **Conversions.** `decimal(d)` is `d`; `decimal(i)` is exact;
+    `decimal(x)` of a double converts as an operand; `decimal(s)` reads
+    the decimal grammar ([Payload values](#payload-values)): text that
+    is no decimal errs `bad_value` (`decimal(' 1')`, `decimal('1_0')`;
+    `'+.5'` and `'5.'` read), a value past the limits `scale`
+    (`decimal('1e38')`, `decimal('1e-39')`). `double(d)` is the double
+    nearest the exact value, ties to even (Go's `strconv.ParseFloat` of
+    its text; never an error). `int(d)` truncates toward zero and errs
+    past int64 (`overflow`; `int(decimal('-9223372036854775808.9'))` is
+    −2^63). `string(d)` is the canonical text (`"1.5"`, `"20"`,
+    `"-0.05"`, `"0"`). There is no `uint(d)` nor `decimal(u)` (neither
+    type-checks).
+  - **`decimals.round(x, n[, mode])` and `decimals.divide(a, b, n[,
+    mode])`**: `x`, `a` and `b` are decimals or ints (an int exactly);
+    `n` is an int literal from 0 to 18 and `mode` a string literal,
+    `half_up` (the default: half away from zero) or `half_even` (both
+    checked by DomainForge, so a bundle holds them as literals and never
+    meets another). Both round an exact quotient `N / Q` to an integer
+    as `decimal.RoundDiv` does: the quotient truncated toward zero and
+    its remainder `r`; when `r ≠ 0` and `2|r| > |Q|`, or `2|r| = |Q|`
+    and the mode is `half_up` or the truncated quotient is odd, it moves
+    one away from zero (toward the sign of `N / Q`). `round` gives `x`
+    itself when it has at most `n` places, else its coefficient over
+    `10^(p−n)` so rounded, at `n` places. `divide` errs when `b` is zero
+    (`divide_by_zero`), else gives `a / b` so rounded at `n` places (`a`'s
+    coefficient times `10^(n + p_b − p_a)` over `b`'s, or `b`'s scaled
+    when that power is negative), and errs past the limits (`scale`:
+    `decimals.divide(decimal('1e37'), decimal('0.001'), 2)`).
+    `decimals.round(2.345, 2)` is `2.35` (`half_even`: `2.34`),
+    `decimals.round(-2.5, 0)` `-3` (`half_even`: `-2`),
+    `decimals.divide(-1, 8, 2)` `-0.13` (`half_even`: `-0.12`).
+  - `math.abs(d)` is exact and `math.sign(d)` the decimal −1, 0 or 1.
+    `<list>.sum()` of decimals (`list_decimal_sum`) starts from the
+    decimal 0 and adds each element converted as an operand (so an int
+    or a double element is exact: `[d, n].sum()` with `n` a `number` is
+    a decimal; a null or a string errs, `no_overload`), and errs past the
+    limits (`scale`). It is chosen by the list's first element as any
+    run-time overload is (below): `dyn([2.5, 1]).sum()` is `3.5`,
+    `dyn([1, 2.5]).sum()` is `list_int_sum` and errs at 2.5.
+  - A decimal has no CEL ordering (cel-go's `Compare`): `sort` and
+    `sortBy` of decimals and `math.least` and `math.greatest` of them do
+    not type-check, and a decimal that reaches one through `dyn` errs
+    (`no_overload`: `math.least(dyn([2.5, 1]))`, where 2.5 is a decimal).
+  - **In CEL's own equality** (the lists extension's `distinct`,
+    `hasAll`, `hasAny`, `hasOnly` and `hasExactly`, which DomainForge
+    does not rewrite), a decimal reaches `==` only through `dyn`, and the
+    left value's `Equal` decides, as cel-go's does, and only `true`
+    counts: a decimal on the left equals a decimal, an int or a uint of
+    its value and nothing else (beside a double cel-go's `Equal` errs and
+    the extension takes that as not equal); any other value on the left
+    is not equal to a decimal. The left value is the element looked for
+    (`hasAll`'s argument's element, `distinct`'s later element, compared
+    with each one kept): `[dyn(3), dyn(decimal(3))].distinct()` is `[3]`,
+    `[dyn(decimal(3)), dyn(3)].distinct()` keeps both.
+- **Timestamps and durations** (cel-go v0.33.2's
+  `common/types/timestamp.go`, `duration.go` and `overflow.go`, and
+  `common/stdlib/standard.go`):
+  - **Values.** A duration is an int64 count of nanoseconds. A
+    timestamp is an instant (whole seconds since the Unix epoch,
+    floored, and nanoseconds from 0 to 999,999,999) with the fixed
+    offset it was read with: a payload's `datetime` the offset its text
+    gives (`Z`, `-00:00`, the zoneless form and a date are offset 0),
+    `timestamp(s)` the offset in `s`, `timestamp(i)` offset 0, and `t ±
+    d` keeps `t`'s. Only `string(t)` shows the offset: comparisons,
+    equality, `t1 - t2`, `int(t)` and the getters are of the instant,
+    the getters in UTC unless given a zone, and the wire form is UTC
+    (`model.PayloadValue`).
+  - **The host's zone.** DomainForge's value is a Go `time.Time`,
+    whose location `time.Parse` makes the process's local zone when the
+    text's offset is the local zone's at that instant (a fixed zone
+    otherwise), and `t ± d` keeps the location, so after a move across
+    a transition of the local zone `string(t)` writes its new offset: on
+    a host in America/Chicago `string(timestamp('2024-03-09T12:00:00-06:00')
+    + duration('24h'))` is `"2024-03-10T13:00:00-05:00"`, with
+    `TZ=UTC` `"2024-03-10T12:00:00-06:00"`. DomainForge's answer depends
+    on its host there; the evaluator's never does: both runtimes give
+    the fixed offset (DomainForge's answer on a host whose zone is UTC,
+    or has no transitions), the Go runtime too (it fixes the location of
+    every timestamp it reads, never the host's), and the differential
+    tests pin `time.Local` to UTC.
+  - **Comparisons.** `<`, `<=`, `>`, `>=`, `==` and `!=` of two
+    timestamps compare the instants (`timestamp('2024-03-09T12:00:00+05:30')
+    == timestamp('2024-03-09T06:30:00Z')`), of two durations the
+    nanoseconds. A timestamp beside a duration (through `dyn`): an
+    ordering errs (`no_overload`), `==` is `false`.
+  - **Arithmetic** (`add_timestamp_duration`, `add_duration_timestamp`,
+    `add_duration_duration`, `subtract_timestamp_timestamp`,
+    `subtract_timestamp_duration`, `subtract_duration_duration`, and
+    the same through `@dec.add`, `@dec.sub` and `@dec.neg` by the left
+    operand's type):
+    - `d1 + d2`, `d1 - d2`: in int64 nanoseconds; past it errs (`range`).
+      `-d` exists only through `@dec.neg` (`-dyn(d)`; CEL declares no
+      `-` of a duration) and errs for −2^63 ns (`range`).
+    - `t + d` and `d + t`: `s = s_t + d / 10^9` and `ns = ns_t + d %
+      10^9` (Go's truncated `/` and `%`), then `ns` carried into `s` until
+      it is in 0 … 999,999,999, each addition checked in int64; then `s`
+      must lie in −62,135,596,800 … 253,402,300,799 (from
+      `0001-01-01T00:00:00Z` to `9999-12-31T23:59:59.999999999Z`), else
+      it errs (`range`); the offset is `t`'s. `t - d` is `t + (-d)`, and
+      `-d` errs first for −2^63 ns (`range`).
+    - `t1 - t2`: `(s1 − s2) × 10^9 + (ns1 − ns2)`, each step checked in
+      int64, a duration; past int64 it errs (`range`: instants more than
+      about 292 years apart, `timestamp('9999-12-31T23:59:59Z') -
+      timestamp('0001-01-01T00:00:00Z')`).
+    - Anything else through `dyn` errs (`no_overload`): `d * 2`, `1 +
+      t`, `t + t`, `d - t`, `-t`.
+  - **Range.** A timestamp a conversion or an arithmetic result gives
+    is held to years 1 to 9999 (its whole seconds, as above). A payload's
+    `datetime` is not: its text has years 0000 to 9999 and offsets to
+    ±23:59, so its instant may lie in year −1 or 10000, and it compares,
+    subtracts and gives its getters (`getFullYear()` −1) as any other;
+    adding to it or subtracting a duration from it checks the result.
+    Such an instant's text is Go's `Format`: a year below 0 as `-` and
+    four digits (`"-0001-12-31T19:00:00Z"`), above 9999 with every digit
+    (`"10000-01-01T23:58:59Z"`).
+  - **Conversions.**
+    - `timestamp(s)`: `s` must have cel-go's strict RFC 3339 shape
+      (`isStrictRFC3339`: a 4-digit year 0000 to 9999, `-`, month 01 to
+      12, `-`, day 01 to 31, `T` or `t`, hour 00 to 23, `:`, minute 00 to
+      59, `:`, second 00 to 60, optionally `.` and one or more digits,
+      then `Z`, `z` or `+hh:mm` or `-hh:mm` with hh 00 to 23 and mm 00
+      to 59, and nothing else: no space, no `,`), and then be read by
+      Go's `time.Parse(time.RFC3339, s)`, which refuses a lowercase `t`
+      or `z`, second 60 and a day its month lacks, and truncates
+      fraction digits past nine. Either failing errs (`bad_value`:
+      `timestamp('2024-01-01T24:00:00Z')`, `timestamp(' 2024-01-01T00:00:00Z')`,
+      `timestamp('1700000000')`); an instant outside the range errs
+      (`range`: `timestamp('0000-01-01T00:00:00Z')`).
+    - `timestamp(i)` of an int: `i` seconds after the epoch, offset 0,
+      when `i` is in the range's seconds, else `range`.
+    - `timestamp(t)` and `duration(d)` are themselves; `duration(s)` is
+      `time.ParseDuration` ([Payload values](#payload-values); any
+      failure `bad_value`).
+    - `int(t)`: the whole seconds since the epoch, floored
+      (`int(timestamp('1969-12-31T23:59:59.5Z'))` is −1). `int(d)`: the
+      nanoseconds.
+    - `string(t)`: Go's `Format(time.RFC3339Nano)` in its offset: the
+      fraction without its trailing zeros (none when zero), then `Z` for
+      offset 0 or `±hh:mm`. `string(d)`: `strconv.FormatFloat(x, 'f',
+      -1, 64)` then `s`, where `x` is Go's `Duration.Seconds()`,
+      `float64(d / 10^9) + float64(d % 10^9) / 1e9` in doubles: `"5400s"`
+      for 1h30m, `"-1.5s"`, `"0.000000001s"`, and `"9223372036.854776s"`
+      for 2^63 − 1 ns, where the double rounds. (Not
+      `Duration.String`, which is the wire form, `1h30m0s`.)
+  - **Getters**, member calls of a timestamp: `getFullYear()`,
+    `getMonth()` (0 to 11), `getDayOfYear()` (0 to 365),
+    `getDayOfMonth()` (0 to 30), `getDate()` (1 to 31), `getDayOfWeek()`
+    (0, Sunday, to 6), `getHours()`, `getMinutes()`, `getSeconds()` and
+    `getMilliseconds()` (the nanoseconds over 10^6, rounded down), of the
+    instant's civil time in the proleptic Gregorian calendar (year 0 is
+    a year), in UTC. With a zone argument `z`, of the instant shifted by
+    `z`'s offset. `z` must be a string literal: any other is refused
+    (`unsupported`: at run time it could name any zone). Generation
+    reads it as cel-go's `inTimeZone` does and writes the result into the
+    call:
+    - **with a `:`**, an offset: `h` is Go's `strconv.Atoi` of the text
+      before the first `:` and `m` of the text after it (an optional
+      sign, decimal digits, leading zeros allowed, no spaces, within
+      int64); `h` must be in −23 … 23 and `m` in 0 … 59; the offset is
+      `h × 60 − m` minutes when `z` starts with `-`, else `h × 60 + m`.
+      So `'+05:30'` and `'5:30'` are +5h30, `'+5:3'` +5h03, `'-00:30'`
+      −30 minutes, `'+05:+30'` +5h30. A literal that fails any step
+      (`'+24:00'`, `'+23:60'`, `'+05:30:00'`,
+      `'99999999999999999999:30'`) errs at each evaluation, after its
+      receiver is evaluated (`bad_value`), as DomainForge's does;
+    - **without one**, a zone name: `'UTC'` and `''` are UTC (Go's
+      `time.LoadLocation`), and every other is refused by name, whatever
+      this host's tz database holds: an IANA name (`'America/Chicago'`),
+      `'Local'` (the host's zone), and text no database names (`'Z'`,
+      `'+0530'`, `'EST'`, where DomainForge errs or not by its host).
+    The duration getters (`getHours()`, `getMinutes()`, `getSeconds()`,
+    `getMilliseconds()`): `getMilliseconds()` is `d / 10^6` truncated
+    toward zero; the other three are Go's `Duration.Hours()`,
+    `Minutes()` and `Seconds()` converted to an int, truncating toward
+    zero: `float64(d / u) + float64(d % u) / float64(u)` in doubles, `u`
+    an hour, a minute or a second in nanoseconds, so the rounding of that
+    sum counts (`(duration('2000001h') - duration('1ns')).getHours()` is
+    2000001, not 2000000).
+  - **Lists.** `sort` and `sortBy` of timestamps (by instant: two of
+    one instant and different offsets are a tie, left where the shared
+    copy of `sort.Slice` leaves them) or of durations; `in`, `==`,
+    `distinct` and the `has*` functions by CEL's equality (the instant).
+    No timestamp or duration is ever a map key.
+  - **Dates.** A `date` field holds a UTC midnight instant, in any
+    offset (`2024-01-01T05:30:00+05:30` is one); a payload's or an
+    effect's other value is refused ([Dates](#dates)).
 - **Strings** are sequences of Unicode code points: `<` and the other
   orderings compare by code point (Go's byte order on UTF-8 is the same;
   JavaScript's `<` on UTF-16 units is not), and `size`, `charAt`,
@@ -1696,7 +1919,8 @@ Rules, guards and effects are CEL, checked as [CEL](#cel) and
     element of `a` is in `b`; `a.hasExactly(b)`: `a.hasAll(b)` and
     `b.hasAll(a)`, sizes not compared (`[1].hasExactly([1, 1])` is true).
   - `l.sort()` of ints, uints, doubles, bools or strings (`false <
-    true`; timestamps and durations wait for E4; bytes are refused), and
+    true`), timestamps or durations ([Timestamps and
+    durations](#expressions); bytes are refused), and
     `l.sortBy(x, k)` (its expansion above: `@sortByAssociatedKeys`, the
     target sorted by the list of its keys), order by Go's `sort.Slice`
     with "less" being `Compare(a, b) == −1`. That sort is not stable:
@@ -1726,11 +1950,14 @@ Rules, guards and effects are CEL, checked as [CEL](#cel) and
   not looked at, and a `map(K, V)` parameter likewise by its first key
   and value. The candidates are tried in the checker's order, the first
   that matches is called: `dyn([1, 2.5]).sum()` is `list_int_sum`, which
-  then errs adding 2.5 (`no_overload`), `dyn([2.5, 1]).sum()` errs too,
+  then errs adding 2.5 (a decimal there: `no_overload`), `dyn([2.5,
+  1]).sum()` is `list_decimal_sum` and gives 3.5,
   `dyn([]).sum()` is the int 0, and a `list(int)` field holding `[null,
   1]` matches no `sum` (`no_overload`) while `[1, null]` matches and errs
   at the null. `math.@min` and `math.@max` of a list are chosen so too, and then compare
-  across types as pairs do (`math.least(dyn([2.5, 1]))` is the int 1).
+  across types as pairs do (`math.least(dyn([n, 1]))`, `n` a `number`
+  field holding 0.5, is 0.5; `math.least(dyn([2.5, 1]))` errs, 2.5 being
+  a decimal).
   `sort` and `@sortByAssociatedKeys` are one implementation for every
   overload (cel-go's singleton binding), which takes any list and checks
   the keys itself (above).
@@ -1745,7 +1972,8 @@ Rules, guards and effects are CEL, checked as [CEL](#cel) and
   adds each element in order with the type's `+`: an int sum errs on
   overflow, an empty list is `0` or `0.0` by its element type,
   `[-0.0].sum()` is +0.0 (`0.0 + -0.0`), and a null element errs
-  (`no_overload`). The decimal sum (`list_decimal_sum`) waits for E4.
+  (`no_overload`). The decimal sum (`list_decimal_sum`) is in
+  [Decimals](#expressions).
 - **Rule results.** A rule's expression is `pass` when it gives `true`,
   `fail` when `false`, and `error` when it errs or gives anything else.
   Through `rule test` and `testRule` that is all: a rule that reads an
@@ -2378,7 +2606,16 @@ anything past a `too_costly` or DomainForge's time limit.
     pair of two strings an ordering or an equality compares (at any depth
     of a list or map), by the shorter one's bytes; `size` of a string, by
     its bytes; `contains`, `startsWith` and `endsWith`, by the receiver's
-    bytes;
+    bytes; `timestamp(s)`, `duration(s)` and `decimal(s)`, by the bytes
+    of `s` (they scan it whole; `int(s)`, `uint(s)`, `double(s)` and
+    `bool(s)` are charged their node only, as before);
+  - a decimal operation (`@dec.*` on a decimal, `decimals.round`,
+    `decimals.divide`, `math.abs`, `math.sign`, a conversion), a
+    timestamp or duration operation, a conversion and a getter cost their
+    node only (a decimal is at most 38 digits, so each is bounded work),
+    and `string()` of a decimal, a timestamp or a duration the bytes it
+    returns, as every one-argument call returning a string; the
+    decimal `sum` one per element, as the others;
   - a map's keys iterate in the order they were first set: a payload's
     mapping in its keys' code-point order (byte order of UTF-8, not
     JavaScript's UTF-16 order), a literal's in the order written;
@@ -2400,15 +2637,15 @@ anything past a `too_costly` or DomainForge's time limit.
   | Kind | When |
   |---|---|
   | `absent` | a variable, key or field the payload does not set; a field selected, a key indexed or a range iterated on a null (`tags[0]` on a null is "no such key: 0") |
-  | `no_overload` | an operator or function given a value of a type it does not take at run time (a null, a decimal beside a double under `dyn`, a non-bool in `&&`); a comprehension's range that is neither a list, a mapping nor a null; a NaN `math.least` or `math.greatest` compares; sort keys that are not comparable or of two types |
-  | `overflow` | int or uint arithmetic or conversion out of range |
+  | `no_overload` | an operator or function given a value of a type it does not take at run time (a null, a decimal beside a double under `dyn`, a non-bool in `&&`, a decimal reaching `sort`, `sortBy`, `math.least` or `math.greatest` through `dyn`, a timestamp beside a duration in an ordering); a comprehension's range that is neither a list, a mapping nor a null; a NaN `math.least` or `math.greatest` compares; sort keys that are not comparable or of two types |
+  | `overflow` | int or uint arithmetic or conversion out of range; `int(d)` of a decimal past int64 |
   | `divide_by_zero` | int or uint `/` or `%` by zero; `decimals.divide` by zero |
   | `index` | a list index out of range; a position or offset out of range in `charAt`, `indexOf`, `lastIndexOf`, `substring` and `slice` (and their reversed ranges) |
   | `no_such_key` | a mapping read with a key it lacks, inside an expression (not a payload's field) |
-  | `bad_value` | a payload value that does not convert (the whole call), a conversion function given text it cannot read (`int("x")`, `decimal("x")`, `timestamp("x")`); a literal `matches` pattern that is not RE2; an effect's value that does not fit its field (a type, a bytes value, a non-string map key, a `uint` past int64, a `date` with a time of day), is null, or is or holds a NaN or an infinity; a NaN or an infinity in a `step` or `simulate` state or payload (the whole call); a status value or state name that names no state, a machine `states` names that the object lacks; a NaN or an infinity in a `runFlow` object or payload; a name `runFlow` is given that names no instance, step, failure path, interruption or lock of the flow, and its other input refusals ([Flows outside DomainForge](#flows-outside-domainforge)) |
+  | `bad_value` | a payload value that does not convert (the whole call), a conversion function given text it cannot read (`int("x")`, `decimal("x")`, `timestamp("x")`, `duration("x")`); a NaN or an infinity meeting a decimal (`decimal(x)`, an operand of `@dec.*` or of the decimal `sum`); a zone literal that is not an offset cel-go reads (`getHours('+24:00')`); a literal `matches` pattern that is not RE2; an effect's value that does not fit its field (a type, a bytes value, a non-string map key, a `uint` past int64, a `date` with a time of day), is null, or is or holds a NaN or an infinity; a NaN or an infinity in a `step` or `simulate` state or payload (the whole call); a status value or state name that names no state, a machine `states` names that the object lacks; a NaN or an infinity in a `runFlow` object or payload; a name `runFlow` is given that names no instance, step, failure path, interruption or lock of the flow, and its other input refusals ([Flows outside DomainForge](#flows-outside-domainforge)) |
   | `too_large` | a payload over the payload limits (the whole call, before anything runs); an effect's value nested past 64 levels; the object after an event's effects over the payload limits (the event is blocked); more than 1000 events in a call; a flow of more than 1000 steps or declared instances, or more than 1000 entries in one of `runFlow`'s inputs |
-  | `range` | a timestamp or duration out of its range; a negative `flatten` depth or bit shift; `math.least` or `math.greatest` of an empty list |
-  | `scale` | a decimal past 38 digits or places, or past a field's `scale` |
+  | `range` | a timestamp out of years 1 to 9999 from `timestamp(…)` or from adding or subtracting a duration; a duration past int64 nanoseconds from `+`, `-`, `-d` or `t1 - t2`; a negative `flatten` depth or bit shift; `math.least` or `math.greatest` of an empty list |
+  | `scale` | a decimal past 38 digits or places (a result, `decimal(s)`, a finite double meeting a decimal), or past a field's `scale` |
   | `too_costly` | the step budget of one evaluation; a call's 10,000,000 steps across its evaluations (the whole call) |
   | `unsupported` | a construct the evaluator refuses (below); `step` and `simulate` on an object whose machines share a status field, and `runFlow` on a flow with an instance of one (the whole call) |
   | `type_error` | an expression that does not type-check in the model (`rule.type_error`, `machine.effect_type`) |
@@ -2450,9 +2687,12 @@ anything past a `too_costly` or DomainForge's time limit.
   exactly. The text form of a large int is the evaluator's, so
   `JSON.stringify` never throws.)
 - **Refused by name** (`unsupported`, at generation a `gen.eval_unsupported`
-  warning, or an error under `strict`): timestamp getters with an IANA zone
-  name (`getHours('America/Chicago')`: the answer depends on a tz database;
-  a fixed offset such as `'+05:30'` is supported); `matches` with a pattern
+  warning, or an error under `strict`): timestamp getters whose zone is
+  not a string literal, or is a literal without a `:` other than `'UTC'`
+  and `''` (an IANA name, `getHours('America/Chicago')`, or `'Local'`:
+  the answer depends on the host's tz database or zone; an offset such
+  as `'+05:30'` is supported, and one cel-go cannot read errs at run
+  time); `matches` with a pattern
   that is not a literal, or whose program has more than 4096
   instructions; iteration over a mapping whose order the result could
   observe (`map` or `filter` over a range that is not a list by type);
@@ -2469,8 +2709,9 @@ runtimes; the bundle's format is [generation.md,
 eval](generation.md#eval)):
 
 - **`unsupported`.** A rule whose expression the evaluator refuses (at
-  generation, or at run time when a decimal, timestamp or duration
-  reaches an operator through `dyn`) has the result `unsupported`, never
+  generation, or at run time when a call's overload is one the runtime
+  lacks: a hand-edited bundle, or a TypeScript module generated without
+  the part it needs) has the result `unsupported`, never
   `pass`, `fail` or `error`, in `testRule` and in `checkObject`. `&&` and
   `||` give `unsupported` only when no term settles them (`false &&
   X` is `false` whatever `X` is). A field constraint the evaluator
