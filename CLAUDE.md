@@ -17,7 +17,7 @@ Read the area's doc before changing it: it holds the rules that area's reviews k
 | `internal/tlacheck`, `tools/tlacheck`, `tools/tlarun`, `internal/core/gen_check.go`, `scripts/tla-check.sh`, `scripts/tla-expect.txt` | [docs/tla-checking.md](docs/tla-checking.md), and [docs/tla.md](docs/tla.md#rules-for-changing-the-target) |
 | `scripts/` (the gates, smoke runs, the checkout build) | `scripts/gate.sh`'s header, and [Working in this repo](#working-in-this-repo-agents) below |
 | `internal/contract`, problem codes, MCP, config, the worker protocol, the schema API | [docs/contract.md](docs/contract.md) |
-| `docs/specs/` (TLA+), and any change to the OPFS project protocol (`web/worker.js`, `web/opfs.js`, `web/session.js`'s load), the TUI's session switch (`switchTo`, epochs, held input, the executor) or the disk projects' `/api/files` protocol (`internal/filesapi`, `store.HTTPBackend`) | [docs/specs/README.md](docs/specs/README.md): change the protocol's spec with it |
+| `docs/specs/` (TLA+), and any change to the OPFS project protocol (`web/worker.js`, `web/worker-lock.js`, `web/opfs.js`, `web/session.js`'s load), the TUI's session switch (`switchTo`, epochs, held input, the executor) or the disk projects' `/api/files` protocol (`internal/filesapi`, `store.HTTPBackend`) | [docs/specs/README.md](docs/specs/README.md): change the protocol's spec with it |
 
 ## Build commands
 
@@ -59,7 +59,7 @@ task hooks        # use .githooks (pre-commit runs the blob check)
 ```
 cmd/domainforge/      main.go (native, !js) and main_js.go (browser: exposes internal/bridge to the worker): wiring only
 web/                  the playground page (package web embeds it): app.js (shell, registry, keys, bar), projects.js, transfer.js,
-                      bridge.js, worker.js, opfs.js, disk.js (the worker's files API calls: disk projects), session.js (shared state, lazyRead), workspace.js (shared frame, write
+                      bridge.js, worker.js with worker-lock.js (its projects channel, Web Locks, open, consistent reads, claim), opfs.js, disk.js (the worker's files API calls: disk projects), session.js (shared state, lazyRead), workspace.js (shared frame, write
                       gate), layout.js (simple/drill, the Simplified views' host contract), limits.js (Go's caps), shell.js (the
                       Simplified layout: breakpoints, toggle, bottom bar/rail, command sheet), boot.js (layout, theme and the files token before first paint),
                       cmdassist.js (the command sheet's completion and dry-run preview); domain.js with domain-fields.js,

@@ -56,13 +56,14 @@ func TestHandler_ServesThePageAndTheBuildOutputOnly(t *testing.T) {
 	h := Handler(Options{Assets: assets, API: api})
 	const host = "127.0.0.1:8765"
 	for path, ctype := range map[string]string{
-		"/":             "text/html; charset=utf-8",
-		"/index.html":   "text/html; charset=utf-8",
-		"/app.js":       "text/javascript; charset=utf-8",
-		"/worker.js":    "text/javascript; charset=utf-8",
-		"/style.css":    "text/css; charset=utf-8",
-		"/" + WasmFile:  "application/wasm",
-		"/wasm_exec.js": "text/javascript; charset=utf-8",
+		"/":               "text/html; charset=utf-8",
+		"/index.html":     "text/html; charset=utf-8",
+		"/app.js":         "text/javascript; charset=utf-8",
+		"/worker.js":      "text/javascript; charset=utf-8",
+		"/worker-lock.js": "text/javascript; charset=utf-8",
+		"/style.css":      "text/css; charset=utf-8",
+		"/" + WasmFile:    "application/wasm",
+		"/wasm_exec.js":   "text/javascript; charset=utf-8",
 	} {
 		resp := get(t, h, path, host)
 		assert.Equal(t, http.StatusOK, resp.StatusCode, path)

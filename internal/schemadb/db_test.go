@@ -194,8 +194,12 @@ func TestHybridFusesBothSignals(t *testing.T) {
 	assert.Empty(t, res.Problems)
 	require.NotEmpty(t, res.Hits)
 	assert.ElementsMatch(t, []string{"keyword", "semantic"}, res.Hits[0].Signals)
-	for i := 1; i < len(res.Hits); i++ {
-		assert.GreaterOrEqual(t, res.Hits[i-1].Score, res.Hits[i].Score)
+	for i, h := range res.Hits {
+		assert.NotEmpty(t, h.Signals, "hit %d (%s) carries its signals", i, h.ID)
+		assert.Subset(t, []string{"keyword", "semantic"}, h.Signals, "hit %d (%s)", i, h.ID)
+		if i > 0 {
+			assert.GreaterOrEqual(t, res.Hits[i-1].Score, h.Score)
+		}
 	}
 }
 

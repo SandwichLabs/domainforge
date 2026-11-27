@@ -17,7 +17,7 @@ const TEMP = /^\..+\.[0-9a-f]{16}\.tmp$/;
 // WRITING_MARK is the sentinel a write run of the lock holder's project puts at
 // the project's root before its first OPFS write and removes after the run
 // (writingMark below; the worker's run sets self.dfWriting): a tab reading
-// the project without its lock (worker.js consistent) sees a write in
+// the project without its lock (worker-lock.js consistent) sees a write in
 // flight even while the writer pauses between two of its calls. It is no
 // project content: walks leave it out, and a crash's is swept by the next
 // lock holder or list. docs/specs/OpfsProjects.tla, NoMidWriteRead.

@@ -245,7 +245,7 @@ shell script to `tools/tlarun` (C7b) left these times as they were.
 `TLA_SCOPE=auto` is `G`, plus `H` when the change against `TLA_BASE`
 (default `origin/main`; the merge base with `HEAD`, diffed against the
 working tree, untracked files included) touches a file H depends on: the
-specs (`docs/specs/`), the files they model (`web/worker.js`,
+specs (`docs/specs/`), the files they model (`web/worker.js`, `web/worker-lock.js`,
 `web/opfs.js`, `web/session.js`, `web/app.js`, `web/projects.js`, and the
 TUI's session switch: `internal/tui/model.go`, `data.go`, `input.go`,
 `projects.go`, `session.go`), the Go checker (`internal/tlacheck/`, `tools/tlacheck/`)

@@ -6,7 +6,7 @@
 (* queue) and refuses a run or export sent for another project than the    *)
 (* one open when its turn comes (expect: worker.js stale, switchedReply);  *)
 (* replies and statuses reach the page in the order they are posted. Two   *)
-(* things are not requests: the wait() callback (worker.js wait, waitDisk),*)
+(* things are not requests: the callback (worker-lock.js wait, waitDisk),  *)
 (* which closes a read-only tab's project another tab removed (or serve no *)
 (* longer serves) and posts the status while a request is part way (a run  *)
 (* awaits its reads), and the page's own switch (open), which the page     *)
@@ -100,7 +100,7 @@ Finish ==
     /\ UNCHANGED <<pproj, loading, snap, wq, wproj, switching, chk, sreply, g>>
 
 \* The wait() callback closes the read-only tab's project another tab
-\* removed (worker.js wait, waitDisk), whatever request is part way.
+\* removed (worker-lock.js wait, waitDisk), whatever request is part way.
 Callback ==
     /\ wproj # None /\ ~g.closed
     /\ wproj' = None
