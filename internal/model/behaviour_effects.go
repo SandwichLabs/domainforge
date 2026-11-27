@@ -2,8 +2,10 @@ package model
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"io"
 	"math"
 	"slices"
 	"strconv"
@@ -219,10 +221,12 @@ func CompileEffect(sc *Scope, r *Resolution, c *Context, o *Object, t *Transitio
 		}
 	}
 	if len(e.Fields()) == 0 {
-		// A value that reads nothing (a number or list literal): it must
-		// fit the field's constraints, as a with: value must.
+		// A value that reads nothing (a number, list or map literal): it
+		// must be a valid value of the field, as a with: value must. CEL's
+		// cost limit bounds the evaluations.
 		if k, err := e.EvalValue(context.Background(), map[string]any{}); err == nil && k != nil {
-			if msg := WithValueProblem(sc, r, o, f, k); msg != "" {
+			vc := newValueCheck(context.Background(), r, sc)
+			if msg, _ := vc.problem(o, f, k); msg != "" {
 				return nil, []ExprIssue{{Line: 1, Column: 1, Message: fmt.Sprintf("%s.%s cannot hold it: %s", o.Name, f.Name, msg)}}
 			}
 		}
@@ -296,15 +300,12 @@ func (v *validator) checkWith(c *Context, f *Flow, in *Instance, o *Object, at s
 	}
 	floc := flowLoc(c, f)
 	fref := c.Name + "." + f.Name
-	if v.withScope == nil {
-		v.withScope = &Scope{objects: ExprObjects(v.p, v.r)}
-	}
-	sc := v.withScope
 	if err := CheckPayload(in.With, "the with: of instance "+in.Name); err != nil {
 		v.add(CodeWithValue, contract.SeverityError, floc, "", "flow %s: %v", f.Name, err)
 		v.probs[len(v.probs)-1].Field = at + "/with"
 		return
 	}
+	vc := v.withCheck()
 	keys := make([]string, 0, len(in.With))
 	for k := range in.With {
 		keys = append(keys, k)
@@ -320,9 +321,18 @@ func (v *validator) checkWith(c *Context, f *Flow, in *Instance, o *Object, at s
 		case status[k]:
 			v.add(CodeWithStatus, contract.SeverityError, floc, hint, "flow %s: the instance %s sets %s.%s, the status field of a machine: give its start instead", f.Name, in.Name, o.Name, k)
 		default:
-			msg := WithValueProblem(sc, v.r, o, fld, in.With[k])
+			msg, cut := vc.problem(o, fld, in.With[k])
+			if cut {
+				// Fail closed: a value the budget did not finish is not
+				// known to fit (docs/project-behaviour.md, Instances).
+				why := BudgetRanOut
+				if v.ctx.Err() != nil {
+					why = "the validation was cancelled"
+				}
+				msg = WithUnchecked + why
+			}
 			if msg == "" {
-				if unknown := sc.UnknownKeys(FieldExpr(v.r, o, fld), in.With[k], k); len(unknown) > 0 {
+				if unknown := vc.sc.UnknownKeys(FieldExpr(v.r, o, fld), in.With[k], k); len(unknown) > 0 {
 					v.add(CodeUnknownPayloadKey, contract.SeverityWarning, floc, "",
 						"flow %s: the instance %s starts with %s, which the model does not declare (a typo?)", f.Name, in.Name, strings.Join(unknown, ", "))
 					v.probs[len(v.probs)-1].Field = at + "/with/" + k
@@ -335,73 +345,162 @@ func (v *validator) checkWith(c *Context, f *Flow, in *Instance, o *Object, at s
 	}
 }
 
-// WithValueProblem says why value x does not fit field f of o (its type,
-// enum, bounds or lengths), or "".
-func WithValueProblem(sc *Scope, r *Resolution, o *Object, f *Field, x any) string {
-	if x == nil {
-		return "null is no value; leave the field out"
+// withCheck is the validation's check of with: values, built once: over
+// the expression engine's scope when there is one (else constraints are
+// not evaluated), under the with: budget.
+func (v *validator) withCheck() *valueCheck {
+	if v.withValues != nil {
+		return v.withValues
 	}
-	cv, err := sc.Coerce(FieldExpr(r, o, f), x, f.Name)
-	if err != nil {
-		return err.Error()
+	sc, err := v.exprScope()
+	if sc == nil || err != nil {
+		sc = &Scope{objects: ExprObjects(v.p, v.r)}
 	}
-	if len(f.Enum) > 0 {
-		if s := enumText(cv); s != "" && !slices.Contains(f.Enum, s) {
-			return fmt.Sprintf("%s is not one of its values (%s)", s, strings.Join(f.Enum, ", "))
-		}
+	// Its own budget, from the first with: value (Options.WithBudget).
+	budget := v.opts.WithBudget
+	if budget == 0 {
+		budget = budgetOf(v.opts)
 	}
-	num := func() (float64, bool) {
-		switch n := cv.(type) {
-		case int64:
-			return float64(n), true
-		case float64:
-			return n, true
-		case decimal.Decimal:
-			return n.Float64(), true
-		}
-		return 0, false
+	var ctx context.Context
+	if budget < 0 {
+		ctx, v.withCancel = context.WithDeadline(v.ctx, time.Time{}) // spent
+	} else {
+		ctx, v.withCancel = context.WithTimeout(v.ctx, budget)
 	}
-	if n, ok := num(); ok {
-		if f.Min != nil && n < *f.Min {
-			return fmt.Sprintf("%v is below its min %v", n, *f.Min)
-		}
-		if f.Max != nil && n > *f.Max {
-			return fmt.Sprintf("%v is above its max %v", n, *f.Max)
-		}
-	}
-	size := -1
-	switch s := cv.(type) {
-	case string:
-		size = utf8.RuneCountInString(s)
-	case []any:
-		size = len(s)
-	}
-	if size >= 0 {
-		if f.MinLength != nil && size < *f.MinLength {
-			return fmt.Sprintf("its length %d is below its min_length %d", size, *f.MinLength)
-		}
-		if f.MaxLength != nil && size > *f.MaxLength {
-			return fmt.Sprintf("its length %d is above its max_length %d", size, *f.MaxLength)
-		}
-	}
-	return ""
+	v.withValues = newValueCheck(ctx, v.r, sc)
+	v.withValues.budget = true
+	v.withValues.memo = v.opts.Cases
+	return v.withValues
 }
 
-// enumText is a scalar as an enum value is written, or "".
-func enumText(v any) string {
-	switch x := v.(type) {
-	case string:
-		return x
-	case int64:
-		return strconv.FormatInt(x, 10)
-	case float64:
-		return formatFloat(x)
-	case decimal.Decimal:
-		return x.String()
-	case bool:
-		return strconv.FormatBool(x)
+// WithUnchecked starts the flow.with_value message of a with: value whose
+// constraints the validation's budget did not finish (fail closed: an
+// error, so gen and --check stop); the reason follows.
+const WithUnchecked = "its constraints were not checked: "
+
+// valueCheck checks one field's value as CheckInstance's per-field check
+// does (docs/project-behaviour.md, Checking an instance): a with: value,
+// or a literal effect. Its constraints compile once for every value it
+// checks; issues are counted afresh for each value.
+type valueCheck struct {
+	ctx    context.Context
+	r      *Resolution
+	sc     *Scope
+	checks map[*Field][]compiledPart
+	bad    map[*Field]bool
+	// budget: a done ctx leaves the constraints unevaluated (cut).
+	budget bool
+	// memo, when set, keeps the outcomes of values checked to the end.
+	memo *CaseMemo
+}
+
+func newValueCheck(ctx context.Context, r *Resolution, sc *Scope) *valueCheck {
+	return &valueCheck{ctx: ctx, r: r, sc: sc, checks: map[*Field][]compiledPart{}, bad: map[*Field]bool{}}
+}
+
+// problem says why x is not a valid value of field f of o: its first
+// issue's message, and how many more, or "". cut says the budget left
+// some of its constraints unevaluated.
+func (vc *valueCheck) problem(o *Object, f *Field, x any) (msg string, cut bool) {
+	var key [sha256.Size]byte
+	keyed := false
+	if vc.memo != nil {
+		h := sha256.New()
+		_, _ = io.WriteString(h, "with\x00")
+		if vc.sc.canCompile() {
+			_, _ = io.WriteString(h, "cel\x00")
+		}
+		writeFieldSig(h, vc.r, o, f, map[*Object]bool{})
+		if writeTagged(h, x) {
+			h.Sum(key[:0])
+			keyed = true
+			if m, ok := vc.memo.values[key]; ok {
+				return m, false
+			}
+		}
 	}
-	return ""
+	defer func() {
+		if keyed && !cut {
+			vc.memo.values[key] = msg
+		}
+	}()
+	ic := &instanceChecker{ctx: vc.ctx, r: vc.r, sc: vc.sc, checks: vc.checks, bad: map[string]bool{}, drop: vc.dropped, budget: vc.budget}
+	ic.field(o, f, x, f.Name, f.Name)
+	if len(ic.issues) == 0 {
+		return "", ic.cut
+	}
+	msg = ic.issues[0].Message
+	switch more := len(ic.issues) - 1; {
+	case ic.truncated:
+		msg += fmt.Sprintf(" (and %d or more)", more+1)
+	case more > 0:
+		msg += fmt.Sprintf(" (and %d more)", more)
+	}
+	return msg, ic.cut
+}
+
+// writeFieldSig writes what checking a value of field f of o depends
+// on: f's type and constraints and, for an embedded object, each of its
+// fields', recursively (an object once), and whether it is imported.
+func writeFieldSig(w io.Writer, r *Resolution, o *Object, f *Field, seen map[*Object]bool) {
+	opt := func(p any) string {
+		switch x := p.(type) {
+		case *float64:
+			if x != nil {
+				return strconv.FormatFloat(*x, 'g', -1, 64)
+			}
+		case *int:
+			if x != nil {
+				return strconv.Itoa(*x)
+			}
+		}
+		return "-"
+	}
+	_, _ = fmt.Fprintf(w, "f%d:%s|%d:%s|%t|%t|%s|%s|%s|%s|%s|%d:%s|%q|%t;", len(f.Name), f.Name, len(f.Type), f.Type, f.Required, f.Identity,
+		opt(f.Min), opt(f.Max), opt(f.MinLength), opt(f.MaxLength), opt(f.Scale), len(f.Pattern), f.Pattern, f.Enum, r.ImportOf(o) != nil)
+	ic := &instanceChecker{r: r}
+	if t := ic.embedded(o, f); t != nil {
+		if seen[t] {
+			_, _ = io.WriteString(w, "^;")
+			return
+		}
+		seen[t] = true
+		_, _ = fmt.Fprintf(w, "o%d{", len(t.Fields))
+		for _, g := range t.Fields {
+			writeFieldSig(w, r, t, g, seen)
+		}
+		_, _ = io.WriteString(w, "}")
+	}
+}
+
+// dropped reports whether field f of o's constraint and
+// constraint_error issues belong to another problem: with no engine none
+// is evaluated, and a constraint validate reports (rule.bad_constraint,
+// error; a pattern model.invalid refuses) is not the value's fault. An
+// imported object's fields are not validated here, so theirs stay.
+func (vc *valueCheck) dropped(o *Object, f *Field) bool {
+	if !vc.sc.canCompile() {
+		return true
+	}
+	if b, ok := vc.bad[f]; ok {
+		return b
+	}
+	b := false
+	if vc.r.ImportOf(o) == nil && f.HasConstraints() {
+		if len(f.Pattern) > MaxPatternLen || !utf8.ValidString(f.Pattern) {
+			b = true
+		} else if t, err := ParseType(f.Type); err == nil {
+			s := &validator{p: vc.r.p, r: vc.r}
+			s.checkFieldConstraints(&Context{}, o, f, t)
+			for _, pr := range s.probs {
+				if pr.Code == CodeBadConstraint && pr.Severity == contract.SeverityError {
+					b = true
+				}
+			}
+		}
+	}
+	vc.bad[f] = b
+	return b
 }
 
 // PayloadValue writes a bound value as a payload writes it: a timestamp

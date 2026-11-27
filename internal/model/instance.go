@@ -95,6 +95,13 @@ type instanceChecker struct {
 	// unconverted counts such values (listed or not).
 	bad         map[string]bool
 	unconverted int
+	// drop, when set, says a field's constraint and constraint_error
+	// issues are left out (another problem has them: valueCheck's).
+	drop func(o *Object, f *Field) bool
+	// budget: a done ctx stops the constraints (cut) instead of an
+	// evaluation's error becoming a constraint_error (valueCheck's).
+	budget bool
+	cut    bool
 }
 
 func (ic *instanceChecker) add(path, kind, format string, args ...any) {
@@ -247,13 +254,24 @@ func (ic *instanceChecker) constraints(o *Object, f *Field, x any, path string) 
 		return
 	}
 	vars := map[string]any{f.Name: x}
+	dropped := func() bool { return ic.drop != nil && ic.drop(o, f) }
 	for _, part := range parts {
 		if part.check == nil {
-			ic.add(path, IssueConstraint, "%s: its %s constraint cannot be checked: %s", path, part.kind, ClipAt(part.why, maxIssueQuote))
+			if !dropped() {
+				ic.add(path, IssueConstraint, "%s: its %s constraint cannot be checked: %s", path, part.kind, ClipAt(part.why, maxIssueQuote))
+			}
 			continue
+		}
+		if ic.budget && ic.ctx.Err() != nil {
+			ic.cut = true
+			return
 		}
 		ok, err := part.check.Eval(ic.ctx, vars)
 		switch {
+		case err != nil && ic.budget && ic.ctx.Err() != nil:
+			ic.cut = true // the budget's, not the value's
+			return
+		case err != nil && dropped():
 		case err != nil:
 			ic.add(path, IssueConstraintError, "%s: its %s constraint could not be evaluated, so it is neither held nor broken: %s",
 				path, part.kind, ClipAt(err.Error(), maxIssueQuote))
@@ -290,7 +308,7 @@ func (ic *instanceChecker) compiled(o *Object, f *Field) []compiledPart {
 	vars := instanceVars(ic.r, o)
 	for _, part := range ConstraintParts(f) {
 		cp := compiledPart{kind: part.Kind}
-		if ic.sc == nil {
+		if !ic.sc.canCompile() {
 			cp.why = "constraints cannot be evaluated here"
 		} else if e, iss := ic.sc.Compile(vars, part.Expr); len(iss) > 0 {
 			cp.why = iss[0].Message
