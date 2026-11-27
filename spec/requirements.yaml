@@ -3,18 +3,35 @@ requirements:
     title: Search schema.org locally
     status: done
     body: 'Phase 1: schema search, show and tree work against a local schema.org database, fusing keyword and semantic rankings, with keyword-only fallback.'
+    acceptance:
+      - 'schema search in hybrid mode fuses the keyword and semantic rankings: each hit carries its signals and scores descend (TestHybridFusesBothSignals, internal/schemadb).'
+      - With no embedding server, a model mismatch or the model not installed, search falls back to keyword only with one search.semantic_disabled warning and still returns hits (TestHybridFallsBackToKeyword); a database without vectors searches by keyword (TestKeywordOnlyDatabase, internal/schemadb).
+      - schema show and schema tree answer from the local database (TestShowType and TestTree, internal/schemadb; TestSchemaTreeDepth, internal/core).
   - id: REQ-002
     title: Load, validate and save a project
     status: done
     body: 'Phase 2, slice S1: internal/model loads a project, resolves references through meta URIs, validates it and saves it back byte-stable.'
+    acceptance:
+      - Loading the checkout example and saving it, in place or into an empty directory, writes byte for byte the files it read (TestExample_RoundTripsByteForByte, internal/model).
+      - References resolve through meta URIs, so a reference survives a hand rename of what it names (TestResolve_HandRenameStillResolves, internal/model).
+      - spec/ loads, validates with no errors and is in canonical form (TestSpec_IsValidAndCanonical, internal/model).
   - id: REQ-003
     title: Whole-model commands
     status: done
     body: 'Phase 2, slice S2: init, validate, export, apply and fmt, on the CLI and over MCP.'
+    acceptance:
+      - init, validate, export, apply and fmt, with their dry runs and failures, match their golden output (TestProject_Golden, internal/cli).
+      - Each returns the same envelope through the CLI (--json) and MCP (TestParity_ProjectOperations, internal/cli).
+      - export then apply changes nothing, and export then apply into a fresh project reproduces the model files byte for byte, for the checkout example and spec/ (TestProperty_RoundTrip_Examples, internal/cli; TestExport_ApplyRoundTripsTheExample, internal/model).
   - id: REQ-004
     title: Edit one element at a time
     status: done
     body: 'Phase 2, slice S3: context, object, field, term and requirement commands, rm and rename, and schema map, unmap and suggest, sharing one write path.'
+    acceptance:
+      - The context, object, field, term and req commands, rm, rename, and schema map and unmap match their golden output, removals without confirmation included (TestCRUD_Golden, internal/cli).
+      - Moves and renames keep every reference and the project validates as before (TestCRUD_MoveAndRenameKeepReferences); an add with --if-not-exists run twice changes nothing the second time (TestCRUD_AddsAreIdempotent, internal/cli).
+      - Every edit goes through one write path whose safety net refuses a plan that would lose an element, keep a removed one or duplicate one (TestCheckWrite_SafetyNet, internal/core).
+      - After seeded sequences of random edits, export then apply still changes nothing (TestProperty_RoundTrip_AfterRandomEdits, internal/cli).
   - id: REQ-005
     title: Agents can drive DomainForge unaided
     status: done
@@ -27,6 +44,9 @@ requirements:
     title: Release builds and a public database
     status: draft
     body: 'Phase 3: releases from native-matrix builds without GoReleaser, and the database published at a public db.url.'
+    acceptance:
+      - 'Not yet met (draft): a tagged release publishes a static binary per OS and architecture, each built natively on its own runner with no GoReleaser, and each passes the checks CI''s build-smoke job runs today (version --json, exit codes, validate --project spec).'
+      - 'Not yet met (draft): db.url defaults to the public database''s URL, and db pull from a clean user config installs and verifies the published database, as TestPullFromManifest and TestPullRejectsBadChecksumAndLeavesNothing (internal/assets) check against a test server.'
   - id: REQ-007
     title: Lifecycles, rules and flows
     status: done
@@ -48,14 +68,19 @@ requirements:
   - id: REQ-009
     title: Terminal UI
     status: done
-    body: 'A Bubble Tea TUI over the same core, opened by domainforge with no subcommand in a terminal: the Projects, Domain, Schema, Flows, Rules and Generate workspaces (outputs, diffs, trace and problems from the gen commands), a palette and help, undo, the mouse, responsive from 80x24, themes (mono among them) and ASCII glyphs. Phase 6, slices S7 to S10, built the frame and the Domain, Schema and Generate workspaces (REQ-018 to REQ-021); REQ-022 added the rest.'
+    body: 'A Bubble Tea TUI over the same core, opened by domainforge with no subcommand in a terminal: the Projects, Domain, Schema, Flows, Rules and Generate workspaces (outputs, diffs, trace and problems from the gen commands), a palette and help, undo, the mouse, responsive from 80x24, themes (mono among them) and ASCII glyphs. REQ-018 to REQ-026 are its parts.'
     acceptance:
       - Every edit runs a core operation, the same one the CLI runs, and the command log shows it as its CLI command.
       - task tui:smoke drives the real binary in a pseudo-terminal through a journey with fast key bursts at 120x36 and 80x24.
   - id: REQ-010
     title: Browser playground
     status: done
-    body: The browser playground runs the same Cobra tree and core as WebAssembly in a Web Worker, with OPFS for project files and the schema API of domainforge serve (local for now, hosted later by a host swap). It has the Projects, Domain, Schema, Flows, Rules, Generate and Log workspaces (REQ-033).
+    body: The browser playground runs the same Cobra tree and core as WebAssembly in a Web Worker, with OPFS for project files (or a directory on disk under serve --project, REQ-053) and the schema API of domainforge serve, served locally (a hosted API is a host swap). It has the Projects, Domain, Schema, Flows, Rules, Generate and Log workspaces.
+    acceptance:
+      - task wasm:smoke runs version --json in the GOOS=js build with Go's browser wasm_exec.js and no filesystem.
+      - 'task web:smoke runs TestBrowser_Journey (internal/playground, tag browser): headless Chrome builds the checkout example through the command bar, finds it in OPFS after a reload, has a second tab''s writes refused by the lock, and the native binary validates the files read back through the bridge.'
+      - 'task web:smoke covers each workspace end to end: TestBrowser_ProjectsJourney, TestBrowser_DomainJourney, TestBrowser_SchemaSearchModes, TestBrowser_FlowsJourney, TestBrowser_RulesJourney, TestBrowser_GenerateExit and TestBrowser_LogTabAndBarKey.'
+      - Every schema operation gives the same envelope and exit through the schema API as on the local database (TestParity_SchemaOpsOverTheAPI, internal/schemaapi).
   - id: REQ-011
     title: apply never deletes
     status: done
@@ -66,6 +91,9 @@ requirements:
     title: validate never downloads
     status: done
     body: validate, apply and the edit commands check mappings against the installed database only; with none they report model.schema_unchecked.
+    acceptance:
+      - validate, apply and its dry run, object show, schema map and object field add --schema make no request to db.url, even with db.auto_pull on (TestProject_SchemaChecksNeverDownload, internal/cli).
+      - With no database installed, a write reports one model.schema_unchecked naming every term it could not check (TestCRUD_SchemaMapFieldsUnchecked, internal/cli).
   - id: REQ-013
     title: The CLI and MCP agree
     status: done
@@ -76,6 +104,10 @@ requirements:
     title: Model writes never block an agent
     status: done
     body: Nothing prompts without a terminal or with --no-input. Model writes (init, apply, fmt and the edit commands) take --dry-run; removals need --yes and otherwise list what would break.
+    acceptance:
+      - Without a terminal no_input is on by default (TestLoad_NoInputDefaultsOnWithoutATerminal, internal/config), and project delete never offers a prompt (TestConfirm_ProjectDeleteNeverPrompts, internal/cli).
+      - A removal without --yes exits 2 with confirm.required listing what it would break, and writes nothing (TestCRUD_Golden's *_rm_needs_yes cases, TestConfirm_ShortFormThenTheListThenAsks, TestCRUD_ConfirmAndDryRunWriteNothing, internal/cli).
+      - --dry-run of init, apply, fmt and the edit commands writes nothing (TestProject_DryRunWritesNothing, TestCRUD_ConfirmAndDryRunWriteNothing) and reports what the real run then does (TestProperty_DryRunEqualsTheRealRun, internal/cli).
   - id: REQ-015
     title: A project cannot route secrets
     status: done
@@ -86,6 +118,11 @@ requirements:
     title: Writes never lose work
     status: done
     body: Model files are machine-formatted; every write is planned, checked in memory and written atomically, and is refused if an element would be lost.
+    acceptance:
+      - A plan is refused with model.conflict when a file to update or remove changed since Load, a loaded file was deleted, or a file it would write appeared or exists unread (TestPlan_Conflicts, internal/model); files Load never read are never removed (TestSave_NeverRemovesFilesItDidNotLoad).
+      - Every rendered file is parsed back and compared with the model before anything is planned, and one that does not read back stops the plan (model.render_mismatch; TestPlan_GuardRejectsFilesThatDoNotReadBack, internal/model).
+      - The safety net refuses a plan that would lose an element the change kept, keep one it removed, or duplicate one (TestCheckWrite_SafetyNet, internal/core).
+      - A write that fails part way leaves each file its old bytes or its new ones and can be retried (TestApply_FailurePartwayLosesNothing and TestSave_RetriesAfterAFailurePartway, internal/model).
   - id: REQ-017
     title: A static binary
     status: done
@@ -125,7 +162,7 @@ requirements:
   - id: REQ-022
     title: 'TUI after v1: Flows, Rules and Projects workspaces, settings editing'
     status: done
-    body: 'Post-v1 TUI work: a Flows workspace (state machines with analysis and simulation, flows and their steps), a Rules workspace (every rule across the project, with its classification and test runs), a Projects workspace (recent projects, open, create and Duplicate, D), and editing Generate settings in place. There is no post-generate hook (gen has no hook setting) and no key for one.'
+    body: The TUI has a Flows workspace (state machines with analysis and simulation, flows and their steps), a Rules workspace (every rule across the project, with its classification and test runs), a Projects workspace (recent projects, open, create and Duplicate, D), and edits Generate settings in place (REQ-023 to REQ-026). There is no post-generate hook (gen has no hook setting) and no key for one.
     acceptance:
       - Each workspace edits through the same core operations as the CLI, with the command log, undo and the busy rule as in Domain.
       - task tui:smoke covers each new workspace.
@@ -206,14 +243,25 @@ requirements:
     title: Playground lifecycle editing
     status: done
     body: 'W5: the Domain workspace''s Lifecycle tab is editable in the browser playground as in the TUI: machines, states and transitions as rows anchored by identity, one core op per action (machine add, machine state add|edit, machine transition add|edit, rename, rm) through the session''s write gate, an event picker whose create row must be chosen explicitly, and guard editing with the shared Go lexer''s highlighting, field-path completion and a live rule check.'
+    acceptance:
+      - 'task web:smoke runs TestBrowser_LifecycleJourney (internal/playground): machines, states and transitions as rows, each action one core op whose CLI line the Last: line shows.'
+      - A new event is created only from its explicitly chosen create row and follows core's event rule before anything is sent (TestBrowser_LifecycleJourney, TestBrowser_LifecycleEventRule).
+      - An action on a row removed in another tab is refused and nothing is sent, and a renamed one follows its identity (TestBrowser_LifecycleStaleTarget); input while busy is ignored and counted (TestBrowser_LifecycleBusyMatrix).
+      - The guard editor completes field paths on the shared lexer's tokens and runs a live rule check in which the latest edit wins (TestBrowser_LifecycleCompletionAndLists, TestBrowser_LifecycleCheckLatestWins, TestBrowser_LifecycleEventRecheckAndLists).
   - id: REQ-032
     title: Playground quick fixes and side-by-side diff
     status: done
     body: 'W6: the problems list''s quick fixes in the playground (the TUI''s quickFixFor and ruleQuickFix: . on a row, each row''s fix hint, palette entries with CLI forms; one write through the gate, or the form, guard editor or command-bar line that fixes it; the element found by identity when . is pressed), Fields'' . (toggle custom), and a side-by-side view of Generate''s diffs (s, old left and new right, from 1100 px, kept per viewer).'
+    acceptance:
+      - 'task web:smoke runs TestBrowser_QuickFixWrites (internal/playground): each fix that writes is one op, with the line the CLI prints, the bytes the native CLI writes for the same command, and one undo step.'
+      - Fixes open the form, guard editor or rule editor that fixes them (TestBrowser_QuickFixForms, TestBrowser_QuickFixRules), and the palette lists them with their CLI forms (TestBrowser_QuickFixPalette).
+      - 'A fix finds its element by identity when . is pressed: one removed or changed since it was shown is refused, . is ignored while busy, and a read-only tab refuses every writing fix (TestBrowser_QuickFixStaleBusyReadOnly, TestBrowser_QuickFixChangedSinceShown).'
+      - Fields' . toggles custom, its CLI form naming the flag value it sends (TestBrowser_FieldToggleCLIForms).
+      - Generate's side-by-side diff matches the native CLI's hunks, keeps its toggle per viewer and falls back when narrow (TestBrowser_GenerateSideBySide, TestBrowser_GenerateSideBySideReview).
   - id: REQ-033
     title: Browser Projects, Flows and Rules workspaces
     status: done
-    body: 'The playground has Projects, Flows and Rules workspaces (disabled tabs before this) that mirror the TUI''s, on the shared session and the same core operations as Domain, Schema and Generate. Delivered in three slices: REQ-034 (Projects over the browser''s OPFS projects: list, open, duplicate, rename, delete, export), REQ-035 (Flows with the machine diagram, swimlanes and the simulator) and REQ-036 (Rules with the rule editor, cases and test runs).'
+    body: 'The playground has Projects, Flows and Rules workspaces that mirror the TUI''s, on the shared session and the same core operations as Domain, Schema and Generate: Projects over the browser''s OPFS projects (list, open, duplicate, rename, delete, export; REQ-034), Flows with the machine diagram, swimlanes and the simulator (REQ-035), and Rules with the rule editor, cases and test runs (REQ-036).'
     acceptance:
       - 'Each workspace runs only core operations through the worker, and every edit is one CLI command on the Last: line, replayed natively to the same export.'
       - The busy, identity and windowing rules and the exit test cover them as they do Domain, Schema and Generate.
@@ -254,14 +302,14 @@ requirements:
   - id: REQ-038
     title: Verify DomainForge's own protocols with TLA+
     status: done
-    body: 'Hand-written TLA+ specifications of DomainForge''s own concurrency protocols, checked by TLC in CI with the tla target''s output (docs/specs/): the browser''s OPFS projects across tabs (OpfsProjects.tla: locks, markers, rename, duplicate, delete, a tab closing, a tab queued on the old lock, consistent reads), the TUI''s session switch (SessionSwitch.tla: epochs, held input, reads cancelled, the old files closed) and the page''s (PageSwitch.tla); and spec/ models the project directory''s and the rename''s lifecycles with the tla target itself. Found and fixed: a remove cut short could leave a project with files missing (the marker now goes last), rename and consistent reads now look at the kind again under the lock, a held $EDITOR key no longer lets a switch take its result to the next project, a closed session''s executor runs no read, and the page drops a snapshot of a project that closed under its load. Accepted: the rename window that leaves two complete projects, the late rename broadcast, a read of a write paused mid-way.'
+    body: 'Hand-written TLA+ specifications of DomainForge''s own concurrency protocols, checked in CI with the tla target''s output (docs/specs/): the browser''s OPFS projects across tabs (OpfsProjects.tla: locks, markers, rename, duplicate, delete, a tab closing, a tab queued on the old lock, consistent reads), the TUI''s session switch (SessionSwitch.tla: epochs, held input, reads cancelled, the old files closed) and the page''s (PageSwitch.tla); and spec/ models the project directory''s and the rename''s lifecycles with the tla target itself. The protocols keep: a remove writes its marker last, so a remove cut short never leaves a project with files missing; rename and consistent reads look at the kind again under the lock; a held $EDITOR key never carries a switch''s result to the next project; a closed session''s executor runs no read; the page drops a snapshot of a project that closed under its load. Accepted, with their reasons in docs/specs/README.md: the rename window that leaves two complete projects, the late rename broadcast, a read of a write paused part way.'
     acceptance:
       - Each protocol has a spec in the repository with its invariants (always one complete project; a tab never writes a directory it does not hold the lock of; no result of an old session is applied) and a .cfg, run by task tla:check.
       - A violation found is either fixed in the code with a test that reproduces it, or recorded as accepted with its reason.
   - id: REQ-039
     title: Flows the tla target can say more of
     status: done
-    body: 'What dogfooding the tla target on spec/ (REQ-038) showed it cannot express: a flow whose aggregate starts part way through its lifecycle (a delete starts at Complete; today every flow starts in the initial state, so DeleteProject never starts), two instances of one aggregate in a flow (a rename''s old and new directory), an interruption at any step (a tab closing: today encoded as a guard on each event), transitions that change fields, and several flow runs interleaved (two tabs). Also a check that a failure path can be taken at all: GenerateOutputs'' and ApplyDocument''s failures are prose that no guard can block, so they are never explored. G1 landed: a flow''s instances (two of one aggregate, each with its start state), interruptions at any step delivering their event as compensation to every instance, and flow.failure_unreachable (acceptance 1, 2, 3 and 6); spec/''s ProjectDirectory flows use them instead of the event.tabOpen guards. G2 landed: transitions set fields of their aggregate (effects: simultaneous, from the values before; never a status or identity field; validate checks targets and types, machine.effect_*), machine simulate shows each step''s changes and the rules that fail after it, flow instances may start with field values (with:), and the tla target updates the instance''s record in the same action, an effect that is not exact taking any value of its domain and one that may leave the bounds making the module CONSTRAINT InBounds with TypeOK by type (acceptance 4); spec/''s ProjectDirectory tracks its marker file (marked) through effects and the rename and delete flows start with it unset. G3 landed: a flow module interleaves N runs (gen set tla runs N, 1 to 3, default 1, which is the module before byte for byte), each run with its own pc and its own copy of every instance but the ones marked shared (shared: true, one aggregate every run drives); NeverStuck covers every run, the witnesses are run 1''s plus Reachable_all_done, and a flow whose runs × parts × instances passes 200,000 is refused before it is built (gen.tla_too_large); flow simulate stays one run (acceptance 5). A step may name several instances (instances: [a, b]): one event, one payload, taken by each at once, all or none; a failure path and an interruption may name instance: or instances: their compensation goes to (flow.bad_target, flow.unknown_instance at the field; flow failure edit and flow interruption edit). An optional field an effect sets has a presence flag in the tla record (has_<field>: FALSE at the start, TRUE with with: or once an effect writes it), so a guard that reads it after the write is exact (IF flag THEN exact ELSE the unknown) and errs only without it; the differential module proves the written case for every value of the unknowns. The checkout example''s CapturePayment delivers one payment to the payment and the order (MarkPaid is gone) and its failure path declines the payment and cancels the order (instances: [order, payment]); spec/''s RenameProject delivers the commit (AdoptCopy, ImportCommitted), the old marker and the removal to the directory and the rename together, its AdoptCopy failure abandons the rename (ProjectRename gains Abandoned), so a tab closing after the commit point leaves the rename BothComplete (the CopyLeft-with-both-directories-complete result was the two-step modelling of one commit); tla:check checks spec/''s flows as two tabs (it sets runs 2 in its copy; RenameProject''s old directory and DeleteProject''s directory are shared). The two-tab dogfood found RenameProject stuck when both tabs take the old lock, which the model leaves to an event payload: recorded as REQ-044 (lock ownership across runs); DeleteProject''s two tabs hold (only one can delete).'
+    body: 'The flow model and the tla target say what dogfooding on spec/ (REQ-038) needs (docs/project-behaviour.md, What a flow means; docs/tla.md). A flow declares its instances, several of one aggregate allowed, each with its start state and start field values (with:). An interruption may happen at any step, its event delivered as compensation to every instance or to the ones it names. A transition may set fields of its aggregate (effects: simultaneous, from the values before, never a status or identity field; machine.effect_*); machine simulate shows each step''s changes and the rules that fail after it; in the tla module an inexact effect takes any value of its domain, one that may leave the bounds adds CONSTRAINT InBounds, and an optional field an effect sets carries a presence flag (has_<field>) so a guard reading it after the write is exact. A step may name several instances (instances: [a, b]): one event and payload taken by each at once, all or none; a failure path or interruption may name where its compensation goes (flow.bad_target, flow.unknown_instance). A flow module interleaves N runs (runs, 1 to 3, default 1), each with its own pc and its own copy of every instance but the shared ones (shared: true); NeverStuck covers every run, the witnesses are run 1''s plus Reachable_all_done, and a flow past 200,000 runs x parts x instances is refused before it is built (gen.tla_too_large). validate warns of a failure path no guard of its step can take (flow.failure_unreachable). The checkout example''s CapturePayment and spec/''s ProjectDirectory and RenameProject flows use these, and tla:check checks spec/''s flows as two tabs (runs 2).'
     acceptance:
       - A flow can name the state each aggregate starts in, and the generated module starts there; validate checks it is a state of the machine.
       - A flow can name two instances of one aggregate (a rename's old and new directory), each with its own machine state in the module.
@@ -294,7 +342,7 @@ requirements:
   - id: REQ-042
     title: 'Native TLA+ checker (issue #50)'
     status: accepted
-    body: 'Check the tla target''s modules and docs/specs/ with a pure Go checker (internal/tlacheck: plain Go, CGO_ENABLED=0, builds for js), run beside TLC until proven, then retire TLC and Java from CI; the generator''s output stays plain TLA+ that TLC accepts. Built in three phases, all done (docs/tla-checking.md, The Go checker, and How it was built, and measured; the study is docs/archive/tla-native-feasibility.md): scripts/tla-expect.txt records each run''s distinct-state count and each violated invariant''s depth beside its verdict, and scripts/tla-check.sh takes TLA_CHECKER=tlc|go|both (docs/tla-checking.md, Running TLC); internal/tlacheck and tools/tlacheck agree with TLC on every run of the generated modules (scope G) and of docs/specs/ (scope H) in scripts/tla-expect.txt (304 and 64 runs when phase 2 closed), with an exact seen-set and results that do not depend on the workers, in about half TLC''s wall clock on 32 cores; CI''s tla job runs both checkers on G and H; domainforge gen check (CLI only) checks a project''s tla output with it, a gate (--report for the data) whose results carry each module''s trust, and the playground''s Generate workspace checks in the worker under browser caps. It stays accepted, not done, until exit criteria 2 (the agreed CI period) and 3 (tlaplus/Examples models as extra differential cases) are met.'
+    body: 'Check the tla target''s modules and docs/specs/ with a pure Go checker (internal/tlacheck: plain Go, CGO_ENABLED=0, builds for js) that agrees with TLC, then retire TLC and Java from CI; the generator''s output stays plain TLA+ that TLC accepts (docs/tla-checking.md, The Go checker). scripts/tla-expect.txt records each run''s verdict, distinct-state count and each violated invariant''s depth; scripts/tla-check.sh takes TLA_CHECKER=tlc|go|both, and CI''s tla job runs both checkers on the generated modules (scope G) and docs/specs/ (scope H). domainforge gen check (CLI only) checks a project''s tla output with it, a gate (--report for the data) whose results carry each module''s trust, and the playground''s Generate workspace checks in the worker under browser caps. It stays accepted, not done, until exit criteria 2 (the agreed CI period with no disagreement) and 3 (tlaplus/Examples models as extra differential cases) are met.'
     acceptance:
       - 'Every verdict, every whole state space''s distinct-state count (a check that holds, a .cfg with no check, a violated property) and every violated invariant''s depth in scripts/tla-expect.txt match TLC, on the generated modules and on docs/specs/; a violated invariant''s partial count depends on TLC''s successor order and is recorded, not compared (issue #50, the decision on exit criterion 1).'
       - CI ran both checkers on every PR for an agreed period, with no disagreement.
@@ -318,7 +366,7 @@ requirements:
   - id: REQ-044
     title: Locks a tab holds, across interleaved runs
     status: done
-    body: 'Found by REQ-039 G3''s dogfood: spec/''s RenameProject with two interleaved runs (tla:check sets runs 2 in its copy) sharing the old directory (two tabs renaming one project). TakeLocks delivers LocksTaken to the rename and the old directory together, and the directory takes it only while Complete (a self loop), so a tab whose old directory another tab has already marked or removed is refused (RenameRefused). What remains, and TLC and tlacheck agree NeverStuck is violated at depth 9: tab 1 takes the locks, copies and commits; tab 2 takes the locks too while the old directory is still Complete (between tab 1''s TakeLocks and MarkOld), since the lock itself is left to LocksTaken''s payload (oldLockFree, any value); tab 1 marks the old directory RenamedAway, and tab 2 is stuck at MarkOld. The worker is safe: it holds the old project''s Web Lock (ifAvailable) from TakeLocks to the end, so the second tab is refused. The model cannot say so today: a lock is one tab''s, a guard reads only its own instance, and a shared flag on the directory cannot tell whose lock a closing tab releases (the interruption of the tab that does not hold it would release the other''s). DeleteProject''s two tabs need no lock state (the second finds the directory Removing or Removed and its StartRemoval failure path refuses it: NeverStuck holds, Reachable_all_done holds). Needs a way to say which run holds a shared instance''s lock (a run-scoped value a guard can compare, or a guard reading another instance), then RenameProject''s lock moves from the payload to the old directory and the expectation flips to holds.'
+    body: 'A flow step may hold a shared instance''s lock for its run (holds: and releases:; docs/project-behaviour.md, Locks), as a tab holds a project''s Web Lock: while one run holds it, no other run''s step, failure path or interruption reaches that instance, and only the holding run releases it (a releases step, or its end; a stuck run keeps its locks). spec/''s RenameProject holds the old directory from TakeLocks and DeleteProject holds the directory from StartRemoval, so with two runs sharing the directory (two tabs) NeverStuck holds for both.'
     acceptance:
       - 'A flow can say that a run holds a shared instance (a lock: a step''s holds), so another run''s step on it is refused, and only the holding run releases it (its releases step or its end).'
       - spec/'s RenameProject with two runs sharing the old directory has NeverStuck holding, and scripts/tla-expect.txt says so.
@@ -378,9 +426,9 @@ requirements:
       - The checkout rules module is exact and trustworthy (Money.amount scale 2); RelocationClaim checks each rule alone and reports its group unchecked (tla.group_unchecked)
       - number fields keep their double meaning; validate suggests decimal where a number meets ==
   - id: REQ-051
-    title: Simplified mobile-first playground (slices 1–3)
+    title: Simplified mobile-first playground
     status: done
-    body: 'The playground gets a Simplified, mobile-first presentation beside Advanced (docs/playground.md, Simplified layout): below 1024 px Simplified only; 1024–1199 px a Simplified/Advanced toggle, Simplified by default; from 1200 px the toggle in the header, Advanced by default; the choice persists per viewer. Slice 1 (the shell, done): the layout switch without reloading the worker or losing state, the toggle and its persistence, the bottom tab bar and More sheet below 1024 px and a side rail from 1024 px wired to the existing workspaces, the compact header with one problems button, the full-screen command sheet holding the command bar itself, dialogs as bottom sheets, 44 px targets. Slice 2 (done): Projects as cards over the project verbs; Domain as a drill-down below 744 px and list beside detail from 744 px (breadcrumb and back, kind glyphs, mapping marks, problem badges, filter, Language and Requirements, a floating + New); the object''s Fields, Lifecycle, Rules and Sources views with fields as cards and a field edit sheet (one object field edit, refused when the field changed since it opened or since it was shown); the command sheet''s completion (the worker''s complete over the generated catalog, split in Go) and dry-run preview (Run on the previewed line carries its stamp: a model changed since refuses). Slice 3: Schema, Generate, Flows, Rules and Log for touch, the problems sheet''s filter and per-row actions.'
+    body: 'The playground has a Simplified, mobile-first presentation beside Advanced (docs/playground.md, Simplified layout): below 1024 px Simplified only; 1024-1199 px a Simplified/Advanced toggle, Simplified by default; from 1200 px the toggle in the header, Advanced by default; the choice persists per viewer. The layout switches without reloading the worker or losing state. Simplified has a bottom tab bar and More sheet below 1024 px and a side rail from 1024 px, a compact header with one problems button, a full-screen command sheet holding the command bar with completion (the worker''s complete over the generated catalog, split in Go) and a dry-run preview (Run on the previewed line carries its stamp: a model changed since refuses), dialogs as bottom sheets and 44 px targets. Projects are cards over the project verbs; Domain is a drill-down below 744 px and a list beside the detail from 744 px (breadcrumb and back, kind glyphs, mapping marks, problem badges, filter, Language and Requirements, a floating + New), with the object''s Fields, Lifecycle, Rules and Sources views, fields as cards and a field edit sheet (one object field edit, refused when the field changed since it opened or since it was shown). Schema, Generate, Flows, Rules and Log have touch layouts, and the problems sheet a filter and per-row actions.'
     acceptance:
       - At 390x844, 834x1194 and 1194x834 the page is Simplified with no horizontal scroll and every workspace is reachable from the bottom bar and More, or the rail
       - The toggle's choice persists across a reload and a dip below 1024 px, and falls back to the width's default when storage throws
@@ -400,7 +448,7 @@ requirements:
   - id: REQ-053
     title: Disk projects in the playground
     status: done
-    body: 'domainforge serve --project DIR lets the playground open and model a project directory on the local disk in place, with no zip import into OPFS: a third store.Backend (store.HTTPBackend) over /api/files, answered by serve from store.OSFiles, behind a per-launch token, a write lease and preconditions on every target (docs/playground.md, Disk projects; docs/specs/DiskProjects.tla). Slices: A0 semantics, DiskProjects.tla, apiguard, links and case folding in store.Browser; A1 read-only end to end, with the conditional tree; A2 writes and the lease; B the page; C imports over the API.'
+    body: 'domainforge serve --project DIR lets the playground open and model a project directory on the local disk in place, with no zip import into OPFS: a third store.Backend (store.HTTPBackend) over /api/files, answered by serve from store.OSFiles, behind a per-launch token, a write lease and preconditions on every target (docs/playground.md, Disk projects; docs/specs/DiskProjects.tla). A disk project''s imports resolve on the server.'
     acceptance:
       - serve serves only the directories named by --project (repeatable), refuses duplicate or overlapping roots, / and the home directory, and refuses --project with --allow-remote; ids are the first 16 hex digits of SHA-256(realpath) and the wire never carries a server path
       - every /api/files call carries the launch's token (the URL's fragment, X-Domainforge-Token); missing or wrong is 401 files.unauthorized before a slot is taken; the schema API's guards (internal/apiguard) apply, and the schema API behaves as before
@@ -413,7 +461,7 @@ requirements:
   - id: REQ-054
     title: Evaluator bundle (eval target)
     status: done
-    body: 'A gen target that writes a standalone evaluator, in TypeScript and Go with no CEL, DomainForge or wasm dependency, whose object checks, rule tests, machine steps and flow runs agree exactly with DomainForge''s own (docs/project-behaviour.md, Evaluating outside DomainForge). E0a: the semantics, model.CheckInstance, object check, expr.Checker.CheckValue.'
+    body: 'The eval target (off unless enabled) writes a standalone evaluator: generation lowers the model''s field constraints and rules, type-checked by CEL, into one JSON document (gen/eval/bundle.json), and a Go and a TypeScript runtime with no CEL, DomainForge or wasm dependency interpret it, so object checks, rule tests, machine steps and flow runs agree exactly with DomainForge''s own (docs/project-behaviour.md, Evaluating outside DomainForge; docs/generation.md, eval). object check (model.CheckInstance) is DomainForge''s side of a state''s check.'
     acceptance:
       - object check reports a state's field issues and rules as the doc defines them
       - the emitted Go and TypeScript runtimes agree with DomainForge on every fixture
