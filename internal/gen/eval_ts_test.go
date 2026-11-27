@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"math/big"
 	"math/rand/v2"
@@ -12,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -82,10 +84,12 @@ type tsCorpus struct {
 	ids     []string
 	// outcomes counts the results the lines hold, by call.
 	outcomes map[string]int
+	// results counts testRule's results by bundle (pass, fail, error, …).
+	results map[string]map[string]int
 }
 
 func newTSCorpus(t *testing.T, dir string) *tsCorpus {
-	return &tsCorpus{t: t, dir: dir, rnd: rand.New(rand.NewPCG(5402, 3)), written: map[string]int{}, evs: map[string]*evalrt.Evaluator{}, outcomes: map[string]int{}}
+	return &tsCorpus{t: t, dir: dir, rnd: rand.New(rand.NewPCG(5402, 3)), written: map[string]int{}, evs: map[string]*evalrt.Evaluator{}, outcomes: map[string]int{}, results: map[string]map[string]int{}}
 }
 
 // bundle generates p's eval target (both languages) into dir/b/ID and
@@ -119,6 +123,16 @@ func (c *tsCorpus) line(v map[string]any) {
 	c.written[call]++
 	// What the lines say, so the corpus is known to cover each outcome.
 	if w, ok := v["want"].(map[string]any); ok {
+		if b, _ := v["b"].(string); call == "testRule" {
+			if c.results[b] == nil {
+				c.results[b] = map[string]int{}
+			}
+			r, _ := w["result"].(string)
+			if r == "" {
+				r = "throw"
+			}
+			c.results[b][r]++
+		}
 		for _, k := range []string{"result", "kind", "throw", "ok", "status"} {
 			if x, ok := w[k]; ok && x != "" {
 				c.outcomes[fmt.Sprintf("%s %s=%v", call, k, x)]++
@@ -380,18 +394,55 @@ func (c *tsCorpus) fixture(id string, p *model.Project) {
 	c.bundle(id, p)
 	for _, cx := range p.Contexts {
 		for _, o := range cx.Objects {
-			bases := []map[string]any{{}}
+			// Each base is a rule case's payload, with its rule: that rule
+			// meets the base and its mutations (mostly binding, so the
+			// lines compare results, not only errors); two other rules at
+			// random meet the base itself (mostly absent fields: errors),
+			// and the empty payload meets every rule once.
+			type base struct {
+				pl   map[string]any
+				rule string
+			}
+			bases := []base{{pl: map[string]any{}}}
 			for _, rl := range o.Rules {
 				for _, tc := range rl.Tests {
-					bases = append(bases, model.PayloadOrEmpty(tc.Payload))
+					bases = append(bases, base{model.PayloadOrEmpty(tc.Payload), rl.ID})
 				}
 			}
+			// seen holds each field's values over the cases: a typed
+			// mutation sets one or two fields to another case's value,
+			// which mostly binds and moves the result between pass and fail.
+			seen := map[string][]any{}
+			for _, b := range bases {
+				for _, k := range sortedKeysOf(b.pl) {
+					seen[k] = append(seen[k], b.pl[k])
+				}
+			}
+			fields := slices.Sorted(maps.Keys(seen))
 			name := cx.Name + "." + o.Name
 			for _, b := range bases {
-				for _, pl := range evalMutations(o, b, c.rnd, 6) {
+				if b.rule != "" && len(fields) > 0 {
+					for range 6 {
+						m, _ := model.ClonePayload(b.pl).(map[string]any)
+						for range 1 + c.rnd.IntN(2) {
+							k := fields[c.rnd.IntN(len(fields))]
+							m[k] = model.ClonePayload(seen[k][c.rnd.IntN(len(seen[k]))])
+						}
+						c.testRule(id, b.rule, m)
+					}
+				}
+				others := map[string]bool{}
+				for range 2 {
+					if len(o.Rules) > 0 {
+						others[o.Rules[c.rnd.IntN(len(o.Rules))].ID] = true
+					}
+				}
+				for i, pl := range evalMutations(o, b.pl, c.rnd, 6) {
 					c.checkObject(id, name, pl)
 					for _, rl := range o.Rules {
-						c.testRule(id, rl.ID, pl)
+						if rl.ID == b.rule || i == 0 && (b.rule == "" || others[rl.ID]) {
+							c.testRule(id, rl.ID, pl)
+						}
 					}
 				}
 			}
@@ -467,6 +518,24 @@ func TestEvalTS_RuntimeAgreesWithGo(t *testing.T) {
 	assert.Equal(t, c.written, sum.Compared, "every line compared")
 	t.Logf("compared %v", sum.Compared)
 	t.Logf("outcomes %v", c.outcomes)
+	t.Logf("testRule results by bundle %v", c.results)
+	// Most testRule lines reach a result (pass or fail), not an error:
+	// over the corpus, and over E4's fuzz alone.
+	share := func(prefix string) (decided, all int) {
+		for b, rs := range c.results {
+			if strings.HasPrefix(b, prefix) {
+				decided += rs[model.ResultPass] + rs[model.ResultFail]
+				for _, n := range rs {
+					all += n
+				}
+			}
+		}
+		return decided, all
+	}
+	for _, prefix := range []string{"", "fuzz-e4-"} {
+		decided, all := share(prefix)
+		assert.GreaterOrEqual(t, 2*decided, all, "at least half the testRule lines of %q pass or fail (%d of %d)", prefix, decided, all)
+	}
 	for _, o := range []string{"testRule result=pass", "testRule result=fail", "testRule result=error", "testRule result=unsupported",
 		"testRule result=prose", "testRule kind=too_costly", "testRule kind=too_large", "testRule kind=bad_value", "testRule kind=overflow",
 		"testRule kind=absent", "testRule kind=no_overload", "testRule kind=index", "testRule kind=no_such_key", "testRule kind=divide_by_zero",
@@ -520,8 +589,15 @@ func (c *tsCorpus) fuzzE4(t *testing.T) {
 		for i := range 120 {
 			o.Rules = append(o.Rules, &model.Rule{ID: fmt.Sprintf("R-%d-%d", round, i), Expression: g.of("bool", 4)})
 		}
+		values := evalE4ValueRules(t, p, g, c.rnd, 40, strconv.Itoa(round))
 		id := fmt.Sprintf("fuzz-e4-%d", round)
-		c.bundle(id, p)
+		ev := c.bundle(id, p)
+		// The value rules pass in Go (DomainForge's value), so their lines
+		// hold the TypeScript runtime to the value too.
+		evalE4CheckValues(t, p, ev, values)
+		for _, vc := range values {
+			c.testRule(id, vc.rule, vc.payload)
+		}
 		for _, rl := range o.Rules {
 			for range 6 {
 				c.testRule(id, rl.ID, evalE4Payload(c.rnd))

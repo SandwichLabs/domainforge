@@ -6,6 +6,7 @@ import (
 	"math/rand/v2"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -13,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/SandwichLabs/domainforge/internal/decimal"
+	"github.com/SandwichLabs/domainforge/internal/expr"
 	"github.com/SandwichLabs/domainforge/internal/gen/evalrt"
 	"github.com/SandwichLabs/domainforge/internal/model"
 )
@@ -106,7 +108,8 @@ func (g evalE4Gen) of(kind string, d int) string {
 		case 2:
 			return "(" + g.of("dur", d-1) + " + " + g.of("ts", d-1) + ")"
 		case 3:
-			return "timestamp(" + g.pick(g.of("string", d-1), g.of("int", d-1), g.of("ts", d-1)) + ")"
+			// A random string is rarely a timestamp: mostly one that is.
+			return "timestamp(" + g.pick(g.of("string", d-1), "string("+g.of("ts", d-1)+")", g.of("int", d-1), g.of("ts", d-1)) + ")"
 		}
 		return "(" + g.of("bool", d-1) + " ? " + g.of("ts", d-1) + " : " + g.of("ts", d-1) + ")"
 	case "dur":
@@ -116,7 +119,7 @@ func (g evalE4Gen) of(kind string, d int) string {
 		case 2:
 			return "(" + g.of("ts", d-1) + " - " + g.of("ts", d-1) + ")"
 		case 3:
-			return "duration(" + g.pick(g.of("string", d-1), g.of("dur", d-1)) + ")"
+			return "duration(" + g.pick(g.of("string", d-1), "string("+g.of("dur", d-1)+")", g.of("dur", d-1)) + ")"
 		}
 		return "(" + g.of("bool", d-1) + " ? " + g.of("dur", d-1) + " : " + g.of("dur", d-1) + ")"
 	case "int":
@@ -179,14 +182,33 @@ func (g evalE4Gen) boolE4(d int) string {
 	return g.evalExprGen.of("bool", d)
 }
 
+// evalE4SafeTimes and evalE4SafeDurations are the literals well inside the
+// limits: most leaves are one of them (or a field), so an expression
+// reaches its operators instead of erring at a leaf; the edges above stay
+// one leaf in four.
+var (
+	evalE4SafeTimes     = []string{"'2024-01-02T03:04:05.5+05:30'", "'2024-03-09T12:00:00-06:00'", "'1970-01-01T00:00:00Z'", "'2024-02-29T23:59:59-23:59'"}
+	evalE4SafeDurations = []string{"'1h30m'", "'-1.5s'", "'0'", "'1ns'", "'24h'"}
+)
+
 func (g evalE4Gen) leafE4(kind string) string {
+	edge := g.r.IntN(4) == 0
 	switch kind {
 	case "dec":
-		return g.pick(append([]string{"d", "e", "self.d", "total.amount", "ds[0]", "decimal(q)"}, evalE4Decimals...)...)
+		if edge {
+			return g.pick(evalE4Decimals...)
+		}
+		return g.pick("d", "e", "self.d", "total.amount", "ds[0]", "decimal(q)", "1.5", "0.1", "-2.25", "3")
 	case "ts":
-		return g.pick("t", "day", "self.t", "tl[0]", "timestamp("+g.pick(evalE4Times...)+")", "timestamp(1700000000)", "timestamp(253402300800)")
+		if edge {
+			return g.pick("tl[0]", "timestamp("+g.pick(evalE4Times...)+")", "timestamp(253402300800)")
+		}
+		return g.pick("t", "day", "self.t", "timestamp("+g.pick(evalE4SafeTimes...)+")", "timestamp(1700000000)")
 	case "dur":
-		return g.pick("du", "self.du", "dl[0]", "duration("+g.pick(evalE4Durations...)+")", "duration('1h')")
+		if edge {
+			return g.pick("dl[0]", "duration("+g.pick(evalE4Durations...)+")")
+		}
+		return g.pick("du", "self.du", "duration("+g.pick(evalE4SafeDurations...)+")", "duration('1h')")
 	case "bool", "int", "double", "string", "uint", "list":
 		return g.evalExprGen.leaf(kind)
 	}
@@ -212,11 +234,27 @@ func evalE4Payload(r *rand.Rand) map[string]any {
 		"tl":    {[]any{}, []any{"2024-01-01T00:00:00Z", "2023-12-31T19:00:00-05:00"}, []any{"2024-01-01T00:00:00Z", nil}, nil},
 		"dl":    {[]any{}, []any{"1h", "30m"}, []any{"1s"}, nil},
 	}
-	// Most payloads are clean (every field present and converting), so
-	// expressions get past the bind and reach their operators; the rest
-	// hold nulls, absent fields and values the strict shapes refuse.
-	bad := map[string]bool{"2024-01-01T1:00:00Z": true, "0000-01-01T00:00:00Z": true, "2024-01-01T01:00:00Z": true, "1x": true}
-	clean := r.IntN(10) < 7
+	// Most payloads are clean (every field present, converting and within
+	// its scale, every list non-empty), so expressions get past the bind
+	// and reach their operators; the rest hold nulls, absent fields, empty
+	// lists and values the strict shapes or a field's scale refuse.
+	bad := func(k string, v any) bool {
+		switch x := v.(type) {
+		case nil:
+			return true
+		case string:
+			return x == "2024-01-01T1:00:00Z" || x == "0000-01-01T00:00:00Z" || x == "1x" || (k == "day" && x == "2024-01-01T01:00:00Z") || (k == "e" && x == "3.10")
+		case decimal.Decimal:
+			return k == "e" && x.Places() > 2
+		case []any:
+			return len(x) == 0 || slices.Contains(x, nil)
+		case map[string]any:
+			a, isDec := x["amount"].(decimal.Decimal)
+			return len(x) < 2 || (isDec && a.Places() > 2)
+		}
+		return false
+	}
+	clean := r.IntN(10) < 8
 	out := map[string]any{}
 	keys := make([]string, 0, len(vals))
 	for k := range vals {
@@ -229,10 +267,7 @@ func evalE4Payload(r *rand.Rand) map[string]any {
 		}
 		vs := vals[k]
 		v := vs[r.IntN(len(vs))]
-		for clean {
-			if sv, isStr := v.(string); v != nil && !(isStr && bad[sv]) && !(k == "e" && v == "3.10") {
-				break
-			}
+		for clean && bad(k, v) {
 			v = vs[r.IntN(len(vs))]
 		}
 		out[k] = model.ClonePayload(v)
@@ -288,7 +323,7 @@ func evalE4Rounds() int {
 func TestEval_DecimalTimeFuzzAgreesWithCEL(t *testing.T) {
 	rnd := rand.New(rand.NewPCG(54, 2028))
 	g := evalE4Gen{evalExprGen{r: rnd}}
-	total, typeErrors := 0, 0
+	total, typeErrors, valued := 0, 0, 0
 	results, refused := map[string]int{}, map[string]int{}
 	for round := range evalE4Rounds() {
 		p := projectFrom(t, evalE4Object)
@@ -303,6 +338,8 @@ func TestEval_DecimalTimeFuzzAgreesWithCEL(t *testing.T) {
 			}
 			o.Rules = append(o.Rules, &model.Rule{ID: fmt.Sprintf("R-%d-%d", round, i), Expression: src})
 		}
+		values := evalE4ValueRules(t, p, g, rnd, 60, strconv.Itoa(round))
+		valued += len(values)
 		n, res := evalE4Compare(t, p, func() []map[string]any {
 			out := make([]map[string]any, 10)
 			for i := range out {
@@ -314,8 +351,14 @@ func TestEval_DecimalTimeFuzzAgreesWithCEL(t *testing.T) {
 		for k, v := range res {
 			results[k] += v
 		}
+		ev, _ := evalBundle(t, p)
+		evalE4CheckValues(t, p, ev, values)
 	}
-	t.Logf("%d compared %v, %d generated expressions did not type-check, refused %v", total, results, typeErrors, refused)
+	t.Logf("%d compared %v, %d values compared, %d generated expressions did not type-check, refused %v", total, results, valued, typeErrors, refused)
+	// Most comparisons reach an operator's result (pass or fail), not an
+	// error at the bind or a leaf; and the values themselves are compared.
+	assert.GreaterOrEqual(t, 2*(results[model.ResultPass]+results[model.ResultFail]), total, "at least half pass or fail: %v", results)
+	assert.GreaterOrEqual(t, valued, 150, "value rules")
 	for why := range refused {
 		assert.NotContains(t, why, "not implemented by this runtime", "only generation refuses")
 	}
@@ -629,4 +672,76 @@ func TestEval_CheckoutLowersWhole(t *testing.T) {
 		}
 	}
 	assert.Positive(t, oks, "an order whose total adds up is ok")
+}
+
+// evalValueCase is a value rule (string(X) == "v", v DomainForge's value
+// of string(X) on payload) and the payload it was computed on.
+type evalValueCase struct {
+	rule    string
+	payload map[string]any
+}
+
+// evalE4ValueRules adds n value rules to E4's object: random decimal,
+// timestamp, duration and int expressions X whose string(X) DomainForge
+// evaluates on a random payload without error, written as the rule
+// string(X) == "v". The rule passes on its payload exactly when a runtime
+// computes the value DomainForge does, so the comparison is of values,
+// not only of pass, fail or error.
+func evalE4ValueRules(t *testing.T, p *model.Project, g evalE4Gen, rnd *rand.Rand, n int, prefix string) []evalValueCase {
+	t.Helper()
+	c, o := p.Contexts[0], p.Contexts[0].Objects[1]
+	r := model.Resolve(p)
+	es, err := expr.New().NewScope(model.ExprObjects(p, r))
+	require.NoError(t, err)
+	vc, ok := es.(model.ValueCompiler)
+	require.True(t, ok, "CEL's scope compiles values")
+	sc, err := model.NewScope(expr.New(), p, r)
+	require.NoError(t, err)
+	vars := model.RuleVars(r, c, o)
+	binder, iss := sc.Compile(vars, "true")
+	require.Empty(t, iss)
+	var out []evalValueCase
+	for i := 0; len(out) < n && i < 50*n; i++ {
+		src := "string(" + g.of(g.pick("dec", "ts", "dur", "int"), 3) + ")"
+		ve, iss := vc.CompileValue(vars, src, model.ExprType{Kind: model.ExprString})
+		if len(iss) > 0 {
+			continue
+		}
+		pl := evalE4Payload(rnd)
+		bound, err := binder.Bind(model.ObjectVars(evalWireModel(t, pl)))
+		if err != nil {
+			continue
+		}
+		v, err := ve.EvalValue(context.Background(), bound)
+		s, isStr := v.(string)
+		if err != nil || !isStr || len(s) > 200 || strings.ContainsFunc(s, func(r rune) bool { return r < ' ' || r > '~' }) {
+			continue
+		}
+		id := fmt.Sprintf("V-%s-%d", prefix, len(out))
+		o.Rules = append(o.Rules, &model.Rule{ID: id, Expression: src + " == " + strconv.Quote(s)})
+		out = append(out, evalValueCase{rule: id, payload: pl})
+	}
+	return out
+}
+
+// evalE4CheckValues runs each value rule on its payload through the
+// evaluator and DomainForge: both pass (the same value).
+func evalE4CheckValues(t *testing.T, p *model.Project, ev *evalrt.Evaluator, cases []evalValueCase) {
+	t.Helper()
+	c, o := p.Contexts[0], p.Contexts[0].Objects[1]
+	or := newEvalOracle(t, p)
+	vars := model.RuleVars(or.r, c, o)
+	byID := map[string]string{}
+	for _, rl := range o.Rules {
+		byID[rl.ID] = rl.Expression
+	}
+	for _, vc := range cases {
+		chk, iss := or.sc.Compile(vars, byID[vc.rule])
+		require.Empty(t, iss, byID[vc.rule])
+		want := model.Evaluate(context.Background(), chk, model.ObjectVars(evalWireModel(t, vc.payload)))
+		require.Equal(t, model.ResultPass, want.Result, "%s on %v: %s", byID[vc.rule], vc.payload, want.Error)
+		got, err := ev.TestRule(vc.rule, evalWire(t, vc.payload))
+		require.NoError(t, err)
+		require.Equal(t, evalrt.ResultPass, got.Result, "%s\npayload %v: %v", byID[vc.rule], vc.payload, got.Error)
+	}
 }
