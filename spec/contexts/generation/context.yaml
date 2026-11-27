@@ -1,5 +1,5 @@
 name: Generation
-description: OpenAPI 3.1 and JSON Schema 2020-12 generated from the model into gen/, deterministically, with a trace from every generated line back to the element it came from; when enabled, TLA+ modules for bounded model checking (the tla target, checked by gen check) and Markdown documentation with Mermaid diagrams (the docs target). Phase 5, slice S6 began it.
+description: OpenAPI 3.1 and JSON Schema 2020-12 generated from the model into gen/, deterministically, with a trace from every generated line back to the element it came from; when enabled, TLA+ modules for bounded model checking (the tla target, checked by gen check), Markdown documentation with Mermaid diagrams (the docs target) and a standalone evaluator in Go and TypeScript (the eval target).
 relations:
   - to: Modelling
     kind: conformist
