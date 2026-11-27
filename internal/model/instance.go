@@ -88,7 +88,7 @@ type instanceChecker struct {
 	ctx       context.Context
 	r         *Resolution
 	sc        *Scope
-	vars      map[*Object][]ExprVar // instanceVars, by object, built once a check
+	vars      map[*Object]objectVars // instanceVars and their key, by object, built once a check
 	issues    []InstanceIssue
 	truncated bool
 	// bad are the top-level fields with a value that does not convert;
@@ -307,19 +307,20 @@ func (ic *instanceChecker) compiled(o *Object, f *Field) []compiledPart {
 		return nil
 	}
 	var parts []compiledPart
-	vars, ok := ic.vars[o]
-	if !ok {
-		vars = instanceVars(ic.r, o)
+	ov, ok := ic.vars[o]
+	if !ok && ic.sc.canCompile() {
+		ov.vars = instanceVars(ic.r, o)
+		ov.key = ic.sc.typesKey(ov.vars)
 		if ic.vars == nil {
-			ic.vars = map[*Object][]ExprVar{}
+			ic.vars = map[*Object]objectVars{}
 		}
-		ic.vars[o] = vars
+		ic.vars[o] = ov
 	}
 	for _, part := range cps {
 		cp := compiledPart{kind: part.Kind}
 		if !ic.sc.canCompile() {
 			cp.why = "constraints cannot be evaluated here"
-		} else if e, iss := ic.sc.Compile(vars, part.Expr); len(iss) > 0 {
+		} else if e, iss := ic.sc.compileKeyed(ov.key, ov.vars, part.Expr); len(iss) > 0 {
 			cp.why = iss[0].Message
 		} else {
 			cp.check = e
@@ -327,6 +328,12 @@ func (ic *instanceChecker) compiled(o *Object, f *Field) []compiledPart {
 		parts = append(parts, cp)
 	}
 	return parts
+}
+
+// objectVars are an object's instanceVars with their typesKey.
+type objectVars struct {
+	vars []ExprVar
+	key  string
 }
 
 // instanceVars are the variables a constraint of o's fields sees: the

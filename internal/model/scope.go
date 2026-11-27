@@ -182,7 +182,12 @@ type Check struct {
 // those two alone (the scope's object types are fixed), so the memo never
 // changes a result or an evaluation's cost (compile_cache_test.go).
 func (s *Scope) Compile(vars []ExprVar, src string) (*Check, []ExprIssue) {
-	key := s.typesKey(vars)
+	return s.compileKeyed(s.typesKey(vars), vars, src)
+}
+
+// compileKeyed is Compile with typesKey(vars) already known (key): a caller
+// compiling many expressions over one set of variables builds it once.
+func (s *Scope) compileKeyed(key string, vars []ExprVar, src string) (*Check, []ExprIssue) {
 	if e, ok := s.compiled.get(key, src); ok {
 		return e.check, slices.Clone(e.issues)
 	}

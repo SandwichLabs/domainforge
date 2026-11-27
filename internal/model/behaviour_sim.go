@@ -251,6 +251,7 @@ type simulator struct {
 	effects      map[*Transition][]*Effect
 	effectIssues map[*Transition]string
 	ruleVars     []ExprVar // the object's rules' variables (RuleVars), built once
+	ruleKey      string    // their typesKey
 	// states are every machine's current state.
 	states map[*Machine]string
 	// ruleWas is each rule's last result (pass, fail, error); unchecked
@@ -833,8 +834,9 @@ func (s *simulator) compensateStep(ev SimEvent, obj map[string]any) SimStep {
 func (s *simulator) rule(rl *Rule) *Check {
 	if s.ruleVars == nil {
 		s.ruleVars = RuleVars(s.r, s.c, s.o)
+		s.ruleKey = s.sc.typesKey(s.ruleVars)
 	}
-	e, _ := s.sc.Compile(s.ruleVars, rl.Expression)
+	e, _ := s.sc.compileKeyed(s.ruleKey, s.ruleVars, rl.Expression)
 	return e
 }
 

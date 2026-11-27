@@ -387,7 +387,7 @@ type valueCheck struct {
 	ctx  context.Context
 	r    *Resolution
 	sc   *Scope
-	vars map[*Object][]ExprVar // instanceChecker.vars, shared by its values
+	vars map[*Object]objectVars // instanceChecker.vars, shared by its values
 	bad  map[*Field]bool
 	// budget: a done ctx leaves the constraints unevaluated (cut).
 	budget bool
@@ -396,7 +396,7 @@ type valueCheck struct {
 }
 
 func newValueCheck(ctx context.Context, r *Resolution, sc *Scope) *valueCheck {
-	return &valueCheck{ctx: ctx, r: r, sc: sc, vars: map[*Object][]ExprVar{}, bad: map[*Field]bool{}}
+	return &valueCheck{ctx: ctx, r: r, sc: sc, vars: map[*Object]objectVars{}, bad: map[*Field]bool{}}
 }
 
 // problem says why x is not a valid value of field f of o: its first
