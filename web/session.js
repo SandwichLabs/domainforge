@@ -87,7 +87,7 @@ function decimalOf(t) {
 // is) in lossy, a WeakMap from the object or array holding it to its
 // keys' source texts. Without context.source nothing is recorded (unsafe
 // integers are still caught by value: lossyIn).
-function envExact(res) {
+export function envExact(res) {
   const lossy = new WeakMap();
   try {
     const env = JSON.parse(res.stdout, function (k, v, c) {

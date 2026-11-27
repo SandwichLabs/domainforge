@@ -67,7 +67,7 @@ web/                  the playground page (package web embeds it): app.js (shell
                       projects-ws.js with projects-simple.js (Simplified Projects' cards) and imports.js (the read-only imports view, marks); schema.js with schema-map.js
                       (its writes) and schema-batch.js, generate.js with generate-view.js (its drawing); sources.js (every element's sources); dom.js (windowed), forms.js, palette.js, undo.js, lifecycle.js, picker.js, expr.js;
                       flows.js (the Flows workspace) with flows-edit.js (its verbs), flows-view.js (Diagram, Table, Swimlane), flows-sim.js (Simulate),
-                      flows-run.js (Run flow); rules.js (the Rules workspace) with rules-view.js and rules-edit.js (its verbs);
+                      flows-run.js (Run flow); rules.js (the Rules workspace) with rules-view.js, rules-edit.js (its verbs) and rules-trace.js (x: a case's trace);
                       Simplified Schema, Generate, Flows, Rules and Log: schema-simple.js, generate-simple.js, flows-simple.js,
                       rules-simple.js, log-simple.js
 internal/

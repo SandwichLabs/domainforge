@@ -6,9 +6,10 @@
 // board's buttons: Run tests (t: rule report --rule R-nnn, a read), + Add
 // case (c), Edit rule (e), Suggest cases (S). Each is the verb itself under
 // its gate, whatever tab or panel has the focus. Nothing here runs in Advanced.
-import { h, $, oneLine } from "./dom.js";
+import { h, $, oneLine, put, fill } from "./dom.js";
 import { cmd, cliOf } from "./session.js";
 import { simple, needs } from "./layout.js";
+import { panel } from "./forms.js";
 
 
 // rulesSimpleOf: host is Rules' (rules.js): W, entry(), entries(),
@@ -16,7 +17,7 @@ import { simple, needs } from "./layout.js";
 // whose meaning depends on the tab and the focus), pickRule(i), worst(e),
 // shows(), tabs, V (views).
 export function rulesSimpleOf(host) {
-  needs("rules-simple", host, ["W", "entry", "entries", "verb", "pickRule", "worst", "shows", "tabs", "V", "focusPanel"]);
+  needs("rules-simple", host, ["W", "entry", "entries", "verb", "pickRule", "worst", "shows", "tabs", "V", "focusPanel", "whyShown", "whyClosed"]);
   const { W } = host;
   const wsEl = $("ws-rules");
 
@@ -24,6 +25,7 @@ export function rulesSimpleOf(host) {
   function sync() {
     wsEl.dataset.detail = W.focus === "main" ? "1" : "0";
     wsEl.dataset.show = W.focus === "main" ? W.last : W.focus;
+    refresh();
     if (!simple()) return;
     const e = host.entry();
     $("r-back").textContent = W.last === "probs" ? "‹ Problems" : "‹ Rules";
@@ -77,6 +79,38 @@ export function rulesSimpleOf(host) {
     return out;
   }
 
+  // The Why? sheet: a case card's Why? (x) opens it at the tap with
+  // "tracing…"; the trace fills only this sheet, and only while it is the
+  // case it opened for (host.whyShown's record, the same object). A reply
+  // never opens a dialog. Closing it drops the record (and a trace still
+  // running).
+  let sheet = null; // {dlg, body, w}
+  function openWhy() {
+    const s = host.whyShown();
+    if (!s) return;
+    if (sheet && sheet.w === s.w) return refresh();
+    if (sheet) sheet.dlg.close();
+    const name = s.w.caseName ? s.w.caseName : "case " + (s.w.caseAt + 1);
+    const me = { dlg: null, body: h("div", { class: "why-sheet", id: "rs-why" }), w: s.w };
+    me.dlg = panel("Why? " + oneLine(s.w.id, 40) + " · " + oneLine(name, 80), (dlg) => put(dlg, me.body), "why-dialog");
+    me.dlg.addEventListener("close", () => {
+      if (sheet !== me) return;
+      sheet = null;
+      host.whyClosed();
+    });
+    sheet = me;
+    refresh();
+  }
+  function refresh() {
+    if (!sheet) return;
+    const s = host.whyShown();
+    const a = document.activeElement;
+    const keep = a && sheet.body.contains(a) ? a.id : "";
+    if (!s || s.w !== sheet.w) fill(sheet.body, h("p", { class: "warn-t", id: "rs-why-gone" }, "The project or the rule changed since you asked: close this and tap Why? again."));
+    else fill(sheet.body, ...host.V.whyBody(s, true));
+    if (keep && document.getElementById(keep)) document.getElementById(keep).focus({ preventScroll: true });
+  }
+
   // The new-rule button under the lists.
   $("rs-new").addEventListener("click", () => host.verb("newRule"));
   $("r-back").addEventListener("click", () => {
@@ -84,5 +118,5 @@ export function rulesSimpleOf(host) {
     else host.focusPanel("sets");
   });
 
-  return { sync, body };
+  return { sync, body, openWhy };
 }

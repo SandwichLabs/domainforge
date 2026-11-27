@@ -66,6 +66,7 @@ func rulesTriggers() []trigger {
 		{name: "case", counted: true, input: func(one tab) { one.press("c") }},
 		{name: "remove", counted: true, input: func(one tab) { one.press("d") }},
 		{name: "test", counted: true, input: func(one tab) { one.press("t", "T") }},
+		{name: "why", counted: true, input: func(one tab) { one.press("x") }},
 		{name: "scaffold", counted: true, input: func(one tab) { one.press("S", "a") }},
 		{name: "link", counted: true, input: func(one tab) { one.press("L") }},
 		{name: "sources", counted: true, input: func(one tab) { one.press("w") }},
@@ -127,6 +128,7 @@ func TestBrowser_RulesBusyMatrix(t *testing.T) {
 				assert.Equal(t, tabWas, st.Tab, "the tab did not change")
 				assert.Equal(t, "rules", eval[string](one, `dfPage.workspace`))
 				assert.Nil(t, st.Scaf, "no proposal")
+				assert.Nil(t, st.Why, "no trace")
 				assert.NotContains(t, st.Toast, "input ignored", "the status clears when idle")
 				one.rkeys("j")
 				assert.Equal(t, "R-002", one.rw().Rule, "idle again: keys work")
