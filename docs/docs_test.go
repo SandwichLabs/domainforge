@@ -66,7 +66,7 @@ func norm(s string) string {
 func parseDoc(text string) *doc {
 	d := &doc{anchors: map[string]bool{}, toc: map[string]bool{}}
 	seen := map[string]int{}
-	fence, inTOC, pastFirstH2 := false, false, false
+	fence, pastFirstH2 := false, false
 	for l := range strings.SplitSeq(text, "\n") {
 		if strings.HasPrefix(strings.TrimSpace(l), "```") {
 			fence = !fence
@@ -76,46 +76,44 @@ func parseDoc(text string) *doc {
 			continue
 		}
 		if m := headingRE.FindStringSubmatch(l); m != nil {
-			s := slug(m[2])
-			if n := seen[s]; n > 0 {
-				seen[s] = n + 1
-				s = fmt.Sprintf("%s-%d", s, n)
-			} else {
-				seen[s] = 1
-			}
-			d.anchors[s] = true
-			d.titles = append(d.titles, norm(m[2]))
-			if short := trailingParen.ReplaceAllString(m[2], ""); short != m[2] {
-				d.titles = append(d.titles, norm(short))
-			}
-			// "Locks" for "Locks: `holds:` and `releases:`".
-			if short, _, ok := strings.Cut(m[2], ": "); ok {
-				d.titles = append(d.titles, norm(short))
-			}
-			if lvl := len(m[1]); lvl == 2 || lvl == 3 {
-				d.sections = append(d.sections, s)
-			}
-			if len(m[1]) == 2 {
-				pastFirstH2 = true
-			}
-			inTOC = false
+			d.addHeading(len(m[1]), m[2], seen)
+			pastFirstH2 = pastFirstH2 || len(m[1]) == 2
 			continue
 		}
 		if m := runIn.FindStringSubmatch(l); m != nil {
 			d.titles = append(d.titles, norm(strings.TrimSuffix(m[1]+m[2], ".")))
 		}
-		if !pastFirstH2 {
-			if m := tocItem.FindStringSubmatch(l); m != nil {
-				d.hasTOC, inTOC = true, true
-				d.toc[m[1]] = true
-				continue
-			}
-			if inTOC && strings.TrimSpace(l) != "" {
-				inTOC = false
-			}
+		if m := tocItem.FindStringSubmatch(l); m != nil && !pastFirstH2 {
+			d.hasTOC = true
+			d.toc[m[1]] = true
 		}
 	}
 	return d
+}
+
+// addHeading records a heading of level lvl: its anchor (GitHub's, a
+// duplicate suffixed), the names a citation may give it, and a ## or ###
+// as a section the contents must list.
+func (d *doc) addHeading(lvl int, text string, seen map[string]int) {
+	s := slug(text)
+	if n := seen[s]; n > 0 {
+		seen[s] = n + 1
+		s = fmt.Sprintf("%s-%d", s, n)
+	} else {
+		seen[s] = 1
+	}
+	d.anchors[s] = true
+	d.titles = append(d.titles, norm(text))
+	if short := trailingParen.ReplaceAllString(text, ""); short != text {
+		d.titles = append(d.titles, norm(short))
+	}
+	// "Locks" for "Locks: `holds:` and `releases:`".
+	if short, _, ok := strings.Cut(text, ": "); ok {
+		d.titles = append(d.titles, norm(short))
+	}
+	if lvl == 2 || lvl == 3 {
+		d.sections = append(d.sections, s)
+	}
 }
 
 // cites says whether rest, the text after "x.md, ", starts with one of
