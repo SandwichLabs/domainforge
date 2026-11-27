@@ -21,13 +21,17 @@ import (
 // TZ=America/Chicago as under UTC. time.Local is global, so each zone
 // runs in a child process of this test binary.
 func TestTimestamps_HostZoneIsNeverUsed(t *testing.T) {
-	if os.Getenv("DF_TZ_CHILD") != "" {
+	if tz := os.Getenv("DF_TZ_CHILD"); tz != "" {
+		requireHostZone(t, tz)
 		hostZoneChild(t)
 		return
 	}
+	if _, err := time.LoadLocation("America/Chicago"); err != nil {
+		t.Skipf("no tzdata for America/Chicago on this host (%v): the host-zone test cannot run", err)
+	}
 	run := func(tz string) string {
 		cmd := exec.Command(os.Args[0], "-test.run=^TestTimestamps_HostZoneIsNeverUsed$", "-test.v")
-		cmd.Env = append(os.Environ(), "DF_TZ_CHILD=1", "TZ="+tz)
+		cmd.Env = append(os.Environ(), "DF_TZ_CHILD="+tz, "TZ="+tz)
 		out, err := cmd.CombinedOutput()
 		require.NoError(t, err, "%s", out)
 		var lines []string
@@ -43,6 +47,18 @@ func TestTimestamps_HostZoneIsNeverUsed(t *testing.T) {
 	assert.Equal(t, utc, chicago)
 	assert.Contains(t, utc, "string(t + duration('24h')) = 2024-03-10T12:00:00-06:00")
 	assert.Contains(t, utc, "2024-03-10T12:00:00-06:00\n")
+}
+
+// requireHostZone fails the child unless time.Local really is tz (offset
+// −6h on 2024-03-09 for America/Chicago, 0 for UTC): a host without the
+// zone's data falls back to UTC silently, and the test would pass vacuously.
+func requireHostZone(t *testing.T, tz string) {
+	t.Helper()
+	want := map[string]int{"UTC": 0, "America/Chicago": -6 * 3600}
+	off, ok := want[tz]
+	require.True(t, ok, "unknown child zone %s", tz)
+	_, got := time.Date(2024, 3, 9, 12, 0, 0, 0, time.Local).Zone()
+	require.Equal(t, off, got, "time.Local is not %s (TZ unread, or no tzdata)", tz)
 }
 
 func hostZoneChild(t *testing.T) {
