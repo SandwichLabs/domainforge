@@ -364,7 +364,7 @@ func (m *Model) pjWaits(msg tea.Msg) bool {
 	return false
 }
 
-// heldVerb is a verb key (d, e, t) typed in Rules while input was held,
+// heldVerb is a verb key (d, e, t, x) typed in Rules while input was held,
 // with what it was aimed at then. When it replays after a reload that
 // removed that element (the link it would unlink, the case it would
 // remove), it is dropped, with whatever was typed after it, so type-ahead
@@ -382,7 +382,7 @@ func (m *Model) aimedVerb(msg tea.Msg) (tea.Msg, bool) {
 		return msg, false
 	}
 	switch k.String() {
-	case "d", "e", "t":
+	case "d", "e", "t", "x":
 	default:
 		return msg, false
 	}
@@ -400,20 +400,7 @@ func (m *Model) aimedVerb(msg tea.Msg) (tea.Msg, bool) {
 func (m *Model) verbTarget(r ruleEntry) heldVerb {
 	rw := &m.rw
 	sel := r.sel()
-	ruleOf := func(m *Model) *ruleEntry {
-		x := m.ruleIdx()
-		if e, ok := x.entryFrag[sel.id]; ok && sel.id != "" {
-			return &e
-		}
-		for _, rs := range x.setRules {
-			for i := range rs {
-				if rs[i].ref() == sel.name {
-					return &rs[i]
-				}
-			}
-		}
-		return nil
-	}
+	ruleOf := func(m *Model) *ruleEntry { return m.ruleBySel(sel) }
 	hv := heldVerb{what: r.id(), exists: func(m *Model) bool { return ruleOf(m) != nil }}
 	if rw.focus != focusMain || r.kind != rkRule {
 		return hv
@@ -448,7 +435,7 @@ func (m *Model) verbTarget(r ruleEntry) heldVerb {
 // it) when what it was aimed at is gone.
 func (m *Model) replayVerb(v heldVerb) tea.Cmd {
 	// Whether it is a verb at all is decided where it lands: only in
-	// NORMAL mode in Rules, with no g prefix pending, does d, e or t act
+	// NORMAL mode in Rules, with no g prefix pending, does d, e, t or x act
 	// on a row. Text (a filter, a form, a query) and a chord's second key
 	// (g d) pass through as typed.
 	verb := m.ws == wsRules && m.mode() == modeNormal && m.overlay == overlayNone && !m.pendingG

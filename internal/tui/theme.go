@@ -145,7 +145,10 @@ type glyphs struct {
 	upKey, downKey                           string
 	barOn, barOff, branch, crumb, prompt     string
 	instance, interrupt, imported            string
-	spinner                                  []string
+	// a rule trace's nodes: decided, skipped, erred; a node folded, unfolded
+	traceDecided, traceSkip, traceErr string
+	foldShut, foldOpen                string
+	spinner                           []string
 	// box drawing: rounded, and doubled for the focused panel in mono
 	h, v, tl, tr, bl, br       string
 	fh, fv, ftl, ftr, fbl, fbr string
@@ -161,6 +164,7 @@ var unicodeGlyphs = glyphs{
 	updown: "↑↓", lchoice: "‹", rchoice: "›", times: "×", upKey: "↑", downKey: "↓",
 	barOn: "█", barOff: "░", branch: "└ ", crumb: "›", prompt: "❯",
 	instance: "◇", interrupt: "⌁", imported: "⇲",
+	traceDecided: "●", traceSkip: "−", traceErr: "✖", foldShut: "▸", foldOpen: "▾",
 	spinner: []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"},
 	h:       "─", v: "│", tl: "╭", tr: "╮", bl: "╰", br: "╯",
 	fh: "─", fv: "│", ftl: "╭", ftr: "╮", fbl: "╰", fbr: "╯",
@@ -177,6 +181,7 @@ var asciiGlyphs = glyphs{
 	updown: "up/down", lchoice: "<", rchoice: ">", times: "x", upKey: "up", downKey: "down",
 	barOn: "#", barOff: ".", branch: "`-", crumb: ">", prompt: ">",
 	instance: "o", interrupt: "%", imported: "<=",
+	traceDecided: "*", traceSkip: "-", traceErr: "!", foldShut: ">", foldOpen: "v",
 	spinner: []string{"|", "/", "-", "\\"},
 	h:       "-", v: "|", tl: "+", tr: "+", bl: "+", br: "+",
 	fh: "=", fv: "|", ftl: "+", ftr: "+", fbl: "+", fbr: "+",

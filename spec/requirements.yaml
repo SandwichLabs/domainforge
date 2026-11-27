@@ -489,8 +489,11 @@ requirements:
       - 'CLI and MCP agree (TestParity_ProjectOperations: rule test trace) and the text and JSON goldens hold (behaviour_rule_test_trace*, behaviour_rule_report_trace*, TestRuleTest_TraceGateText)'
   - id: REQ-058
     title: Traces in the TUI and the playground (L5B)
-    status: draft
-    body: 'The TUI''s Rules pane and the playground''s Rules workspace (Advanced and Simplified) show a case''s trace from rule report --rule R --trace: the why first, then the nodes by depth, the span highlighted in the expression; a result for a rule, case or stamp no longer shown is dropped.'
+    status: done
+    body: 'The TUI''s Rules Tests tab (x) and the playground''s Rules workspace (x or Why? on the Tests tab, and the Simplified case card''s sheet) explain the selected case with its trace, from rule test R --payload P --trace: its result, the why first, then the deciding nodes by depth with their values, foldable to every node. The playground also marks the selected node''s span in the source; the TUI shows no span. A trace is drawn only under the case it was asked for and only if the files it ran on are the files shown; t and T drop it.'
     acceptance:
-      - 'a hold/release test: a trace delivered after the cursor moved or the case changed does not attach'
-      - the TUI journey (task tui:smoke) and the web smoke journey explain a failing case
+      - 'hold/release: a trace delivered after the cursor moved to another case or rule lands only on its own case, and one delivered after the project changed is not shown (TestRules_ExplainLandsOnItsCase, TestRules_ExplainDroppedWhenStale, TestRules_ExplainDroppedWhenFilesMovedBeforePoll, TestBrowser_RulesWhy)'
+      - x held behind a write that removes its case is dropped (TestRules_HeldExplainDroppedWhenItsCaseGoes); x elsewhere than the Tests tab reads nothing (TestRules_ExplainWhere, TestBrowser_RulesWhy)
+      - the playground's spans convert code points to UTF-16, tested with astral characters (TestBrowser_RulesTraceSpans)
+      - hostile text and hostile traces fit or are escaped (TestRules_ExplainHostileTraceFits, TestBrowser_RulesWhyAstralAndHostile)
+      - the TUI journey (task tui:smoke) and the playground's browser tests (TestBrowser_RulesWhy, TestBrowser_SimplifiedRulesWhy) explain a failing case

@@ -81,7 +81,7 @@ function siblingNamed(tests, name, i) {
 // exactly: one the export's parse recorded (lossy, envExact), or an
 // integer past 2^53 found by value. Such a payload is never sent back from
 // the page (its edit would write the rounded number).
-function lossyIn(v, lossy, depth = 0) {
+export function lossyIn(v, lossy, depth = 0) {
   if (typeof v === "number") return Number.isInteger(v) && !Number.isSafeInteger(v);
   if (!v || typeof v !== "object" || depth > 64) return false;
   const m = lossy && lossy.get(v);
@@ -95,16 +95,24 @@ function lossyIn(v, lossy, depth = 0) {
 // text (lossy), else marked ≈ (its value is rounded).
 const APPROX = "\u0000\u2248";
 export function payloadText(p, lossy) {
+  return jsonText(p || {}, lossy, "{}");
+}
+
+// jsonText is any value as one line of JSON, its numbers as payloadText
+// shows them (a trace's values: rules-trace.js); bad is what a value JSON
+// cannot write shows.
+export function jsonText(p, lossy, bad = "") {
   try {
-    const out = JSON.stringify(p || {}, function (k, v) {
+    const out = JSON.stringify(p, function (k, v) {
       if (typeof v !== "number") return v;
       const m = lossy && lossy.get(this);
       if (m && m.has(k) && typeof JSON.rawJSON === "function") return JSON.rawJSON(m.get(k));
       if ((m && m.has(k)) || (Number.isInteger(v) && !Number.isSafeInteger(v))) return APPROX + String(v);
       return v;
     });
+    if (out === undefined) return bad;
     return out.replace(/"\\u0000\u2248([^"]*)"/g, "\u2248$1");
-  } catch { return "{}"; }
+  } catch { return bad; }
 }
 
 // offer is how a scaffolded sample is offered as a case (the TUI's

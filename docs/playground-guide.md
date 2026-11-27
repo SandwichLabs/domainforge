@@ -242,6 +242,15 @@ cursor; `d` deletes the rule, the case or the link under the cursor after a
 confirm. `t` runs the rule's cases, `T` every rule's; the results show until
 the project changes. `S` proposes a valid and an invalid sample from the
 field types and constraints, and `a` adds the ones you tick in one write.
+`x` (Why?, on the Tests tab) shows why the case under the cursor got its
+result (`rule test R-001 --payload P --trace`, that case alone): the why line, the expression
+with the selected sub-expression marked, and every sub-expression as a
+tree with its value, the ones that decided the result marked `*` (`-`
+skipped, `!` an error); a click selects a node (its span is marked), ▾
+folds its subtree, Collapse all and Expand all fold every one. The trace
+stays with the case it was asked for and the version it ran on: moving
+to another case or rule leaves it there, and an edit drops it. Elsewhere
+(another tab, a panel) `x` says to open the Tests tab first.
 `L` links a requirement, `/` filters, `o` opens the rule's object in Domain
 (the field for a constraint, the transition for a guard) and `esc` comes
 back. A field's constraints are read-only here: edit them in Domain's
@@ -321,7 +330,7 @@ Keys work outside text fields and dialogs, never with ctrl, meta or alt.
 | `B`, `R` | Schema: batch suggest; in it, run it again |
 | `c` | Domain's Lifecycle tab: a transition's guard |
 | `e` | a transition's effects (Domain's Lifecycle tab and Flows, the Swimlane too); on anything else "Select a transition" |
-| `n`, `e`, `c`, `d`, `t`/`T`, `S`/`a`, `L` | Rules: new rule, edit, new case, delete, test one/all, scaffold/accept, link |
+| `n`, `e`, `c`, `d`, `t`/`T`, `x`, `S`/`a`, `L` | Rules: new rule, edit, new case, delete, test one/all, why (the case's trace), scaffold/accept, link |
 | `u`, `U` | undo, redo (ctrl+r reloads the page) |
 | `:`, `;` | the command palette; focus the command bar (in every workspace) |
 | `!`, `?` | the problems list, in every workspace (validate's problems and the dry run's `gen` findings; `.` applies a row's fix); help |
@@ -410,8 +419,11 @@ step edits it. A machine opens its Diagram and the other views.
 **Rules** lists the rule sets, then their rules (+ New rule below); a rule
 shows its other rules of the object as tabs, the expression and its type
 check, its test cases (✓/✖ after a run) and Run tests (`rule report --rule
-R-001`), + Add case, Edit rule and Suggest cases. From 744 px the lists sit
-beside the rule.
+R-001`), + Add case, Edit rule and Suggest cases. Each case card's Why?
+opens a sheet with its trace: the why line, the expression with the
+selected sub-expression marked and the sub-expressions that decided the
+result (Show all lists every one); closing the sheet drops it. From 744 px
+the lists sit beside the rule.
 
 **The Log** lists this session's commands newest first: the line, ✓ ⚠ or ✖,
 when, the problem counts; filter All, ✖, ⚠ or Writes; a tap shows the

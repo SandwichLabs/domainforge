@@ -1,0 +1,20 @@
+ DomainForge · Checkout · main ●                             ⚠ 0  ✖ 2 
+   Projects   Domain   Schema   Flows   Rules   Generate              
+╭────────────────────────────────────────────────────────────────────╮
+│ ~ R-002  rule of Ordering.Order · warning  ✖ 1                     │
+│ ~ extension: only x-domainforge aware generators enforce it        │
+│  Editor   Tests   Output   Links   Sources                         │
+│────────────────────────────────────────────────────────────────────│
+│     {"lines":[{"price":{"amount":10,"currency":"EUR"},"quantity"…  │
+│ ▸ · mixed currencies                                 expects pass  │
+│     {"lines":[{"price":{"amount":10,"currency":"USD"},"quantity"…  │
+│     ✖ got fail, expects pass                                       │
+│     why: lines.all(l, l.price.currency == total.currency) is       │
+│     false (lines =                                                 │
+│     [{"price":{"amount":"10","currency":"USD"},"quantity":1}])     │
+│     ● ▾ lines.all(l, l.price.currency == total.currency)    false  │
+│     ●     lines                          [{"price":{"amount":"10…  │
+│────────────────────────────────────────────────────────────────────│
+│ ✖ rule R-002: test 2 (mixed currenci…   domainforge rule test R-002│
+╰────────────────────────────────────────────────────────────────────╯
+  NORMAL   n add case  e edit case  d delete case  t run       ? help 

@@ -359,6 +359,7 @@ func (m *Model) testRule(r *model.DocRule) tea.Cmd {
 		m.ruleRuns = map[string]ruleRun{}
 	}
 	m.ruleRuns[id] = ruleRun{stamp: stamp, running: true}
+	m.dropTrace() // a run's results replace what x explained
 	return readOp(m, m.ctx, core.RuleReport(), core.RuleReportIn{Rule: id}, func(m *Model, res core.Result[core.RuleReportOut], err error, line string) tea.Cmd {
 		if err != nil {
 			ps := contract.ProblemsOf(err)
@@ -448,6 +449,7 @@ func (m *Model) testAll() tea.Cmd {
 	if n == 0 {
 		return m.say("No rule has test cases yet: n on a rule's Tests tab adds one, S scaffolds two")
 	}
+	m.dropTrace()
 	return readOp(m, m.ctx, core.RuleReport(), core.RuleReportIn{}, func(m *Model, res core.Result[core.RuleReportOut], err error, line string) tea.Cmd {
 		for id, run := range m.ruleRuns {
 			if run.stamp == stamp && run.running {

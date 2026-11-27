@@ -45,8 +45,28 @@ type rulesState struct {
 		Valid   string `json:"valid"`
 		Invalid string `json:"invalid"`
 	} `json:"scaf"`
-	Out     int  `json:"out"`
-	Settled bool `json:"settled"`
+	Why     *whyState `json:"why"`
+	Out     int       `json:"out"`
+	Settled bool      `json:"settled"`
+}
+
+// whyState is x's trace as Rules shows it (rules.js's whyState): asked
+// but not shown when it is not current for the rule on screen.
+type whyState struct {
+	Asked   bool     `json:"asked"`
+	Shown   bool     `json:"shown"`
+	Running bool     `json:"running"`
+	Case    string   `json:"case"`
+	Result  string   `json:"result"`
+	Why     []string `json:"why"`
+	Omitted string   `json:"omitted"`
+	Nodes   int      `json:"nodes"`
+	Decided int      `json:"decided"`
+	Rows    int      `json:"rows"`
+	Sel     string   `json:"sel"`
+	Mark    string   `json:"mark"`
+	Folded  int      `json:"folded"`
+	All     bool     `json:"all"`
 }
 
 func (b tab) rw() rulesState {
