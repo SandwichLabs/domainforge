@@ -295,26 +295,31 @@ func (pl *Plan) emptied(fsys fs.FS, cfgs []*Config) {
 	})
 	removed := map[string]bool{}
 	for _, d := range cands {
-		if kept[d] || !realDir(fsys, d) {
-			continue
-		}
-		entries, err := fs.ReadDir(fsys, d)
-		if err != nil {
-			continue
-		}
-		empty := true
-		for _, e := range entries {
-			p := d + "/" + e.Name()
-			if e.Type()&fs.ModeSymlink != 0 || !(e.Type().IsRegular() && gone[p] || e.IsDir() && removed[p]) {
-				empty = false
-				break
-			}
-		}
-		if empty {
+		if !kept[d] && emptiedDir(fsys, d, gone, removed) {
 			removed[d] = true
 			pl.Dirs = append(pl.Dirs, PlannedDir{Path: d, Target: owner[d]})
 		}
 	}
+}
+
+// emptiedDir reports whether d is a real directory that holds, once the
+// run is done, nothing: each entry a regular file in gone or a directory
+// in removed (never a link).
+func emptiedDir(fsys fs.FS, d string, gone, removed map[string]bool) bool {
+	if !realDir(fsys, d) {
+		return false
+	}
+	entries, err := fs.ReadDir(fsys, d)
+	if err != nil {
+		return false
+	}
+	for _, e := range entries {
+		p := d + "/" + e.Name()
+		if e.Type()&fs.ModeSymlink != 0 || !(e.Type().IsRegular() && gone[p] || e.IsDir() && removed[p]) {
+			return false
+		}
+	}
+	return true
 }
 
 // realDir reports whether d is a directory with no symbolic link at it or
@@ -538,22 +543,30 @@ func Apply(fsys model.FS, pl *Plan) error {
 			}
 		}
 	}
-	// Then the directories those removals left empty, deepest first, each
-	// only if it is still an empty real directory.
-	if len(pl.Dirs) > 0 {
-		dirs := make([]string, len(pl.Dirs))
-		for i, d := range pl.Dirs {
-			dirs[i] = d.Path
-		}
-		if _, err := model.RemoveEmptyDirs(fsys, dirs); err != nil {
-			if pe := (*model.PruneError)(nil); errors.As(err, &pe) {
-				return model.WriteFailed(pe.Dir, pe.Err)
-			}
-			return model.WriteFailed(dirs[0], err)
-		}
+	if err := pl.removeDirs(fsys); err != nil {
+		return err
 	}
 	if manifest != nil && manifest.Status != StatusUnchanged {
 		return writeAtomic(fsys, manifest.Path, manifest.New)
+	}
+	return nil
+}
+
+// removeDirs removes the directories the removals left empty, deepest
+// first, each only if it is still an empty real directory.
+func (pl *Plan) removeDirs(fsys model.FS) error {
+	if len(pl.Dirs) == 0 {
+		return nil
+	}
+	dirs := make([]string, len(pl.Dirs))
+	for i, d := range pl.Dirs {
+		dirs[i] = d.Path
+	}
+	if _, err := model.RemoveEmptyDirs(fsys, dirs); err != nil {
+		if pe := (*model.PruneError)(nil); errors.As(err, &pe) {
+			return model.WriteFailed(pe.Dir, pe.Err)
+		}
+		return model.WriteFailed(dirs[0], err)
 	}
 	return nil
 }
