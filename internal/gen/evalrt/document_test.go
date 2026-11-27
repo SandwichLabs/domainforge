@@ -145,6 +145,9 @@ func FuzzLoad(f *testing.F) {
 	f.Add(golden(f))
 	f.Add(doc(obj(ruleWith(`{"k":"call","fn":"_[_]","args":[{"k":"var","name":"q"},{"k":"lit","t":"int","v":"0"}]}`))))
 	f.Add(doc(obj(ruleWith(`{"k":"map","keys":[{"k":"var","name":"s"}],"args":[{"k":"lit","t":"null"}]}`))))
+	f.Add(doc(obj(ruleWith(mAll(mMap(ints(1, 2), "x", vr("x")), "y", gt(vr("y"), litI(0)))))))
+	f.Add(doc(obj(ruleWith(`{"k":"call","fn":"matches","ov":["matches_string"],"member":true,"args":[{"k":"var","name":"s"},` + litS("w.r") +
+		`],"re":{"text":"w.r","start":1,"prog":[[5,0,0],[8,2,0,119],[10,3,0],[8,4,0,114],[4,0,0]]}}`))))
 	f.Fuzz(func(t *testing.T, data []byte) {
 		ev, err := Load(data)
 		if err != nil {

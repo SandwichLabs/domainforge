@@ -131,7 +131,7 @@ func (l *evalLowering) lower(e ast.Expr, depth int) *evalrt.Node {
 	case ast.StructKind:
 		return l.refuse("an object built in the expression")
 	case ast.ComprehensionKind:
-		return l.refuse("comprehensions (all, exists, exists_one, map, filter) are not supported yet")
+		return l.comprehension(e, depth)
 	}
 	return l.refuse("an expression of an unknown kind")
 }
@@ -198,6 +198,13 @@ func (l *evalLowering) call(e ast.Expr, depth int) *evalrt.Node {
 			}
 		}
 		n.Ov = slices.Clone(r.OverloadIDs)
+		if fn == "matches" {
+			re, why := evalRegex(args)
+			if why != "" {
+				return l.refuse(why)
+			}
+			n.Re = re
+		}
 	}
 	for _, x := range args {
 		n.Args = append(n.Args, l.lower(x, depth+1))
@@ -236,8 +243,6 @@ func evalKeyType(t *types.Type) bool {
 // evalOverloadReason says why a call is not supported, by family.
 func evalOverloadReason(fn, id string) string {
 	switch {
-	case fn == "matches" || id == "matches" || id == "matches_string":
-		return "matches (regular expressions) is not supported yet"
 	case strings.HasPrefix(fn, "decimals.") || strings.HasPrefix(id, "decimal") || strings.Contains(id, "decimal"):
 		return "decimal functions are not supported yet"
 	case strings.Contains(id, "timestamp") || strings.Contains(id, "duration") || strings.HasPrefix(fn, "get"):

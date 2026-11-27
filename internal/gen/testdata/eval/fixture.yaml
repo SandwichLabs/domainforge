@@ -133,11 +133,102 @@ contexts:
             tests:
               - {expect: pass, payload: {q: 2}}
               - {expect: fail, payload: {q: 1}}
-          # Refused: comprehensions, decimals, timestamps, durations, matches.
-          - id: R-150
-            expression: "xs.all(x, x > 0)"
+          - id: R-120
+            expression: >-
+              xs.all(x, x > 0) && xs.exists(x, x > 1) && xs.exists_one(x, x == 2) &&
+              xs.map(x, x * 2) == [2, 4] && xs.map(x, x > 1, x) == [2] && xs.filter(x, x < 2) == [1]
             tests:
-              - {expect: pass, payload: {xs: [1]}}
+              - {expect: pass, payload: {xs: [1, 2]}}
+              - {expect: fail, payload: {xs: [1, 3]}}
+          - id: R-121
+            expression: >-
+              {'a': 1, 'b': 2}.all(k, k != 'c') && {'a': q}.exists(k, k == 'a') && {'a': 1, 'b': q}.exists_one(k, k == 'b')
+            tests:
+              - {expect: pass, payload: {q: 1}}
+          - id: R-122
+            expression: >-
+              s.charAt(1) == 'é' && s.indexOf('l') == 2 && s.indexOf('l', 3) == 3 && s.lastIndexOf('l') == 3 &&
+              s.lastIndexOf('l', 2) == 2 && s.lowerAscii() == s && 'AB'.lowerAscii() == 'ab' && s.upperAscii() == 'HéLLO' &&
+              s.substring(1) == 'éllo' && s.substring(1, 2) == 'é' && ' x '.trim() == 'x' && s.reverse() == 'olléh' &&
+              strings.quote(s) == '"héllo"'
+            tests:
+              - {expect: pass, payload: {s: héllo}}
+              - {expect: fail, payload: {s: hello}}
+          - id: R-123
+            expression: >-
+              s.split('l') == ['hé', '', 'o'] && s.split('l', 2) == ['hé', 'lo'] && ''.split('').size() == 0
+            tests:
+              - {expect: pass, payload: {s: héllo}}
+              - {expect: fail, payload: {s: hello}}
+          - id: R-124
+            expression: >-
+              math.least(q) == q && math.least(n) == n && math.least(2u) == 2u && math.greatest(q) == q &&
+              math.greatest(n) == n && math.greatest(2u) == 2u &&
+              math.least(q, 3) == 2 && math.least(q, 3u) == 2 && math.least(q, n) == 2 && math.least(n, q) == 2 &&
+              math.least(n, n * 2.0) == n && math.least(n, 1u) == 1u && math.least(3u, q) == 2 && math.least(3u, n) == n &&
+              math.least(1u, 2u) == 1u &&
+              math.greatest(q, 3) == 3 && math.greatest(q, 3u) == 3u && math.greatest(q, n) == n && math.greatest(n, q) == n &&
+              math.greatest(n, n * 2.0) == n * 2.0 && math.greatest(n, 1u) == n && math.greatest(3u, q) == 3u &&
+              math.greatest(3u, n) == 3u && math.greatest(1u, 2u) == 2u &&
+              math.least(xs) == 1 && math.least([n, n / 5.0]) == n / 5.0 && math.least([1u, 2u]) == 1u && math.least(3, 1, 2) == 1 &&
+              math.greatest(xs) == 2 && math.greatest([n, n / 5.0]) == n && math.greatest([1u, 2u]) == 2u && math.greatest(3, 1, 2) == 3
+            tests:
+              - {expect: pass, payload: {q: 2, n: 2.5, xs: [1, 2]}}
+              - {expect: fail, payload: {q: 3, n: 2.5, xs: [1, 2]}}
+          - id: R-125
+            expression: >-
+              math.ceil(n) == 3.0 && math.floor(n) == 2.0 && math.round(n) == 3.0 && math.trunc(n) == 2.0 &&
+              !math.isInf(n) && !math.isNaN(n) && math.isFinite(n) && math.abs(-n) == n && math.abs(-q) == q &&
+              math.abs(2u) == 2u && math.sign(n) == 1.0 && math.sign(q) == 1 && math.sign(2u) == 1u &&
+              math.sqrt(n * n) == n && math.sqrt(4) == 2.0 && math.sqrt(4u) == 2.0
+            tests:
+              - {expect: pass, payload: {q: 2, n: 2.5}}
+              - {expect: fail, payload: {q: 2, n: 2.4}}
+          - id: R-126
+            expression: >-
+              math.bitAnd(q, 3) == 2 && math.bitOr(q, 1) == 3 && math.bitXor(q, 3) == 1 && math.bitNot(q) == -3 &&
+              math.bitAnd(6u, 3u) == 2u && math.bitOr(4u, 1u) == 5u && math.bitXor(5u, 1u) == 4u &&
+              math.bitNot(0u) == 18446744073709551615u && math.bitShiftLeft(q, 2) == 8 && math.bitShiftLeft(1u, 3) == 8u &&
+              math.bitShiftRight(q, 1) == 1 && math.bitShiftRight(8u, 3) == 1u
+            tests:
+              - {expect: pass, payload: {q: 2}}
+              - {expect: fail, payload: {q: 3}}
+          - id: R-127
+            expression: >-
+              xs.slice(0, 1) == [xs[0]] && xs.reverse().reverse() == xs && [1, 1, 2].distinct() == [1, 2] &&
+              [[1], [2, 3]].flatten() == [1, 2, 3] && [1, [2, [3]]].flatten(2) == [1, 2, 3] && xs.hasAll([1]) &&
+              xs.hasAny([2, 9]) && [1].hasOnly(xs) && xs.hasExactly([2, 1])
+            tests:
+              - {expect: pass, payload: {xs: [1, 2]}}
+              - {expect: fail, payload: {xs: [3, 4]}}
+          - id: R-128
+            expression: >-
+              xs.sort() == [1, 2] && ss.sort() == ['a', 'b'] && [n, n / 5.0].sort()[0] == n / 5.0 && [2u, 1u].sort() == [1u, 2u] &&
+              [true, false].sort() == [false, true] && xs.sortBy(x, -x) == [2, 1] && ss.sortBy(x, x) == ss.sort() &&
+              xs.sortBy(x, double(x))[0] == 1 && xs.sortBy(x, uint(x))[0] == 1 && xs.sortBy(x, x > 1)[0] == 1
+            tests:
+              - {expect: pass, payload: {xs: [2, 1], ss: [b, a], n: 2.5}}
+              - {expect: fail, payload: {xs: [2, 3], ss: [b, a], n: 2.5}}
+          - id: R-129
+            expression: "xs.sum() == 3 && [n, n].sum() == n * 2.0 && lines.map(l, l.qty).sum() > 1"
+            tests:
+              - {expect: pass, payload: {xs: [1, 2], n: 2.5, lines: [{qty: 1}, {qty: 2}]}}
+              - {expect: fail, payload: {xs: [1, 2], n: 2.5, lines: [{qty: 1}]}}
+          - id: R-130
+            expression: "s.matches('^h') && matches(s, 'l+') && !s.matches('(?i)^X') && s.matches('(?i)HÉ')"
+            tests:
+              - {expect: pass, payload: {s: héllo}}
+              - {expect: fail, payload: {s: hello}}
+          - id: R-131
+            expression: "xs.all(x, xs.exists(x, x >= 1)) && xs.map(x, xs.filter(y, y < x)).size() == 2"
+            tests:
+              - {expect: pass, payload: {xs: [1, 2]}}
+              - {expect: fail, payload: {xs: [0]}}
+          # Refused: map over a mapping, decimals, timestamps, durations, a pattern that is no literal.
+          - id: R-150
+            expression: "{'a': 1}.map(k, k).size() == 1"
+            tests:
+              - {expect: pass, payload: {}}
           - id: R-151
             expression: "d > 1.0"
             tests:
@@ -151,7 +242,7 @@ contexts:
             tests:
               - {expect: pass, payload: {dur: 1h30m}}
           - id: R-154
-            expression: "s.matches('^h')"
+            expression: "s.matches(s)"
             tests:
               - {expect: pass, payload: {s: hello}}
           - id: R-155

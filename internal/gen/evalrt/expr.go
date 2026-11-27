@@ -30,6 +30,7 @@ const (
 	nList
 	nMap
 	nUnsupported
+	nComp
 )
 
 // Special functions: evaluated by the interpreter itself, as cel-go's
@@ -58,6 +59,12 @@ type enode struct {
 	args    []*enode
 	keys    []*enode
 	why     string
+	re      *compiledRe // a matches call's pattern
+	// comp: its variables and parts; app marks the _+_ of a step that
+	// appends to its own comprehension's accumulator (in place).
+	iter, accu                    string
+	rng, init, cond, step, result *enode
+	app                           bool
 }
 
 func compileNode(n *Node, depth int, count *int) (*enode, error) { //nolint:gocognit // one flat case per node kind
@@ -114,6 +121,16 @@ func compileNode(n *Node, depth int, count *int) (*enode, error) { //nolint:goco
 			return nil, err
 		}
 		e := &enode{k: nCall, fn: n.Fn, args: args}
+		if n.Re != nil {
+			if n.Fn != "matches" || len(args) != 2 {
+				return nil, fmt.Errorf("a pattern on a call of %s", clip(n.Fn))
+			}
+			re, err := compileRe(n.Re)
+			if err != nil {
+				return nil, err
+			}
+			e.re = re
+		}
 		if want, special := specialArgs[n.Fn]; special {
 			if len(args) != want {
 				return nil, fmt.Errorf("%s takes %d arguments, not %d", n.Fn, want, len(args))
@@ -153,6 +170,8 @@ func compileNode(n *Node, depth int, count *int) (*enode, error) { //nolint:goco
 			return nil, err
 		}
 		return &enode{k: nMap, keys: keys, args: vals}, nil
+	case "comp":
+		return compileComp(n, depth, count)
 	case "unsupported":
 		if n.Why == "" || len(n.Why) > maxText {
 			return nil, fmt.Errorf("an unsupported node must say why")
@@ -164,9 +183,10 @@ func compileNode(n *Node, depth int, count *int) (*enode, error) { //nolint:goco
 
 // run is one evaluation: its variables and its steps.
 type run struct {
-	vars  map[string]Value
-	steps int
-	over  bool
+	vars   map[string]Value
+	locals []local // the comprehensions' variables, innermost last
+	steps  int
+	over   bool
 }
 
 // errCostly is the error past the step budget: a new value each time, so
@@ -205,6 +225,9 @@ func (r *run) eval(n *enode) Value {
 	case nLit:
 		return n.lit
 	case nVar:
+		if v, ok := r.local(n.name); ok {
+			return v
+		}
 		v, ok := r.vars[n.name]
 		if !ok {
 			return errorf(KindAbsent, "no such attribute: %s", n.name)
@@ -253,6 +276,8 @@ func (r *run) eval(n *enode) Value {
 		return m
 	case nUnsupported:
 		return errorf(KindUnsupported, "%s", n.why)
+	case nComp:
+		return r.comp(n)
 	}
 	return r.call(n)
 }
@@ -297,6 +322,9 @@ func (r *run) call(n *enode) Value {
 		}
 		args[i] = v
 	}
+	if v, ok := r.appendOrMatch(n, args); ok {
+		return v
+	}
 	switch n.fn {
 	case fnEq:
 		switch celEqual(r, args[0], args[1]) {
@@ -327,6 +355,25 @@ func (r *run) call(n *enode) Value {
 		}
 	}
 	return noOverload(n.fn, args...)
+}
+
+// appendOrMatch is a marked append to a comprehension's accumulator, or
+// a matches call with its compiled pattern: its value, and whether n was
+// one.
+func (r *run) appendOrMatch(n *enode, args []Value) (Value, bool) {
+	if n.app {
+		if v, ok := r.appendAccu(args[0], args[1]); ok {
+			return v, true
+		}
+	}
+	if n.re != nil {
+		s, ok := args[0].(string)
+		if _, isStr := args[1].(string); !ok || !isStr {
+			return noOverload(n.fn, args...), true
+		}
+		return r.match(n.re, s), true
+	}
+	return nil, false
 }
 
 func (r *run) apply(o *overload, args []Value) Value {
@@ -490,11 +537,22 @@ func (o *overload) matches(args []Value) bool {
 		return false
 	}
 	for i, k := range o.args {
-		if typeName(args[i]) != k {
+		if !kindMatches(k, args[i]) {
 			return false
 		}
 	}
 	return true
+}
+
+// kindMatches is a guard's test of one argument: its type by name; a
+// "list(T)" is a list that is empty or whose first element is a T (the
+// others are not looked at, as cel-go's IsAssignableRuntimeType).
+func kindMatches(k string, v Value) bool {
+	if elem, ok := strings.CutPrefix(k, "list("); ok {
+		l, isList := v.([]Value)
+		return isList && (len(l) == 0 || typeName(l[0]) == strings.TrimSuffix(elem, ")"))
+	}
+	return typeName(v) == k
 }
 
 // Overloads lists the overload IDs this runtime implements, sorted: an
@@ -535,6 +593,9 @@ func buildOverloads() map[string]*overload {
 	guarded := func(id string, fn func([]Value) Value, kinds ...string) {
 		t[id] = &overload{id: id, arity: len(kinds), args: kinds, fn: fn}
 	}
+	guardedM := func(id string, fn func(*run, []Value) Value, kinds ...string) {
+		t[id] = &overload{id: id, arity: len(kinds), args: kinds, metered: fn}
+	}
 	single(2, opAdd, "add_int64", "add_uint64", "add_double", "add_string", "add_list")
 	single(2, opSub, "subtract_int64", "subtract_uint64", "subtract_double")
 	single(2, opMul, "multiply_int64", "multiply_uint64", "multiply_double")
@@ -550,17 +611,60 @@ func buildOverloads() map[string]*overload {
 		}
 		return ids
 	}
-	single(2, ordering(func(c int) bool { return c < 0 }), cmpIDs("less")...)
-	single(2, ordering(func(c int) bool { return c <= 0 }), cmpIDs("less_equals")...)
-	single(2, ordering(func(c int) bool { return c > 0 }), cmpIDs("greater")...)
-	single(2, ordering(func(c int) bool { return c >= 0 }), cmpIDs("greater_equals")...)
+	metered(2, ordering(func(c int) bool { return c < 0 }), cmpIDs("less")...)
+	metered(2, ordering(func(c int) bool { return c <= 0 }), cmpIDs("less_equals")...)
+	metered(2, ordering(func(c int) bool { return c > 0 }), cmpIDs("greater")...)
+	metered(2, ordering(func(c int) bool { return c >= 0 }), cmpIDs("greater_equals")...)
 	metered(2, opIn, "in_list", "in_map")
-	single(1, opSize, "size_string", "size_list", "size_map", "string_size", "list_size", "map_size")
+	metered(1, func(r *run, a []Value) Value {
+		if s, ok := a[0].(string); ok && r.scan(len(s)) {
+			return errCostly()
+		}
+		return opSize(a)
+	}, "size_string", "size_list", "size_map", "string_size", "list_size", "map_size")
 	single(1, func(a []Value) Value { return a[0] }, "to_dyn")
-	guarded("contains_string", strFn(strings.Contains), "string", "string")
-	guarded("starts_with_string", strFn(strings.HasPrefix), "string", "string")
-	guarded("ends_with_string", strFn(strings.HasSuffix), "string", "string")
-	// Conversions (cel-go's ConvertToType of each type).
+	guardedM("contains_string", strFn(strings.Contains), "string", "string")
+	guardedM("starts_with_string", strFn(strings.HasPrefix), "string", "string")
+	guardedM("ends_with_string", strFn(strings.HasSuffix), "string", "string")
+	addConversions(guarded)
+	// DomainForge's private operators (the decimal rewrite), for operands
+	// that are not decimals; a decimal operand is unsupported until the
+	// decimal arithmetic lands.
+	single(2, decArith(opAdd), "@dec.add")
+	single(2, decArith(opSub), "@dec.sub")
+	single(2, decArith(opMul), "@dec.mul")
+	single(1, func(a []Value) Value {
+		if _, ok := a[0].(Decimal); ok {
+			return errorf(KindUnsupported, "decimal arithmetic")
+		}
+		return opNeg(a)
+	}, "@dec.neg")
+	metered(2, decOrdering(func(c int) bool { return c < 0 }), "@dec.lt")
+	metered(2, decOrdering(func(c int) bool { return c <= 0 }), "@dec.le")
+	metered(2, decOrdering(func(c int) bool { return c > 0 }), "@dec.gt")
+	metered(2, decOrdering(func(c int) bool { return c >= 0 }), "@dec.ge")
+	metered(2, func(r *run, a []Value) Value {
+		res, err := decDeepEqual(r, a[0], a[1], 0)
+		if err != nil {
+			return err
+		}
+		return res == eqTrue
+	}, "@dec.eq")
+	metered(2, func(r *run, a []Value) Value {
+		res, err := decDeepEqual(r, a[0], a[1], 0)
+		if err != nil {
+			return err
+		}
+		return res != eqTrue
+	}, "@dec.ne")
+	metered(2, decIn, "@dec.in")
+	addExtensions(metered, guarded, guardedM)
+	return t
+}
+
+// addConversions adds the conversions (cel-go's ConvertToType of each
+// type).
+func addConversions(guarded guardedFn) {
 	ident := func(a []Value) Value { return a[0] }
 	guarded("int64_to_int64", ident, "int")
 	guarded("uint64_to_int64", func(a []Value) Value {
@@ -629,42 +733,16 @@ func buildOverloads() map[string]*overload {
 	guarded("int64_to_string", func(a []Value) Value { return strconv.FormatInt(as[int64](a[0]), 10) }, "int")
 	guarded("uint64_to_string", func(a []Value) Value { return strconv.FormatUint(uint64(as[Uint](a[0])), 10) }, "uint")
 	guarded("double_to_string", func(a []Value) Value { return fmt.Sprintf("%g", as[float64](a[0])) }, "double")
-	// DomainForge's private operators (the decimal rewrite), for operands
-	// that are not decimals; a decimal operand is unsupported until the
-	// decimal arithmetic lands.
-	single(2, decArith(opAdd), "@dec.add")
-	single(2, decArith(opSub), "@dec.sub")
-	single(2, decArith(opMul), "@dec.mul")
-	single(1, func(a []Value) Value {
-		if _, ok := a[0].(Decimal); ok {
-			return errorf(KindUnsupported, "decimal arithmetic")
-		}
-		return opNeg(a)
-	}, "@dec.neg")
-	single(2, decOrdering(func(c int) bool { return c < 0 }), "@dec.lt")
-	single(2, decOrdering(func(c int) bool { return c <= 0 }), "@dec.le")
-	single(2, decOrdering(func(c int) bool { return c > 0 }), "@dec.gt")
-	single(2, decOrdering(func(c int) bool { return c >= 0 }), "@dec.ge")
-	metered(2, func(r *run, a []Value) Value {
-		res, err := decDeepEqual(r, a[0], a[1], 0)
-		if err != nil {
-			return err
-		}
-		return res == eqTrue
-	}, "@dec.eq")
-	metered(2, func(r *run, a []Value) Value {
-		res, err := decDeepEqual(r, a[0], a[1], 0)
-		if err != nil {
-			return err
-		}
-		return res != eqTrue
-	}, "@dec.ne")
-	metered(2, decIn, "@dec.in")
-	return t
 }
 
-func strFn(f func(s, sub string) bool) func([]Value) Value {
-	return func(a []Value) Value { return f(as[string](a[0]), as[string](a[1])) }
+func strFn(f func(s, sub string) bool) func(*run, []Value) Value {
+	return func(r *run, a []Value) Value {
+		s := as[string](a[0])
+		if r.scan(len(s)) {
+			return errCostly()
+		}
+		return f(s, as[string](a[1]))
+	}
 }
 
 func isTime(v Value) bool {
@@ -876,8 +954,8 @@ func opNot(a []Value) Value {
 
 // ordering is <, <=, > or >=: false beside a NaN, else the left value's
 // comparison (an error when it has none).
-func ordering(holds func(int) bool) func([]Value) Value {
-	return func(a []Value) Value {
+func ordering(holds func(int) bool) func(*run, []Value) Value {
+	return func(r *run, a []Value) Value {
 		if !comparable(a[0]) {
 			if isTime(a[0]) {
 				return timeUnsupported()
@@ -886,6 +964,11 @@ func ordering(holds func(int) bool) func([]Value) Value {
 		}
 		if isNaN(a[0]) || isNaN(a[1]) {
 			return false
+		}
+		if x, ok := a[0].(string); ok {
+			if y, ok := a[1].(string); ok && r.scanPair(x, y) {
+				return errCostly()
+			}
 		}
 		c, err := compare(a[0], a[1])
 		if err != nil {
@@ -950,8 +1033,8 @@ func decArith(op func([]Value) Value) func([]Value) Value {
 // decOrdering is a private ordering operator: the left value's
 // comparison on operands that are not decimals (a NaN errs, unlike the
 // public operators).
-func decOrdering(holds func(int) bool) func([]Value) Value {
-	return func(a []Value) Value {
+func decOrdering(holds func(int) bool) func(*run, []Value) Value {
+	return func(r *run, a []Value) Value {
 		if hasDecimal(a) {
 			return errorf(KindUnsupported, "decimal comparison")
 		}
@@ -960,6 +1043,11 @@ func decOrdering(holds func(int) bool) func([]Value) Value {
 				return timeUnsupported()
 			}
 			return noOverload("ordering", a...)
+		}
+		if x, ok := a[0].(string); ok {
+			if y, ok := a[1].(string); ok && r.scanPair(x, y) {
+				return errCostly()
+			}
 		}
 		c, err := compare(a[0], a[1])
 		if err != nil {

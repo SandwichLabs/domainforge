@@ -1615,9 +1615,12 @@ Rules, guards and effects are CEL, checked as [CEL](#cel) and
   pattern as `regexp.Compile` does (`syntax.Parse` with `syntax.Perl`,
   `Simplify`, `syntax.Compile`) and writes its program into the bundle
   beside the text:
-  - The Go runtime matches with `regexp` on the text, compiled once at
-    load.
-  - The TypeScript runtime runs the program in a Pike VM: a thread starts
+  - Both runtimes run the program in the same Pike VM (`evalrt`'s
+    `regex.go` and `regex.ts`), never their platform's regular
+    expressions, so they agree by construction, and
+    `TestEval_RegexVMIsRegexp` holds the VM to `regexp.MatchString` on
+    patterns times texts (Unicode classes, case folding, anchors, empty
+    matches, invalid UTF-8). The VM: a thread starts
     at the program's start at every position, the end of the text
     included (the match is unanchored: `"".matches("")` and
     `"a".matches("$")` are true), threads step together over each code
@@ -1632,21 +1635,21 @@ Rules, guards and effects are CEL, checked as [CEL](#cel) and
     `syntax.Inst.MatchRunePos` does, with case folding written out at
     generation: a folding single-rune instruction is written as the
     sorted ranges of its rune's `unicode.SimpleFold` orbit (`(?i)k`
-    matches U+212A KELVIN SIGN), so no fold table ships.
+    matches U+212A KELVIN SIGN), so no fold table ships. Each invalid
+    UTF-8 byte of a Go string reads as U+FFFD, as `regexp` reads it (a
+    JavaScript string has none: its lone surrogates were U+FFFD on the
+    way in).
   - A program of more than 4096 instructions, or of more than 16384
     rune-range pairs in all (`\pL` is one instruction of hundreds of
     ranges), is refused. Load checks a program (each instruction's op
     known, its `out` and `arg` within the program, rune ranges in order
     and within Unicode, its start an instruction, both counts within their
-    caps); the Go runtime compiles the
-    text at load. A literal pattern that is not RE2 is written with its
+    caps). A literal pattern that is not RE2 is written with its
     error and no program, and errs at each evaluation, after its
     arguments, as DomainForge's does.
   - Unicode classes (`\pL`, `(?i)`) are the generating DomainForge's
-    Unicode version in TypeScript (written into the program) and the Go
-    toolchain's in the Go runtime; the two agree whenever the emitted Go
-    is built with a Go of the same Unicode version (DomainForge's own
-    build is the oracle).
+    Unicode version in both runtimes (written into the program), whatever
+    Go or JavaScript runs them: DomainForge's own build is the oracle.
 - **The math extension** (`ext/math.go`):
   - `math.least(…)` and `math.greatest(…)` are macros that become calls
     of `math.@min` and `math.@max`: one argument (a number, or a list) as
@@ -2344,9 +2347,9 @@ anything past a `too_costly` or DomainForge's time limit.
       an int), whatever search an implementation uses (the result does
       not depend on it);
     - `matches`: ⌈(the string's bytes + 1) × the program's instruction
-      count ÷ 32⌉, charged before it runs, from the count in the bundle
-      (the Go runtime never recounts it), so both charge the same
-      whatever `regexp` does;
+      count ÷ 32⌉, charged before it runs, from the program in the
+      bundle (a bound on the VM's work, which is at most one visit of
+      each instruction per position);
     - `sort` and `@sortByAssociatedKeys`: one per comparison the shared
       copy of `sort.Slice` makes, plus the length of the list returned;
     - `distinct`: each equality it evaluates, as `==` charges (one per

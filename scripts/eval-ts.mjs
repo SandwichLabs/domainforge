@@ -40,7 +40,17 @@ for (const id of ids) {
 // the bundle "full", which has every optional part (parts.ts); every
 // bundle's own calls run through its own module, whose runtime has only
 // the parts its bundle uses.
-const partFiles = { time: "time.ts", decimal: "decfield.ts", float: "strconv.ts", machine: "machine.ts", flow: "flow.ts" };
+const partFiles = {
+  time: "time.ts",
+  decimal: "decfield.ts",
+  float: "strconv.ts",
+  machine: "machine.ts",
+  flow: "flow.ts",
+  strings: "strings.ts",
+  math: "math.ts",
+  lists: "lists.ts",
+  regex: "regex.ts",
+};
 const rt = join(dir, "b", "full", "ts", "runtime");
 for (const f of Object.values(partFiles)) {
   if (!existsSync(join(rt, f))) {
@@ -61,7 +71,21 @@ const payloadMod = await mod(join(rt, "payload.ts"));
 const { mergeParts } = await mod(join(rt, "parts.ts"));
 const machineMod = await mod(join(rt, "machine.ts"));
 const flowMod = await mod(join(rt, "flow.ts"));
-const allParts = [time.timePart, decfield.decimalPart, strconv.floatPart, machineMod.machinePart, flowMod.flowPart];
+const stringsMod = await mod(join(rt, "strings.ts"));
+const mathMod = await mod(join(rt, "math.ts"));
+const listsMod = await mod(join(rt, "lists.ts"));
+const regexMod = await mod(join(rt, "regex.ts"));
+const allParts = [
+  time.timePart,
+  decfield.decimalPart,
+  strconv.floatPart,
+  machineMod.machinePart,
+  flowMod.flowPart,
+  stringsMod.stringsPart,
+  mathMod.mathPart,
+  listsMod.listsPart,
+  regexMod.regexPart,
+];
 const load = (text) => loadWith(text, allParts);
 const decFromFloat = decfield.decFromFloat;
 
@@ -249,6 +273,30 @@ function run(l) {
     }
     case "prim":
       return prims[l.fn](l.in);
+    case "regex":
+      return regexMod.matchProgram(l.prog.start, l.prog.prog, l.in);
+    case "sort": {
+      // the copy of sort.Slice on keys: the order and the comparisons made
+      const keys = l.keys.map((k) => input(k, bundles.get("full")));
+      const idx = keys.map((_, i) => i);
+      const calls = [];
+      listsMod.pdqSlice(idx.length, {
+        less: (i, j) => {
+          calls.push([idx[i], idx[j]]);
+          const a = keys[idx[i]];
+          const b = keys[idx[j]];
+          if (typeof a !== typeof b) return false;
+          if (typeof a === "number" && (Number.isNaN(a) || Number.isNaN(b))) return false;
+          return a < b;
+        },
+        swap: (i, j) => {
+          const t = idx[i];
+          idx[i] = idx[j];
+          idx[j] = t;
+        },
+      });
+      return { order: idx, calls };
+    }
     case "steps": {
       const r = new expr.Run(new Map());
       const v = r.evaluate(doc.compileNodeText(l.node, allParts));
@@ -256,6 +304,8 @@ function run(l) {
       if (v !== null && typeof v === "object" && "kind" in v && "message" in v) shown = "error:" + v.kind;
       else if (typeof v === "boolean") shown = String(v);
       else if (typeof v === "bigint") shown = "int:" + v;
+      else if (typeof v === "string") shown = "string:" + text.utf8Len(v);
+      else if (Array.isArray(v)) shown = "list:" + v.length;
       else shown = String(v);
       return { steps: r.steps, value: shown };
     }
@@ -628,7 +678,16 @@ for (const raw of lines) {
   if (canon(got) !== canon(l.want)) {
     diffs++;
     if (diffs <= 50) {
-      const what = l.call === "load" ? l.doc.slice(0, 300) : l.call === "prim" ? `${l.fn}(${JSON.stringify(l.in)})` : `${l.b} ${l.name} ${JSON.stringify(l.in).slice(0, 300)}`;
+      const what =
+        l.call === "load"
+          ? l.doc.slice(0, 300)
+          : l.call === "prim"
+            ? `${l.fn}(${JSON.stringify(l.in)})`
+            : l.call === "steps"
+              ? l.node.slice(0, 300)
+              : l.call === "sort" || l.call === "regex"
+                ? JSON.stringify(l.keys ?? [l.prog?.prog, l.in]).slice(0, 300)
+                : `${l.b} ${l.name} ${JSON.stringify(l.in).slice(0, 300)}`;
       console.log(`DIFF ${l.call} ${what}\n  go: ${canon(l.want).slice(0, 600)}\n  ts: ${canon(got).slice(0, 600)}`);
     }
   }

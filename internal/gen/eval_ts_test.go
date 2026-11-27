@@ -432,10 +432,13 @@ func TestEvalTS_RuntimeAgreesWithGo(t *testing.T) {
 	c.edges(t)
 	c.hostile(t)
 	c.budget(t)
+	c.budgetE3(t)
 	c.loads(t)
 	c.machineLoads(t)
 	c.flowLoads(t)
 	c.prims()
+	c.regexes()
+	c.sorts()
 	c.steps(t)
 	c.meta()
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "corpus.jsonl"), c.buf.Bytes(), 0o644))
@@ -702,6 +705,7 @@ contexts:
           - {id: F-1, expression: "double(text) > 1.0", tests: [{name: big, expect: pass, payload: {text: "1.5"}}, {name: hex, expect: pass, payload: {text: "0x1p1"}}]}
           - {id: F-2, expression: "amount == 1.5", tests: [{name: eq, expect: pass, payload: {amount: "1.50"}}]}
           - {id: F-3, expression: "has(self.at) && n > 0.0"}
+          - {id: F-4, expression: "text.matches('^a') && text.upperAscii() != '' && math.abs(n) >= 0.0 && [n].sum() == n", tests: [{name: a, expect: pass, payload: {text: ab, n: 1}}]}
         machines:
           - name: lifecycle
             field: text

@@ -5,7 +5,7 @@
 
 import { isDuration, isTimestamp, type DurationValue, type TimestampValue } from "./brand.ts";
 import { Decimal, decFromInt } from "./decimal.ts";
-import { MAX_INT64, cmpCodePoint } from "./text.ts";
+import { MAX_INT64, cmpCodePoint, utf8Len } from "./text.ts";
 
 /** Error kinds. */
 export const KindAbsent = "absent";
@@ -216,7 +216,10 @@ export function celEqualPair(r: Meter, a: Value, b: Value): Eq {
 export function valEqual(r: Meter, a: Value, b: Value): Eq {
   if (a === null) return eqOf(b === null);
   if (typeof a === "boolean") return eqOf(typeof b === "boolean" && a === b);
-  if (typeof a === "string") return eqOf(typeof b === "string" && a === b);
+  if (typeof a === "string") {
+    if (typeof b === "string" && scanPair(r, a, b)) return eqErr;
+    return eqOf(typeof b === "string" && a === b);
+  }
   if (typeof a === "bigint") {
     if (typeof b === "number") return Number.isNaN(b) ? eqFalse : eqOf(compareIntDouble(a, b) === 0);
     if (typeof b === "bigint") return eqOf(a === b);
@@ -329,4 +332,21 @@ export function comparable(v: Value): boolean {
 
 export function isNaNValue(v: Value): boolean {
   return typeof v === "number" && Number.isNaN(v);
+}
+
+/** scan charges a string scan of n bytes (n ÷ 16, rounded down): true once past the budget. */
+export function scan(r: Meter, n: number): boolean {
+  return r.charge(Math.floor(n / 16));
+}
+
+/** scanText charges a scan of the string s. */
+export function scanText(r: Meter, s: string): boolean {
+  if (s.length * 3 < 16) return r.over;
+  return scan(r, utf8Len(s));
+}
+
+/** scanPair charges a comparison of two strings: the shorter's UTF-8 bytes ÷ 16. */
+export function scanPair(r: Meter, a: string, b: string): boolean {
+  if (Math.min(a.length, b.length) * 3 < 16) return r.over; // under 16 bytes: nothing to charge
+  return scan(r, Math.min(utf8Len(a), utf8Len(b)));
 }

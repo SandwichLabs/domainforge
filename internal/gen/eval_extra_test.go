@@ -129,7 +129,7 @@ func TestEval_TooLargeWritesNothing(t *testing.T) {
 		}
 	}
 	assert.Empty(t, genEval(g, cfg))
-	require.Len(t, g.findings, 8, "the refusals and the cap")
+	require.Len(t, g.findings, 7, "the refusals and the cap")
 	last := g.findings[len(g.findings)-1]
 	assert.Equal(t, CodeEvalTooLarge, last.Code)
 	assert.Equal(t, contract.SeverityWarning, last.Severity)

@@ -32,7 +32,7 @@ func stepVectors() [][2]string {
 	m1 := mp(str("a"), ints(1, 2), str("b"), lit(3))
 	m2 := mp(str("b"), lit(3), str("a"), ints(1, 2))
 	m3 := mp(str("a"), ints(1, 2), str("c"), lit(3))
-	return [][2]string{
+	return append([][2]string{
 		{"equal lists", call("_==_", "", ints(1, 2), ints(1, 2))},
 		{"unequal last", call("_==_", "", ints(1, 2), ints(1, 3))},
 		{"unequal first stops", call("_==_", "", ints(1, 2), ints(3, 2))},
@@ -59,7 +59,7 @@ func stepVectors() [][2]string {
 		{"dec.eq of null", call("@dec.eq", "@dec.eq", list(null), list(null))},
 		{"size of a map", call("size", "size_map", m1)},
 		{"equality in && settles", call("_&&_", "", call("_==_", "", ints(1), ints(2)), call("_==_", "", nested, nested))},
-	}
+	}, e3Vectors()...)
 }
 
 func showValue(v Value) string {
@@ -70,6 +70,10 @@ func showValue(v Value) string {
 		return fmt.Sprint(x)
 	case int64:
 		return fmt.Sprintf("int:%d", x)
+	case string:
+		return fmt.Sprintf("string:%d", len(x))
+	case []Value:
+		return fmt.Sprintf("list:%d", len(x))
 	}
 	return typeName(v)
 }

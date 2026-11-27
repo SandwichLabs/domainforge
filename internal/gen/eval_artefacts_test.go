@@ -56,13 +56,13 @@ func TestEval_CheckoutGolden(t *testing.T) {
 		assert.NotContains(t, body, "package evalrt")
 		n++
 	}
-	assert.Equal(t, 9, n, "eval, document, expr, machine, flow, value, payload, object, decimal")
+	assert.Equal(t, 13, n, "eval, document, expr, comp, ext, regex, sort, machine, flow, value, payload, object, decimal")
 	assert.Equal(t, files["gen/eval/bundle.json"], files["gen/eval/go/bundle.json"], "one document for every language")
 	m := 0
 	for _, rf := range evalTSRuntimeFiles() {
 		data := files["gen/eval/ts/runtime/"+rf.name]
-		if rf.name == "strconv.ts" {
-			assert.Nil(t, data, "checkout converts no string to a double: no float part")
+		if slices.Contains([]string{"strconv.ts", "strings.ts", "math.ts", "lists.ts", "regex.ts"}, rf.name) {
+			assert.Nil(t, data, "checkout converts no string to a double and calls no extension or matches: no such part (%s)", rf.name)
 			continue
 		}
 		require.NotNil(t, data, rf.name)
@@ -98,7 +98,7 @@ func TestEval_Deterministic(t *testing.T) {
 }
 
 // What the fixture refuses is exactly its refusals: the rules R-150 to
-// R-155 and the pattern constraint, each one warning.
+// R-155, each one warning.
 func TestEval_FixtureUnsupportedIsExact(t *testing.T) {
 	p := evalFixtureProject(t)
 	evalOn(p, nil)
@@ -111,12 +111,11 @@ func TestEval_FixtureUnsupportedIsExact(t *testing.T) {
 		}
 	}
 	want := []string{
-		"the pattern constraint of Ev.Thing.code is not supported by the evaluator (matches (regular expressions) is not supported yet): it evaluates as unsupported",
-		"rule R-150 is not supported by the evaluator (comprehensions (all, exists, exists_one, map, filter) are not supported yet): it evaluates as unsupported",
+		"rule R-150 is not supported by the evaluator (map or filter over a range that is not a list (its order is not defined)): it evaluates as unsupported",
 		"rule R-151 is not supported by the evaluator (decimal values are not supported yet): it evaluates as unsupported",
 		"rule R-152 is not supported by the evaluator (timestamp and duration functions are not supported yet): it evaluates as unsupported",
 		"rule R-153 is not supported by the evaluator (timestamp and duration functions are not supported yet): it evaluates as unsupported",
-		"rule R-154 is not supported by the evaluator (matches (regular expressions) is not supported yet): it evaluates as unsupported",
+		"rule R-154 is not supported by the evaluator (matches with a pattern that is not a literal): it evaluates as unsupported",
 		"rule R-155 is not supported by the evaluator (decimal values are not supported yet): it evaluates as unsupported",
 	}
 	assert.Equal(t, want, got)

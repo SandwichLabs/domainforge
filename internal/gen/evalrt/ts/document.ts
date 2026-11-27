@@ -7,7 +7,7 @@ import { DEC_MAX_PLACES, parseDecimal } from "./decimal.ts";
 import { mergeParts, type Part, type Parts } from "./parts.ts";
 import { clipText, parseInt64, parseUint64, utf8Len } from "./text.ts";
 import { GoSlice, JSONError, decode, isDeep, readValue, zero, type JNode, type Raw, type Shape } from "./json.ts";
-import { MAX_ARGS, MAX_DEPTH, MAX_NAME, MAX_NODES, MAX_TEXT, lookupOverload, specialArity, type ENode, type Overload } from "./expr.ts";
+import { MAX_ARGS, MAX_DEPTH, MAX_NAME, MAX_NODES, MAX_TEXT, lookupOverload, specialArity, type CallNode, type CompNode, type ENode, type Matcher, type Overload } from "./expr.ts";
 import { Uint, type Value } from "./value.ts";
 import type { DocType, P, PMap } from "./payload.ts";
 
@@ -58,6 +58,23 @@ const sNode: Shape = {
     ["args", () => sNodes],
     ["keys", () => sNodes],
     ["why", () => sString],
+    ["iter", () => sString],
+    ["accu", () => sString],
+    ["range", () => sNodePtr],
+    ["init", () => sNodePtr],
+    ["cond", () => sNodePtr],
+    ["step", () => sNodePtr],
+    ["result", () => sNodePtr],
+    ["re", () => ({ k: "ptr", to: () => sRegex })],
+  ],
+};
+const sRegex: Shape = {
+  k: "struct",
+  fields: [
+    ["text", () => sString],
+    ["err", () => sString],
+    ["start", () => sInt],
+    ["prog", () => ({ k: "slice", of: () => ({ k: "slice", of: () => sInt }) })],
   ],
 };
 const sNodePtr: Shape = { k: "ptr", to: () => sNode };
@@ -334,7 +351,7 @@ function jsonFloat(text: string): number | undefined {
 }
 
 /** needs refuses a document that needs a part the runtime was generated without. */
-function needs(parts: Parts, part: "time" | "decimal" | "machine" | "flow", what: string): void {
+function needs(parts: Parts, part: "time" | "decimal" | "machine" | "flow" | "regex", what: string): void {
   if (!parts.names.has(part)) {
     fail(`${what} needs the runtime's ${part} part, which this module was generated without (the bundle it was generated for has none): regenerate it from a model that uses it`);
   }
@@ -799,10 +816,20 @@ function compileNode(n: GoStruct | null, depth: number, count: { n: number }, pa
       const ov = strs(m.get("ov")) ?? [];
       if (argNodes.length > MAX_ARGS || ov.length > MAX_ARGS) fail(`a call has more than ${MAX_ARGS} arguments or overloads`);
       const args = kids(m.get("args"));
+      let re: Matcher | undefined;
+      const dre = m.get("re") as GoStruct | null;
+      if (dre !== null) {
+        if (fn !== "matches" || args.length !== 2) fail(`a pattern on a call of ${clipText(fn)}`);
+        needs(parts, "regex", "a regular expression");
+        const prog = items(dre.get("prog")).map((ins) => items(ins) as number[]);
+        const c = (parts.regex as NonNullable<Parts["regex"]>).compile(str(dre, "text"), str(dre, "err"), dre.get("start") as number, prog);
+        if (typeof c === "string") fail(c);
+        re = c as Matcher;
+      }
       const want = specialArity(fn);
       if (want !== undefined) {
         if (args.length !== want) fail(`${fn} takes ${want} arguments, not ${args.length}`);
-        return { k: "call", fn, ovs: [], missing: "", args };
+        return re === undefined ? { k: "call", fn, ovs: [], missing: "", args } : { k: "call", fn, ovs: [], missing: "", args, re };
       }
       if (ov.length === 0) fail(`a call of ${clipText(fn)} names no overload`);
       let missing = "";
@@ -815,7 +842,7 @@ function compileNode(n: GoStruct | null, depth: number, count: { n: number }, pa
         }
         ovs.push(o);
       }
-      return { k: "call", fn, ovs, missing, args };
+      return re === undefined ? { k: "call", fn, ovs, missing, args } : { k: "call", fn, ovs, missing, args, re };
     }
     case "list":
       return { k: "list", args: kids(m.get("args")) };
@@ -825,6 +852,17 @@ function compileNode(n: GoStruct | null, depth: number, count: { n: number }, pa
       const vals = kids(m.get("args"));
       return { k: "map", keys, args: vals };
     }
+    case "comp": {
+      const iter = str(m, "iter");
+      const accu = str(m, "accu");
+      checkName("an iteration variable", iter);
+      checkName("an accumulator", accu);
+      if (iter === accu) fail("a comprehension whose iteration variable is its accumulator");
+      const part = (key: string) => compileNode(m.get(key) as GoStruct | null, depth + 1, count, parts);
+      const c: CompNode = { k: "comp", iter, accu, rng: part("range"), init: part("init"), cond: part("cond"), step: part("step"), result: part("result") };
+      markAppend(c);
+      return c;
+    }
     case "unsupported": {
       const why = str(m, "why");
       if (why === "" || utf8Len(why) > MAX_TEXT) fail("an unsupported node must say why");
@@ -832,6 +870,57 @@ function compileNode(n: GoStruct | null, depth: number, count: { n: number }, pa
     }
   }
   return fail(`node kind ${JSON.stringify(clipText(k))}`);
+}
+
+// markAppend marks the step's append to the comprehension's own
+// accumulator (evalrt's markAppend): when the start is an empty list
+// literal and the step is that append, or a ?: with it as one branch and
+// the accumulator as the other.
+function markAppend(c: CompNode): void {
+  if (c.init.k !== "list" || c.init.args.length !== 0) return;
+  const isAccu = (x: ENode) => x.k === "var" && x.name === c.accu;
+  const isAppend = (x: ENode): boolean =>
+    x.k === "call" &&
+    x.fn === "_+_" &&
+    x.args.length === 2 &&
+    isAccu(x.args[0] as ENode) &&
+    (x.args[1] as ENode).k === "list" &&
+    !readsVar(x.args[1] as ENode, c.accu) &&
+    x.re === undefined &&
+    x.ovs.length === 1 &&
+    (x.ovs[0] as Overload).id === "add_list";
+  if (isAppend(c.step)) {
+    (c.step as CallNode).app = true;
+    return;
+  }
+  if (c.step.k === "call" && c.step.fn === "_?_:_" && !readsVar(c.step.args[0] as ENode, c.accu)) {
+    const a = c.step.args[1] as ENode;
+    const b = c.step.args[2] as ENode;
+    if (isAppend(a) && isAccu(b)) (a as CallNode).app = true;
+    else if (isAppend(b) && isAccu(a)) (b as CallNode).app = true;
+  }
+}
+
+/** readsVar reports whether x reads the variable name where no comprehension of x's shadows it. */
+function readsVar(x: ENode, name: string): boolean {
+  switch (x.k) {
+    case "var":
+      return x.name === name;
+    case "sel":
+      return readsVar(x.x, name);
+    case "comp":
+      if (readsVar(x.rng, name) || readsVar(x.init, name)) return true;
+      if (x.accu === name) return false;
+      if (readsVar(x.result, name)) return true;
+      if (x.iter === name) return false;
+      return readsVar(x.cond, name) || readsVar(x.step, name);
+    case "call":
+    case "list":
+      return x.args.some((a) => readsVar(a, name));
+    case "map":
+      return x.args.some((a) => readsVar(a, name)) || x.keys.some((k) => readsVar(k, name));
+  }
+  return false;
 }
 
 // unmarshal* are json.Unmarshal of a raw value into a Go string, a bool
