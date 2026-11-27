@@ -98,9 +98,22 @@ type Planned struct {
 // Plan is a run: every file of the targets that ran, the manifest last.
 type Plan struct {
 	Files []Planned
+	// Dirs are the directories the removals leave empty, deepest first:
+	// below a target's output (never the output itself), real directories
+	// (no link at or above them) holding nothing but files the run
+	// removes and directories it removes. Apply removes them after the
+	// files, each only if it is then empty (model.RemoveEmptyDirs).
+	Dirs []PlannedDir
 	// Problems are gen.overwrites_edit, gen.not_generated and
 	// gen.bad_manifest: what needs confirmation, and why.
 	Problems []contract.Problem
+}
+
+// PlannedDir is a directory a run removes, and the target whose removed
+// files left it empty.
+type PlannedDir struct {
+	Path   string
+	Target string
 }
 
 // NeedsConfirmation reports whether the plan replaces or removes a file
@@ -177,6 +190,7 @@ func PlanRun(fsys fs.FS, p *model.Project, out *Output, ran []string) (*Plan, er
 	if err := pl.removals(fsys, out, old, next, ran, generated); err != nil {
 		return nil, err
 	}
+	pl.emptied(fsys, out.Configs)
 	slices.SortFunc(next.Files, func(a, b ManifestEntry) int { return strings.Compare(a.Path, b.Path) })
 	slices.SortFunc(pl.Files, func(a, b Planned) int { return strings.Compare(a.Path, b.Path) })
 	data, err := json.MarshalIndent(next, "", "  ")
@@ -238,6 +252,91 @@ func (pl *Plan) removals(fsys fs.FS, out *Output, old, next *Manifest, ran []str
 		pl.Problems = append(pl.Problems, staleProblem(t, stale[t]))
 	}
 	return nil
+}
+
+// emptied plans the directories the removals leave empty (Plan.Dirs).
+// Only directories below the output of the removed file's target count,
+// and only ones that are real (no link at or above them) and hold, once
+// the run is done, nothing: every entry a file the run removes or a
+// directory it removes, and no file the run writes below them. A name the
+// listing spells otherwise than the manifest (a case-insensitive disk) is
+// not the run's, so its directory stays.
+func (pl *Plan) emptied(fsys fs.FS, cfgs []*Config) {
+	gone := map[string]bool{}    // files the run removes
+	kept := map[string]bool{}    // directories holding a file the run writes or keeps
+	owner := map[string]string{} // candidate directory: its target
+	var cands []string
+	kept[path.Dir(ManifestFile)] = true // written last, after the directories
+	for _, f := range pl.Files {
+		if f.Status != StatusRemoved {
+			for d := path.Dir(f.Path); d != "." && d != "/" && !kept[d]; d = path.Dir(d) {
+				kept[d] = true
+			}
+			continue
+		}
+		gone[f.Path] = true
+		root := outputOf(cfgs, f.Target)
+		if root == "" || !strings.HasPrefix(f.Path, root+"/") {
+			continue
+		}
+		for _, d := range model.ParentDirs([]string{f.Path}, root) {
+			if _, ok := owner[d]; !ok {
+				owner[d] = f.Target
+				cands = append(cands, d)
+			}
+		}
+	}
+	// Deepest first, so a directory emptied by the one below it goes too.
+	slices.SortFunc(cands, func(a, b string) int {
+		if c := strings.Count(b, "/") - strings.Count(a, "/"); c != 0 {
+			return c
+		}
+		return strings.Compare(a, b)
+	})
+	removed := map[string]bool{}
+	for _, d := range cands {
+		if kept[d] || !realDir(fsys, d) {
+			continue
+		}
+		entries, err := fs.ReadDir(fsys, d)
+		if err != nil {
+			continue
+		}
+		empty := true
+		for _, e := range entries {
+			p := d + "/" + e.Name()
+			if e.Type()&fs.ModeSymlink != 0 || !(e.Type().IsRegular() && gone[p] || e.IsDir() && removed[p]) {
+				empty = false
+				break
+			}
+		}
+		if empty {
+			removed[d] = true
+			pl.Dirs = append(pl.Dirs, PlannedDir{Path: d, Target: owner[d]})
+		}
+	}
+}
+
+// realDir reports whether d is a directory with no symbolic link at it or
+// above it.
+func realDir(fsys fs.FS, d string) bool {
+	info, err := model.Lstat(fsys, d)
+	if err != nil || !info.IsDir() || info.Mode()&fs.ModeSymlink != 0 {
+		return false
+	}
+	l, err := model.LinkAlong(fsys, d)
+	return err == nil && l == ""
+}
+
+// outputOf is the output directory of a target that writes one; empty for
+// a target that writes a file.
+func outputOf(cfgs []*Config, target string) string {
+	for _, c := range cfgs {
+		if c.Target.Name == target && c.Target.Dir {
+			return c.Output
+		}
+	}
+	return ""
 }
 
 // staleProblem is one target's stale files, listed (the first ten).
@@ -405,7 +504,8 @@ func (m *Manifest) Hash(target string) string {
 }
 
 // Apply writes a plan: every new or changed file (to a temporary file
-// renamed over it), then removals, then the manifest.
+// renamed over it), then removals, the directories they left empty, then
+// the manifest.
 func Apply(fsys model.FS, pl *Plan) error {
 	// Every path first, so a refused one leaves nothing half written.
 	for _, f := range pl.Files {
@@ -436,6 +536,20 @@ func Apply(fsys model.FS, pl *Plan) error {
 			if err := fsys.Remove(f.Path); err != nil && !errors.Is(err, fs.ErrNotExist) {
 				return model.WriteFailed(f.Path, err)
 			}
+		}
+	}
+	// Then the directories those removals left empty, deepest first, each
+	// only if it is still an empty real directory.
+	if len(pl.Dirs) > 0 {
+		dirs := make([]string, len(pl.Dirs))
+		for i, d := range pl.Dirs {
+			dirs[i] = d.Path
+		}
+		if _, err := model.RemoveEmptyDirs(fsys, dirs); err != nil {
+			if pe := (*model.PruneError)(nil); errors.As(err, &pe) {
+				return model.WriteFailed(pe.Dir, pe.Err)
+			}
+			return model.WriteFailed(dirs[0], err)
 		}
 	}
 	if manifest != nil && manifest.Status != StatusUnchanged {
