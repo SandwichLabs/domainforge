@@ -27,7 +27,9 @@ steps:
     policy: When the marker is in, the directory is removed recursively.
     sources:
       - path: web/worker.js
-        symbol: deleteProject
+        symbol: handlers.remove
+      - path: web/opfs.js
+        symbol: dfProjects.remove
 interruptions:
   - when: The tab closes
     event: TabClosed

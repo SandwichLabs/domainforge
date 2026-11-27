@@ -998,9 +998,20 @@ Exact decimals in TLA+ (`internal/gen/tla_decimal.go`).
 - **Narrowing**: one unit per module means fields of different declared
   scales meet unscaled, so their class stays narrowable; arithmetic,
   `SumSeq`, the rounding operators and rescaling for a finer literal make
-  a class wide, as before. *Backlog* (not built): narrowing for linear
-  arithmetic (the reviewer's preference for RelocationClaim): a class wide
-  only for `*` of two fields.
+  a class wide, as before. Narrowing for linear arithmetic (a class wide
+  only for `*` of two fields) is **not built, and unsound as stated**:
+  narrowing keeps each value's order against the constants, not the
+  distance between two free values, so `a * 3 == b` (the seed that catches
+  `mutateArithmetic` in `TestTLA_RulesDomainsFuzzerCatchesBrokenNarrowing`)
+  or `a * 100 > b * 120` turns satisfiable into unsatisfiable. Arithmetic on
+  one free value per comparison against a constant would be sound if that
+  comparison's truth-change points joined the class's constants, but it
+  moves no current model much. *Backlog* (not built): **valuation
+  witnesses**, one record per realizable truth assignment of a wide class's
+  atoms (`CHOOSE` over the class; classes of top-level scalar fields of one
+  part), sound for any operator, which would bring RelocationClaim's group
+  from about 8.2 × 10^10 records to 139,264; it needs `CHOOSE` in the Go
+  checker.
 - **What stays `gen.tla_rounding`**: binary doubles (`number` arithmetic
   that is not of whole numbers), loose decimals in arithmetic or beside a
   finer value, `decimal(x)` of a computed double, `double(d)` finer than
