@@ -160,13 +160,14 @@ func TestEffects_ValidateWithoutAnEngine(t *testing.T) {
 	line := func(m map[string]any) []any {
 		l := map[string]any{"id": "l1", "sku": "S", "quantity": -1, "price": map[string]any{"amount": 1, "currency": "EUR"}}
 		maps.Copy(l, m)
+		maps.DeleteFunc(l, func(_ string, v any) bool { return v == "-" })
 		return []any{l}
 	}
 	in.With["lines"] = line(nil)
 	assert.Empty(t, codesOf(p), "constraints are not evaluated without an engine")
 	in.With["lines"] = line(map[string]any{"sku": nil})
 	assert.Equal(t, []string{"flow.with_value instances/0/with/lines"}, codesOf(p), "null is no value at any level")
-	delete(in.With["lines"].([]any)[0].(map[string]any), "sku")
+	in.With["lines"] = line(map[string]any{"sku": "-"}) // left out
 	assert.Equal(t, []string{"flow.with_value instances/0/with/lines"}, codesOf(p), "a nested value is whole")
 	in.With["lines"] = line(nil)
 	order := findObject(p, "Ordering", "Order")

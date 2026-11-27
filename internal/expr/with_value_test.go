@@ -98,7 +98,8 @@ func TestWith_AgreesWithCheckInstance(t *testing.T) {
 			}
 			v, err := model.ParsePayload(`{"`+c.key+`": `+c.value+`}`, "row")
 			require.NoError(t, err)
-			payload := v.(map[string]any)
+			payload, ok := v.(map[string]any)
+			require.True(t, ok)
 			fl := p.Contexts[0].Flows[0]
 			in := fl.Instances[0]
 			in.With = map[string]any{c.key: payload[c.key]}
@@ -227,7 +228,11 @@ func (c countingExprs) NewScope(objects map[string][]model.ExprField) (model.Exp
 	if err != nil {
 		return nil, err
 	}
-	return countingScope{sc.(fullScope), c.n}, nil
+	fs, ok := sc.(fullScope)
+	if !ok {
+		return nil, fmt.Errorf("the engine compiles no values")
+	}
+	return countingScope{fs, c.n}, nil
 }
 
 func (c countingScope) Compile(vars []model.ExprVar, src string) (model.Expression, []model.ExprIssue) {
