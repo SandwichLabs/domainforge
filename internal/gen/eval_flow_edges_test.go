@@ -3,6 +3,7 @@ package gen
 import (
 	"encoding/json"
 	"errors"
+	"math"
 	"slices"
 	"strings"
 	"testing"
@@ -239,6 +240,8 @@ func TestEval_RunFlowRefusals(t *testing.T) {
 		{"a payload that does not convert", evalrt.FlowInput{Payloads: map[string]any{"Both": map[string]any{"n": "x"}}}, "bad_value"},
 		{"an object that does not convert", evalrt.FlowInput{Objects: map[string]any{"t": map[string]any{"count": "x"}}}, "bad_value"},
 		{"a status value that is not a string", evalrt.FlowInput{Objects: map[string]any{"t": map[string]any{"status": int64(5)}}}, "bad_value"},
+		{"a NaN in an object", evalrt.FlowInput{Objects: map[string]any{"t": map[string]any{"zz": math.NaN()}}}, "bad_value"},
+		{"an infinity in a payload", evalrt.FlowInput{Payloads: map[string]any{"Both": map[string]any{"zz": []any{math.Inf(1)}}}}, "bad_value"},
 		{"too many entries", evalrt.FlowInput{Payloads: many}, "too_large"},
 		{"an object over the limits", evalrt.FlowInput{Objects: map[string]any{"t": map[string]any{"note": strings.Repeat("x", 70<<10)}}}, "too_large"},
 	} {
