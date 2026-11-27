@@ -8,8 +8,8 @@
 #     fails, one outside them does not, a test that always fails fails after
 #     two reruns, and a build error fails with no rerun;
 #   - gate.sh fresh, test-touched's filter: only the packages a passing
-#     check ran rather than took from the cache; nothing for a failed,
-#     missing or logless check.
+#     check or test-tui ran rather than took from the cache; nothing for a
+#     failed, missing or logless one.
 # tla-check.sh's runner (its pool, scopes and self-test) is tools/tlarun,
 # tested by go test ./tools/tlarun. Needs jq and go.
 set -euo pipefail
@@ -175,9 +175,29 @@ rm "$g/check.result"
 fresh
 if [[ ! -s $T/out ]]; then ok "gate fresh: nothing without a result"; else bad "gate fresh: no result left $(paste -sd' ' "$T/out")"; fi
 printf 'check\tpass\t1\tlog\t\n' >"$g/check.result"
-rm "$g/check.log"
+mv "$g/check.log" "$g/check.log.keep"
 fresh
 if [[ ! -s $T/out ]]; then ok "gate fresh: nothing without a log"; else bad "gate fresh: no log left $(paste -sd' ' "$T/out")"; fi
+mv "$g/check.log.keep" "$g/check.log"
+# test-tui's log counts beside check's, under the same rule.
+printf '%s\n' "ok  	$mod/internal/tui	351.2s" >"$g/test-tui.log"
+printf 'test-tui\tpass\t1\tlog\t\n' >"$g/test-tui.result"
+fresh
+if [[ $(paste -sd' ' "$T/out") == ". ./internal/core ./internal/gen ./internal/tui" ]]; then
+	ok "gate fresh: a passing test-tui adds the packages it ran"
+else bad "gate fresh: with test-tui got $(paste -sd' ' "$T/out")"; fi
+printf 'check\tfail\t1\tlog\t\n' >"$g/check.result"
+fresh
+if [[ $(paste -sd' ' "$T/out") == "./internal/tui" ]]; then
+	ok "gate fresh: a passing test-tui counts after a failed check"
+else bad "gate fresh: test-tui beside a failed check got $(paste -sd' ' "$T/out")"; fi
+printf 'test-tui\tfail\t1\tlog\t\n' >"$g/test-tui.result"
+fresh
+if [[ ! -s $T/out ]]; then ok "gate fresh: nothing after a failed test-tui"; else bad "gate fresh: a failed test-tui left $(paste -sd' ' "$T/out")"; fi
+printf 'test-tui\tpass\t1\tlog\t\n' >"$g/test-tui.result"
+printf '%s\n' "ok  	$mod/internal/tui	(cached)" >"$g/test-tui.log"
+fresh
+if [[ ! -s $T/out ]]; then ok "gate fresh: nothing for a cached test-tui"; else bad "gate fresh: a cached test-tui left $(paste -sd' ' "$T/out")"; fi
 
 echo "scripts-test: $pass passed, $fail failed"
 [[ $fail == 0 ]]

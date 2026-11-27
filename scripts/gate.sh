@@ -2,11 +2,13 @@
 # The gates, in two tiers (CLAUDE.md, Working in this repo):
 #
 #   scripts/gate.sh fast                 the builder's, every round: check,
-#                                        tla-g-go, test-touched, scripts
+#                                        test-tui, tla-g-go, test-touched,
+#                                        scripts
 #   scripts/gate.sh full                 the lead's, once, on the final tree:
-#                                        check, tla-g, tla-h, property,
-#                                        tui-smoke, web-smoke, wasm-smoke,
-#                                        checkout, pele, eval-ts, scripts
+#                                        check, test-tui, tla-g, tla-h,
+#                                        property, tui-smoke, web-smoke,
+#                                        wasm-smoke, checkout, pele, eval-ts,
+#                                        scripts
 #   scripts/gate.sh fast|full --only GATE[,GATE]   only those gates, added
 #                                        to the tree's table (each fits a
 #                                        9-minute tool call)
@@ -14,8 +16,9 @@
 #                                        (default full); exits 1 unless
 #                                        every gate of the tier passed
 #   scripts/gate.sh fresh DIR            the packages (./dir) DIR's check
-#                                        ran fresh: test-touched's filter,
-#                                        for scripts-test.sh
+#                                        and test-tui ran fresh:
+#                                        test-touched's filter, for
+#                                        scripts-test.sh
 #
 # Each gate runs as its own step under a time limit, logs to
 # dist/gates/<key>/<gate>.log and leaves its result in <gate>.result; the
@@ -26,16 +29,21 @@
 # untracked files): a table is the tree's it was run on, never HEAD's alone.
 #
 # The gates:
-#   check         task check (blobs, fmt, tidy, gen:check, vet, lint, build,
-#                 wasm, test)
+#   check         task check less internal/tui's tests: task check:static
+#                 (blobs, fmt, tidy, gen:check, vet, lint, build, wasm), then
+#                 task test's go test -race on every package but internal/tui
+#   test-tui      go test -race on internal/tui (task test's flags), the long
+#                 pole, split out so neither gate nears its limit: check and
+#                 test-tui together are task check, test for test
 #   tla-g-go      the Go checker on the generated modules (TLA_CHECKER=go
 #                 TLA_SCOPE=G)
 #   test-touched  go test -race -count=1 on the packages the change against
 #                 GATE_BASE (default origin/main) touches, and their direct
-#                 importers, less those this tree's check already ran fresh
-#                 (passed, and its log has an ok line with a time, not
-#                 "(cached)": the same go test -race, so the same coverage);
-#                 skipped when no Go package changed or check ran them all
+#                 importers, less those this tree's check or test-tui
+#                 already ran fresh (passed, and its log has an ok line with
+#                 a time, not "(cached)": the same go test -race, so the same
+#                 coverage); skipped when no Go package changed or they ran
+#                 them all
 #   tla-g         TLC and the Go checker on the generated modules
 #                 (TLA_CHECKER=both TLA_SCOPE=G)
 #   tla-h         the same on docs/specs, when TLA_SCOPE=auto says the change
@@ -60,15 +68,15 @@
 # checkout gates use it, never a task with build as a dependency. Without
 # --only, gates that do not contend run together (wasm-smoke, checkout,
 # pele, eval-ts and scripts beside tla-g; tla-g-go and scripts beside test-touched,
-# which follows check: it reads check's log); check, tla-h, property,
-# tui-smoke and web-smoke each run alone.
+# which follows check and test-tui: it reads their logs); check, test-tui,
+# tla-h, property, tui-smoke and web-smoke each run alone.
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 cd "$ROOT"
 
-FAST="check tla-g-go test-touched scripts"
-FULL="check tla-g tla-h property tui-smoke web-smoke wasm-smoke checkout pele eval-ts scripts"
+FAST="check test-tui tla-g-go test-touched scripts"
+FULL="check test-tui tla-g tla-h property tui-smoke web-smoke wasm-smoke checkout pele eval-ts scripts"
 BASE=${GATE_BASE:-origin/main}
 
 usage() {
@@ -131,18 +139,30 @@ touched_packages() {
 	} | sort -u | sed "s|^$mod\$|.|; s|^$mod/|./|"
 }
 
-# fresh DIR prints the packages (./dir) DIR's check ran rather than took
-# from the test cache: an "ok <import path> <seconds>s" line in check.log,
-# and only when check.result says pass. Anything else (no result, a failed
-# or killed check, no log, a cached or FAIL line) prints nothing for it, so
-# test-touched runs it: the filter fails closed.
+# fresh DIR prints the packages (./dir) DIR's check and test-tui ran rather
+# than took from the test cache: an "ok <import path> <seconds>s" line in
+# the gate's log, and only when that gate's .result says pass. Anything
+# else (no result, a failed or killed gate, no log, a cached or FAIL line)
+# prints nothing for it, so test-touched runs it: the filter fails closed.
 fresh() {
-	local dir=$1 mod
-	[[ -f $dir/check.result && -f $dir/check.log ]] || return 0
-	[[ $(cut -f2 "$dir/check.result") == pass ]] || return 0
+	local dir=$1 mod g
 	mod=$(go list -m)
-	sed -n -E 's|^ok[[:space:]]+([^[:space:]]+)[[:space:]]+[0-9]+(\.[0-9]+)?s([[:space:]].*)?$|\1|p' "$dir/check.log" |
-		grep -E "^$mod(/|\$)" | sed "s|^$mod\$|.|; s|^$mod/|./|" | sort -u
+	for g in check test-tui; do
+		[[ -f $dir/$g.result && -f $dir/$g.log ]] || continue
+		[[ $(cut -f2 "$dir/$g.result") == pass ]] || continue
+		sed -n -E 's|^ok[[:space:]]+([^[:space:]]+)[[:space:]]+[0-9]+(\.[0-9]+)?s([[:space:]].*)?$|\1|p' "$dir/$g.log" |
+			grep -E "^$mod(/|\$)" || true
+	done | sed "s|^$mod\$|.|; s|^$mod/|./|" | sort -u
+}
+
+# TUI_PKGS are test-tui's packages; check's go test runs every other one.
+TUI_PKGS=./internal/tui/...
+
+# notui_packages prints the import paths of every package but TUI_PKGS.
+notui_packages() {
+	local tui
+	tui=$(go list "$TUI_PKGS")
+	go list ./... | grep -vxFf <(echo "$tui")
 }
 
 # run_gate GATE runs one gate and writes its .log and .result.
@@ -155,7 +175,17 @@ run_gate() {
 	{
 		echo "== gate $g, limit ${lim}s, $(date -u +%Y-%m-%dT%H:%M:%SZ), tree $(basename "$dir")"
 		case $g in
-		check) timeout -k 10 "$lim" task check || rc=$? ;;
+		check)
+			# task check, its go test (task test's) less TUI_PKGS.
+			if pkgs=$(notui_packages); then
+				# shellcheck disable=SC2016,SC2086 # $@ is the inner shell's; one package a word
+				timeout -k 10 "$lim" bash -c 'task check:static && go test -race -timeout 10m "$@"' _ $pkgs || rc=$?
+			else
+				echo "gate.sh: go list failed"
+				rc=1
+			fi
+			;;
+		test-tui) timeout -k 10 "$lim" go test -race -timeout 10m "$TUI_PKGS" || rc=$? ;;
 		tla-g-go) TLA_CHECKER=go TLA_SCOPE=G timeout -k 10 "$lim" scripts/tla-check.sh dist/domainforge || rc=$? ;;
 		tla-g) TLA_CHECKER=both TLA_SCOPE=G timeout -k 10 "$lim" scripts/tla-check.sh dist/domainforge || rc=$? ;;
 		tla-h)
@@ -334,9 +364,11 @@ step() {
 
 if [[ $cmd == fast ]]; then
 	step check
+	step test-tui
 	step tla-g-go test-touched scripts
 else
 	step check
+	step test-tui
 	step tla-g wasm-smoke checkout pele eval-ts scripts
 	step tla-h
 	step property

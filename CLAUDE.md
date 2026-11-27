@@ -33,6 +33,7 @@ task web:build    # the playground's wasm bundle and wasm_exec.js into dist/web 
 task web:serve    # build, then domainforge serve on http://127.0.0.1:8765
 task web:smoke    # the playground in headless Chrome (CI job web-smoke; task web:chrome fetches the pinned browser)
 task check        # blobs, fmt, tidy, gen:check (opgen's staleness test), vet (native + js), lint, build, wasm, test
+task check:static # task check less its test (the gates' check runs it, then go test less internal/tui; test-tui runs that)
 task docs:diagrams # the docs target's Mermaid diagrams through the pinned Pele (node 22+; gate pele)
 task eval:ts      # the eval target's TypeScript runtime against the Go one (T2 corpus, scripts/eval-ts.mjs), each emitted
                   # eval.test.ts under node --test, the pinned tsc on every emitted module (node 22.6+; gate and CI job eval-ts)
@@ -44,7 +45,7 @@ task tla:check:go # the Go checker alone (every core), against the expect file; 
                   # TLA_SCOPE=auto is G, plus H when the change touches what docs/specs model
 task test:property # the full property tests; PROPERTY_PARALLEL=8 locally (CI keeps -parallel 2 and GOMEMLIMIT 3GiB)
 task web:smoke:gate # web:smoke once with the flake rule (scripts/web-smoke.sh; flakes in dist/gates/flakes.log)
-task gate:fast    # scripts/gate.sh fast: check, the Go checker on G, go test of touched packages check did not run fresh, the scripts' own tests (the builder's gate)
+task gate:fast    # scripts/gate.sh fast: check (task check less internal/tui's tests), test-tui (those), the Go checker on G, go test of touched packages those did not run fresh, the scripts' own tests (the builder's gate)
 task gate:full    # scripts/gate.sh full: every gate on the final tree (the lead's; run it gate by gate with --only)
 task tla:update   # tla:check, then rewrite scripts/tla-expect.txt to what it found, comments kept (new/gone/flipped checks need TLA_REASONS)
 task hooks        # use .githooks (pre-commit runs the blob check)
@@ -298,10 +299,11 @@ defaults) in the spec or the area's doc before building on them, not in review.
   gates' `--only`, `TLA_SCOPE`, `-run`). Never poll with a loop like `until ! pgrep -f X`: `pgrep -f`
   matches the loop's own command line and it never exits. Never end a turn waiting on a background job.
 - Gates come in two tiers (`scripts/gate.sh`). A builder or fix agent runs `task gate:fast` every round
-  (`task check`, the Go checker on G, `go test -race` of the touched packages and their importers that
-  check did not already run fresh, and `task scripts:test`). The
+  (`task check` as two gates, check and test-tui: `internal/tui`'s `go test -race` alone takes ~6 minutes;
+  the Go checker on G, `go test -race` of the touched packages and their importers that
+  those did not already run fresh, and `task scripts:test`). The
   lead runs the full tier once, on the final tree, one gate a call: `scripts/gate.sh full --only GATE`
-  for check, tla-g, tla-h, property, tui-smoke, web-smoke, wasm-smoke, checkout, pele, eval-ts and scripts, then
+  for check, test-tui, tla-g, tla-h, property, tui-smoke, web-smoke, wasm-smoke, checkout, pele, eval-ts and scripts, then
   `scripts/gate.sh status`. Results are keyed by the tree (HEAD plus uncommitted changes) in
   `dist/gates/<key>/`; paste the status table, and trust it for the same key instead of rerunning.
 - web-smoke in the gate runs once and reruns only failed tests (twice at most); a fail-then-pass is a FLAKY
