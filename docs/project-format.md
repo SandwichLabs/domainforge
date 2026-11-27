@@ -1182,7 +1182,7 @@ use (at least three digits); removing the highest frees its number.
 to an object, and none is added: an object or field named like a term or
 one of its synonyms (ignoring case, spaces and underscores) is that term
 (`term show` lists them as `used_by`, and forbidden words as
-`forbidden_uses`). So the plan's `term link` is not a command; renaming the
+`forbidden_uses`). So `term link` (an early design's) is not a command; renaming the
 object or the term is how the two are kept together.
 
 **Mappings.** `schema map OBJ TYPE --field FIELD=PROPERTY …` maps the
@@ -1400,7 +1400,7 @@ weights are a first guess, checked against a subset of the real schema.org
 30.1 vocabulary (`internal/schemadb/schemadbtest/testdata/checkout-30.1.jsonld`, the
 terms the checkout example touches; `TestSchemaSuggest_RealVocabulary`)
 keyword-only and with the fake embedder; they are untested with a real
-embedding server, and the plan's labelled set should retune them.
+embedding server, and a labelled set should retune them.
 
 ## validate
 

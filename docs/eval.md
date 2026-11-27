@@ -319,7 +319,7 @@ document that needs a part it was generated without refuses it (a
 and an overload a missing part would add is one this runtime does not
 implement (`unsupported`), as any other: regenerate from the model to
 evaluate such a hand-edited bundle. For checkout, minified with esbuild
-and gzipped, the module was about 19 KB before E3 (comprehensions are now in the core); a model of rules over strings and
+and gzipped, the module was about 19 KB before comprehensions moved into the core; a model of rules over strings and
 numbers alone, about 16 KB.
 
 From a browser, a bundler that understands TypeScript takes `ts/` as
@@ -527,7 +527,7 @@ refusals one by one. The emitted package builds and its tests pass in a module o
 own; output is deterministic. The TypeScript runtime is compared with the
 Go one on the same corpus (`task eval:ts`), `simulate`, `step` and `runFlow` lines
 included, exact but for error messages (a flow run's notes are compared too).
-E3's constructs are in the expression fuzz (every macro, the
+The macros, the extensions, `sum` and literal patterns are in the expression fuzz (every macro, the
 extensions, `sum`, literal patterns), the edges table, the fixture's rules
 and the step vectors (each macro and extension charge, matches' threads
 on patterns whose live threads differ); the Pike VM is
@@ -537,7 +537,7 @@ its program's own size) and the TypeScript VM to `regexp` on the corpus, its loa
 `sort.Slice` is held to it on order and comparisons
 (`TestSort_CopyIsSortSlice`, the corpus's `sort` lines); the
 comprehension and string bombs are `too_costly`, and at the budget's edge
-both runtimes turn `too_costly` on the same input (`budgetE3`). E4's
+both runtimes turn `too_costly` on the same input (`budgetE3`). The
 decimals, timestamps and durations are in their own fuzz
 (`TestEval_DecimalTimeFuzzAgreesWithCEL`, over an object with every such
 field and payloads at the limits and past the strict shapes: 3 rounds in
@@ -547,7 +547,7 @@ example the semantics doc gives), the fixture's rules R-132 to R-139 and
 the step vectors (the string conversions' scans, the decimal and time
 operations, `string()` of each, the decimal sum and the time sorts), all
 replayed by the TypeScript runtime; `CheckObject` against `CheckInstance`
-on E4's object (`TestEval_CheckObjectDecimalTimeAgrees`) and the
+on the decimal and time fuzz's object (`TestEval_CheckObjectDecimalTimeAgrees`) and the
 fixture's decimal `min`/`max` and datetime `enum` (an offset value, and
 values past the strict shapes and years); decimal and time effects
 through `Simulate` (`machines.yaml`'s Clock, `TestEval_SimulateDecimalTime`:

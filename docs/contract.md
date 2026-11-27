@@ -863,7 +863,7 @@ a data type; a property for a field).
 The weights come from ten queries in `internal/schemadb/eval_test.go` (run
 it against a real database and model). Top-3 accuracy: hybrid 9/10,
 semantic 9/10, keyword 6/10; an even fusion scored 6/10. Ten queries is a
-smoke test, not a tuning set; the plan's labelled set replaces it.
+smoke test, not a tuning set; a labelled set is to replace it.
 
 ## Browser playground
 
@@ -938,7 +938,7 @@ projects now).
 
 Under the worker, the wasm build's `domainforge` object (`internal/bridge`)
 answers one reply shape, which the worker maps onto the rows above:
-`run(argv, opts)` (`opts.others`: at most two `/projects/<name>` directories, each `true` writable or `false` read-only, that the command may open besides the open project; anything else refuses the request; `opts.filesApi` and `opts.token`: the files API's base and the launch's token, for a `/disk/<id>` project, which is read-only in A1 and on which `init`, `project delete` and `project duplicate` are `project.unavailable`) resolves `{exit, stdout, stderr, wrote, inproc?, stamp?}`
+`run(argv, opts)` (`opts.others`: at most two `/projects/<name>` directories, each `true` writable or `false` read-only, that the command may open besides the open project; anything else refuses the request; `opts.filesApi` and `opts.token`: the files API's base and the launch's token, for a `/disk/<id>` project, on which `init`, `project delete` and `project duplicate` are `project.unavailable`) resolves `{exit, stdout, stderr, wrote, inproc?, stamp?}`
 always, a request it refuses included (exit 2, `stderr` `error: …`,
 `wrote: false`); `exportZip`, `checkZip` and `importZip` resolve `{ok:
 true, ...}` or `{ok: false, code, error}`, where `code` is the first
