@@ -16,7 +16,7 @@
 // edit(argv, select, opts), write, toast, render(), logRead(key, entry),
 // runs: Map, removalLines}.
 import { oneLine } from "./dom.js";
-import { cmd, done, frag, pick, plural, quote, AMBIG, envOf, envExact, cancelled, changedSinceShown, bytes } from "./session.js";
+import { cmd, done, frag, pick, plural, quote, AMBIG, envOf, cancelled, changedSinceShown, bytes } from "./session.js";
 import { problemText } from "./forms.js";
 import { exprField } from "./expr.js";
 import { picker } from "./picker.js";
@@ -81,7 +81,7 @@ function siblingNamed(tests, name, i) {
 // exactly: one the export's parse recorded (lossy, envExact), or an
 // integer past 2^53 found by value. Such a payload is never sent back from
 // the page (its edit would write the rounded number).
-function lossyIn(v, lossy, depth = 0) {
+export function lossyIn(v, lossy, depth = 0) {
   if (typeof v === "number") return Number.isInteger(v) && !Number.isSafeInteger(v);
   if (!v || typeof v !== "object" || depth > 64) return false;
   const m = lossy && lossy.get(v);
@@ -154,12 +154,9 @@ function resolveRule(P, t) {
 }
 
 // runOf is a rule report entry as a stored run.
-// traced: the run asked for traces (x: rule report --trace), each result's
-// trace then in results[i].trace; lossy: the numbers its parse could not
-// hold exactly (envExact), for the trace's values.
-export function runOf(stamp, rr, traced = false, lossy = null) {
+export function runOf(stamp, rr) {
   return { stamp, running: false, passed: rr.passed || 0, failed: rr.failed || 0, unchecked: rr.unchecked || 0,
-    errored: (rr.issues || []).length > 0, results: rr.results || [], issues: rr.issues || [], failure: "", traced, lossy };
+    errored: (rr.issues || []).length > 0, results: rr.results || [], issues: rr.issues || [], failure: "" };
 }
 
 export function ruleEditor(host) {
@@ -503,22 +500,20 @@ export function ruleEditor(host) {
 
   // report runs rule report (argv's flags) and stores each rule's result
   // for the stamp it ran on; ids are the rules it marks as running.
-  function report(flags, ids, summarise, traced = false) {
+  function report(flags, ids, summarise) {
     cancelTest();
     const st = stamp();
     const tk = ++token;
-    for (const id of ids) host.runs.set(id, { stamp: st, running: true, token: tk, traced });
+    for (const id of ids) host.runs.set(id, { stamp: st, running: true, token: tk });
     // stamp: results are kept with the stamp of the files the run loaded.
-    const { id, done: reply } = bridge.start("run", { argv: ["--json", ...cmd(["rule", "report"], [], traced ? [...flags, ["--trace"]] : flags)], files: {}, stamp: true });
-    testRead = { id, token: tk, traced };
+    const { id, done: reply } = bridge.start("run", { argv: ["--json", ...cmd(["rule", "report"], [], flags)], files: {}, stamp: true });
+    testRead = { id, token: tk };
     page.busy++;
     host.render();
     reply.then((res) => {
       if (!testRead || testRead.id !== id) return;
       testRead = null;
-      // A trace's values are shown as written (envExact keeps the source
-      // text of a number the page cannot hold exactly).
-      const { env, lossy } = traced ? envExact(res) : { env: envOf(res), lossy: null };
+      const env = envOf(res);
       for (const [rid, run] of host.runs) if (run.running && run.token === tk) host.runs.delete(rid);
       if (cancelled(env)) return;
       const shown = String(res.line || "").replace(/^domainforge --json /, "domainforge ");
@@ -530,7 +525,7 @@ export function ruleEditor(host) {
         return;
       }
       const ran = (typeof res.stamp === "string" && res.stamp) || st;
-      for (const rr of env.data.rules || []) host.runs.set(rr.rule, runOf(ran, rr, traced, lossy));
+      for (const rr of env.data.rules || []) host.runs.set(rr.rule, runOf(ran, rr));
       const d = env.data;
       host.logRead("rules:report", { shown, exit: 0, summary: plural((d.rules || []).length, "rule") + ": " + d.passed + " passed, " + d.failed + " failed" + (d.broken ? ", " + d.broken + " do not type-check" : "") + (d.unchecked ? ", " + d.unchecked + " not run" : "") });
       host.toast(summarise(d));
@@ -549,17 +544,6 @@ export function ruleEditor(host) {
     if (!(r.r.expression || "")) return host.toast(id + " is a rule in prose only: there is nothing to test");
     if (!(r.r.tests || []).length) return host.toast(id + " has no test cases yet: c adds one, S scaffolds two");
     report([["--rule", id]], [id], () => runSummary(id, host.runs.get(id)));
-    return null;
-  }
-
-  // traceRule is x: rule report --rule R-nnn --trace, stored as t stores
-  // its run (traced: each result carries its trace); summarise(run) is the
-  // toast, asked after the run is stored.
-  function traceRule(t, summarise) {
-    const r = resolve(t);
-    if (!r) return gone(t);
-    const id = r.r.id;
-    report([["--rule", id]], [id], () => summarise(host.runs.get(id)), true);
     return null;
   }
 
@@ -595,5 +579,5 @@ export function ruleEditor(host) {
     return run && run.stamp === stamp() ? run : null;
   }
 
-  return { resolve, gone, get missed() { return missed; }, ruleForm, ruleEditForm, caseForm, removeRule, removeCase, acceptForm, linkForm, unlink, testRule, testAll, traceRule, runShown, cancelTest, get testing() { return !!testRead; }, get tracing() { return !!testRead && testRead.traced; } };
+  return { resolve, gone, get missed() { return missed; }, ruleForm, ruleEditForm, caseForm, removeRule, removeCase, acceptForm, linkForm, unlink, testRule, testAll, runShown, cancelTest, get testing() { return !!testRead; } };
 }

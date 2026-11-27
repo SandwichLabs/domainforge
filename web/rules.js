@@ -8,7 +8,7 @@
 //     (moving its cursor selects its problem's rule). The main pane:
 //     Expression, Tests, Output, Links (rules-view.js draws them).
 //   - Everything comes from the snapshot, indexed once per snapshot; only
-//     rule report (t, T, and x: --trace), rule scaffold (S), gen locate (Output) and the
+//     rule report (t, T), rule test --trace (x), rule scaffold (S), gen locate (Output) and the
 //     editor's rule check read, latest-wins, never busy.
 //   - What a verb acts on is target(): the entry under [2]'s cursor,
 //     captured by identity and re-resolved when the action fires. Rules
@@ -16,9 +16,10 @@
 //     through the shared lifecycle editor's guard form (lifecycle.js).
 import { h, fill, oneLine, cell, $, windowed, pageFrom } from "./dom.js";
 import { openForm as openFormRaw, confirm, anyOpen, problemText } from "./forms.js";
-import { frag, uriFrag, cmd, cliOf, plural, summary, pick, AMBIG, done, envOf, cancelled } from "./session.js";
+import { frag, uriFrag, cmd, cliOf, plural, summary, pick, AMBIG, done, envOf, envExact, cancelled, bytes } from "./session.js";
 import { lifecycleEditor, resolveMachine, machineLabel, removalLines, trKey } from "./lifecycle.js";
-import { ruleEditor, ruleCap, caseRef } from "./rules-edit.js";
+import { ruleEditor, ruleCap, caseRef, lossyIn, payloadText } from "./rules-edit.js";
+import { limits } from "./limits.js";
 import { cancelChecks } from "./expr.js";
 import { createFrame, act, undoActions, navActions, refused } from "./workspace.js";
 import { viewsOf, enfGlyph, ENF } from "./rules-view.js";
@@ -513,18 +514,25 @@ export function createRules(ctx, P) {
     if (!t) return toast("Select a rule ([2]): t runs its test cases");
     if (t.kind !== "rule") return toast("Only object rules have stored cases: domainforge rule test " + oneLine((resolve(t) || {}).ref || "") + " --payload '{…}' evaluates one");
     W.tab = TABS.indexOf("Tests");
-    W.why = null; // its run is replaced by one without traces
     return RE.testRule(t);
   }
 
-  // why is x (Why?): the trace of the case under the Tests cursor, from
-  // rule report --rule R-nnn --trace (a read, latest-wins with t and T).
-  // The case is captured now (the rule by identity, the case by its index
-  // and name, the snapshot's stamp) and its trace is drawn only while the
-  // rule resolves to it, the stamp is the snapshot's and the run's, and
-  // the case at that index has that name: a run that loaded other files,
-  // an edit, or another rule or case selected never shows it elsewhere. A
-  // traced run of this snapshot is reused (every case has its trace).
+  // whyKey is x: only on the Tests tab, where the case under the cursor
+  // is shown and selected (the TUI's Tests), else it says where it works.
+  function whyKey() {
+    if (shows() !== "Tests" || W.focus !== "main") return toast("x works on a case: open the Tests tab (] or enter), move to the case, then x");
+    return why();
+  }
+
+  // why traces the case under the Tests cursor, alone: rule test R-nnn
+  // --payload P --trace with the case's payload as the snapshot has it
+  // (a read, latest-wins: a newer x replaces it, a write cancels it). The
+  // case is captured now (the rule by identity, the case by its index and
+  // name, the snapshot's stamp) and its trace is drawn only while the rule
+  // resolves to it, the stamp is the snapshot's and the files' the read
+  // loaded, and the case at that index has that name: a read that loaded
+  // other files, an edit, or another rule or case selected never shows it
+  // elsewhere.
   function why() {
     const t = ruleOnly("x shows why a case of an object rule (R-nnn) got its result: select one in [2]");
     if (!t) return null;
@@ -534,36 +542,73 @@ export function createRules(ctx, P) {
     const tests = r.r.tests || [];
     if (!(r.r.expression || "")) return toast(id + " is a rule in prose only: there is nothing to trace");
     if (!tests.length) return toast(id + " has no test cases yet: c adds one, S scaffolds two");
-    if (W.caseCur >= tests.length) return toast("Select a case on the Tests tab: x shows why it got its result");
-    W.tab = TABS.indexOf("Tests");
+    if (W.caseCur >= tests.length) return toast("Select a case: x shows why it got its result");
     const at = W.caseCur;
-    const name = tests[at].name || "";
-    W.why = { t, id, caseAt: at, caseName: name, stamp: stamp(), sel: 0, fold: new Set(), all: false };
-    const run = RE.runShown(id);
-    if (!(run && run.traced && !run.running)) {
-      const w = W.why;
-      RE.traceRule(t, () => {
-        const s = whyShown();
-        if (!s || s.w !== w) return "";
-        if (!s.res) return "Traced " + id + ": " + (s.run && s.run.failure ? oneLine(s.run.failure) : "no result for this case");
-        const tr = s.res.trace || {};
-        return (tr.why && tr.why[0]) ? "Why: " + tr.why[0] : tr.omitted ? "No trace: " + tr.omitted : "Traced " + id;
-      });
-    }
+    const tc = tests[at];
+    const name = tc.name || "";
+    const shown = name || "case " + (at + 1);
+    const lossy = (P.S.snap && P.S.snap.lossy) || null;
+    // The payload goes back as the snapshot wrote it: one the page cannot
+    // hold exactly, or over the argument cap, is refused (nothing sent).
+    if (lossyIn(tc.payload, lossy)) return toast(oneLine(shown, 80) + " holds a number the page cannot hold exactly: domainforge rule report --rule " + id + " --trace traces it");
+    const payload = payloadText(tc.payload, lossy);
+    if (bytes(payload) > limits.payload) return toast(oneLine(shown, 80) + "'s payload is over 64 KiB: domainforge rule report --rule " + id + " --trace traces it");
+    cancelWhy();
+    W.tab = TABS.indexOf("Tests");
+    const st = stamp();
+    const { id: rid, done: reply } = bridge.start("run", { argv: ["--json", ...cmd(["rule", "test"], [id], [["--payload", payload], ["--trace"]])], files: {}, stamp: true });
+    const w = { t, id, caseAt: at, caseName: name, expect: tc.expect, stamp: st, ran: "", read: rid, res: null, lossy: null, failure: "", sel: 0, fold: new Set(), all: false };
+    W.why = w;
+    W.reads++;
+    page.busy++;
+    reply.then((res) => {
+      if (W.why !== w || w.read !== rid) return;
+      w.read = null;
+      const { env, lossy: lz } = envExact(res);
+      if (cancelled(env)) {
+        W.why = null;
+        return;
+      }
+      w.ran = (typeof res.stamp === "string" && res.stamp) || st;
+      const line = String(res.line || "").replace(/^domainforge --json /, "domainforge ");
+      const r0 = env && env.ok && env.data ? (env.data.results || [])[0] : null;
+      if (!r0) {
+        w.failure = problemText((env && env.problems && env.problems.length ? env.problems : [{ severity: "error", message: res.error || res.stderr || "rule test failed" }]));
+        ctx.logRead("rules:why", { shown: line, exit: res.exit || 1, summary: w.failure });
+        return;
+      }
+      // rule test --payload has no expectation: ok is the case's (as
+      // model's TestResult: the result is what it expects).
+      w.res = { ...r0, expect: w.expect, ok: r0.result === w.expect };
+      w.lossy = lz;
+      const tr = r0.trace || {};
+      const say = tr.why && tr.why[0] ? "Why: " + tr.why[0] : tr.omitted ? "No trace: " + tr.omitted : "Traced " + id;
+      ctx.logRead("rules:why", { shown: line, exit: 0, summary: id + " " + oneLine(shown, 80) + ": " + r0.result });
+      if (whyShown()) toast(say);
+    }).finally(() => {
+      page.busy--;
+      render();
+    });
     if (simple()) RS.openWhy();
     render();
     return null;
   }
-  // whyShown is x's case and its trace, when e is its rule and everything
-  // is current: {w, run, res} (run null or running while it is traced).
+  // cancelWhy drops a trace in flight (a newer x, a write, the sheet closed).
+  function cancelWhy() {
+    if (!W.why || !W.why.read) return false;
+    bridge.send("cancel", { target: W.why.read });
+    W.why = null;
+    return true;
+  }
+  // whyShown is x's case, when e is its rule and everything is current:
+  // {w} (w.read set while it is traced, then w.res or w.failure).
   function whyShown(e = entry()) {
     const w = W.why;
     if (!w || !e || e.kind !== "rule" || e.r.id !== w.id || frag(e.r.meta) !== w.t.id || w.stamp !== stamp()) return null;
     const tc = (e.r.tests || [])[w.caseAt];
     if (!tc || (tc.name || "") !== w.caseName) return null;
-    const run = RE.runShown(w.id);
-    const res = run && !run.running && run.traced ? (run.results || [])[w.caseAt] || null : null;
-    return { w, run, res };
+    if (!w.read && w.ran !== w.stamp) return null; // it loaded other files
+    return { w };
   }
   // The tree's controls (buttons: the busy rule ignores them while busy).
   const whyClick = (fn) => {
@@ -580,7 +625,8 @@ export function createRules(ctx, P) {
     else if (w.fold.size) w.fold.clear();
     else for (const n of nodes) if (nodes.some((m) => m.parent === n.id)) w.fold.add(n.id);
   });
-  // whyCase is a Simplified case card's Why?: the cursor on the case, then x.
+  // whyCase is a Simplified case card's Why?: the cursor on the case (the
+  // card tapped is shown), then why.
   function whyCase(i) {
     const e = entry();
     if (!e || e.kind !== "rule") return null;
@@ -590,15 +636,14 @@ export function createRules(ctx, P) {
   }
   // whyClosed: the sheet was closed; a trace still running is dropped.
   function whyClosed() {
-    if (RE.tracing) RE.cancelTest();
+    cancelWhy();
     W.why = null;
     render();
   }
 
-  // testAll is T: every rule's cases (their runs have no traces).
+  // testAll is T: every rule's cases.
   function testAll() {
     W.tab = TABS.indexOf("Tests");
-    W.why = null;
     return RE.testAll();
   }
 
@@ -800,7 +845,7 @@ export function createRules(ctx, P) {
     }
     cancelScaffold();
     // A trace a write overtakes is dropped, not drawn later.
-    if (RE.tracing) W.why = null;
+    cancelWhy();
     RE.cancelTest();
     cancelChecks();
   }
@@ -1028,7 +1073,7 @@ export function createRules(ctx, P) {
       case "d": return { write: true, run: remove };
       case "t": return { run: test };
       case "T": return { run: testAll };
-      case "x": return { run: why };
+      case "x": return { run: whyKey };
       case "S": return { run: scaffold };
       case "a": return { write: true, run: accept, wait: scafWait };
       case "L": return { write: true, run: link };
@@ -1168,7 +1213,7 @@ export function createRules(ctx, P) {
     ["j k ↑ ↓  < >", "move (the main pane: cases, lines, links)"], ["[ ]", "tabs: Expression, Tests, Output, Links"],
     ["n", "new rule (object, expression with the live check, message, severity)"], ["e", "edit the rule, or the guard (enter on Expression too)"],
     ["c", "new test case (Tests: enter or e edits the case)"], ["d", "delete the rule ([2]), the case (Tests) or the link (Links), after a confirm"],
-    ["t T", "test the rule, every rule (rule report)"], ["x", "why: the trace of the case under the Tests cursor (rule report --trace): the why, the nodes, the span marked"],["S a", "scaffold samples, accept them as cases (one write)"], ["L", "link a requirement"], ["w", "sources of the rule, the guard's transition or the field (add, edit, remove, clear)"],
+    ["t T", "test the rule, every rule (rule report)"], ["x", "Tests: why the case under the cursor got its result (rule test --payload --trace): the why, the nodes, the span marked"],["S a", "scaffold samples, accept them as cases (one write)"], ["L", "link a requirement"], ["w", "sources of the rule, the guard's transition or the field (add, edit, remove, clear)"],
     ["/", "filter [1] or [2]"], ["o", "open in Domain (Fields for a constraint, Lifecycle for a guard; esc comes back)"], [".", "the quick fix of the problem"], ["u U", "undo, redo"],
     ["!", "problems"], [":", "command palette"], [";", "focus the command bar"], ["g p g d g s g f g r g o g l", "the workspaces"], ["?", "this help"],
   ];
@@ -1193,7 +1238,7 @@ export function createRules(ctx, P) {
       act({ id: "delete", key: "d", write: true, toolbar: () => !!delCli, title: () => (onLink ? "Unlink" : onCase ? "Delete case" : "Delete"), cli: () => delCli, enabled: () => (delCli ? "" : "Select a rule, a case (Tests) or a link (Links)"), run: () => (onLink ? unlink() : onCase ? removeCase() : remove()) }),
       act({ id: "test", key: "t", toolbar: () => isRule, title: () => "Test", cli: () => (isRule ? cliOf(cmd(["rule", "report"], [], [["--rule", id]])) : ""), enabled: () => (isRule ? "" : "Select a rule (R-nnn)"), run: test }),
       act({ id: "test-all", key: "T", toolbar: true, title: () => "Test all", cli: () => cliOf(cmd(["rule", "report"], [])), run: testAll }),
-      act({ id: "why", key: "x", toolbar: () => isRule && shows() === "Tests", title: () => "Why?", cli: () => (isRule ? cliOf(cmd(["rule", "report"], [], [["--rule", id], ["--trace"]])) : ""), enabled: () => (!isRule ? "Select a rule (R-nnn)" : W.caseCur < tests.length ? "" : "Select a case"), run: why }),
+      act({ id: "why", key: "x", toolbar: () => isRule && shows() === "Tests", title: () => "Why?", cli: () => (isRule ? cliOf(cmd(["rule", "test"], [id], [["--payload", "PAYLOAD"], ["--trace"]])) : ""), enabled: () => (!isRule ? "Select a rule (R-nnn)" : !inMain("Tests") ? "On the Tests tab, x traces the case under the cursor" : W.caseCur < tests.length ? "" : "Select a case"), run: whyKey }),
       act({ id: "scaffold", key: "S", toolbar: () => isRule, title: () => "Scaffold", cli: () => (isRule ? cliOf(cmd(["rule", "scaffold"], [id])) : ""), enabled: () => (isRule ? "" : "Select a rule (R-nnn)"), run: scaffold }),
       act({ id: "accept", key: "a", write: true, toolbar: () => !!(sc && sc.out), title: () => "Accept cases", cli: () => (sc && sc.out ? cliOf(cmd(["rule", "case", "add"], [id], [["--case", "JSON"]])) : ""), enabled: () => (sc && sc.busy ? "The proposal is updating…" : sc && sc.out ? "" : "S proposes test cases first"), run: () => (W.scaf && W.scaf.busy ? toast("The proposal is updating… (ignored)") : accept()) }),
       act({ id: "link", key: "L", write: true, toolbar: () => isRule, title: () => "Link", cli: () => (isRule ? cliOf(cmd(["rule", "link"], [id, "REQ-NNN"])) : ""), enabled: () => (isRule ? "" : "Select a rule (R-nnn)"), run: link }),
@@ -1349,13 +1394,14 @@ export function createRules(ctx, P) {
   function whyState(e) {
     const s = e ? whyShown(e) : null;
     if (!s) return W.why ? { asked: true, shown: false } : null;
-    const tr = s.res && s.res.trace;
+    const res = s.w.res;
+    const tr = res && res.trace;
     const nodes = (tr && tr.nodes) || [];
     const selId = s.w.sel || defaultNode(nodes);
     const sel = nodes.find((n) => n.id === selId);
     const [a, b] = sel ? spanU16(tr.source, sel.start, sel.end) : [0, 0];
     return {
-      asked: true, shown: true, running: !s.run || !!s.run.running, case: s.w.caseName || "#" + (s.w.caseAt + 1), result: s.res ? s.res.result : "",
+      asked: true, shown: true, running: !!s.w.read, case: s.w.caseName || "#" + (s.w.caseAt + 1), result: res ? res.result : "", failure: s.w.failure,
       why: (tr && tr.why) || [], omitted: (tr && tr.omitted) || "", nodes: nodes.length, decided: nodes.filter((n) => n.decided).length,
       rows: visibleNodes(nodes, s.w.fold, simple() && !s.w.all).length, sel: sel ? sel.text : "", mark: sel ? String(tr.source).slice(a, b) : "", folded: s.w.fold.size, all: s.w.all,
     };
@@ -1386,7 +1432,7 @@ export function createRules(ctx, P) {
         scaf: sc ? { busy: !!sc.busy, ok: !!sc.out, valid: sc.out ? sc.out.valid.result : "", invalid: sc.out && sc.out.invalid ? sc.out.invalid.result : "" } : null,
         why: whyState(e),
         out: e && outputShown(e) && outputShown(e).data ? (outputShown(e).data.locations || []).length : -1,
-        settled: !W.outRead && !W.scafRead && !RE.testing && W.lexing === 0 && page.switching === 0,
+        settled: !W.outRead && !W.scafRead && !RE.testing && !(W.why && W.why.read) && W.lexing === 0 && page.switching === 0,
       };
     },
     get anyDialog() { return anyOpen(); },

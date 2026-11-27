@@ -243,14 +243,14 @@ confirm. `t` runs the rule's cases, `T` every rule's; the results show until
 the project changes. `S` proposes a valid and an invalid sample from the
 field types and constraints, and `a` adds the ones you tick in one write.
 `x` (Why?, on the Tests tab) shows why the case under the cursor got its
-result (`rule report --rule R-001 --trace`): the why line, the expression
+result (`rule test R-001 --payload P --trace`, that case alone): the why line, the expression
 with the selected sub-expression marked, and every sub-expression as a
 tree with its value, the ones that decided the result marked `*` (`-`
 skipped, `!` an error); a click selects a node (its span is marked), ▾
 folds its subtree, Collapse all and Expand all fold every one. The trace
 stays with the case it was asked for and the version it ran on: moving
-to another case or rule leaves it there, and an edit (or `t`, which runs
-without traces) drops it.
+to another case or rule leaves it there, and an edit drops it. Elsewhere
+(another tab, a panel) `x` says to open the Tests tab first.
 `L` links a requirement, `/` filters, `o` opens the rule's object in Domain
 (the field for a constraint, the transition for a guard) and `esc` comes
 back. A field's constraints are read-only here: edit them in Domain's

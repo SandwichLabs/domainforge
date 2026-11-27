@@ -100,8 +100,6 @@ func TestBrowser_RulesWhy(t *testing.T) {
 	assert.Equal(t, w.Decided, eval[int](one, `document.querySelectorAll("#rw-why-tree .t-decided").length`))
 	assert.Contains(t, eval[string](one, `document.getElementById("rw-why-n-1").getAttribute("aria-label")`), "decided")
 	assert.Equal(t, logged+1, one.entries(), "one Log entry: the read")
-	require.NotNil(t, st.Run)
-	assert.Equal(t, []string{"pass", "fail"}, st.Run.Results, "the traced run is the rule's run")
 
 	// A node selected: its span is marked.
 	one.click("#rw-why-n-1")
@@ -116,13 +114,23 @@ func TestBrowser_RulesWhy(t *testing.T) {
 	one.rsettled()
 	assert.Equal(t, 5, one.rw().Why.Rows)
 	assert.Equal(t, 0, one.rw().Why.Folded)
-	// The palette's CLI form of x.
-	assert.Equal(t, "domainforge rule report --rule R-001 --trace", eval[string](one, `document.getElementById("rb-why").title`))
+	assert.Nil(t, one.rw().Run, "x traces the case alone: no rule run")
+	// The toolbar's CLI form of x: the case alone.
+	assert.Equal(t, "domainforge rule test R-001 --payload PAYLOAD --trace", eval[string](one, `document.getElementById("rb-why").title`))
 
-	// t replaces the traced run: the trace goes with it.
-	one.rkeys("t")
-	assert.Nil(t, one.rw().Why)
-	assert.Empty(t, one.whyBox())
+	// x only where the case is shown and selected (the Tests tab, its
+	// cursor): from [2], or on another tab, it says so and reads nothing.
+	before := one.entries()
+	one.rkeys("2", "x")
+	assert.Contains(t, one.rw().Toast, "x works on a case")
+	one.rTab("Expression")
+	one.rkeys("x")
+	assert.Contains(t, one.rw().Toast, "x works on a case")
+	assert.Equal(t, before, one.entries(), "no read")
+	assert.Equal(t, "Expression", one.rw().Tab, "the tab did not change")
+	require.NotNil(t, one.rw().Why)
+	assert.False(t, one.rw().Why.Running)
+	one.rTab("Tests")
 
 	// Held, the case reselected: the trace lands on the case it was asked
 	// for, never on the one now under the cursor.
@@ -144,7 +152,6 @@ func TestBrowser_RulesWhy(t *testing.T) {
 
 	// Held, the rule reselected: nothing shows on R-002; back on R-001 it
 	// is there.
-	one.rkeys("t")
 	one.toCase(1)
 	one.hold()
 	one.press("x")
@@ -167,7 +174,6 @@ func TestBrowser_RulesWhy(t *testing.T) {
 
 	// Held, a write behind it: the trace ran on the files before the
 	// write, so it is dropped, never drawn on the new version.
-	one.rkeys("t")
 	one.toCase(1)
 	one.hold()
 	one.press("x")
@@ -189,7 +195,6 @@ func TestBrowser_RulesWhy(t *testing.T) {
 	assert.Equal(t, "too low", one.rw().Why.Case)
 
 	// Busy (a write held): x is ignored and counted, and reads nothing.
-	one.rkeys("t")
 	n := one.entries()
 	one.hold()
 	eval[bool](one, `(() => { dfPage.session.write(["object", "edit", "Ordering.Order", "--description", "held"]); return true })()`)
@@ -197,10 +202,10 @@ func TestBrowser_RulesWhy(t *testing.T) {
 	ignored := eval[int](one, `dfPage.session.ignored`)
 	one.press("x")
 	assert.Equal(t, ignored+1, eval[int](one, `dfPage.session.ignored`))
-	assert.Nil(t, one.rw().Why)
+	assert.False(t, one.rw().Why.Running, "no new trace")
 	one.release()
 	one.rsettled()
-	assert.Nil(t, one.rw().Why)
+	assert.True(t, one.rw().Why == nil || !one.rw().Why.Shown, "the write moved the stamp")
 	assert.Equal(t, n+1, one.entries(), "only the write's entry")
 }
 

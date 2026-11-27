@@ -170,22 +170,21 @@ export function viewsOf(host) {
   }
 
   // whyBody is the trace of the case x (Why?) asked about: s is
-  // host.whyShown's {w, run, res}; sheet: the Simplified sheet (the
-  // decided nodes, a show-all toggle), else Advanced (every node, folds).
+  // host.whyShown's {w} (w.read while traced, then w.res or w.failure);
+  // sheet: the Simplified sheet (the decided nodes, a show-all toggle),
+  // else Advanced (every node, folds).
   function whyBody(s, sheet) {
-    const { w, run, res } = s;
+    const { w } = s;
+    const res = w.res;
     const name = w.caseName ? w.caseName : "case " + (w.caseAt + 1);
     const head = h("p", { class: "why-head" }, h("b", {}, "Why? "), cell(name, "strong", 120),
       res ? h("span", { class: "dim" }, " · expects " + oneLine(res.expect, 20) + " · got " + oneLine(res.result, 20) + " ") : null,
       res ? (res.ok ? h("span", { class: "good", "aria-label": "passed" }, "✓") : h("span", { class: "err-t", "aria-label": "failed" }, "✖")) : null);
-    if (!run || run.running) return [head, h("p", { class: "accent-t" }, "tracing…")];
-    if (run.failure) return [head, h("p", { class: "err-t" }, "✖ ", cell(run.failure, "", 300))];
-    if ((run.issues || []).length) return [head, h("p", { class: "err-t" }, "✖ does not type-check, so no case ran: ", cell(run.issues[0].message, "", 200))];
-    if (!run.traced) return [head, h("p", { class: "dim" }, "These results have no trace: x traces them")];
-    if (!res) return [head, h("p", { class: "warn-t" }, "Not run: the time budget ran out")];
+    if (w.read) return [head, h("p", { class: "accent-t" }, "tracing…")];
+    if (w.failure || !res) return [head, h("p", { class: "err-t" }, "✖ ", cell(w.failure || "no result", "", 300))];
     const nodes = (res.trace && res.trace.nodes) || [];
     return [head, ...whyBox({
-      trace: res.trace, lossy: run.lossy, sel: w.sel || defaultNode(nodes), fold: w.fold, decidedOnly: sheet && !w.all,
+      trace: res.trace, lossy: w.lossy, sel: w.sel || defaultNode(nodes), fold: w.fold, decidedOnly: sheet && !w.all,
       idp: sheet ? "rs-why" : "rw-why", roles: host.rolesOf,
       onSel: (id) => host.whySel(id), onFold: (id) => host.whyFold(id), onAll: () => host.whyAll(sheet, nodes),
       allLabel: sheet ? (w.all ? "Decided only" : "Show all") : w.fold.size ? "Expand all" : "Collapse all",
