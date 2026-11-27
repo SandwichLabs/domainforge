@@ -263,6 +263,7 @@ func evalNative(r *rand.Rand, v any) (native, oracle any) {
 // gives DomainForge's result (pass, fail, or that it erred), or says
 // unsupported. The expressions stay far below cel-go's cost limit.
 func TestEval_ExpressionFuzzAgreesWithCEL(t *testing.T) {
+	t.Parallel()
 	rnd := rand.New(rand.NewPCG(54, 2026))
 	g := evalExprGen{r: rnd}
 	rounds := 6

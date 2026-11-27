@@ -26,6 +26,7 @@ func dirDeps(t *testing.T, dir string) Deps {
 // rule check agrees with validate: a guard it calls valid has no
 // rule.type_error, one it does not has, at the same position.
 func TestRuleCheck_AgreesWithValidate(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	for _, guard := range []string{
 		"event.amount == total",           // the example's own
@@ -78,6 +79,7 @@ func TestRuleCheck_AgreesWithValidate(t *testing.T) {
 // The expression is bounded before anything is loaded or compiled, and an
 // empty one is refused.
 func TestRuleCheck_Limits(t *testing.T) {
+	t.Parallel()
 	d := dirDeps(t, copyTree(t))
 	ctx := context.Background()
 	_, err := RuleCheck().Run(ctx, d, RuleCheckIn{Object: "Ordering.Order", Expr: strings.Repeat("(", MaxCheckExpr+1)})
@@ -98,6 +100,7 @@ func TestRuleCheck_Limits(t *testing.T) {
 // fields), so it agrees with validate after the add. Without it the event
 // reads as dyn and anything goes.
 func TestRuleCheck_NewEventAgreesWithValidateAfterTheAdd(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	for _, tc := range []struct {
 		guard string
@@ -150,6 +153,7 @@ func TestRuleCheck_NewEventAgreesWithValidateAfterTheAdd(t *testing.T) {
 // A guard over the cap is refused by transition add and edit before
 // anything is loaded or written.
 func TestTransitionGuard_Capped(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir := copyTree(t)
 	d := storeDeps(t, dir)

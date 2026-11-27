@@ -16,6 +16,7 @@ import (
 // exist, anything else is a usage error, a non-event or an unknown context
 // is refused (never written), and nothing is written when refused.
 func TestEventRef_OneRule(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	for _, c := range []struct {
 		event string
@@ -66,6 +67,7 @@ func TestEventRef_OneRule(t *testing.T) {
 
 // A flow step or failure names an existing event; it is never created.
 func TestEventRef_Flows(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	_, d := checkoutDeps(t, nil)
 	_, err := FlowStepAdd().Run(ctx, d, FlowStepAddIn{Flow: "Ordering.PlaceOrder", Command: "Ship", Event: "OrderShipped"})

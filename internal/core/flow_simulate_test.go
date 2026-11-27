@@ -54,6 +54,7 @@ func finalStates(out model.FlowRunOutput) []string {
 // none), and its failure path declines the payment and cancels the order
 // (instances: [order, payment]).
 func TestFlowSimulate_CheckoutEnds(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	_, d := checkoutDeps(t, nil)
 	order10 := `order={"lines": [{"quantity": 1, "price": {"amount": 10, "currency": "EUR"}}], "total": {"amount": 10, "currency": "EUR"}}`
@@ -125,6 +126,7 @@ func TestFlowSimulate_CheckoutEnds(t *testing.T) {
 // A failure path's event goes to the step's instance only; with no
 // failure path the flow is stuck; another failure path can be chosen.
 func TestFlowSimulate_FailurePaths(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	_, d := checkoutDepsG2(t)
 	res, err := FlowSimulate().Run(ctx, d, FlowSimulateIn{Flow: "PlaceOrder", Object: []string{runOrder10, runPayment10}, Payload: []string{"CapturePayment=" + eur(9)}})
@@ -167,6 +169,7 @@ func TestFlowSimulate_FailurePaths(t *testing.T) {
 // An interruption in place of each step: its event goes to every
 // instance as compensation, each machine on its own.
 func TestFlowSimulate_InterruptionAtEachStep(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	_, d := checkoutDepsG2(t)
 	_, err := FlowInterruptionAdd().Run(ctx, d, FlowInterruptionAddIn{Flow: "Ordering.PlaceOrder", When: "The customer leaves", Event: "OrderCancelled", Compensation: "Cancel"})
@@ -231,6 +234,7 @@ func TestFlowSimulate_InterruptionAtEachStep(t *testing.T) {
 // Effects carry across steps: a later step's guard reads what an earlier
 // effect wrote. Instances start from with:, under --object.
 func TestFlowSimulate_EffectsAndInstances(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	_, d := checkoutDepsG2(t)
 	_, err := MachineTransitionEdit().Run(ctx, d, MachineTransitionEditIn{Transition: "Ordering.Order#lifecycle/Draft:OrderPlaced:Placed",
@@ -275,6 +279,7 @@ func TestFlowSimulate_EffectsAndInstances(t *testing.T) {
 // The machines of one instance take a step's event together: a second
 // machine that cannot take it blocks the step.
 func TestFlowSimulate_MachinesMoveTogether(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	_, d := checkoutDepsG2(t)
 	_, err := ObjectFieldAdd().Run(ctx, d, FieldAddIn{Object: "Ordering.Order", Name: "billing", Type: "string"})
@@ -306,6 +311,7 @@ func TestFlowSimulate_MachinesMoveTogether(t *testing.T) {
 
 // A step that drives nothing just completes.
 func TestFlowSimulate_StepsThatJustComplete(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	_, d := checkoutDepsG2(t)
 	_, err := FlowStepAdd().Run(ctx, d, FlowStepAddIn{Flow: "Ordering.PlaceOrder", Command: "Notify", Actor: "Mailer"})
@@ -329,6 +335,7 @@ func TestFlowSimulate_StepsThatJustComplete(t *testing.T) {
 // expect makes the run a check: exit 1 with the report kept for the CLI's
 // text output, and its form is checked before the project loads.
 func TestFlowSimulate_Expect(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	_, d := checkoutDepsG2(t)
 	_, err := FlowSimulate().Run(ctx, d, FlowSimulateIn{Flow: "PlaceOrder", Expect: sp("done")})
@@ -354,6 +361,7 @@ func TestFlowSimulate_Expect(t *testing.T) {
 // Hostile and oversized input fails fast with model.too_large or a usage
 // error, never by running long.
 func TestFlowSimulate_Caps(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	_, d := checkoutDepsG2(t)
 	big := `MarkPaid={"x": "` + strings.Repeat("a", 70<<10) + `"}`
@@ -396,6 +404,7 @@ func TestFlowSimulate_Caps(t *testing.T) {
 // machine simulate with a flow and no machine is the same run (the MCP
 // tool's flow-run mode), and refuses a machine's inputs in that mode.
 func TestMachineSimulate_FlowRunMode(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	_, d := checkoutDepsG2(t)
 	objs := []string{runOrder10, runPayment10}
@@ -432,6 +441,7 @@ func TestMachineSimulate_FlowRunMode(t *testing.T) {
 
 // A run is read-only and deterministic: twice gives the same output.
 func TestFlowSimulate_Deterministic(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	_, d := checkoutDepsG2(t)
 	in := FlowSimulateIn{Flow: "PlaceOrder", Object: []string{runOrder10, runPayment10}, Payload: []string{"CapturePayment=" + eur(10), "MarkPaid=" + eur(9)}}
@@ -450,6 +460,7 @@ func TestFlowSimulate_Deterministic(t *testing.T) {
 // the first step, as the checker's
 // shortest failure is.
 func TestFlowSimulate_AgreesWithTheChecker(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	_, d := tlaDeps(t)
 	res, err := GenCheck().Run(ctx, d, GenCheckIn{Modules: []string{"Ordering_PlaceOrder"}, Workers: 2})
@@ -508,6 +519,7 @@ func stepsOf(actions []string) []string {
 // removed, unmarked, and the rename abandoned (the failure path names
 // both instances).
 func TestFlowSimulate_SpecRenameProject(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	d := storeDeps(t, filepath.Join("..", "..", "spec"))
 	locks := `TakeLocks={"nameFree": true, "sameIdent": true}`
@@ -558,6 +570,7 @@ func writeFlow(t *testing.T, dir, name, body string) {
 // whose changes each stay under 64 KiB pass it together, and the run says
 // so. A flow over 1000 steps is not run.
 func TestFlowSimulate_SharedBudgetAndStepCap(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir, d := checkoutDepsG2(t)
 	_, err := MachineTransitionAdd().Run(ctx, d, MachineTransitionAddIn{Machine: "Ordering.Order#lifecycle", From: "Draft", To: "Draft", Event: "OrderShipped",
@@ -601,6 +614,7 @@ func TestFlowSimulate_SharedBudgetAndStepCap(t *testing.T) {
 // A failure path's event carries --failure-payload: its guard reads it
 // (erring without it, so the payment stays) and its effects set fields.
 func TestFlowSimulate_FailurePayload(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	_, d := checkoutDepsG2(t)
 	for _, in := range []FieldAddIn{{Object: "Payments.PaymentDeclined", Name: "reason", Type: "string"}, {Object: "Payments.Payment", Name: "declineReason", Type: "string"}} {
@@ -652,6 +666,7 @@ func TestFlowSimulate_FailurePayload(t *testing.T) {
 // machine simulate alike; keys the event does not declare are warnings,
 // as for an object.
 func TestSimulate_PayloadsConvertBeforeRunning(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	_, d := checkoutDepsG2(t)
 	bad := `{"amount": "ten"}`
@@ -685,6 +700,7 @@ func TestSimulate_PayloadsConvertBeforeRunning(t *testing.T) {
 
 // expect given but blank is refused, not read as no check.
 func TestFlowSimulate_BlankExpect(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	_, d := checkoutDepsG2(t)
 	for _, e := range []string{"", "  "} {
@@ -699,6 +715,7 @@ func TestFlowSimulate_BlankExpect(t *testing.T) {
 // just completes, a failure path for a step that was not blocked, an
 // object for an instance whose aggregate does not resolve.
 func TestFlowSimulate_IgnoredInputs(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir, d := checkoutDepsG2(t)
 	_, err := FlowStepAdd().Run(ctx, d, FlowStepAddIn{Flow: "Ordering.PlaceOrder", Command: "Record", Aggregate: "Money", Event: "OrderShipped"})
@@ -726,6 +743,7 @@ func TestFlowSimulate_IgnoredInputs(t *testing.T) {
 // A run its caller cancels is a cancellation (run.cancelled), never a
 // run over the limits.
 func TestFlowSimulate_CancelledIsNotTooLarge(t *testing.T) {
+	t.Parallel()
 	_, d := checkoutDepsG2(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()

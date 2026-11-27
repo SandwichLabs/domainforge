@@ -20,6 +20,7 @@ import (
 // file: they once exited 70 (the YAML encoder refused invalid UTF-8) or
 // allocated hundreds of MiB on their way to a late failure.
 func TestEdit_RefusesOverlongAndInvalidText(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	long := "A" + strings.Repeat("b", model.MaxNameLen)
 	ptr := func(s string) *string { return &s }
@@ -71,6 +72,7 @@ func TestEdit_RefusesOverlongAndInvalidText(t *testing.T) {
 // apply refuses the same inside a document, before planning; a 1 MiB name
 // is reported in a few KiB, not in copies of itself.
 func TestApply_RefusesOverlongNamesAndPatterns(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	doc := func(name, pattern string) string {
 		return "contexts:\n  - name: Ordering\n    objects:\n      - name: " + name +
@@ -132,6 +134,7 @@ func dirTree(t *testing.T, dir string) map[string]string {
 // agent init lists its files in path order, dry run or not, so the dry run
 // shows what the real run does in the same order.
 func TestAgentInit_FilesInPathOrder(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	d := storeDeps(t, t.TempDir())
 	dry, err := AgentInit().Run(ctx, d, AgentInitIn{Skill: true, DryRun: true})
@@ -152,6 +155,7 @@ func TestAgentInit_FilesInPathOrder(t *testing.T) {
 
 // rule case add takes no payload as {} (optional in the MCP schema too).
 func TestRuleCaseAdd_PayloadDefaultsToEmpty(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	d := storeDeps(t, copyTree(t))
 	_, err := RuleCaseAdd().Run(ctx, d, RuleCaseAddIn{Rule: "R-001", Expect: model.ExpectFail, Name: "empty"})

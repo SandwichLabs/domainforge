@@ -26,6 +26,7 @@ func placeOrder(t *testing.T, d Deps) *model.Flow {
 }
 
 func TestFlowInstance_Ops(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	str := func(s string) *string { return &s }
 	_, d := checkoutDepsG2(t)
@@ -82,6 +83,7 @@ func TestFlowInstance_Ops(t *testing.T) {
 }
 
 func TestFlowInterruption_Ops(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	_, d := checkoutDepsG2(t)
 	_, err := FlowInterruptionAdd().Run(ctx, d, FlowInterruptionAddIn{Flow: "Ordering.PlaceOrder", When: "  The customer leaves ", Event: "OrderCancelled"})
@@ -112,6 +114,7 @@ func TestFlowInterruption_Ops(t *testing.T) {
 }
 
 func TestMachineSimulate_InAFlow(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	_, d := checkoutDepsG2(t)
 	_, err := FlowInstanceAdd().Run(ctx, d, FlowInstanceAddIn{Flow: "Ordering.PlaceOrder", Name: "second", Aggregate: "Order", Start: "Placed"})
@@ -170,6 +173,7 @@ func TestMachineSimulate_InAFlow(t *testing.T) {
 // The same event given twice carries its own payload each time (issue
 // #47): "invalid payload blocked, then valid payload accepted" in one run.
 func TestMachineSimulate_RepeatedEventPayloads(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	_, d := checkoutDepsG2(t)
 	paid := func(n int) string {
@@ -206,6 +210,7 @@ func TestMachineSimulate_RepeatedEventPayloads(t *testing.T) {
 // failure path's and an interruption's event goes, shared instances; one
 // name is written as instance:, several as instances:, never both.
 func TestFlowTargets_Ops(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	str := func(s string) *string { return &s }
 	list := func(s ...string) *[]string { return &s }
@@ -303,6 +308,7 @@ func TestFlowTargets_Ops(t *testing.T) {
 // step, and the commands refuse the text as ambiguous (exit 2, listing
 // their numbers) and take the number.
 func TestFlowFailure_DuplicateWhen(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir, d := checkoutDeps(t, nil)
 	path := filepath.Join(dir, filepath.FromSlash(modeltest.PlaceOrderFile))
@@ -341,6 +347,7 @@ func TestFlowFailure_DuplicateWhen(t *testing.T) {
 // Renaming an instance rewrites every instance: and instances: that names
 // it, and lists them; a name another instance has is refused.
 func TestFlowInstance_Rename(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	_, d := checkoutDeps(t, nil)
 	_, err := FlowInterruptionAdd().Run(ctx, d, FlowInterruptionAddIn{Flow: "Ordering.PlaceOrder", When: "Gone", Event: "OrderCancelled", Instances: []string{"payment", "order"}})
@@ -366,6 +373,7 @@ func TestFlowInstance_Rename(t *testing.T) {
 // REQ-044: a step's holds and releases through flow step add and edit;
 // a dry run equals the real run, a second run changes nothing.
 func TestFlowLocks_Ops(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	list := func(s ...string) *[]string { return &s }
 	_, d := checkoutDeps(t, nil)

@@ -82,6 +82,7 @@ func regDeps(t *testing.T, dir string, reg Projects) Deps {
 }
 
 func TestTemplates_CommerceIsTheCheckoutExample(t *testing.T) {
+	t.Parallel()
 	want, err := os.ReadFile(filepath.Join("..", "..", "examples", "checkout", "model.yaml"))
 	require.NoError(t, err)
 	got, err := TemplateSource("commerce")
@@ -92,6 +93,7 @@ func TestTemplates_CommerceIsTheCheckoutExample(t *testing.T) {
 // Every template inits to a project that validates with no errors and
 // generates; a dry run lists exactly the files the real run writes.
 func TestTemplates_ValidateAndGenerate(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	for _, tpl := range Templates() {
 		t.Run(tpl, func(t *testing.T) {
@@ -154,6 +156,7 @@ func checkoutDepsG2(t *testing.T) (string, Deps) {
 }
 
 func TestProjectShow_CountsAndGeneration(t *testing.T) {
+	t.Parallel()
 	dir, d := checkoutDeps(t, &memProjects{entries: nil})
 	res, err := ProjectShow().Run(context.Background(), d, ProjectShowIn{Dir: dir})
 	require.NoError(t, err)
@@ -170,6 +173,7 @@ func TestProjectShow_CountsAndGeneration(t *testing.T) {
 }
 
 func TestProjectRegistryOps(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	reg := &memProjects{}
 	dir, d := checkoutDeps(t, reg)
@@ -215,6 +219,7 @@ func TestProjectRegistryOps(t *testing.T) {
 // A namespace change rewrites every meta URI's authority and keeps every
 // identity; changing it back restores the files byte for byte.
 func TestProjectEdit_NamespaceRoundTrip(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	reg := &memProjects{}
 	dir, d := checkoutDeps(t, reg)
@@ -282,6 +287,7 @@ func identities(t *testing.T, d Deps) map[string]string {
 // The copy keeps the source's generator settings and, unless one is
 // given, its namespace; the settings are in the dry run too.
 func TestProjectDuplicate_GenSettingsAndNamespace(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	src, d := checkoutDeps(t, nil)
 	pf := filepath.Join(src, model.ProjectFile)
@@ -319,6 +325,7 @@ func TestProjectDuplicate_GenSettingsAndNamespace(t *testing.T) {
 // A copy inside its source, or a source inside the copy's directory, is
 // refused before anything is made.
 func TestProjectDuplicate_RefusesNesting(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	src, d := checkoutDeps(t, nil)
 	d.RealPath = func(dir string) string { a, _ := filepath.Abs(dir); return filepath.Clean(a) }
@@ -336,6 +343,7 @@ func TestProjectDuplicate_RefusesNesting(t *testing.T) {
 // A duplicate that fails makes no directory: it is checked first, and a
 // write that fails after removes the directories it made.
 func TestProjectDuplicate_FailureLeavesNoDirectories(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	src, d := checkoutDeps(t, nil)
 	base := t.TempDir()
@@ -349,6 +357,7 @@ func TestProjectDuplicate_FailureLeavesNoDirectories(t *testing.T) {
 }
 
 func TestProjectDuplicate_NewIdentities(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	reg := &memProjects{}
 	src, d := checkoutDeps(t, reg)
@@ -403,6 +412,7 @@ func TestProjectDuplicate_NewIdentities(t *testing.T) {
 // project delete removes exactly the project's own files, refuses foreign
 // files, links and a wrong name, and forgets the project.
 func TestProjectDelete(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	t.Run("removes exactly the owned files", func(t *testing.T) {
 		reg := &memProjects{}
@@ -576,6 +586,7 @@ func genSettings(t *testing.T, dir string, d Deps, body string) {
 // now gives exactly it. Anything else listed outside gen/ is left in
 // place and reported, never refused.
 func TestProjectDelete_GeneratedFiles(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	t.Run("outside gen", func(t *testing.T) {
 		dir, d := checkoutDeps(t, nil)
@@ -667,6 +678,7 @@ func TestProjectDelete_GeneratedFiles(t *testing.T) {
 
 // The delete removes what its dry run listed, or nothing.
 func TestProjectDelete_Expect(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir, d := checkoutDeps(t, nil)
 	dry, err := ProjectDelete().Run(ctx, d, ProjectDeleteIn{Dir: dir, DryRun: true})
@@ -697,6 +709,7 @@ func TestProjectDelete_Expect(t *testing.T) {
 // A delete that fails part way says what remains, keeps what a retry
 // needs to find the rest, and a retry finishes it.
 func TestProjectDelete_RetryAfterPartialFailure(t *testing.T) {
+	t.Parallel()
 	if os.Geteuid() == 0 {
 		t.Skip("root removes files from a read-only directory")
 	}
@@ -735,6 +748,7 @@ func TestProjectDelete_RetryAfterPartialFailure(t *testing.T) {
 // context directory with objects but no context.yaml, made by hand, is
 // refused and left alone (delete's own order never leaves that shape).
 func TestProjectDelete_RefusesAProjectThatDoesNotLoad(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir, d := checkoutDeps(t, nil)
 	junk := filepath.Join(dir, "contexts", "stray", "objects", "junk.yaml")
@@ -750,6 +764,7 @@ func TestProjectDelete_RefusesAProjectThatDoesNotLoad(t *testing.T) {
 // the project's: if one cannot be removed, nothing else is, and a retry
 // (with the model whole) finishes.
 func TestProjectDelete_OutsideOutputsFirst(t *testing.T) {
+	t.Parallel()
 	if os.Geteuid() == 0 {
 		t.Skip("root removes files from a read-only directory")
 	}
@@ -788,6 +803,7 @@ func TestProjectDelete_OutsideOutputsFirst(t *testing.T) {
 // Planning a delete generates the project only for a listed file outside
 // gen/, and then once.
 func TestProjectDelete_GeneratesOnlyWhenNeeded(t *testing.T) {
+	t.Parallel()
 	dir, d := checkoutDeps(t, nil)
 	p, files, err := loadProject(d)
 	require.NoError(t, err)
@@ -808,6 +824,7 @@ func TestProjectDelete_GeneratesOnlyWhenNeeded(t *testing.T) {
 // the directory and writes exactly those files, and a second run is
 // project.exists. Without OpenFiles (nowhere to make it) it is not found.
 func TestInit_DryRunInAMissingDirectory(t *testing.T) {
+	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "new")
 	d := regDeps(t, dir, nil)
 	d.Files = func() (Files, error) {
@@ -840,6 +857,7 @@ func TestInit_DryRunInAMissingDirectory(t *testing.T) {
 // An init into a missing directory that the template check refuses makes
 // no directory.
 func TestInit_MissingDirectoryRefusedMakesNothing(t *testing.T) {
+	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "new")
 	d := regDeps(t, dir, nil)
 	d.Files = func() (Files, error) {

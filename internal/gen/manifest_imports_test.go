@@ -14,6 +14,7 @@ import (
 // absent (and the manifest as before) without imports; more than 64 make
 // it unreadable, as any hostile manifest.
 func TestManifest_Imports(t *testing.T) {
+	t.Parallel()
 	entry := `{"path": "gen/openapi.yaml", "target": "openapi", "sha256": "` + strings.Repeat("a", 64) + `"}`
 	imp := `{"name": "RLTO", "namespace": "gov.rlto", "fingerprint": "sha256:` + strings.Repeat("b", 64) + `"}`
 	read := func(body string) *Manifest {

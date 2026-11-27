@@ -15,6 +15,7 @@ import (
 // fs.ReadLinkFS lists. Before, such an FS was never checked, and a write
 // went through gen/ -> elsewhere.
 func TestLinkedDir_EveryFS(t *testing.T) {
+	t.Parallel()
 	fixture := func() *modeltest.MemFS {
 		m := modeltest.NewMemFS(map[string]string{"elsewhere/x": "x", "real/gen/x": "x"})
 		m.Link("gen", "elsewhere")
@@ -54,6 +55,7 @@ func (f failLstat) Lstat(name string) (fs.FileInfo, error) {
 
 // A way that cannot be checked refuses the write: never "no link".
 func TestLinkedDir_RefusesAnUncheckedWay(t *testing.T) {
+	t.Parallel()
 	m := modeltest.NewMemFS(map[string]string{"gen/schemas/a.json": "{}"})
 	f := failLstat{LinkFS: modeltest.LinkFS{MemFS: m}, at: "gen/schemas"}
 	err := linkedDir(f, "gen/schemas/a.json")

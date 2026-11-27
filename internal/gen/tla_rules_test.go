@@ -65,6 +65,7 @@ func rulesFiles(t *testing.T, p *model.Project, opts rulesOpts) map[string][]byt
 // written by the generator of that time; never rewritten by -update):
 // the fuzzer's "before" is that generator, byte for byte.
 func TestTLA_PlainRulesModulesArePinned(t *testing.T) {
+	// Not parallel: with -update it rewrites a directory other tests read.
 	for name, p := range rulesFixtures(t) {
 		dir := filepath.Join("testdata", "tla", "plain", name)
 		got := rulesFiles(t, p, rulesOpts{plain: true})
@@ -105,6 +106,7 @@ func runCheck(t *testing.T, files map[string][]byte, module, cfgName, check stri
 // arithmetic, so its one group stays past the cap: the over-cap fallback
 // checks each rule alone, and the group's verdict is unchecked.
 func TestTLA_CondoPilot(t *testing.T) {
+	t.Parallel()
 	fx := rulesFixtures(t)
 	condo := rulesFiles(t, fx["condo"], rulesOpts{})
 	tla := string(condo["Condo_CondominiumProject_rules.tla"])
@@ -175,6 +177,7 @@ func TestTLA_CondoPilot(t *testing.T) {
 // Narrowing never costs more than a bounded constant: a class whose
 // constants pass the cap (an enum of 40 values) stays wide, today's set.
 func TestTLA_NarrowingIsCapped(t *testing.T) {
+	t.Parallel()
 	var enum []string
 	for i := range 40 {
 		enum = append(enum, "'"+strconv.Itoa(i*3)+"'")
@@ -249,6 +252,7 @@ func wideFindings(out *Output) []string {
 // Ints past its cap (four enums of 40 values join it, in two units each),
 // with few constants in the class: the Ints cap.
 func TestTLA_NarrowingIntsCap(t *testing.T) {
+	t.Parallel()
 	var fields, rules []string
 	for i := range 4 {
 		var enum []string
@@ -282,6 +286,7 @@ contexts:
 // linear time and written as a number, and past the cap the class stays
 // wide; the module stays linear in the depth.
 func TestTLA_NestedPositionsStayLinear(t *testing.T) {
+	t.Parallel()
 	doc := func(depth int) string {
 		var b strings.Builder
 		b.WriteString("contexts:\n  - name: C\n    objects:\n      - name: T\n        kind: aggregate\n        fields:\n")
@@ -323,6 +328,7 @@ func TestTLA_NestedPositionsStayLinear(t *testing.T) {
 // Names do not depend on the rules' order, and IDs order as numbers: a
 // part and its group witness are named by the smallest rule ID.
 func TestTLA_PartNamesAreStable(t *testing.T) {
+	t.Parallel()
 	doc := func(rules ...string) string {
 		return `
 contexts:
@@ -365,6 +371,7 @@ contexts:
 // (over-approximation), never a concrete instant. The strict ones stay
 // exact. A payload's text (timeValue) is read as Bind reads it.
 func TestTLA_RulesLenientTimestampLiteralIsUnknown(t *testing.T) {
+	t.Parallel()
 	p := projectFrom(t, timeDoc)
 	c, o := p.Contexts[0], p.Contexts[0].Objects[0]
 	sc, err := model.NewScope(expr.New(), p, nil)

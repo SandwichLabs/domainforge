@@ -49,6 +49,7 @@ func TestCLIForm_RoundTripsThroughTheParser(t *testing.T) {
 // The rendered line, run by a real POSIX shell, yields exactly the
 // arguments it came from: the quoting is right, not only the parsing.
 func TestCLIForm_ShellRoundTrip(t *testing.T) {
+	t.Parallel()
 	sh, err := exec.LookPath("sh")
 	if err != nil {
 		t.Skip("no sh")
@@ -71,6 +72,7 @@ func TestCLIForm_ShellRoundTrip(t *testing.T) {
 }
 
 func TestCLIForm_Line(t *testing.T) {
+	t.Parallel()
 	assert.Equal(t, "domainforge term add '=x'", cliform.Line([]string{"term", "add", "=x"}), "zsh expands a leading =")
 	assert.Equal(t, "domainforge object field add Ordering.Order placedAt datetime --required",
 		cliform.Line([]string{"object", "field", "add", "Ordering.Order", "placedAt", "datetime", "--required"}))

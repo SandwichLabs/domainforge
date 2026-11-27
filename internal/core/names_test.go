@@ -23,6 +23,7 @@ func oldProjectNameRefuses(r rune) bool {
 // (U+0080 to U+009F: U+009B is CSI on some terminals) and U+2028/U+2029
 // were echoed; those are the only runes it now hides that it showed.
 func TestShownName_HidesWhatHiddenRuneReports(t *testing.T) {
+	t.Parallel()
 	for r := rune(0); r <= unicode.MaxRune; r++ {
 		before, now := oldShownHidden(r), model.HiddenRune(r)
 		switch {
@@ -47,6 +48,7 @@ func TestShownName_HidesWhatHiddenRuneReports(t *testing.T) {
 // U+2029 were accepted before; nothing else changed (format characters
 // such as the zero-width non-joiner stay allowed).
 func TestProjectName_RefusesLineSeparators(t *testing.T) {
+	t.Parallel()
 	for r := rune(0); r <= unicode.MaxRune; r++ {
 		before, now := oldProjectNameRefuses(r), projectNameRefuses(r)
 		if before != now && !(now && (r == 0x2028 || r == 0x2029)) {

@@ -20,6 +20,7 @@ import (
 // directory made by hand) stays, and so does a link the way goes through
 // (the run refuses).
 func TestGen_DroppedLanguageRemovesEmptyDirs(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	setup := func(t *testing.T) (string, Deps) {
 		t.Helper()
@@ -132,6 +133,7 @@ func TestGen_DroppedLanguageRemovesEmptyDirs(t *testing.T) {
 // gen.dir_kept warning: the run succeeds, the manifest no longer lists the
 // removed files, and the next run changes nothing.
 func TestGen_ReadOnlyParentKeepsTheDirWithAWarning(t *testing.T) {
+	t.Parallel()
 	if os.Geteuid() == 0 {
 		t.Skip("root ignores directory permissions")
 	}

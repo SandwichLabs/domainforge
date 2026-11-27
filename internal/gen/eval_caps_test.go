@@ -65,6 +65,7 @@ var evalDeepest = map[string]string{
 // nested comprehensions, parentheses to the parser's limit, the longest
 // chains and lists the size limit allows; and the deepest loads and runs.
 func TestEval_CapsFitTheWorstCase(t *testing.T) {
+	t.Parallel()
 	var nested strings.Builder
 	for i := range 60 {
 		fmt.Fprintf(&nested, "xs.all(a%d, ", i)
@@ -162,6 +163,7 @@ func (c *tsCorpus) deepest(t *testing.T) {
 // it lacks (not the first family among them), one on a timestamp says
 // timestamps however cel-go names the overload.
 func TestEval_OverloadReasons(t *testing.T) {
+	t.Parallel()
 	p := projectFrom(t, evalFuzzObject)
 	r := model.Resolve(p)
 	ck, err := expr.NewChecker(model.ExprObjects(p, r))

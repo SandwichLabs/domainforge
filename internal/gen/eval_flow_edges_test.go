@@ -54,6 +54,7 @@ func evalNewFlowCase() evalFlowCase {
 // The checkout runs docs/project-behaviour.md lists (one per end), each
 // against model.RunFlow.
 func TestEval_RunFlowCheckout(t *testing.T) {
+	t.Parallel()
 	p := loadExample(t)
 	ev, _ := evalBundle(t, p)
 	or := newEvalOracle(t, p)
@@ -95,6 +96,7 @@ func TestEval_RunFlowCheckout(t *testing.T) {
 // The flow fixture's edges, each against model.RunFlow, with the reasons
 // and notes the evaluator gives.
 func TestEval_RunFlowEdges(t *testing.T) {
+	t.Parallel()
 	p := evalFlowsFixture(t)
 	ev, _ := evalBundle(t, p)
 	or := newEvalOracle(t, p)
@@ -207,6 +209,7 @@ func TestEval_RunFlowEdges(t *testing.T) {
 // The inputs the evaluator refuses, each with its kind; DomainForge's op
 // refuses each in its own way.
 func TestEval_RunFlowRefusals(t *testing.T) {
+	t.Parallel()
 	p := evalFlowsFixture(t)
 	ev, _ := evalBundle(t, p)
 	many := map[string]any{}
@@ -273,6 +276,7 @@ func TestEval_RunFlowRefusals(t *testing.T) {
 // refused whole (unsupported), and so is one the bundle marks
 // unsupported.
 func TestEval_RunFlowUnsupported(t *testing.T) {
+	t.Parallel()
 	p := projectFrom(t, `contexts:
   - name: S
     objects:
@@ -323,6 +327,7 @@ func evalBundleBytes(t *testing.T, p *model.Project) []byte {
 
 // A hand-edited flow that names what the bundle lacks is refused whole.
 func TestEval_FlowDocumentsRefused(t *testing.T) {
+	t.Parallel()
 	data := string(evalBundleBytes(t, evalFlowsFixture(t)))
 	for _, edit := range evalFlowDocEdits {
 		require.Contains(t, data, edit[0])
@@ -333,6 +338,7 @@ func TestEval_FlowDocumentsRefused(t *testing.T) {
 
 // RunFlow changes none of its inputs, and two runs give the same result.
 func TestEval_RunFlowLeavesInputs(t *testing.T) {
+	t.Parallel()
 	ev, _ := evalBundle(t, evalFlowsFixture(t))
 	mk := func() evalrt.FlowInput {
 		return evalrt.FlowInput{Flow: "Fl.Main",
@@ -392,6 +398,7 @@ var evalFlowDocEdits = [][2]string{
 // generation records at most 8 interruption examples, and it loads and
 // runs: every instance gets the interruption's event.
 func TestEval_FlowManyInstancesIsBounded(t *testing.T) {
+	t.Parallel()
 	const insts, its = 300, 50
 	var sb strings.Builder
 	sb.WriteString("contexts:\n  - name: B\n    objects:\n      - {name: Go, kind: event}\n      - {name: Stop, kind: event}\n")
@@ -428,6 +435,7 @@ func TestEval_FlowManyInstancesIsBounded(t *testing.T) {
 // than the flow's event makes each guard evaluated on it err with the
 // conversion's error (bad_value), and blocks the step.
 func TestEval_FlowEventBindsPerInstance(t *testing.T) {
+	t.Parallel()
 	data := string(evalBundleBytes(t, evalFlowsFixture(t)))
 	from := `{"name":"Go","target":"Fl.Go"}`
 	require.Contains(t, data, from)

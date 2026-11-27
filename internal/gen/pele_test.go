@@ -26,6 +26,7 @@ import (
 // to the pinned copy): any parse or render error fails. GitHub draws with
 // mermaid.js, so Pele is a proxy for it, not the renderer itself.
 func TestPele_Diagrams(t *testing.T) {
+	t.Parallel()
 	peleJS := os.Getenv("DOMAINFORGE_PELE")
 	require.NotEmpty(t, peleJS, "run task docs:diagrams (it sets DOMAINFORGE_PELE to the pinned Pele)")
 	require.FileExists(t, peleJS)

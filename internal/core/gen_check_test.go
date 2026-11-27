@@ -88,6 +88,7 @@ func expectOf(t *testing.T, project string) map[string][3]string {
 // distinct states and a violated invariant's depth; the checks are the
 // generator's, and every one passes.
 func TestGenCheck_CheckoutAgreesWithTLC(t *testing.T) {
+	t.Parallel()
 	_, d := tlaDeps(t)
 	res, err := GenCheck().Run(context.Background(), d, GenCheckIn{Workers: 2})
 	require.NoError(t, err)
@@ -140,6 +141,7 @@ func TestGenCheck_CheckoutAgreesWithTLC(t *testing.T) {
 // optimistic. The effects fixture: Leaky1's and Leaky2's counters leave
 // their bounds.
 func TestGenCheck_GateAndReport(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	d := fixtureDeps(t, "effects", nil)
 	_, err := GenCheck().Run(ctx, d, GenCheckIn{Modules: []string{"Fx_Leaky2_lifecycle"}})
@@ -192,6 +194,7 @@ func TestGenCheck_GateAndReport(t *testing.T) {
 // hint gen enable tla), a module the target does not generate (exit 3,
 // listing them), a negative cap (exit 2).
 func TestGenCheck_Refusals(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	_, err := GenCheck().Run(ctx, storeDeps(t, copyTree(t)), GenCheckIn{})
 	require.Error(t, err)
@@ -213,6 +216,7 @@ func TestGenCheck_Refusals(t *testing.T) {
 // The model's errors block the check (gen.blocked, exit 1): what it
 // generates then is not the model's.
 func TestGenCheck_BlockedByModelErrors(t *testing.T) {
+	t.Parallel()
 	dir, d := tlaDeps(t)
 	path := filepath.Join(dir, "contexts", "ordering", "objects", "order.yaml")
 	data, err := os.ReadFile(path)
@@ -229,6 +233,7 @@ func TestGenCheck_BlockedByModelErrors(t *testing.T) {
 // caps (Deps.CheckCaps, the playground's) are clamped, with an info; a run
 // whose time budget is spent leaves the rest unchecked, which fails too.
 func TestGenCheck_Caps(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	_, d := tlaDeps(t)
 	res, err := GenCheck().Run(ctx, d, GenCheckIn{Modules: []string{"Ordering_PlaceOrder"}, MaxStates: 100, Report: true})
@@ -289,6 +294,7 @@ func TestGenCheck_Caps(t *testing.T) {
 // reach. The time budget, by contrast, reports: the checks it left are one
 // tla.unchecked naming --timeout's value (TestGenCheck_Caps).
 func TestGenCheck_Canceled(t *testing.T) {
+	t.Parallel()
 	_, d := tlaDeps(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
@@ -319,6 +325,7 @@ func TestGenCheck_Canceled(t *testing.T) {
 // The same result at any number of workers, partial counts and traces
 // included.
 func TestGenCheck_WorkersDoNotChangeTheResult(t *testing.T) {
+	t.Parallel()
 	_, d := tlaDeps(t)
 	one, err := GenCheck().Run(context.Background(), d, GenCheckIn{Workers: 1})
 	require.NoError(t, err)
@@ -332,6 +339,7 @@ func TestGenCheck_WorkersDoNotChangeTheResult(t *testing.T) {
 // A model with nothing the tla target models checks nothing and says so;
 // it passes (there is no check to fail).
 func TestGenCheck_NothingToCheck(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir := t.TempDir()
 	d := storeDeps(t, dir)
@@ -352,6 +360,7 @@ func TestGenCheck_NothingToCheck(t *testing.T) {
 // the effects fixture (violations of checks that should hold, a
 // CONSTRAINT, liveness).
 func TestGenCheck_GroupedRunsEqualRunsAlone(t *testing.T) {
+	t.Parallel()
 	for name, d := range map[string]Deps{"checkout": second(tlaDeps(t)), "effects": fixtureDeps(t, "effects", nil)} {
 		in := GenCheckIn{Report: true, Workers: 2}
 		grouped, err := GenCheck().Run(context.Background(), d, in)
@@ -400,6 +409,7 @@ func runModules(t *testing.T, d Deps, opts CheckCaps, alone bool, mutate func(ma
 // an error, so the gate fails (a gate never passes on what it did not
 // check).
 func TestGenCheck_RefusedModuleIsUnchecked(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	d := storeDeps(t, t.TempDir())
 	_, err := Init().Run(ctx, d, InitIn{Name: "C"})
@@ -445,6 +455,7 @@ func TestGenCheck_RefusedModuleIsUnchecked(t *testing.T) {
 // the checkout example's flow at decimal_scale 2 with 2, 16 and 32 MiB, at
 // 8 and 32 workers (clamped to the CPUs there are, still several).
 func TestGenCheck_MemoryCapDoesNotDependOnWorkers(t *testing.T) {
+	t.Parallel()
 	_, d := tlaDeps(t)
 	d.CheckCaps = &CheckCaps{Workers: 64}
 	for _, mb := range []int{2, 16, 32} {
@@ -466,6 +477,7 @@ func TestGenCheck_MemoryCapDoesNotDependOnWorkers(t *testing.T) {
 // and a value past MaxTraceValue bytes is cut (on a rune boundary) and
 // ends in ...; truncated says so.
 func TestGenCheck_TraceCaps(t *testing.T) {
+	t.Parallel()
 	long := strings.Repeat("é", MaxTraceValue) // two bytes a rune
 	var trace []tlacheck.Step
 	for i := range 500 {
@@ -495,6 +507,7 @@ func TestGenCheck_TraceCaps(t *testing.T) {
 // unfrozen forever: the hint turns liveness off), crud and blank have
 // nothing to check.
 func TestGenCheck_Templates(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	for _, tc := range []struct {
 		template string
@@ -535,6 +548,7 @@ func TestGenCheck_Templates(t *testing.T) {
 // A gen/tla written and current is not stale; a module or .cfg there the
 // target would not write (a hand copy) makes it stale, named.
 func TestGenCheck_StaleOrphan(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir, d := tlaDeps(t)
 	_, err := GenTla().Run(ctx, d, GenTargetIn{})
@@ -559,6 +573,7 @@ func TestGenCheck_StaleOrphan(t *testing.T) {
 // module's TypeOK: the group's run fails and each of the rest runs alone)
 // and when a state cap is hit mid-group.
 func TestGenCheck_GroupedRunsEqualRunsAloneOnFailures(t *testing.T) {
+	t.Parallel()
 	d := fixtureDeps(t, "hostile", map[string]string{"decimal_scale": "1"})
 	opts, _, err := checkOptions(d, GenCheckIn{Workers: 2})
 	require.NoError(t, err)
@@ -614,6 +629,7 @@ func TestGenCheck_GroupedRunsEqualRunsAloneOnFailures(t *testing.T) {
 // is (their traces joined), holds when one holds, and otherwise takes the
 // first other verdict, with no trace.
 func TestGenCheck_DerivedSatisfiableAll(t *testing.T) {
+	t.Parallel()
 	step := func(v string) GenCheckStep {
 		return GenCheckStep{Index: 1, Changed: []GenCheckVar{{Name: "part", Value: v}}}
 	}
@@ -650,6 +666,7 @@ func TestGenCheck_DerivedSatisfiableAll(t *testing.T) {
 // A derived row without a verdict is its checks' error: not counted again
 // in the totals' errors, nor in tla.unchecked's count.
 func TestGenCheck_DerivedErrorIsNotCountedTwice(t *testing.T) {
+	t.Parallel()
 	ck := &checker{}
 	failed := GenCheckRun{Name: "A", Verdict: "unchecked", Message: "the time budget"}
 	ck.tally(failed)
@@ -666,6 +683,7 @@ func TestGenCheck_DerivedErrorIsNotCountedTwice(t *testing.T) {
 // A group verdict left unchecked (the over-cap fallback) is counted in
 // the totals as unchecked, so the summary says so beside its passes.
 func TestGenCheck_GroupUncheckedIsCounted(t *testing.T) {
+	t.Parallel()
 	ck := &checker{}
 	held := GenCheckRun{Name: "Satisfiable_R001", Expect: "violated", Verdict: "violated", Passed: true}
 	ck.tally(held)

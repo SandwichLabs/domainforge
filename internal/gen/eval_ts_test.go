@@ -466,6 +466,7 @@ func (c *tsCorpus) typedMutations(id string, b fixtureBase, seen map[string][]an
 }
 
 func TestEvalTS_RuntimeAgreesWithGo(t *testing.T) {
+	t.Parallel()
 	// The eval-ts gate's alone (task eval:ts sets DOMAINFORGE_EVAL_TS=1):
 	// task check stays hermetic and does not run it twice.
 	if !evalTSRequired() {

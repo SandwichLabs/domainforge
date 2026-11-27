@@ -13,6 +13,7 @@ import (
 )
 
 func TestUpsertSection(t *testing.T) {
+	t.Parallel()
 	const sec = AgentBeginMarker + "\nnew\n" + AgentEndMarker
 	cases := []struct{ name, old, want string }{
 		{"empty file", "", sec + "\n"},
@@ -62,6 +63,7 @@ func TestUpsertSection(t *testing.T) {
 }
 
 func TestWithFrontmatter(t *testing.T) {
+	t.Parallel()
 	assert.Equal(t, skillFrontmatter+"# Mine\n", string(withFrontmatter([]byte("# Mine\n"))))
 	has := "---\nname: mine\n---\nbody\n"
 	assert.Equal(t, has, string(withFrontmatter([]byte(has))))
@@ -70,6 +72,7 @@ func TestWithFrontmatter(t *testing.T) {
 // The guidance names the exit codes from the contract and carries no
 // version, so rerunning agent init is a no-op across releases.
 func TestAgentSection(t *testing.T) {
+	t.Parallel()
 	s := agentSection()
 	assert.True(t, strings.HasPrefix(s, AgentBeginMarker+"\n"))
 	assert.True(t, strings.HasSuffix(s, "\n"+AgentEndMarker))
@@ -80,6 +83,7 @@ func TestAgentSection(t *testing.T) {
 }
 
 func TestAgentDescribe(t *testing.T) {
+	t.Parallel()
 	res, err := AgentDescribe().Run(context.Background(), Deps{}, AgentDescribeIn{})
 	require.NoError(t, err)
 	c := res.Data
@@ -108,6 +112,7 @@ func TestAgentDescribe(t *testing.T) {
 }
 
 func TestConfigOps_UnavailableWithoutTheSeam(t *testing.T) {
+	t.Parallel()
 	_, err := ConfigList().Run(context.Background(), Deps{}, ConfigListIn{})
 	assert.Equal(t, "config.unavailable", contract.ProblemsOf(err)[0].Code)
 	assert.Equal(t, contract.ExitUnavailable, contract.ExitCode(err))

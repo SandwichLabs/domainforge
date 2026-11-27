@@ -167,6 +167,7 @@ func jsonOf(t *testing.T, v any) string {
 
 // The catalog's global flags are the root command's persistent flags.
 func TestAgentDescribe_GlobalFlags(t *testing.T) {
+	t.Parallel()
 	root := newRootCmd(newApp(Options{}, io.Discard, io.Discard))
 	var got []core.CatalogFlag
 	root.PersistentFlags().VisitAll(func(f *pflag.Flag) {

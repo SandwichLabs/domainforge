@@ -426,6 +426,7 @@ func (c *caseFS) Rename(oldname, newname string) error {
 var _ core.Files = (*caseFS)(nil)
 
 func TestCaseFS_ResolvesIgnoringCase(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(dir, "Contexts", "Ordering"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "Contexts", "Ordering", "Context.yaml"), []byte("x"), 0o644))

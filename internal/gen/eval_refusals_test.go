@@ -155,6 +155,7 @@ func evalRefusalList(t *testing.T, doc, start, end string) string {
 // Refused by name) name every reason the lowering gives, and the table
 // above holds no reason the code no longer gives.
 func TestEval_RefusalListsMatchTheCode(t *testing.T) {
+	t.Parallel()
 	code := evalCodeReasons(t)
 	require.NotEmpty(t, code)
 	for r := range code {

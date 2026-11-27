@@ -28,6 +28,7 @@ func evalFlowsFixture(t *testing.T) *model.Project {
 // The flow fixture is a valid model (no errors), so a bundle is written
 // for it.
 func TestEval_FlowsFixtureIsValid(t *testing.T) {
+	t.Parallel()
 	for _, pr := range model.Validate(context.Background(), evalFlowsFixture(t), model.Options{Expressions: expr.New()}) {
 		assert.NotEqual(t, "error", string(pr.Severity), "%s %s", pr.Code, pr.Message)
 	}
@@ -694,6 +695,7 @@ func evalDirected(f *model.Flow) []evalFlowOpt {
 // projection. Each fixture fails under 20% of its calls whole, and
 // reaches the ends and outcomes its flows allow.
 func TestEval_RunFlowAgreesWithModel(t *testing.T) {
+	t.Parallel()
 	for _, fx := range evalFlowFixtures(t) {
 		t.Run(fx.name, func(t *testing.T) {
 			ev, _ := evalBundle(t, fx.p)

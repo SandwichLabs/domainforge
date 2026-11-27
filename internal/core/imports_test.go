@@ -71,6 +71,7 @@ func importCodes(probs []contract.Problem) []string {
 }
 
 func TestLoadImports_Checks(t *testing.T) {
+	t.Parallel()
 	big := projectFS("gov.big", nil)
 	for i := range MaxImportFiles + 1 {
 		big[fmt.Sprintf("contexts/c%05d/context.yaml", i)] = &fstest.MapFile{Data: []byte(fmt.Sprintf("name: C%05d\n", i))}
@@ -109,6 +110,7 @@ func TestLoadImports_Checks(t *testing.T) {
 }
 
 func TestLoadImports_UnavailableWithoutASeam(t *testing.T) {
+	t.Parallel()
 	files := modeltest.NewMemFS(map[string]string{
 		"domainforge.yaml":                 "project: {name: Condo, namespace: gov.condo}\nimports:\n" + entry("Ok", "../ok", "gov.ok"),
 		"contexts/units/context.yaml":      "name: Units\n",
@@ -121,6 +123,7 @@ func TestLoadImports_UnavailableWithoutASeam(t *testing.T) {
 }
 
 func TestLoadImports_OnlyWhatTheModelNames(t *testing.T) {
+	t.Parallel()
 	opened := map[string]int{}
 	op := countingOpener{fakeOpener{"../a": projectFS("gov.a", nil), "../b": projectFS("gov.b", nil)}, opened}
 	files := modeltest.NewMemFS(map[string]string{
@@ -146,6 +149,7 @@ func (c countingOpener) Open(dir, path string) (*ImportDir, error) {
 
 // The caps count what all of one operation's imports read, each file once.
 func TestLoadImports_CapsAtTheBoundary(t *testing.T) {
+	t.Parallel()
 	op := fakeOpener{
 		"../a": projectFS("gov.a", map[string]string{"contexts/x/context.yaml": "name: X\n", "glossary.yaml": "terms: []\n"}),
 		"../b": projectFS("gov.b", map[string]string{"contexts/y/context.yaml": "name: Y\n", "glossary.yaml": "terms: []\n"}),
