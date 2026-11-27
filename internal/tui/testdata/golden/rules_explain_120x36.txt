@@ -1,0 +1,36 @@
+ DomainForge · Checkout · main ●                                                                               ⚠ 0  ✖ 2 
+   Projects   Domain   Schema   Flows   Rules   Generate                                                                
+╭─ [1] Rule sets ─────────────────── 1/6 ╮╭────────────────────────────────────────────────────────────────────────────╮
+│▸ Ordering                          6 ✖ ││ ~ R-002  rule of Ordering.Order · warning  ✖ 1                             │
+│    ○ Money                         1 ✖ ││ ~ extension: only x-domainforge aware generators enforce it                │
+│    ● OrderLine                       1 ││  Editor   Tests   Output   Links   Sources                                 │
+│    ◆ Order                         4 ✖ ││────────────────────────────────────────────────────────────────────────────│
+│  Payments                            1 ││ 2 cases · t runs · S scaffolds                                  ✖ 1/2 pass │
+│    ◆ Payment                         1 ││   ✓ one currency                                  expects pass · got pass  │
+╰────────────────────────────────────────╯│     {"lines":[{"price":{"amount":10,"currency":"EUR"},"quantity":1}],"to…  │
+╭─ [2] Rules · Ordering ──────────── 4/6 ╮│ ▸ ✖ mixed currencies                              expects pass · got fail  │
+│  ~ R-003 Money amount… error 0 cases ✖ ││     {"lines":[{"price":{"amount":10,"currency":"USD"},"quantity":1}],"to…  │
+│  ✓ OrderLine.quantity qua… error field ││     why: lines.all(l, l.price.currency == total.currency) is false (lines  │
+│  ~ R-001 Order total.am… error 2 cases ││     = [{"price":{"amount":"10","currency":"USD"},"quantity":1}])           │
+│▸ ~ R-002 Order l… warning ✖ 1/2 pass ✖ ││     ● ▾ lines.all(l, l.price.currency == total.currency)            false  │
+│  ~ Draft:OrderPlaced:Placed siz… error ││     ●     lines                               [{"price":{"amount":"10","…  │
+│  ~ Placed:PaymentReceived:Paid … error ││   + add a test case (n)                                                    │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+╰────────────────────────────────────────╯│                                                                            │
+╭─ [3] Problems ──────────────────── 1/2 ╮│                                                                            │
+│▸ ✖ R-003 rule R-003 does not type-chec…││────────────────────────────────────────────────────────────────────────────│
+│  ✖ R-002 rule R-002: test 2 (mixed cur…││ ✖ rule R-002: test 2 (mixed currencies) expe…   domainforge rule test R-002│
+╰────────────────────────────────────────╯╰────────────────────────────────────────────────────────────────────────────╯
+╭─ Command log ────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ $ domainforge rule report --rule R-002 --trace                                                                       │
+│                                                                                                                      │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+  NORMAL   n add case  e edit case  d delete case  t run  x why  z all nodes  S scaffold  [ ] tabs  esc back     ? help 

@@ -482,3 +482,5 @@ requirements:
     acceptance:
       - 'a hold/release test: a trace delivered after the cursor moved or the case changed does not attach'
       - the TUI journey (task tui:smoke) and the web smoke journey explain a failing case
+      - 'TUI: x on a case in the Rules Tests tab shows its why and deciding nodes under that case only, anchored by the rule fragment, case name (or number and payload) and stamp (TestRules_ExplainLandsOnItsCase, TestRules_ExplainDroppedWhenStale); z shows every node; goldens rules_explain at 120x36, 80x24 and 70x20'
+      - 'TUI: an x held behind a write that removes its case is dropped, never run on the case that slid under the cursor (TestRules_HeldExplainDroppedWhenItsCaseGoes); a hostile trace fits the pane at every width (TestRules_ExplainHostileTraceFits)'

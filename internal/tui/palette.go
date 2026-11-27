@@ -809,10 +809,16 @@ func (m *Model) rulesWSCommands() []palCmd {
 	switch {
 	case inTab(rtTests) && r != nil && r.kind == rkRule:
 		add("Add a test case to "+r.rule.ID, "n", cli("rule.case.add", core.RuleCaseAddIn{Rule: r.rule.ID, Payload: "{…}", Expect: "pass"}))
+		if m.traceUnderCursor() != nil {
+			add("Show every node of the trace, or the deciding ones", "z", "")
+		}
 		if rw.caseCur.row < len(r.rule.Tests) {
 			// Left out when the number would name another case (the keys
-			// refuse it too).
+			// refuse it too; x, which names no case, still explains it).
 			if ref, _, ok := caseRefOf(r.rule.Tests, rw.caseCur.row); ok {
+				if deref(r.rule.Expression) != "" {
+					add(explainLabel(r.rule, rw.caseCur.row), "x", cli("rule.report", core.RuleReportIn{Rule: r.rule.ID, Trace: true}))
+				}
 				add("Edit case "+ref+" of "+r.rule.ID, "e", cli("rule.case.edit", core.RuleCaseEditIn{Rule: r.rule.ID, Case: ref, Payload: strPtr("{…}")}))
 				add("Delete case "+ref+" of "+r.rule.ID, "d", cli("rule.case.rm", core.RuleCaseRmIn{Rule: r.rule.ID, Case: ref, Yes: true}))
 			}

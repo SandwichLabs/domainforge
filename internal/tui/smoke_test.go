@@ -299,7 +299,7 @@ func (s *screen) exit() int {
 // field suggestion; give it a lifecycle and a rule with a passing test;
 // open the lifecycle in Flows, add a transition and simulate it, open the
 // state in Domain and come back, give the transition an effect; add a
-// rule in Rules, scaffold its cases and run every rule's tests;
+// rule in Rules, scaffold its cases, run every rule's tests and explain one;
 // dry run and write the generated files, change a generator setting in
 // Generate's Settings tab and write again; trace a generated line back to
 // its element; quit. Two steps send their keys in one burst, as fast
@@ -537,7 +537,8 @@ func journey(t *testing.T, s *screen, dir string) {
 	// it is typed); S scaffolds a valid and an invalid sample and a
 	// accepts them (one burst: a waits for the proposal): the invalid one,
 	// which this rule does not catch, is offered unticked, so one case is
-	// added; T runs every rule's tests.
+	// added; T runs every rule's tests; x in the Tests tab explains the
+	// case (rule report --trace): its why under it.
 	s.press("g", "r")
 	s.waitText("[1] Rule sets", "[3] Problems")
 	s.press("n")
@@ -554,6 +555,8 @@ func journey(t *testing.T, s *screen, dir string) {
 	s.waitFor("the scaffolded case", lineWith("1 case", "t runs"))
 	s.press("T")
 	s.waitText("2 cases passed")
+	s.press("enter", "x")
+	s.waitFor("the case's trace", lineWith("why: size(status) > 0 is true"))
 
 	// Generate: the dry run on entering, then w writes.
 	s.press("g", "o")

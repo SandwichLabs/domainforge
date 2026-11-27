@@ -201,7 +201,8 @@ editor Flows uses. A rule's tabs are Editor (its expression highlighted
 by role and type-checked; `e` edits it, completing field paths, embedded
 objects' fields, `self` and, in a guard, `event` with `↑`/`↓`, checked as
 you type), Tests (its cases with what each expects and, after `t`, what
-the rule made of it, an evaluation's CEL error under it; S's proposal),
+the rule made of it, an evaluation's CEL error under it; `x` explains
+a case: why it gives its result; S's proposal),
 Output (where it lands in each generated file, by `gen locate`: the
 `x-domainforge-rules` entry, a field's keywords, a guard's lifecycle
 entry; `enter` opens the line in Generate) and Links (the requirements it
@@ -213,6 +214,7 @@ reload.
 | `n` | a new rule: its object (picked), a CEL expression (checked as you type; `↑`/`↓` pick a completion and never leave the field, `tab`/`enter` move on), message and severity; in the Tests tab a new case, in Links a new link |
 | `e` | edit the rule (expression, message, severity), or a guard; in Tests the case under the cursor |
 | `t`, `T` | run this rule's cases, or every rule's (`rule report`: each case's result, errors included) |
+| `x`, `z` | in Tests, why the case under the cursor gives its result (`rule report --rule R --trace`): under the case, the why, then the sub-expressions that decided it, indented by depth with their values (`●` decided, `−` not evaluated, `✖` an error; `▸` a node with more under it); `z` shows every node, and again only the deciding ones. The trace stays under its case until the project changes |
 | `S`, `a` | propose a valid and an invalid sample from the object's types and constraints, with what the rule makes of each (`rule scaffold`); `a` adds the ticked ones as cases in one write, expectations prefilled (a sample the rule does not catch, or cannot evaluate, starts unticked); `v` shows the samples in full |
 | `L`, `d` | link a requirement the rule satisfies (`rule link`); `d` deletes the rule with its cases (asks first), in Tests the case, in Links the link (`rule unlink`, after a confirm) |
 | `o`, `y` | open the rule, field or transition in Domain (`esc` comes back); copy its reference |

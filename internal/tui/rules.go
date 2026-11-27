@@ -76,6 +76,7 @@ type rulesWS struct {
 	scaf    scaffoldRun
 	// scafFull shows the proposal's samples in full (v), not one line each.
 	scafFull bool
+	trace    caseTrace // x's run of the case it was pressed on (rules_trace.go)
 }
 
 // scaffoldRun is S's proposal for one rule, for the snapshot it ran on.
@@ -515,6 +516,10 @@ func (m *Model) rulesKey(k tea.KeyPressMsg) tea.Cmd {
 			return nil
 		}
 		return m.say("v shows a proposal's samples in full: S proposes them first")
+	case "x":
+		return m.say("x explains a test case: in the Tests tab (enter, then [ ]), on the case")
+	case "z":
+		return m.rwUnfold()
 	case "L":
 		return m.rwLink()
 	case "o":
@@ -567,6 +572,8 @@ func (m *Model) rulesMainKey(k tea.KeyPressMsg) (tea.Cmd, bool) {
 				return m.say(why), true
 			}
 			return m.caseForm(r.rule.ID, objRef(r.c, r.o), tests[rw.caseCur.row], rw.caseCur.row, m.rwSelectRule()), true
+		case "x":
+			return m.rwExplain(), true
 		case "d":
 			if rw.caseCur.row >= len(tests) {
 				return m.say("Select a case: d deletes it"), true

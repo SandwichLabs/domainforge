@@ -546,6 +546,13 @@ func (m *Model) testsTab(e ruleEntry, iw, ih int) []string {
 			res = &run.results[i]
 		}
 		lines = append(lines, m.caseLines(t, i, res, focused, iw)...)
+		if tr := m.caseTraceOf(e, i); tr != nil {
+			lines = append(lines, m.caseTraceLines(tr, iw)...)
+			if i == m.rw.caseCur.row {
+				// x's trace in view under its case, the case row kept.
+				cursorAt = min(len(lines)-2, cursorAt+ih-2)
+			}
+		}
 	}
 	addCur := focused && m.rw.caseCur.row >= len(r.Tests)
 	if m.rw.caseCur.row >= len(r.Tests) {
@@ -785,7 +792,15 @@ func (m *Model) rulesHints() []hint {
 	if rw.focus == focusMain {
 		switch rw.tab {
 		case rtTests:
-			h := []hint{{key: "n", label: "add case", write: true}, {key: "e", label: "edit case", write: true}, {key: "d", label: "delete case", write: true}, {key: "t", label: "run"}, {key: "S", label: "scaffold"}}
+			h := []hint{{key: "n", label: "add case", write: true}, {key: "e", label: "edit case", write: true}, {key: "d", label: "delete case", write: true}, {key: "t", label: "run"}, {key: "x", label: "why"}}
+			if m.traceUnderCursor() != nil {
+				label := "all nodes"
+				if m.rw.trace.all {
+					label = "deciding nodes"
+				}
+				h = append(h, hint{key: "z", label: label})
+			}
+			h = append(h, hint{key: "S", label: "scaffold"})
 			if sc := m.scaffoldShown(); sc != nil && sc.out != nil {
 				h = append(h, hint{key: "a", label: "accept", write: true}, hint{key: "v", label: "full samples"})
 			}
@@ -840,6 +855,7 @@ func (m *Model) rulesHelp() []string {
 		{"S", "scaffold a valid and an invalid sample from the object's types; a adds them, v shows them in full"},
 		{"/", "filter [1] or [2]; enter keeps the filter, esc clears it"},
 		{"Tests tab", "n adds a case, e edits it, d deletes it"},
+		{"x / z", "in Tests, why the case gives its result (rule report --trace): the why and each deciding sub-expression's value / every node"},
 		{"Links tab", "L links a requirement the rule satisfies, d unlinks (after a confirm)"},
 		{"Output tab", "where the rule lands in each generated file; enter opens it in Generate"},
 		{"enter / .", "on [3], go to the problem's rule / apply its quick fix"},
