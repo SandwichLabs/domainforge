@@ -28,19 +28,15 @@ func (v *validator) checkExpressions(ctx context.Context, opts Options) {
 		v.add(CodeRuleUnchecked, contract.SeverityWarning, "", "", "rule and guard expressions were not checked: no expression checker was given")
 		return
 	}
-	sc, err := NewScope(exprs, v.p, v.r)
+	sc, err := v.exprScope()
 	if err != nil {
 		v.add(CodeRuleUnchecked, contract.SeverityWarning, "", "", "rule and guard expressions were not checked: %v", err)
 		return
 	}
 	// One budget over every rule's cases, on top of each evaluation's
 	// own limit. Cases it does not reach are not run (and not failed).
-	budget := opts.RuleBudget
-	if budget <= 0 {
-		budget = ValidateTimeout
-	}
 	parent := ctx
-	ctx, cancel := context.WithTimeout(ctx, budget)
+	ctx, cancel := context.WithTimeout(ctx, budgetOf(opts))
 	defer cancel()
 	// Without a memo to share, one for this validation still runs each
 	// distinct case once.
@@ -74,8 +70,18 @@ func (v *validator) checkExpressions(ctx context.Context, opts Options) {
 	}
 }
 
-// ValidateTimeout bounds evaluating every rule's cases in one validation.
+// ValidateTimeout bounds evaluating every rule's cases in one validation
+// (and, separately, the with: values' constraints).
 const ValidateTimeout = 30 * time.Second
+
+// budgetOf is a validation's budget: Options.RuleBudget, or
+// ValidateTimeout.
+func budgetOf(opts Options) time.Duration {
+	if opts.RuleBudget > 0 {
+		return opts.RuleBudget
+	}
+	return ValidateTimeout
+}
 
 // BudgetRanOut ends the rule.unchecked warning that counts the rule cases
 // a validation did not run.

@@ -134,7 +134,9 @@ type Options struct {
 	Expressions Expressions
 	// RuleBudget bounds running every rule case in one validation; zero
 	// is ValidateTimeout. Cases the budget does not reach are not run and
-	// are counted in one rule.unchecked warning.
+	// are counted in one rule.unchecked warning. A budget as long bounds,
+	// separately, evaluating the constraints of the flow instances' with:
+	// values (those it does not reach are counted in another).
 	RuleBudget time.Duration
 	// Cases, when set, remembers rule case outcomes (not run included)
 	// across validations of versions of one project, so an unchanged case
@@ -147,7 +149,12 @@ type Options struct {
 // warnings and info do not.
 func Validate(ctx context.Context, p *Project, opts Options) []contract.Problem {
 	r := Resolve(p)
-	v := &validator{p: p, r: r, probs: []contract.Problem{}}
+	v := &validator{p: p, r: r, probs: []contract.Problem{}, exprs: opts.Expressions}
+	// The with: values' constraints have a budget of their own, as the
+	// rule cases do (checkExpressions).
+	withCtx, cancel := context.WithTimeout(ctx, budgetOf(opts))
+	defer cancel()
+	v.withCtx = withCtx
 	v.probs = append(v.probs, blockingProblems(p)...)
 	v.checkProject()
 	v.checkValues()
@@ -171,6 +178,7 @@ func Validate(ctx context.Context, p *Project, opts Options) []contract.Problem 
 			v.checkFlow(c, f)
 		}
 	}
+	v.reportWithUnchecked(ctx)
 	v.checkRuleIDs()
 	v.checkImports()
 	v.checkGlossary()
@@ -187,9 +195,31 @@ type validator struct {
 	p     *Project
 	r     *Resolution
 	probs []contract.Problem
-	// withScope converts with: values to their fields' types, built once
-	// per validation (checkWith).
-	withScope *Scope
+	// exprs is Options.Expressions; scope (exprScope) is its scope over
+	// p, built once per validation for checkExpressions and the with:
+	// values.
+	exprs      Expressions
+	scope      *Scope
+	scopeErr   error
+	scopeBuilt bool
+	// withCtx bounds evaluating the with: values' constraints;
+	// withValues checks them (withCheck), and withUnchecked counts the
+	// values the budget cut.
+	withCtx       context.Context
+	withValues    *valueCheck
+	withUnchecked int
+}
+
+// exprScope is the expression engine's scope over the project, built
+// once; nil without an engine.
+func (v *validator) exprScope() (*Scope, error) {
+	if !v.scopeBuilt {
+		v.scopeBuilt = true
+		if v.exprs != nil {
+			v.scope, v.scopeErr = NewScope(v.exprs, v.p, v.r)
+		}
+	}
+	return v.scope, v.scopeErr
 }
 
 func (v *validator) add(code string, sev contract.Severity, loc, hint, format string, args ...any) {
