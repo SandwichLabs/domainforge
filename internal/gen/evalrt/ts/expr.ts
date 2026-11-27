@@ -31,6 +31,7 @@ import {
   isErr,
   isNaNValue,
   noOverload,
+  scanKey,
   scanPair,
   scanText,
   typeName,
@@ -42,7 +43,7 @@ import {
 import { STEP_BUDGET } from "./value.ts";
 export { STEP_BUDGET };
 
-export const MAX_DEPTH = 256;
+export const MAX_DEPTH = 512;
 export const MAX_NODES = 8192;
 export const MAX_ARGS = 64;
 export const MAX_NAME = 1024;
@@ -83,8 +84,8 @@ export type CallNode = { k: "call"; fn: string; ovs: Overload[]; missing: string
 /** CompNode is a comprehension in cel-go's expanded form. */
 export type CompNode = { k: "comp"; iter: string; accu: string; rng: ENode; init: ENode; cond: ENode; step: ENode; result: ENode };
 
-/** Matcher is a matches call's pattern: its program's instruction count (the charge) and its match, or the error of a pattern that is not RE2. */
-export type Matcher = { readonly insts: number; readonly err: string; match(s: string): boolean };
+/** Matcher is a matches call's pattern: its match (whether it matched, and the visits to charge; it stops past limit visits), or the error of a pattern that is not RE2. */
+export type Matcher = { readonly err: string; match(s: string, limit: number): { readonly matched: boolean; readonly visits: number } };
 
 /** Args are a call's arguments, as many as its overload's arity (the first three typed as present: an implementation reads only those its arity has). */
 export type Args = readonly Value[] & { readonly 0: Value; readonly 1: Value; readonly 2: Value };
@@ -161,6 +162,7 @@ export class Run {
           if (!(typeof k === "string" || typeof k === "bigint" || k instanceof Uint || typeof k === "boolean")) {
             return errorf(KindUnsupported, `a map key of type ${typeName(k)}`);
           }
+          if (scanKey(this, k)) return costly();
           m.set(k, v);
         }
         if (this.charge(m.len())) return costly();
@@ -248,8 +250,10 @@ export class Run {
       const [x, y] = args;
       if (typeof x !== "string" || typeof y !== "string") return noOverload(n.fn, ...args);
       if (n.re.err !== "") return errorf(KindBadValue, `the pattern is not RE2: ${clipText(n.re.err)}`);
-      if (this.charge(regexCharge(x, n.re.insts))) return costly();
-      return n.re.match(x);
+      if (this.over) return costly();
+      const m = n.re.match(x, STEP_BUDGET - this.steps);
+      if (this.charge(m.visits)) return costly();
+      return m.matched;
     }
     switch (n.fn) {
       case fnEq: {
@@ -261,6 +265,7 @@ export class Run {
       case fnNe:
         return celEqual(this, args[0], args[1]) !== eqTrue;
       case fnIndex:
+        if (args[0] instanceof CelMap && scanKey(this, args[1])) return costly();
         return index(args[0], args[1]);
     }
     if (n.missing !== "") return errorf(KindUnsupported, `the overload ${n.missing} is not implemented by this runtime`);
@@ -314,11 +319,6 @@ function matches(o: Overload, args: Args): boolean {
 function kindMatches(k: string, v: Value): boolean {
   if (k.startsWith("list(")) return Array.isArray(v) && (v.length === 0 || typeName(v[0] as Value) === k.slice(5, -1));
   return typeName(v) === k;
-}
-
-/** regexCharge is matches' charge: ⌈(the string's bytes + 1) × the program's instructions ÷ 32⌉. */
-export function regexCharge(s: string, insts: number): number {
-  return Math.ceil(((utf8Len(s) + 1) * insts) / 32);
 }
 
 function selectField(x: Value, f: string, test: boolean): Value {
@@ -520,7 +520,10 @@ function opIn(r: Meter, a: Args): Value {
     }
     return false;
   }
-  if (c instanceof CelMap) return c.find(a[0]) !== undefined;
+  if (c instanceof CelMap) {
+    if (scanKey(r, a[0])) return costly();
+    return c.find(a[0]) !== undefined;
+  }
   return noOverload("@in", ...a);
 }
 

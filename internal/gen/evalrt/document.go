@@ -32,7 +32,7 @@ const Format = 1
 // one constraint of each of five kinds (8 here).
 const (
 	MaxDocument    = 4 << 20 // bytes
-	MaxDepth       = 256     // levels of one expression
+	MaxDepth       = 512     // levels of one expression
 	MaxNodes       = 8192    // nodes of one expression
 	maxArgs        = 64      // arguments of one call
 	maxTypeDepth   = 64

@@ -6,6 +6,7 @@ import (
 	"math"
 	"math/rand/v2"
 	"regexp"
+	"regexp/syntax"
 	"sort"
 	"strings"
 	"testing"
@@ -21,12 +22,18 @@ import (
 // evalRegexPatterns are the patterns the VM is held to regexp on: classes
 // (Unicode too), case folding (the Kelvin sign, ǅ), anchors with and
 // without (?m), word boundaries, empty matches, repetition, alternation,
-// and random ones built from the same atoms.
+// empty classes (valid RE2 that matches nothing), patterns that are not
+// RE2 and patterns past the caps, and random ones built from the same
+// atoms.
 func evalRegexPatterns(r *rand.Rand) []string {
 	out := []string{"", "a", "^", "$", "^$", "a*", "a+b", "(a|b)*c", "^h", "l+", "(?i)HÉ", "(?i)k", "(?i)ǆ", "(?i)[a-z]+",
 		`\d+`, `\D`, `\w+`, `\W`, `\s`, `\S+`, `\bx\b`, `\Bx`, `\pL+`, `\p{Greek}`, `\PL`, `[[:alpha:]]+`, `[^a-z]`,
 		`(?m)^1$`, `(?m)$`, `(?s).`, `.`, `^.{2,3}$`, `a{2,}`, `a{0}`, `(?U)a+`, `x*?y`, `[\x{100}-\x{10FFFF}]`, `\A`, `\z`,
-		`(?i)Σ`, `(?i)ß`, "[😀-😂]", `(a|ab)(c|bcd)(d*)`, "(", `a{1001}`, `\C`, `[z-a]`, `(?P<n>a)\k<n>`, `\Q.*\E`, `[^\n]`, `\x00`}
+		`(?i)Σ`, `(?i)ß`, "[😀-😂]", `(a|ab)(c|bcd)(d*)`, "(", `a{1001}`, `\C`, `[z-a]`, `(?P<n>a)\k<n>`, `\Q.*\E`, `[^\n]`, `\x00`,
+		`[^\x00-\x{10FFFF}]`, `a[^\s\S]|b`, `[^\D\d]`, `x[^\x00-\x{10FFFF}]*y`, `(?i)[^\x00-\x{10FFFF}]`, `(|a)+`, `(a*)*`,
+		`(a|)*b`, `[[:^alpha:]]`, `\p{^Greek}`, `\pN+`, `a{,3}`, `a**`, `x{2}{3}`, `\Z`, `(?i)[^k]`, `[\d\D]`, `\x{FFFD}`, `^$|a`,
+		`(?s:.)+`, `(?U)(a+?)b`, `[a-c]{0,40}[b-d]{0,30}d`,
+		`[ab]{1000}[cd]{1000}[ef]{1000}[gh]{1000}[ij]{200}`, strings.Repeat(`\pL`, 200)}
 	atoms := []string{"a", "b", "é", "K", "k", "K", ".", `\d`, `\w`, `\s`, `\b`, `\B`, "^", "$", "[a-c]", "[^b]", `\pL`, "(?i)", "(?m)", "(?s)", "\n", " "}
 	for range 200 {
 		var b strings.Builder
@@ -72,32 +79,86 @@ func evalRegexInputs(r *rand.Rand, bytes bool) []string {
 	return out
 }
 
-// The VM over the program generation compiles gives regexp.MatchString's
-// answer, on every pattern and text (invalid UTF-8 too); a pattern that
-// is not RE2 is written with its error exactly when regexp refuses it.
-func TestEval_RegexVMIsRegexp(t *testing.T) {
-	r := rand.New(rand.NewPCG(7, 2026))
-	inputs := evalRegexInputs(r, true)
-	compared, refused := 0, 0
-	for _, p := range evalRegexPatterns(r) {
+// evalRegexSize is a pattern's program size as Go's regexp/syntax
+// compiles it: its instructions, and its rune ranges in all.
+func evalRegexSize(t *testing.T, p string) (insts, ranges int) {
+	t.Helper()
+	re, err := syntax.Parse(p, syntax.Perl)
+	require.NoError(t, err, p)
+	prog, err := syntax.Compile(re.Simplify())
+	require.NoError(t, err, p)
+	for _, in := range prog.Inst {
+		if in.Op == syntax.InstRune {
+			ranges += len(evalRuneRanges(in)) / 2
+		}
+	}
+	return len(prog.Inst), ranges
+}
+
+// evalRegexRules adds a rule s.matches(p) to o for each pattern that
+// lowers (a program within the caps, or the error of a pattern that is
+// not RE2), its ID by index: the IDs with the regexp each is held to (nil
+// for a pattern that is not RE2), and the count of patterns past the
+// caps, each checked to be past one by its program's own size.
+func evalRegexRules(t *testing.T, o *model.Object, pats []string) (ids []string, res []*regexp.Regexp, refused int) {
+	t.Helper()
+	for i, p := range pats {
 		x, why := evalRegexText(p)
 		re, err := regexp.Compile(p)
 		if why != "" {
+			require.NoError(t, err, "%q is refused (%s) but is not RE2", p, why)
+			insts, ranges := evalRegexSize(t, p)
+			require.True(t, insts > evalrt.MaxRegexInsts || ranges > evalrt.MaxRegexRanges,
+				"%q is refused (%s) with %d instructions and %d ranges", p, why, insts, ranges)
 			refused++
 			continue
 		}
 		require.Equal(t, err != nil, x.Err != "", "pattern %q: %v", p, err)
-		if err != nil {
-			continue
+		if err == nil {
+			require.NoError(t, evalrt.CheckRegexProg(x), p)
 		}
-		require.NoError(t, evalrt.CheckRegexProg(x), p)
+		require.NotContains(t, p, "'", "the rule quotes it raw")
+		id := fmt.Sprintf("RE-%d", i)
+		o.Rules = append(o.Rules, &model.Rule{ID: id, Expression: "s.matches(r'''" + p + "''')"})
+		ids, res = append(ids, id), append(res, re)
+	}
+	return ids, res, refused
+}
+
+// The VM over the program generation compiles gives regexp.MatchString's
+// answer, on every pattern and text (invalid UTF-8 too), through the
+// evaluator; a pattern that is not RE2 is written with its error exactly
+// when regexp refuses it (the rule errs bad_value), and each pattern
+// refused is past a cap.
+func TestEval_RegexVMIsRegexp(t *testing.T) {
+	r := rand.New(rand.NewPCG(7, 2026))
+	inputs := evalRegexInputs(r, true)
+	p := projectFrom(t, evalFuzzObject)
+	ids, res, refused := evalRegexRules(t, p.Contexts[0].Objects[1], evalRegexPatterns(r))
+	assert.Equal(t, 2, refused, "the two patterns past the caps, no other")
+	ev, _ := evalBundle(t, p)
+	compared, notRE2 := 0, 0
+	for i, id := range ids {
 		for _, s := range inputs {
-			require.Equal(t, re.MatchString(s), evalrt.MatchProgram(x, s), "%q.matches(%q)", s, p)
+			got, err := ev.TestRule(id, map[string]any{"s": s})
+			require.NoError(t, err)
+			if res[i] == nil {
+				require.NotNil(t, got.Error, "%s %q", id, s)
+				require.Equal(t, evalrt.KindBadValue, got.Error.Kind)
+				continue
+			}
+			require.Nil(t, got.Error, "%s %q: %v", id, s, got.Error)
+			want := map[bool]string{true: evalrt.ResultPass, false: evalrt.ResultFail}[res[i].MatchString(s)]
+			require.Equal(t, want, got.Result, "%q.matches(%q)", s, ruleNamed(p.Contexts[0].Objects[1], id).Expression)
 			compared++
 		}
+		if res[i] == nil {
+			notRE2++
+		}
 	}
-	t.Logf("%d compared, %d patterns past the caps", compared, refused)
+	t.Logf("%d compared, %d patterns not RE2, %d past the caps", compared, notRE2, refused)
 	assert.Positive(t, compared)
+	assert.Equal(t, 26, notRE2, "the eight fixed ones ((, a{1001}, \\C, [z-a], \\k, a**, {2}{3}, \\Z) and the seed's random ones that repeat a repetition")
 }
 
 // The caps refuse a pattern past 4096 instructions or 16384 rune ranges
@@ -116,20 +177,33 @@ func TestEval_RegexCaps(t *testing.T) {
 }
 
 // regexes: the VM's programs and texts, for the TypeScript VM (valid
-// text only: a JavaScript string holds no invalid UTF-8).
-func (c *tsCorpus) regexes() {
+// text only: a JavaScript string holds no invalid UTF-8), each held to
+// regexp; and the patterns as rules of a bundle the TypeScript runtime
+// loads (empty classes and the other corners through its load), over a
+// few texts.
+func (c *tsCorpus) regexes(t *testing.T) {
 	r := rand.New(rand.NewPCG(8, 2026))
 	inputs := evalRegexInputs(r, false)
-	for _, p := range evalRegexPatterns(r) {
+	pats := evalRegexPatterns(r)
+	for _, p := range pats {
 		x, why := evalRegexText(p)
 		if why != "" || x.Err != "" {
 			continue
 		}
+		re := regexp.MustCompile(p)
 		for _, s := range inputs {
 			if !utf8.ValidString(s) {
 				continue
 			}
-			c.line(map[string]any{"call": "regex", "prog": map[string]any{"start": x.Start, "prog": x.Prog}, "in": s, "want": evalrt.MatchProgram(x, s)})
+			c.line(map[string]any{"call": "regex", "prog": map[string]any{"start": x.Start, "prog": x.Prog}, "in": s, "want": re.MatchString(s)})
+		}
+	}
+	pr := projectFrom(t, evalFuzzObject)
+	ids, _, _ := evalRegexRules(t, pr.Contexts[0].Objects[1], pats[:len(pats)-len(pats)/2])
+	c.bundle("regex", pr)
+	for _, id := range ids {
+		for _, s := range []string{"", "ab", "xy", "héllo K\n1", "😀b"} {
+			c.testRule("regex", id, map[string]any{"s": s})
 		}
 	}
 }
@@ -194,34 +268,54 @@ func (c *tsCorpus) sorts() {
 }
 
 // Bombs: nested comprehensions over the payload's largest list, a
-// quadratic string search and a regular expression over the largest
-// string are stopped by the step budget (too_costly), whatever the work
-// they would be; none runs to the end.
+// quadratic string search, sorts by long string keys and regular
+// expressions over long strings are stopped by the step budget
+// (too_costly), whatever the work they would be; none runs to the end.
+// The sorts by string keys (each comparison charged its scan) and the
+// counted repetitions (each thread the VM adds charged) were under the
+// budget before their charges were.
 func TestEval_ComprehensionAndStringBombsAreCostly(t *testing.T) {
 	p := projectFrom(t, evalFuzzObject)
 	o := p.Contexts[0].Objects[1]
-	bombs := []string{
-		"xs.all(a, xs.all(b, xs.all(c, a + b + c >= 0)))",
-		"xs.map(a, xs.map(b, xs.map(c, c))).size() > 0",
-		"xs.exists(a, xs.filter(b, xs.exists(c, a + b + c < 0)).size() > 0)",
-		"xs.sortBy(a, xs.map(b, xs.filter(c, c > b).size()).sum() - a).size() > 0",
-		"s.indexOf(s.substring(1)) >= 0 && s.lastIndexOf(s.substring(2)) >= 0 && s.indexOf(s.substring(3)) >= 0",
-		"s.matches('[a-c]{1000}x')",
-	}
-	for i, src := range bombs {
-		o.Rules = append(o.Rules, &model.Rule{ID: fmt.Sprintf("B-%d", i), Expression: src})
-	}
-	ev, _ := evalBundle(t, p)
 	xs := make([]any, 1000)
 	for i := range xs {
 		xs[i] = int64(i)
 	}
-	payload := map[string]any{"xs": xs, "s": strings.Repeat("ab", 16000)}
-	for i, src := range bombs {
-		got, err := ev.TestRule(fmt.Sprintf("B-%d", i), payload)
+	ab := map[string]any{"xs": xs, "s": strings.Repeat("ab", 16000)}
+	// 1024 elements and two 27 KB strings that differ in the last byte
+	long := strings.Repeat("q", 27<<10)
+	xs2 := make([]any, 1024)
+	for i := range xs2 {
+		xs2[i] = int64(i)
+	}
+	sorts := map[string]any{"xs": xs2, "s": long + "a", "total": map[string]any{"amount": int64(1), "cur": long + "b"}}
+	letters := map[string]any{"s": strings.Repeat("abcdefghijklmnopqrstuvwxy", 304)} // 7600 bytes, no z
+	bombs := []struct {
+		src     string
+		payload map[string]any
+	}{
+		{"xs.all(a, xs.all(b, xs.all(c, a + b + c >= 0)))", ab},
+		{"xs.map(a, xs.map(b, xs.map(c, c))).size() > 0", ab},
+		{"xs.exists(a, xs.filter(b, xs.exists(c, a + b + c < 0)).size() > 0)", ab},
+		{"xs.sortBy(a, xs.map(b, xs.filter(c, c > b).size()).sum() - a).size() > 0", ab},
+		{"s.indexOf(s.substring(1)) >= 0 && s.lastIndexOf(s.substring(2)) >= 0 && s.indexOf(s.substring(3)) >= 0", ab},
+		{"s.matches('[a-c]{1000}x')", ab},
+		{"xs.map(a, xs.sortBy(b, (a + b) % 1024 < 512 ? s : total.cur)).size() > 0", sorts},
+		{"xs.sortBy(b, b % 2 == 0 ? s : total.cur).size() > 0", sorts},
+		{"[s, total.cur, s, total.cur, s, total.cur, s, total.cur].sort().size() > 0 && xs.all(a, [s, total.cur].sort().size() > 0)", sorts},
+		{"xs.all(a, {s: a}[s] == a)", sorts},
+		{"xs.all(a, s in {s: a, total.cur: a})", sorts},
+		{"s.matches('[a-z]{0,1000}[a-z]{0,900}z')", letters},
+	}
+	for i, b := range bombs {
+		o.Rules = append(o.Rules, &model.Rule{ID: fmt.Sprintf("B-%d", i), Expression: b.src})
+	}
+	ev, _ := evalBundle(t, p)
+	for i, b := range bombs {
+		got, err := ev.TestRule(fmt.Sprintf("B-%d", i), b.payload)
 		require.NoError(t, err)
-		require.NotNil(t, got.Error, "%s: %s", src, got.Result)
-		assert.Equal(t, evalrt.KindTooCostly, got.Error.Kind, src)
+		require.NotNil(t, got.Error, "%s: %s", b.src, got.Result)
+		assert.Equal(t, evalrt.KindTooCostly, got.Error.Kind, b.src)
 	}
 }
 
@@ -270,8 +364,9 @@ contexts:
 }
 
 // budgetE3: at the edge of the step budget, the comprehensions, the
-// extensions' charges and matches' charge must give too_costly in both
-// runtimes alike: for each rule, the list length (or string repeat) where
+// extensions' charges, matches' charge (the threads its VM adds), sorts by
+// long strings and long map keys must give too_costly in both runtimes
+// alike: for each rule, the list length (or string repeat) where
 // Go turns too costly, found by bisection, and its neighbours.
 func (c *tsCorpus) budgetE3(t *testing.T) {
 	p := projectFrom(t, evalFuzzObject)
@@ -283,6 +378,9 @@ func (c *tsCorpus) budgetE3(t *testing.T) {
 		{"C-4", "[xs, xs].flatten().sort().reverse().slice(0, 1).size() == 1 && xs.hasAll(xs)"},
 		{"C-5", "s.split('').size() >= 0 && s.indexOf(s.substring(1)) >= -1 && s.upperAscii().size() >= 0"},
 		{"C-6", "s.matches('(a|é)+x') || s.lastIndexOf('\U0001F600') >= -1"},
+		{"C-7", "s.matches('[aé😀]{0,300}[a😀]{0,200}x')"},
+		{"C-8", "s.split('😀').map(p, p + s).sortBy(x, x).size() >= 0"},
+		{"C-9", "s.split('😀').all(p, {p + s: 1}[p + s] == 1 && p + s in {s: 2})"},
 	}
 	for _, r := range rules {
 		o.Rules = append(o.Rules, &model.Rule{ID: r[0], Expression: r[1]})

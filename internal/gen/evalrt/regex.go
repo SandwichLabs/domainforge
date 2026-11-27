@@ -4,8 +4,11 @@ package evalrt
 // with Go's regexp/syntax (regex.ts is the same VM), so both runtimes
 // match as DomainForge's regexp does, with its Unicode tables, whatever
 // Go or JavaScript runs them; load checks the program, and the budget
-// charges from its instruction count (docs/project-behaviour.md, Regular
-// expressions). TestRegex_VMIsRegexp holds the VM to regexp.MatchString.
+// charges the threads the VM adds (docs/project-behaviour.md, Limits and
+// errors). gen's TestEval_RegexVMIsRegexp holds the VM to regexp.
+//
+// Regex (document.go), CheckRegexProg and the caps are exported for the
+// generator, which compiles and checks each pattern with them.
 
 import (
 	"fmt"
@@ -106,7 +109,9 @@ func checkInst(i int, in []int, n int) (int, error) {
 			return 0, fmt.Errorf("instruction %d: a one-rune test without one rune", i)
 		}
 	case reRune:
-		if !target(out) || len(runes) == 0 || len(runes)%2 != 0 {
+		// no ranges at all is an empty class ([^\x00-\x{10FFFF}]): valid
+		// RE2, a rune test that never holds
+		if !target(out) || len(runes)%2 != 0 {
 			return 0, fmt.Errorf("instruction %d: rune ranges that are not pairs", i)
 		}
 		for j := 0; j < len(runes); j += 2 {
@@ -134,21 +139,21 @@ func compileRe(x *Regex) (*compiledRe, error) {
 	return &compiledRe{prog: x.Prog, start: x.Start}, nil
 }
 
-// regexCharge is matches' charge: ⌈(the string's bytes + 1) × the
-// program's instructions ÷ 32⌉.
-func regexCharge(s string, insts int) int {
-	return ((len(s)+1)*insts + 31) / 32
-}
-
-// match is s.matches(pattern), its charge made first.
+// match is s.matches(pattern), charged one step per thread the VM adds
+// (pikeMatch's visits) as it runs: past the budget it stops, and the
+// evaluation errs too_costly.
 func (r *run) match(c *compiledRe, s string) Value {
 	if c.err != "" {
 		return errorf(KindBadValue, "the pattern is not RE2: %s", clip(c.err))
 	}
-	if r.charge(regexCharge(s, len(c.prog))) {
+	if r.over {
 		return errCostly()
 	}
-	return pikeMatch(c.prog, c.start, s)
+	matched, visits := pikeMatch(c.prog, c.start, s, StepBudget-r.steps)
+	if r.charge(visits) {
+		return errCostly()
+	}
+	return matched
 }
 
 // The empty-width conditions (regexp/syntax's EmptyOp).
@@ -190,10 +195,15 @@ func isWordChar(r rune) bool {
 // pikeMatch reports whether the program matches anywhere in s: a Pike VM
 // (a thread from the start at every position, the end included, all
 // threads stepping together over each code point; never backtracking).
-// Each invalid UTF-8 byte reads as U+FFFD, as Go's regexp reads it.
-func pikeMatch(prog [][]int, start int, s string) bool {
+// Each invalid UTF-8 byte reads as U+FFFD, as Go's regexp reads it. It
+// counts its visits, the threads it adds (each instruction entered at a
+// position, at most once a position), which bound its work; past limit
+// it stops at the end of the position (false and the count so far).
+// regex.ts's matchProgram is the same VM and counts the same.
+func pikeMatch(prog [][]int, start int, s string, limit int) (bool, int) { //nolint:gocognit // the VM in one, as regex.ts's
 	cur, next := newPikeQueue(len(prog)), newPikeQueue(len(prog))
 	var stack []int
+	visits := 0
 	// add follows pc's empty transitions into q under the conditions
 	// flag: true when it reaches InstMatch.
 	add := func(q *pikeQueue, pc, flag int) bool {
@@ -205,6 +215,7 @@ func pikeMatch(prog [][]int, start int, s string) bool {
 				continue
 			}
 			q.insert(pc)
+			visits++
 			in := prog[pc]
 			switch in[0] {
 			case reAlt, reAltMatch:
@@ -232,10 +243,10 @@ func pikeMatch(prog [][]int, start int, s string) bool {
 	r, w := decode(0)
 	for {
 		if add(cur, start, emptyContext(prev, r)) {
-			return true
+			return true, visits
 		}
 		if r < 0 {
-			return false
+			return false, visits
 		}
 		r2, w2 := decode(pos + w)
 		flag := emptyContext(r, r2)
@@ -243,8 +254,11 @@ func pikeMatch(prog [][]int, start int, s string) bool {
 		for _, pc := range cur.dense {
 			in := prog[pc]
 			if runeMatches(in, r) && add(next, in[1], flag) {
-				return true
+				return true, visits
 			}
+		}
+		if visits > limit {
+			return false, visits
 		}
 		cur, next = next, cur
 		prev, r, pos, w = r, r2, pos+w, w2
@@ -301,7 +315,3 @@ func (q *pikeQueue) insert(pc int) {
 }
 
 func (q *pikeQueue) clear() { q.dense = q.dense[:0] }
-
-// MatchProgram runs a pattern's program over s, as a matches call does
-// (without the charge): the VM generation's tests hold to regexp.
-func MatchProgram(x *Regex, s string) bool { return pikeMatch(x.Prog, x.Start, s) }

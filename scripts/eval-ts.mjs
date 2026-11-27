@@ -274,7 +274,7 @@ function run(l) {
     case "prim":
       return prims[l.fn](l.in);
     case "regex":
-      return regexMod.matchProgram(l.prog.start, l.prog.prog, l.in);
+      return regexMod.matchProgram(l.prog.start, l.prog.prog, l.in, Number.MAX_SAFE_INTEGER).matched;
     case "sort": {
       // the copy of sort.Slice on keys: the order and the comparisons made
       const keys = l.keys.map((k) => input(k, bundles.get("full")));

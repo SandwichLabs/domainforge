@@ -976,11 +976,13 @@ arg, runes…]`, or `err`), `list`, `map`, `comp` (`iter`, `accu`,
 `range`, `init`, `cond`, `step`, `result`: a comprehension as cel-go
 expands it). Nothing exact is a bare JSON number: a case's payload tags its
 numbers (`{"int": "…"}`, `{"dec": "…"}`, `{"double": …}`) and a mapping
-(`{"map": {…}}`). One expression is at most 256 levels and 8192 nodes:
-the deepest validate accepts with its comprehensions expanded fits
-(`TestEval_CapsFitTheWorstCase`: 62 nested `map`s or 31 nested `sortBy`s,
-about 188 levels, where CEL's recursion limit stops), and the nodes twice
-the largest; a hand-edited deeper one is refused by name,
+(`{"map": {…}}`). One expression is at most 512 levels and 8192 nodes:
+twice the deepest validate accepts with its comprehensions expanded
+(`TestEval_CapsFitTheWorstCase`: 63 nested three-argument `map`s, four
+levels each, are 254 levels, the deepest of the shapes where CEL's
+recursion limit stops, one more nesting refused; 60 of them in a
+`sortBy` 249, 63 `map`s 191, 31 `sortBy`s 188), and the nodes twice
+the largest; the deepest load and run in both runtimes; a hand-edited deeper one is refused by name,
 and the document at most 4 MiB (past it, `gen.eval_too_large`, nothing is
 written). The document's size is the only cap on how many objects,
 fields, rules, cases, enum values and requirements it holds and on how
@@ -1019,6 +1021,10 @@ mappings; the strings extension (`charAt`, `indexOf`, `lastIndexOf`,
 carries `re`: the pattern's text and the program Go's `regexp/syntax`
 compiles it to, case folding written out as rune ranges, which both
 runtimes run in one Pike VM; or the error of a pattern that is not RE2).
+The generator compiles and checks each pattern with `evalrt`'s exports
+for it, which the emitted package carries too: `Regex` (the pattern as
+the bundle holds it), `CheckRegexProg` (load's check of its program) and
+`MaxRegexInsts` and `MaxRegexRanges` (the caps, 4096 and 16384).
 Refused, by name: decimal values and functions (also a float literal
 that the decimal rule makes a decimal, `q > 0.5`; `sum` of decimals),
 timestamps and durations (so `sort` and `sortBy` of them), `map` or
@@ -1082,9 +1088,11 @@ Go one on the same corpus (`task eval:ts`), `simulate`, `step` and `runFlow` lin
 included, exact but for error messages (a flow run's notes are compared too).
 E3's constructs are in the expression fuzz (every macro, the
 extensions, `sum`, literal patterns), the edges table, the fixture's rules
-and the step vectors (each macro and extension charge); the Pike VM is
-held to `regexp.MatchString` (`TestEval_RegexVMIsRegexp`, invalid UTF-8
-too) and the TypeScript VM to Go's on the corpus; the copy of
+and the step vectors (each macro and extension charge, matches' threads
+on patterns whose live threads differ); the Pike VM is
+held to `regexp.MatchString` through the evaluator (`TestEval_RegexVMIsRegexp`, invalid UTF-8
+too, empty classes; each pattern refused is checked to be past a cap by
+its program's own size) and the TypeScript VM to `regexp` on the corpus, its load on a bundle of the same patterns; the copy of
 `sort.Slice` is held to it on order and comparisons
 (`TestSort_CopyIsSortSlice`, the corpus's `sort` lines); the
 comprehension and string bombs are `too_costly`, and at the budget's edge
