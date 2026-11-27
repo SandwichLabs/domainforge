@@ -547,7 +547,12 @@ func (m *Model) testsTab(e ruleEntry, iw, ih int) []string {
 		}
 		lines = append(lines, m.caseLines(t, i, res, focused, iw)...)
 		if tr := m.caseTraceOf(e, i); tr != nil {
-			lines = append(lines, m.caseTraceLines(tr, iw)...)
+			tl := m.caseTraceLines(tr, iw)
+			if off := min(tr.off, max(len(tl)-1, 0)); off > 0 && i == m.rw.caseCur.row {
+				// J scrolled it: the lines above say so, the case row stays.
+				tl = append([]string{"     " + fitStyled(st.muted.Render(g.text(plainCount(off, "line")+" above · K scrolls up")), iw-7, g.ellipsis)}, tl[off:]...)
+			}
+			lines = append(lines, tl...)
 			if i == m.rw.caseCur.row {
 				// x's trace in view under its case, the case row kept.
 				cursorAt = min(len(lines)-2, cursorAt+ih-2)
@@ -798,7 +803,7 @@ func (m *Model) rulesHints() []hint {
 				if m.rw.trace.all {
 					label = "deciding nodes"
 				}
-				h = append(h, hint{key: "z", label: label})
+				h = append(h, hint{key: "z", label: label}, hint{key: "J/K", label: "scroll why"})
 			}
 			h = append(h, hint{key: "S", label: "scaffold"})
 			if sc := m.scaffoldShown(); sc != nil && sc.out != nil {
@@ -855,7 +860,8 @@ func (m *Model) rulesHelp() []string {
 		{"S", "scaffold a valid and an invalid sample from the object's types; a adds them, v shows them in full"},
 		{"/", "filter [1] or [2]; enter keeps the filter, esc clears it"},
 		{"Tests tab", "n adds a case, e edits it, d deletes it"},
-		{"x / z", "in Tests, why the case gives its result (rule report --trace): the why and each deciding sub-expression's value / every node"},
+		{"x", "in Tests, why the case gives its result (rule report --trace)"},
+		{"z / J K", "every node of the trace, or the deciding ones / scroll the trace"},
 		{"Links tab", "L links a requirement the rule satisfies, d unlinks (after a confirm)"},
 		{"Output tab", "where the rule lands in each generated file; enter opens it in Generate"},
 		{"enter / .", "on [3], go to the problem's rule / apply its quick fix"},

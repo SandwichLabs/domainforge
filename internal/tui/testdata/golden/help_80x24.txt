@@ -1,6 +1,6 @@
  DomainForge · Checkout · main ●                                       ⚠ 0  ✖ 0 
    Projects   Domain   Schema   Flows   Rules   Generate                        
-╭─╭─ Keys ─────────────────────────────────────────────────────────── 38/135 ╮─╮
+╭─╭─ Keys ─────────────────────────────────────────────────────────── 38/136 ╮─╮
 │▸│ Domain                                                                   │ │
 │ │   n          new                                                         │ │
 ╰─│   e          edit                                                        │─│

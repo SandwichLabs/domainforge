@@ -39,6 +39,34 @@ type caseTrace struct {
 	// all shows every node (z), not only those that decided the result;
 	// a view setting, kept from one x to the next.
 	all bool
+	// off is how many of the trace's lines J has scrolled past (K back):
+	// a trace taller than the pane is read with them, the case row kept.
+	off int
+}
+
+// rwTraceScroll is J (down) and K (up) over the trace under the Tests
+// cursor's case.
+func (m *Model) rwTraceScroll(s string) tea.Cmd {
+	tr := m.traceUnderCursor()
+	if tr == nil {
+		return m.say(s + " scrolls a case's trace: x explains the case first")
+	}
+	n := len(m.caseTraceLines(tr, m.mainWidth()))
+	if s == "J" {
+		tr.off = min(tr.off+1, max(n-1, 0))
+	} else {
+		tr.off = max(tr.off-1, 0)
+	}
+	return nil
+}
+
+// mainWidth is the Rules main pane's inner width as the layout pass last
+// recorded it.
+func (m *Model) mainWidth() int {
+	if w := m.rects[focusMain].w - 2; w > 0 {
+		return w
+	}
+	return m.w
 }
 
 // ruleBySel is the snapshot's rule entry with this identity (fragment,

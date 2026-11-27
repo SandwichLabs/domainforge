@@ -41,24 +41,88 @@ func TestRules_ExplainCase(t *testing.T) {
 	require.True(t, ok, "x's run is the rule's run")
 	assert.Equal(t, 1, run.failed)
 
-	// Only the deciding nodes, then every node with z, then back.
-	decided, all := 0, 0
-	for _, n := range tr.res.Trace.Nodes {
-		if n.Op != "literal" {
-			all++
-			if n.Decided {
-				decided++
-			}
-		}
-	}
-	before := h.frame()
+	// A later reload (a change on disk) takes it away.
+	h.write(orderFile, h.read(orderFile)+"\n")
+	h.press("R")
+	assert.NotContains(t, h.frame(), "why: ")
+}
+
+// rulesShortCircuit adds R-003 to Money, a && whose first operand is
+// false for its first case, so the second is skipped; both cases are
+// unnamed, so they are known by number and payload.
+func rulesShortCircuit(h *harness) {
+	h.t.Helper()
+	h.write(moneyFile, strings.Replace(h.read(moneyFile), "meta:", `rules:
+  - id: R-003
+    expression: amount > 100.0 && currency == 'EUR'
+    message: Large amounts are in euros.
+    tests:
+      - expect: pass
+        payload: {amount: 5, currency: USD}
+      - expect: pass
+        payload: {amount: 500, currency: EUR}
+meta:`, 1))
+	h.press("R")
+}
+
+// rulesExplainSkipped explains R-003's first case: the skipped branch
+// folded away.
+func rulesExplainSkipped(h *harness) {
+	h.press("g", "r")
+	rulesShortCircuit(h)
+	toRules(h, "R-003")
+	h.press("enter", "]", "x")
+}
+
+// Folded, a trace shows the deciding nodes, ▸ on one with more under it
+// and a count of the rest; z shows the skipped branch too, and back. An
+// unnamed case is found by its number and payload.
+func TestRules_ExplainFolds(t *testing.T) {
+	h := newHarness(t, "checkout", 120, 36)
+	rulesExplainSkipped(h)
+	tr := h.m.rw.trace
+	require.NotNil(t, tr.res, tr.fail)
+	assert.Empty(t, tr.name)
+	r := h.m.rwRule()
+	require.NotNil(t, h.m.caseTraceOf(*r, 0))
+	assert.Nil(t, h.m.caseTraceOf(*r, 1), "the other unnamed case")
+	folded := h.frame()
+	assert.Contains(t, folded, "why: amount > 100.0 is false (amount = 5)")
+	assert.True(t, hasLineWith(folded, "● ▸ amount > 100.0 && currency == 'EUR'", "false"), folded)
+	assert.Contains(t, folded, "+1 node that did not decide it")
+	assert.NotContains(t, folded, "not evaluated")
 	h.press("z")
-	assert.True(t, h.m.rw.trace.all)
-	if all > decided {
-		assert.NotEqual(t, before, h.frame())
-	}
+	all := h.frame()
+	assert.True(t, hasLineWith(all, "−     currency == 'EUR'", "not evaluated"), all)
+	assert.True(t, hasLineWith(all, "● ▾ amount > 100.0 && currency == 'EUR'"), all)
 	h.press("z")
-	assert.Equal(t, before, h.frame())
+	assert.Equal(t, folded, h.frame())
+}
+
+// A trace taller than the pane is read with J and K; the case row stays
+// and the lines scrolled past are counted.
+func TestRules_ExplainScrolls(t *testing.T) {
+	h := newHarness(t, "checkout", 70, 20)
+	rulesExplainSkipped(h)
+	h.press("z")
+	tr := h.m.traceUnderCursor()
+	require.NotNil(t, tr)
+	n := len(h.m.caseTraceLines(tr, h.m.mainWidth()))
+	last := ansi.Strip(h.m.caseTraceLines(tr, h.m.mainWidth())[n-1])
+	last = strings.TrimSpace(last)
+	for range n + 3 {
+		h.press("J")
+	}
+	assert.Equal(t, n-1, h.m.rw.trace.off, "J stops at the last line")
+	frame := h.frame()
+	assert.Contains(t, frame, strings.TrimSpace(last[:min(len(last), 30)]), "the last line is reachable")
+	assert.Contains(t, frame, "above · K scrolls up")
+	assert.Contains(t, frame, "case 1", "the case row stays")
+	for range n + 3 {
+		h.press("K")
+	}
+	assert.Zero(t, h.m.rw.trace.off)
+	assert.NotContains(t, h.frame(), "above · K")
 }
 
 // The trace lands on the case x was pressed on, by identity, whatever the

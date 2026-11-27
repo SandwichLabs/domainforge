@@ -1,6 +1,6 @@
  DomainForge · Checkout · main ●                                               schema.org 30.1 · semantic off  ⚠ 0  ✖ 0 
    Projects   Domain   Schema   Flows   Rules   Generate                                                                
-╭─ [1] Sea╭─ Keys ────────────────────────────────────────────────────────────────────────────────── 107/151 ╮─────────╮
+╭─ [1] Sea╭─ Keys ────────────────────────────────────────────────────────────────────────────────── 108/152 ╮─────────╮
 │ ❯ purcha│ Schema  (g s; s on an object in Domain)                                                          │         │
 │ keyword │   / or i     edit the query (results follow as you type)                                         │         │
 │▸ Payment│   w          why matched: keyword terms and the closest sentence                                 │         │
