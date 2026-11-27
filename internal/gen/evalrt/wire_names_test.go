@@ -52,26 +52,8 @@ func tsMembers(t *testing.T, src, expr string) map[string]string {
 		}
 		if expr[i] == '{' {
 			body, next := tsBlock(t, expr, i)
-			depth, start := 0, 0
-			for j := 0; j <= len(body); j++ {
-				if j < len(body) {
-					switch body[j] {
-					case '{', '(', '[', '<':
-						depth++
-					case '}', ')', ']', '>':
-						depth--
-					}
-				}
-				if j == len(body) || (body[j] == ';' && depth == 0) {
-					m := strings.TrimSpace(body[start:j])
-					start = j + 1
-					if m == "" {
-						continue
-					}
-					k, ty, ok := strings.Cut(m, ":")
-					require.True(t, ok, "member %q", m)
-					out[strings.TrimSuffix(strings.TrimSpace(k), "?")] = strings.TrimSpace(ty)
-				}
+			for k, v := range tsBody(t, body) {
+				out[k] = v
 			}
 			i = next
 			continue
@@ -86,6 +68,35 @@ func tsMembers(t *testing.T, src, expr string) map[string]string {
 		}
 		i = j
 	}
+}
+
+// tsBody are the members of an object type's body, by key.
+func tsBody(t *testing.T, body string) map[string]string {
+	t.Helper()
+	out := map[string]string{}
+	depth, start := 0, 0
+	for j := 0; j <= len(body); j++ {
+		if j < len(body) {
+			switch body[j] {
+			case '{', '(', '[', '<':
+				depth++
+			case '}', ')', ']', '>':
+				depth--
+			}
+		}
+		if j < len(body) && (body[j] != ';' || depth != 0) {
+			continue
+		}
+		m := strings.TrimSpace(body[start:j])
+		start = j + 1
+		if m == "" {
+			continue
+		}
+		k, ty, ok := strings.Cut(m, ":")
+		require.True(t, ok, "member %q", m)
+		out[strings.TrimSuffix(strings.TrimSpace(k), "?")] = strings.TrimSpace(ty)
+	}
+	return out
 }
 
 // tsType is the text after "export type name = " in src.
