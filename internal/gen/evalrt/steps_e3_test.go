@@ -55,10 +55,12 @@ func mFilter(rng, x, p string) string {
 	return comp(x, acc, rng, listOf(), litB(true), call("_?_:_", "", p, call("_+_", "add_list", vr(acc), listOf(vr(x))), vr(acc)), vr(acc))
 }
 
-func mSortBy(rng, x, k string) string {
+func mSortBy(rng, x, k string) string { return mSortByOv(rng, x, k, "list_int_sortByAssociatedKeys") }
+
+func mSortByOv(rng, x, k, ov string) string {
 	in := "@__sortBy_input__"
 	return comp("#unused", in, listOf(), rng, litB(false), vr(in),
-		member("@sortByAssociatedKeys", "list_int_sortByAssociatedKeys", vr(in), mMap(vr(in), x, k)))
+		member("@sortByAssociatedKeys", ov, vr(in), mMap(vr(in), x, k)))
 }
 
 func gt(a, b string) string { return call("_>_", "greater_int64", a, b) }
@@ -69,7 +71,8 @@ func e3Vectors() [][2]string {
 	x := vr("x")
 	long := strings.Repeat("héllo wörld ", 8) // 112 bytes
 	mp := `{"k":"map","keys":[` + litS("a") + `,` + litS("b") + `],"args":[` + litI(0) + `,` + litI(1) + `]}`
-	return [][2]string{
+	longMap := `{"k":"map","keys":[` + litS(long+"a") + `,` + litS(long+"b") + `],"args":[` + litI(0) + `,` + litI(1) + `]}`
+	return append([][2]string{
 		{"all stops at false", mAll(ints(1, 0, 2), "x", gt(x, litI(0)))},
 		{"all runs out", mAll(ints(1, 2, 3), "x", gt(x, litI(0)))},
 		{"all of an empty list", mAll(ints(), "x", gt(x, litI(0)))},
@@ -107,7 +110,15 @@ func e3Vectors() [][2]string {
 		{"equal long strings", call("_==_", "", litS(long), litS(long))},
 		{"matches", `{"k":"call","fn":"matches","ov":["matches_string"],"member":true,"args":[` + litS(long) + `,` + litS("w.r") +
 			`],"re":{"text":"w.r","start":1,"prog":[[5,0,0],[8,2,0,119],[10,3,0],[8,4,0,114],[4,0,0]]}}`},
-	}
+		// strings of 16 bytes and more: each comparison a sort makes and
+		// each hash of a map key is charged its scan
+		{"sort long strings", member("sort", "list_string_sort", listOf(litS(long+"c"), litS(long+"a"), litS(long+"b")))},
+		{"sortBy long string keys", mSortByOv(listOf(litS(long+"c"), litS(long+"a")), "x", x, "list_string_sortByAssociatedKeys")},
+		{"a map literal of long keys", call("size", "size_map", longMap)},
+		{"index by a long key", call("_[_]", "", longMap, litS(long+"b"))},
+		{"in a map by a long key", call("@in", "in_map", litS(long+"z"), longMap)},
+		{"equal maps of long keys", call("_==_", "", longMap, longMap)},
+	}, regexVectors()...)
 }
 
 // Exact counts of two macros, by hand: the comprehension node; the range;

@@ -268,6 +268,9 @@ func (r *run) eval(n *enode) Value {
 			default:
 				return errorf(KindUnsupported, "a map key of type %s", typeName(k))
 			}
+			if r.scanKey(k) {
+				return errCostly()
+			}
 			m.set(k, v)
 		}
 		if r.charge(m.Len()) {
@@ -338,6 +341,9 @@ func (r *run) call(n *enode) Value {
 		// cel-go: Bool(Equal(l, r) != True), so an erring equality is true.
 		return celEqual(r, args[0], args[1]) != eqTrue
 	case fnIndex:
+		if _, ok := args[0].(*Map); ok && r.scanKey(args[1]) {
+			return errCostly()
+		}
 		return index(args[0], args[1])
 	}
 	if n.missing != "" {
@@ -997,6 +1003,9 @@ func opIn(r *run, a []Value) Value {
 		}
 		return false
 	case *Map:
+		if r.scanKey(a[0]) {
+			return errCostly()
+		}
 		_, found := c.find(a[0])
 		return found
 	}
@@ -1074,6 +1083,9 @@ func decIn(r *run, a []Value) Value {
 		return false
 	case *Map:
 		if _, ok := a[0].(Decimal); !ok {
+			if r.scanKey(a[0]) {
+				return errCostly()
+			}
 			_, found := c.find(a[0])
 			return found
 		}

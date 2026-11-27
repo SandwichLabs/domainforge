@@ -254,6 +254,7 @@ export function valEqual(r: Meter, a: Value, b: Value): Eq {
   if (a instanceof CelMap) {
     if (!(b instanceof CelMap) || a.len() !== b.len()) return eqFalse;
     for (let i = 0; i < a.keys.length; i++) {
+      if (scanKey(r, a.keys[i] as Value)) return eqErr;
       const ov = b.find(a.keys[i] as Value);
       if (ov === undefined) return eqFalse;
       const e = celEqual(r, a.vals[i] as Value, ov);
@@ -343,6 +344,11 @@ export function scan(r: Meter, n: number): boolean {
 export function scanText(r: Meter, s: string): boolean {
   if (s.length * 3 < 16) return r.over;
   return scan(r, utf8Len(s));
+}
+
+/** scanKey charges a map's hash of the key k: a string's UTF-8 bytes ÷ 16 (nothing for another key type). */
+export function scanKey(r: Meter, k: Value): boolean {
+  return typeof k === "string" ? scanText(r, k) : false;
 }
 
 /** scanPair charges a comparison of two strings: the shorter's UTF-8 bytes ÷ 16. */

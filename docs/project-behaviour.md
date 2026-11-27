@@ -1625,14 +1625,17 @@ Rules, guards and effects are CEL, checked as [CEL](#cel) and
     included (the match is unanchored: `"".matches("")` and
     `"a".matches("$")` are true), threads step together over each code
     point, and `true` is the first thread to reach `InstMatch`; never
-    backtracking, so linear in the input times the program. `InstFail`
+    backtracking, so linear in the input times the program (and charged
+    the threads it adds: [Limits and errors](#limits-and-errors)). `InstFail`
     ends its thread (instruction 0 always is one), `InstAlt` and
     `InstAltMatch` fork,
     `InstCapture` and `InstNop` pass on, `InstEmptyWidth` holds by Go's
     `EmptyOpContext` with −1 before the first and after the last code
     point (start and end of text and of line, and the ASCII
     word boundary of `\b` and `\B`), the rune instructions match as
-    `syntax.Inst.MatchRunePos` does, with case folding written out at
+    `syntax.Inst.MatchRunePos` does (an `InstRune` with no ranges, an
+    empty class such as `[^\x00-\x{10FFFF}]` or `a[^\s\S]`, is valid
+    RE2 and never matches), with case folding written out at
     generation: a folding single-rune instruction is written as the
     sorted ranges of its rune's `unicode.SimpleFold` orbit (`(?i)k`
     matches U+212A KELVIN SIGN), so no fold table ships. Each invalid
@@ -1643,7 +1646,7 @@ Rules, guards and effects are CEL, checked as [CEL](#cel) and
     rune-range pairs in all (`\pL` is one instruction of hundreds of
     ranges), is refused. Load checks a program (each instruction's op
     known, its `out` and `arg` within the program, rune ranges in order
-    and within Unicode, its start an instruction, both counts within their
+    and within Unicode, none at all allowed, its start an instruction, both counts within their
     caps). A literal pattern that is not RE2 is written with its
     error and no program, and errs at each evaluation, after its
     arguments, as DomainForge's does.
@@ -2346,12 +2349,20 @@ anything past a `too_costly` or DomainForge's time limit.
       ⌊bytes(s) × max(1, bytes(t)) ÷ 16⌋ plus nothing more (the result is
       an int), whatever search an implementation uses (the result does
       not depend on it);
-    - `matches`: ⌈(the string's bytes + 1) × the program's instruction
-      count ÷ 32⌉, charged before it runs, from the program in the
-      bundle (a bound on the VM's work, which is at most one visit of
-      each instruction per position);
+    - `matches`: one per thread the Pike VM adds, counted as it runs
+      (each instruction a thread enters at a position, at most once a
+      position and queue, so at most 2 × (code points + 1) × the
+      program's instructions; a match ends the count); once its count
+      is past what remains of the budget it stops at the end of that
+      position and the evaluation errs `too_costly`. Both runtimes run
+      the one VM, so they count the same (`[a-z]{0,1000}[a-z]{0,900}z`
+      keeps about 1900 threads live a position: 7600 letters are
+      `too_costly`);
     - `sort` and `@sortByAssociatedKeys`: one per comparison the shared
-      copy of `sort.Slice` makes, plus the length of the list returned;
+      copy of `sort.Slice` makes, and for two string keys their scan as
+      an ordering charges it (the shorter one's bytes ÷ 16, after the
+      comparison's step and before it is made), plus the length of the
+      list returned;
     - `distinct`: each equality it evaluates, as `==` charges (one per
       pair, its elements' pairs more), plus the length returned;
       `hasAll`, `hasAny`, `hasOnly`, `hasExactly`: each element looked up
@@ -2372,8 +2383,12 @@ anything past a `too_costly` or DomainForge's time limit.
     step per element compared, from the first until one equals, plus its
     elements' pairs (`@dec.in` the same, by `@dec.eq`; on a map with a
     decimal operand, per key);
-  - a map lookup (an index, a field, `in` on a map, `has`) is a hash
-    lookup and costs nothing beyond its node; strings are charged for
+  - a map lookup (an index, `in` on a map, the right map's lookup of
+    each key when two maps are compared, by `==` or `@dec.eq`) and each
+    entry a map literal sets hash their key: a string key is charged its
+    bytes ÷ 16, rounded down, before the hash (another key type
+    nothing); a field selected or tested (`m.f`, `has(m.f)`) is the
+    expression's own name and costs nothing beyond its node; strings are charged for
     their scans, by bytes ÷ 16 rounded down, beyond the node or pair: each
     pair of two strings an ordering or an equality compares (at any depth
     of a list or map), by the shorter one's bytes; `size` of a string, by
@@ -2386,7 +2401,8 @@ anything past a `too_costly` or DomainForge's time limit.
     hold a vector for each comprehension macro (stopping early, running
     out, erring, over a mapping, nested), the append, and the
     extensions' charges (sort, the list functions, sum, the string scans
-    and searches, matches), which the TypeScript runtime
+    and searches, sorts by long strings, long map keys, matches on
+    patterns whose live threads differ), which the TypeScript runtime
     replays (the vectors from before keep their counts).
 
   The two limits are not the same limit: results are defined to agree

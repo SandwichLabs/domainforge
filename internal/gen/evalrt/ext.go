@@ -635,7 +635,8 @@ func setsContains(r *run, l, sub []Value) Value {
 }
 
 // sortByKeys is ext/lists' sortListByAssociatedKeys over the copy of
-// sort.Slice, each comparison charged.
+// sort.Slice, each comparison charged (two strings' scan too, as an
+// ordering charges it).
 func sortByKeys(r *run, l, keys []Value) Value {
 	if len(l) != len(keys) {
 		return errorf(KindNoOverload, "@sortByAssociatedKeys() expected a list of the same size as the associated keys list, but got %d and %d elements respectively", len(l), len(keys))
@@ -661,6 +662,9 @@ func sortByKeys(r *run, l, keys []Value) Value {
 			if typeName(ik) != elem || typeName(jk) != elem {
 				mixed = true
 				return false
+			}
+			if x, ok := ik.(string); ok && r.scanPair(x, jk.(string)) {
+				return false // two strings: their scan, as an ordering charges it
 			}
 			c, err := compare(ik, jk)
 			return err == nil && c == -1

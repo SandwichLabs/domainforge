@@ -29,6 +29,7 @@ import {
   eqTrue,
   errorf,
   noOverload,
+  scanKey,
   scanPair,
   type Eq,
   type Meter,
@@ -94,6 +95,7 @@ export function decDeepEqual(r: Meter, a0: Value, b0: Value, depth: number): Eq 
     if (a.len() !== b.len()) return eqFalse;
     let out: Eq = eqTrue;
     for (let i = 0; i < a.keys.length; i++) {
+      if (scanKey(r, a.keys[i] as Value)) return costly();
       const vb = b.find(a.keys[i] as Value);
       if (vb === undefined) {
         out = eqFalse;
@@ -138,7 +140,10 @@ function decIn(r: Meter, a: Args): Value {
     return false;
   }
   if (c instanceof CelMap) {
-    if (!(a[0] instanceof Decimal)) return c.find(a[0]) !== undefined;
+    if (!(a[0] instanceof Decimal)) {
+      if (scanKey(r, a[0])) return costly();
+      return c.find(a[0]) !== undefined;
+    }
     for (const k of c.keys) {
       const res = decDeepEqual(r, a[0], k, 0);
       if (res instanceof EvalErr) return res;

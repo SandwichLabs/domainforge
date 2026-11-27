@@ -6,7 +6,7 @@
 
 import { guardedMetered, metereds, opAdd, type Args, type Overload } from "./expr.ts";
 import type { Part } from "./parts.ts";
-import { celEqual, comparable, compare, costly, eqTrue, errorf, isErr, KindIndex, KindNoOverload, KindRange, noOverload, typeName, valEqual, type Meter, type Value } from "./value.ts";
+import { celEqual, comparable, compare, costly, eqTrue, errorf, isErr, KindIndex, KindNoOverload, KindRange, noOverload, scanPair, typeName, valEqual, type Meter, type Value } from "./value.ts";
 
 // The copy of sort.Slice.
 
@@ -242,7 +242,7 @@ function reverseRange(data: LessSwap, a: number, b: number): void {
 
 // The lists extension.
 
-/** sortByKeys is ext/lists' sortListByAssociatedKeys over the copy of sort.Slice, each comparison charged. */
+/** sortByKeys is ext/lists' sortListByAssociatedKeys over the copy of sort.Slice, each comparison charged (two strings' scan too, as an ordering charges it). */
 function sortByKeys(r: Meter, l: readonly Value[], keys: readonly Value[]): Value {
   if (l.length !== keys.length) return errorf(KindNoOverload, `@sortByAssociatedKeys() expected a list of the same size as the associated keys list, but got ${l.length} and ${keys.length} elements respectively`);
   if (l.length === 0) return l as Value[];
@@ -259,6 +259,7 @@ function sortByKeys(r: Meter, l: readonly Value[], keys: readonly Value[]): Valu
         mixed = true;
         return false;
       }
+      if (typeof ik === "string" && scanPair(r, ik, jk as string)) return false; // two strings: their scan, as an ordering charges it
       return compare(ik, jk) === -1;
     },
     swap: (i, j) => {

@@ -316,6 +316,9 @@ func valEqual(r *run, a, b Value) eq { //nolint:gocognit // one flat case per va
 			return eqFalse
 		}
 		for i, k := range x.keys {
+			if r.scanKey(k) {
+				return eqErr
+			}
 			ov, found := y.find(k)
 			if !found {
 				return eqFalse
@@ -402,6 +405,9 @@ func decDeepEqual(r *run, a, b Value, depth int) (eq, *Error) { //nolint:gocogni
 		}
 		out := eqTrue
 		for i, k := range ma.keys {
+			if r.scanKey(k) {
+				return eqErr, errCostly()
+			}
 			vb, found := mb.find(k)
 			if !found {
 				out = eqFalse
@@ -574,3 +580,12 @@ func (r *run) scan(n int) bool { return r.charge(n / 16) }
 
 // scanPair charges a comparison of two strings: the shorter's bytes ÷ 16.
 func (r *run) scanPair(a, b string) bool { return r.scan(min(len(a), len(b))) }
+
+// scanKey charges a map's hash of the key k: a string's bytes ÷ 16
+// (nothing for another key type).
+func (r *run) scanKey(k Value) bool {
+	if s, ok := k.(string); ok {
+		return r.scan(len(s))
+	}
+	return false
+}

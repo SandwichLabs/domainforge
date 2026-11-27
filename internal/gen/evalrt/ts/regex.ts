@@ -67,7 +67,8 @@ export function checkProg(text: string, err: string, start: number, prog: Prog):
         if (!target(out) || runes.length !== 1 || !rune(runes[0] as number)) return `instruction ${i}: a one-rune test without one rune`;
         break;
       case reRune:
-        if (!target(out) || runes.length === 0 || runes.length % 2 !== 0) return `instruction ${i}: rune ranges that are not pairs`;
+        // no ranges at all is an empty class: valid RE2, a rune test that never holds
+        if (!target(out) || runes.length % 2 !== 0) return `instruction ${i}: rune ranges that are not pairs`;
         for (let j = 0; j < runes.length; j += 2) {
           const lo = runes[j] as number;
           const hi = runes[j + 1] as number;
@@ -147,11 +148,20 @@ class Queue {
   }
 }
 
-/** matchProgram reports whether the program matches anywhere in s. */
-export function matchProgram(start: number, prog: Prog, s: string): boolean {
+/** Match is matchProgram's result: whether the program matched, and its visits (the threads it added). */
+export type Match = { readonly matched: boolean; readonly visits: number };
+
+/**
+ * matchProgram reports whether the program matches anywhere in s, counting its visits: the threads it adds (each
+ * instruction entered at a position, at most once a position), as evalrt's pikeMatch counts them. Past limit it stops
+ * at the end of the position (not matched, and the count so far). Code points are read one at a time, so a match near
+ * the start reads no further.
+ */
+export function matchProgram(start: number, prog: Prog, s: string, limit: number): Match {
   let cur = new Queue(prog.length);
   let next = new Queue(prog.length);
   const stack: number[] = [];
+  let visits = 0;
   const add = (q: Queue, pc0: number, flag: number): boolean => {
     stack.length = 0;
     stack.push(pc0);
@@ -159,6 +169,7 @@ export function matchProgram(start: number, prog: Prog, s: string): boolean {
       const pc = stack.pop() as number;
       if (q.has(pc)) continue;
       q.insert(pc);
+      visits++;
       const ins = prog[pc] as readonly number[];
       switch (ins[0]) {
         case reAlt:
@@ -178,29 +189,34 @@ export function matchProgram(start: number, prog: Prog, s: string): boolean {
     }
     return false;
   };
-  const cps: number[] = [];
-  for (const c of s) cps.push(c.codePointAt(0) as number);
+  const at = (i: number): number => (i < s.length ? (s.codePointAt(i) as number) : -1);
+  const width = (r: number): number => (r > 0xffff ? 2 : 1);
   let prev = -1;
-  for (let pos = 0; ; pos++) {
-    const r = pos < cps.length ? (cps[pos] as number) : -1;
-    if (add(cur, start, emptyContext(prev, r))) return true;
-    if (r < 0) return false;
-    const r2 = pos + 1 < cps.length ? (cps[pos + 1] as number) : -1;
+  let i = 0;
+  let r = at(0);
+  for (;;) {
+    if (add(cur, start, emptyContext(prev, r))) return { matched: true, visits };
+    if (r < 0) return { matched: false, visits };
+    const j = i + width(r);
+    const r2 = at(j);
     const flag = emptyContext(r, r2);
     next.n = 0;
-    for (let i = 0; i < cur.n; i++) {
-      const ins = prog[cur.dense[i] as number] as readonly number[];
-      if (runeMatches(ins, r) && add(next, ins[1] as number, flag)) return true;
+    for (let k = 0; k < cur.n; k++) {
+      const ins = prog[cur.dense[k] as number] as readonly number[];
+      if (runeMatches(ins, r) && add(next, ins[1] as number, flag)) return { matched: true, visits };
     }
+    if (visits > limit) return { matched: false, visits };
     [cur, next] = [next, cur];
     prev = r;
+    i = j;
+    r = r2;
   }
 }
 
 function compile(text: string, err: string, start: number, prog: Prog): Matcher | string {
   const why = checkProg(text, err, start, prog);
   if (why !== "") return why;
-  return { insts: prog.length, err, match: (s: string) => matchProgram(start, prog, s) };
+  return { err, match: (s: string, limit: number) => matchProgram(start, prog, s, limit) };
 }
 
 const notLiteral = () => errorf(KindUnsupported, "matches with a pattern that is not a literal");
