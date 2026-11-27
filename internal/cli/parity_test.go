@@ -332,6 +332,7 @@ func TestParity_ProjectOperations(t *testing.T) {
 		{"rm a field effects set", withEffects, nil, []string{"rm", "Ordering.Order.total", "--dry-run"}, "",
 			"model_rm", map[string]any{"ref": "Ordering.Order.total", "dry_run": true}},
 		{"apply with: values", copyExample, nil, []string{"apply", "-f", "-"}, withDoc, "model_apply", map[string]any{"document": withDoc}},
+		{"apply with: values breached inside", copyExample, nil, []string{"apply", "-f", "-"}, withNestedDoc, "model_apply", map[string]any{"document": withNestedDoc}},
 		{"rename a field effects and with: name", withEffects, nil, []string{"rename", "Ordering.Order.total", "due"}, "",
 			"model_rename", map[string]any{"ref": "Ordering.Order.total", "new_name": "due"}},
 		// Exact decimals (issue #59): a sum of cents equals its total, and a
@@ -399,6 +400,36 @@ func TestParity_ProjectOperations(t *testing.T) {
 			assert.Equal(t, !env.OK, res.IsError, "IsError must be set exactly when ok is false")
 		})
 	}
+}
+
+// withNestedDoc (L3): a with: value is whole, and checked at every level:
+// a total without its currency, a line below its quantity's min.
+const withNestedDoc = `contexts:
+  - name: Ordering
+    flows:
+      - name: PlaceOrder
+        instances:
+          - {name: second, aggregate: Order, start: Placed, with: {total: {amount: 5}, lines: [{id: l1, sku: S, quantity: 0, price: {amount: 1, currency: EUR}}]}}
+`
+
+// The breaches inside the with: values are written (semantic) and are one
+// flow.with_value each, naming the nested field (the parity case "apply
+// with: values breached inside" checks MCP gives the same).
+func TestApply_WithValuesBreachedInside(t *testing.T) {
+	p := newProject(t, copyExample(t))
+	p.ids, p.stdin = seededIDs(9), withNestedDoc
+	r := p.run("apply", "-f", "-", "--json")
+	require.Equal(t, contract.ExitOK, r.code, r.stdout)
+	var msgs []string
+	for _, pr := range envelope(t, r).Problems {
+		if pr.Code == model.CodeWithValue {
+			msgs = append(msgs, pr.Field+": "+pr.Message)
+		}
+	}
+	assert.Equal(t, []string{
+		"instances/0/with/lines: flow PlaceOrder: the instance second starts with lines: lines[0].quantity: it is below its min 1",
+		"instances/0/with/total: flow PlaceOrder: the instance second starts with total: total.currency is required and absent",
+	}, msgs)
 }
 
 // A payload number past the decimal type (45 places, 1e-400) is refused

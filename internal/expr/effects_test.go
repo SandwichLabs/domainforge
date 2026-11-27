@@ -218,12 +218,12 @@ func TestValidate_Effects(t *testing.T) {
 			model.FieldNamed(o, "attempts").Max = new(float64)
 			*model.FieldNamed(o, "attempts").Max = 2
 			m.Transitions[0].Effects["attempts"] = "7"
-		}, model.CodeEffectType, "above its max"},
+		}, model.CodeEffectType, "attempts: it is above its max 2"},
 		{"a list literal past the field's max_length", func(o *model.Object, m *model.Machine) {
 			one := 1
 			model.FieldNamed(o, "tags").MaxLength = &one
 			m.Transitions[3].Effects["tags"] = "['a', 'b']"
-		}, model.CodeEffectType, "above its max_length"},
+		}, model.CodeEffectType, "tags: it is longer than its max_length 1"},
 		{"two machines set one field on one event", func(o *model.Object, _ *model.Machine) {
 			o.Fields = append(o.Fields, &model.Field{Name: "phase", Type: "string"})
 			o.Machines = append(o.Machines, &model.Machine{Name: "phases", Field: "phase", States: []*model.State{{Name: "One", Initial: true}},

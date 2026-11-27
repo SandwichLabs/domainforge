@@ -1,6 +1,7 @@
 package model
 
 import (
+	"maps"
 	"strings"
 	"testing"
 
@@ -149,18 +150,30 @@ func TestEffects_ValidateWithoutAnEngine(t *testing.T) {
 		"flow.with_status instances/0/with/status", "flow.with_unknown_field instances/0/with/nope", "flow.with_value instances/0/with/customer",
 	}, codesOf(p))
 
-	// with: values must fit the field's constraints too.
+	// Without an engine a with: value is checked as an instance's field
+	// is, less its constraints (internal/expr's TestWith_AgreesWithCheckInstance
+	// has them): a whole line breaking quantity's min is not refused here,
+	// a line without its sku is (a given value is whole).
 	p, _ = withEffects(t)
 	FieldNamed(findObject(p, "Ordering", "OrderLine"), "quantity").Min = new(float64)
 	in = p.Contexts[0].Flows[0].Instances[0]
-	in.With["lines"] = []any{map[string]any{"quantity": 1}}
-	assert.Empty(t, codesOf(p), "a nested value is checked by type")
-	in.With["status"] = nil
-	delete(in.With, "status")
+	line := func(m map[string]any) []any {
+		l := map[string]any{"id": "l1", "sku": "S", "quantity": -1, "price": map[string]any{"amount": 1, "currency": "EUR"}}
+		maps.Copy(l, m)
+		maps.DeleteFunc(l, func(_ string, v any) bool { return v == "-" })
+		return []any{l}
+	}
+	in.With["lines"] = line(nil)
+	assert.Empty(t, codesOf(p), "constraints are not evaluated without an engine")
+	in.With["lines"] = line(map[string]any{"sku": nil})
+	assert.Equal(t, []string{"flow.with_value instances/0/with/lines"}, codesOf(p), "null is no value at any level")
+	in.With["lines"] = line(map[string]any{"sku": "-"}) // left out
+	assert.Equal(t, []string{"flow.with_value instances/0/with/lines"}, codesOf(p), "a nested value is whole")
+	in.With["lines"] = line(nil)
 	order := findObject(p, "Ordering", "Order")
 	order.Fields = append(order.Fields, &Field{Name: "tries", Type: "integer", Max: ptrF(3)}, &Field{Name: "code", Type: "string", Enum: []string{"a"}})
 	in.With["tries"], in.With["code"] = 4, "b"
-	assert.ElementsMatch(t, []string{"flow.with_value instances/0/with/tries", "flow.with_value instances/0/with/code"}, codesOf(p))
+	assert.Equal(t, []string{"flow.with_value instances/0/with/code"}, codesOf(p), "an enum is checked natively, a max is not")
 	in.With["tries"], in.With["code"] = nil, "a"
 	assert.Equal(t, []string{"flow.with_value instances/0/with/tries"}, codesOf(p), "null is no value")
 }
