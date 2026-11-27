@@ -47,6 +47,13 @@ func Plan(p *Project, fsys fs.FS) (*Changes, error) {
 	if err != nil {
 		return nil, err
 	}
+	return planRendered(p, next, fsys, files)
+}
+
+// planRendered is Plan after rendering: every file must read back as the
+// model (model.render_mismatch otherwise, before anything is planned),
+// then the files are checked against the load baseline.
+func planRendered(p, next *Project, fsys fs.FS, files []rendered) (*Changes, error) {
 	var bad []contract.Problem
 	for _, f := range files {
 		if msg := f.verify(f.data); msg != "" {
