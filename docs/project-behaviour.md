@@ -1423,14 +1423,80 @@ Rules, guards and effects are CEL, checked as [CEL](#cel) and
   - `@not_strictly_false(x)` (what the comprehension macros' loop
     conditions call) is `x` when `x` is a bool, else `true`: an error
     never stops a loop by itself.
-  - The comprehensions are cel-go's own expansion of each macro (`all`,
-    `exists`, `exists_one`, `map`, `filter`): an iteration variable, a
-    range, an accumulator's start, a loop condition checked before each
-    element, a step, and a result. An empty range gives the result of the
-    start without a step. So `all` is `false` at the first element that is
-    `false` and stops; else an error if one erred; else `true`.
+  - The comprehensions are cel-go's own expansion of each macro (below):
+    an empty range gives the result of the start without a step, and
+    `all` is `false` at the first element that is `false` and stops;
+    else the first error, if one erred; else `true`.
   - Every other call evaluates its arguments left to right and the first
     error is its result.
+- **Comprehensions.** `all`, `exists`, `exists_one`, `map` (both forms),
+  `filter` and the lists extension's `sortBy` are macros: the checked
+  expression holds cel-go's own expansion of each (cel-go v0.33.2,
+  `parser/macro.go` and `ext/lists.go`), and the evaluator runs that
+  expansion, never a macro of its own. A comprehension has an iteration
+  variable, a range, an accumulator variable and its start (`init`), a
+  loop condition, a step and a result. The accumulator is `@result`,
+  which no expression can name (cel-go's hidden accumulator, its default;
+  `__result__` is an ordinary, undeclared identifier):
+
+  | Macro | Range | `init` | Condition | Step | Result |
+  |---|---|---|---|---|---|
+  | `r.all(x, p)` | `r` | `true` | `@not_strictly_false(@result)` | `@result && p` | `@result` |
+  | `r.exists(x, p)` | `r` | `false` | `@not_strictly_false(!@result)` | `@result \|\| p` | `@result` |
+  | `r.exists_one(x, p)` | `r` | `0` | `true` | `p ? @result + 1 : @result` | `@result == 1` |
+  | `r.map(x, f)` | `r` | `[]` | `true` | `@result + [f]` | `@result` |
+  | `r.map(x, p, f)` | `r` | `[]` | `true` | `p ? @result + [f] : @result` | `@result` |
+  | `r.filter(x, p)` | `r` | `[]` | `true` | `p ? @result + [x] : @result` | `@result` |
+  | `r.sortBy(x, k)` | `[]` | `r`, in the accumulator `@__sortBy_input__` | `false` | `@__sortBy_input__` | `@__sortBy_input__.@sortByAssociatedKeys(@__sortBy_input__.map(x, k))` |
+
+  (`sortBy` is a binding: an empty range, so its result is evaluated
+  once with the target in the accumulator.) A comprehension evaluates as
+  cel-go's `evalFold`:
+  1. **The range.** An error is the result. A list iterates its
+     elements in order; a mapping its keys, in the map's order (below); a
+     null errs (`absent`, "expected iterable type"), as does any other
+     value (`no_overload`; only `dyn(…)` can make one reach a range).
+  2. **The start.** `init` is evaluated in the enclosing scope (it sees
+     neither of the comprehension's variables). cel-go evaluates it when
+     the accumulator is first read; every macro reads it before anything
+     else is evaluated after the range (the first condition, the first
+     step, or the result of an empty range), so evaluating it right after
+     a range that did not err is the same.
+  3. **Each element**, bound to the iteration variable: the condition is
+     evaluated first. `true` goes on: the step is evaluated and its value
+     is the new accumulator. `false` stops the loop. An error stops it
+     too and the comprehension errs (cel-go's interrupted fold; no macro's
+     condition can give one, as `@not_strictly_false` and `true` never
+     err). A run-time `unsupported` goes on, as the error it stands for
+     would have been made `true` by `@not_strictly_false`: a later
+     `false` still settles `all` (`unsupported && false` is `false`), and
+     a loop that ends with it gives `unsupported`.
+  4. **The result** is evaluated with the accumulator; the iteration
+     variable is no longer bound (cel-go's `computeResult`), so a name it
+     shadowed is the outer one again.
+
+  A comprehension's variables shadow the variables around it (a field `x`
+  is hidden inside `xs.all(x, …)`, an outer comprehension's `x` inside an
+  inner one's), and each nested comprehension has its own accumulator. So
+  `exists` is `true` at the first `true` and stops, else the first error,
+  else `false`; `exists_one` evaluates every element, and errs if any
+  erred (`[1, 2].exists_one(x, x / (x - 1) > 0)` errs although 2 holds);
+  `map` and `filter` evaluate every element too (their condition is
+  `true`) and err if any `p` or `f` erred. Which error is the steps'
+  own (`err + [f]` is `err`, but a later `p` that errs is the value of
+  its `?:`), so it is the one the expansion gives, the same in both
+  runtimes: error kinds are compared between them, never with
+  DomainForge's.
+- **Ranges that are mappings.** `all`, `exists` and `exists_one` over a
+  mapping give the same value, or err, in any order of its keys (only
+  which error, its kind, and the steps it took can differ), so the
+  evaluator iterates in the map's order, the same in both runtimes. A
+  comprehension that builds a list (`map`, `filter`) gives its elements in
+  the range's order, which for a mapping is Go's random map order in
+  cel-go: a `map` or `filter` whose range is not a list by its checked
+  type (a mapping, or a `dyn`, which can hold one) is refused
+  (`unsupported`), never given an order. (`sortBy`'s range is `[]` and its
+  inner `map` is over its target, a list by type.)
 - **Integers** (`int`, int64; `uint`, uint64): `+`, `-`, `*`, unary `-`
   and the conversions err on overflow (`-(-9223372036854775808)` too, and
   `uint` below zero); `/` and `%` by zero err, `/` truncates toward zero,
@@ -1494,18 +1560,159 @@ Rules, guards and effects are CEL, checked as [CEL](#cel) and
   orderings compare by code point (Go's byte order on UTF-8 is the same;
   JavaScript's `<` on UTF-16 units is not), and `size`, `charAt`,
   `indexOf`, `lastIndexOf`, `substring` and `reverse` count code points.
-  `lowerAscii` and `upperAscii` change ASCII letters only; `trim` removes
-  the code points Go's `unicode.IsSpace` reports; `split`'s limit and
-  `strings.quote`'s escapes are cel-go's. `matches` is RE2, unanchored
-  (`"abc".matches("b")` is true).
+  `contains`, `startsWith` and `endsWith` are Go's `strings.Contains`,
+  `HasPrefix` and `HasSuffix`. The strings extension is cel-go v0.33.2's
+  `ext/strings.go`, ported statement by statement over the string's code
+  points (`n` of them), errors included (kind `index`):
+  - `s.charAt(i)`: the code point at `i` as a string; `""` when `i == n`;
+    errs when `i < 0` or `i > n`.
+  - `s.indexOf(t)` is `s.indexOf(t, 0)`. `s.indexOf(t, off)`: errs when
+    `off < 0`; an empty `t` gives `off`, or `n` when `off > n`; else
+    `off >= n` gives −1; else the first position `≥ off` where `t`'s code
+    points occur, or −1.
+  - `s.lastIndexOf(t)`: an empty `t` gives `n`; else −1 when `s` has
+    fewer bytes (UTF-8) than `t`; else `s.lastIndexOf(t, n − 1)`.
+    `s.lastIndexOf(t, off)`: errs when `off < 0`; an empty `t` gives
+    `off`, or `n` when `off > n`; else `off >= n` gives −1, even where `t`
+    occurs (`'hello'.lastIndexOf('l', 9)` is −1); else the last position
+    `≤ min(off, n − size(t))` where `t` occurs, or −1.
+  - `s.lowerAscii()`, `s.upperAscii()`: `A`–`Z` and `a`–`z` change case,
+    no other code point (`'ÀB'.lowerAscii()` is `'Àb'`).
+  - `s.split(sep)` is Go's `strings.Split`, `s.split(sep, k)`
+    `strings.SplitN`: `k == 0` gives `[]`, `k < 0` every part, `k > 0` at
+    most `k` parts, the last one the rest unsplit; an empty `sep` splits
+    into code points (`''.split('')` is `[]`); an empty `s` with a
+    non-empty `sep` is `['']`.
+  - `s.substring(i)`: errs when `i < 0` or `i > n`. `s.substring(i, j)`:
+    errs when `i > j` (first), then when `i` or `j` is outside `0..n`.
+  - `s.trim()` is Go's `strings.TrimSpace`: it removes, at both ends, the
+    code points `unicode.IsSpace` reports, which are exactly U+0009 to
+    U+000D, U+0020, U+0085, U+00A0, U+1680, U+2000 to U+200A, U+2028,
+    U+2029, U+202F, U+205F and U+3000 (not U+200B nor U+FEFF).
+  - `s.reverse()`: the code points in reverse order.
+  - `strings.quote(s)`: `"`, then `s` with `\a`, `\b`, `\f`, `\n`, `\r`,
+    `\t`, `\v`, `\\` and `"` written as those escapes and every other
+    code point as it is (other control characters too), then `"`.
+  - A Go string that is not UTF-8, which only a Go caller can give, is
+    read as cel-go reads it, since the Go runtime runs its statements:
+    each invalid byte is U+FFFD where cel-go converts to code points
+    (`charAt`, `indexOf`, `lastIndexOf`, `substring`, `reverse`,
+    `lowerAscii`, `upperAscii`, `strings.quote`) and a byte where it does
+    not (`split`, `trim`, the byte count in `lastIndexOf`).
+  - `replace`, `join` and `format` do not type-check in DomainForge
+    ([CEL](#cel), Limits), so no bundle has them.
+- **Regular expressions.** `s.matches(p)` and `matches(s, p)` are Go's
+  `regexp.MatchString` (RE2 syntax with Go's Perl flags; true when `p`
+  matches anywhere in `s`: `"abc".matches("b")` is true; `^` and `$` are
+  the text's ends unless `(?m)`). DomainForge compiles the pattern at
+  each evaluation (`program` sets no `OptOptimize`, so no regex is
+  compiled ahead), so a pattern that is not RE2 is an error at run time,
+  not a type error: the evaluator gives `bad_value` there. Only a
+  literal pattern lowers; any other is refused. Generation compiles the
+  pattern as `regexp.Compile` does (`syntax.Parse` with `syntax.Perl`,
+  `Simplify`, `syntax.Compile`) and writes its program into the bundle
+  beside the text:
+  - The Go runtime matches with `regexp` on the text, compiled once at
+    load.
+  - The TypeScript runtime runs the program in a Pike VM: a thread starts
+    at the program's start at every position (the match is unanchored),
+    threads step together over each code point, and `true` is the first
+    thread to reach `InstMatch`; never backtracking, so linear in the
+    input times the program. `InstAlt` and `InstAltMatch` fork,
+    `InstCapture` and `InstNop` pass on, `InstEmptyWidth` holds by Go's
+    `EmptyOpContext` (start and end of text and of line, and the ASCII
+    word boundary of `\b` and `\B`), the rune instructions match as
+    `syntax.Inst.MatchRunePos` does, with case folding written out at
+    generation: a folding single-rune instruction is written as the
+    sorted ranges of its rune's `unicode.SimpleFold` orbit (`(?i)k`
+    matches U+212A KELVIN SIGN), so no fold table ships.
+  - A program of more than 4096 instructions is refused. Load checks a
+    program (each instruction's op known, its `out` and `arg` within the
+    program, rune ranges in order and within Unicode, its start an
+    instruction, the count within the cap); the Go runtime compiles the
+    text at load. A literal pattern that is not RE2 is written with its
+    error and no program, and errs at each evaluation, after its
+    arguments, as DomainForge's does.
+  - Unicode classes (`\pL`, `(?i)`) are the generating DomainForge's
+    Unicode version in TypeScript (written into the program) and the Go
+    toolchain's in the Go runtime; the two agree whenever the emitted Go
+    is built with a Go of the same Unicode version (DomainForge's own
+    build is the oracle).
+- **The math extension** (`ext/math.go`):
+  - `math.least(…)` and `math.greatest(…)` are macros that become calls
+    of `math.@min` and `math.@max`: one argument (a number, or a list) as
+    it is, two as the pair, three or more as a list literal of them. A
+    pair compares by CEL's `Compare` (cross-type, exact, as the
+    orderings) and keeps the first on a tie (`math.least(1, 1.0)` is the
+    int 1, `math.least(1.0, 1)` the double 1.0); a NaN in a pair errs
+    (`no_overload`, "NaN values cannot be ordered"); a pair of two types
+    is `dyn`. A list folds its pairs from its first element: an empty
+    list errs (`range`), one element is itself (a NaN too), a NaN
+    anywhere in a longer list errs. A single number is itself.
+  - `math.ceil`, `math.floor`, `math.trunc`: Go's `math` (−0.0 kept,
+    `math.ceil(-0.5)` is −0.0). `math.round`: Go's `math.Round`, half away
+    from zero (−2.5 is −3.0, 0.49999999999999994 is 0.0; JavaScript's
+    `Math.round` is neither).
+  - `math.abs`: of an int, errs for −2^63 (`overflow`); of a uint, itself;
+    of a double, without its sign. `math.sign`: an int's and a uint's
+    −1, 0 or 1 of their type; a double's −1.0 or 1.0, NaN for NaN and
+    +0.0 for −0.0 and +0.0.
+  - `math.sqrt` of an int, a uint or a double: the double square root
+    (NaN below zero). `math.isInf`, `math.isNaN`, `math.isFinite` of a
+    double.
+  - `math.bitAnd`, `math.bitOr`, `math.bitXor`, `math.bitNot` of ints (two's
+    complement) or uints. `math.bitShiftLeft(x, k)` and
+    `math.bitShiftRight(x, k)`, `x` an int or a uint, `k` an int: `k < 0`
+    errs (`range`); `k ≥ 64` gives 0; a left shift drops the bits past 64
+    and never errs (`math.bitShiftLeft(1, 63)` is −2^63); an int's right
+    shift is logical (`math.bitShiftRight(-1, 1)` is 2^63 − 1).
+- **The lists extension** (`ext/lists.go`; `lists.range` does not
+  type-check in DomainForge):
+  - `l.slice(i, j)`: errs (`index`) when `i < 0` or `j < 0`, then when
+    `i > j`, then when `j > size(l)`.
+  - `l.reverse()`. `l.distinct()`: each element not equal (CEL's
+    equality) to one already kept, in order (`[1.0, 1].distinct()` is
+    `[1.0]`; NaN equals nothing, so every NaN stays; −0.0 and 0.0 are
+    equal).
+  - `l.flatten()` is `l.flatten(1)`. `l.flatten(k)`: `k < 0` errs
+    (`range`); else each element that is a list at run time is replaced
+    by its elements, flattened `k − 1` levels further, and every other
+    element kept.
+  - `a.hasAll(b)`: every element of `b` is in `a` (`in`'s CEL equality);
+    `a.hasAny(b)`: some element of `a` is in `b`; `a.hasOnly(b)`: every
+    element of `a` is in `b`; `a.hasExactly(b)`: `a.hasAll(b)` and
+    `b.hasAll(a)`, sizes not compared (`[1].hasExactly([1, 1])` is true).
+  - `l.sort()` of ints, uints, doubles, bools or strings (`false <
+    true`; timestamps and durations wait for E4; bytes are refused), and
+    `l.sortBy(x, k)` (its expansion above: `@sortByAssociatedKeys`, the
+    target sorted by the list of its keys), order by Go's `sort.Slice`
+    with "less" being `Compare(a, b) == −1`. That sort is not stable:
+    elements whose keys tie come out in the order its algorithm (pdqsort)
+    leaves them, which for more than 12 elements is not their input
+    order (`[0, 1, …, 19].sortBy(x, x % 2)` is `[10, 18, 2, 16, 4, 0, …]`),
+    and a NaN key, neither less nor greater than anything, leaves the list
+    unsorted around it (`[1.0, NaN, 0.5].sort()` is unchanged). Both
+    runtimes carry a copy of the algorithm (`sort.Slice`'s
+    `pdqsort_func` of Go 1.27, its insertion sort, heap sort fallback,
+    pattern breaking and pivot choice), never their platform's sort, so
+    they give the same order and the same comparisons; a test holds the
+    copy to `sort.Slice` on lists of 0 to 200 elements with many ties and
+    NaNs. A first key that is not comparable at run time (a null) errs
+    before anything is compared, and keys of two types (a null among
+    ints) err once the sort ends (`no_overload`, as cel-go's do: every
+    key meets another in some comparison); an empty list is itself.
 - **Lists**: an index out of range, or negative, errs; `+` concatenates.
   **Mappings**: a missing key errs; `in` tests keys. The order a mapping
-  iterates in is not defined: an expression whose result could depend on
-  it (`map` or `filter` over a mapping, a list built from its keys) is
-  refused by the evaluator (`unsupported`), never given a second order.
-- **`<list>.sum()`** of ints, doubles or decimals adds from the first
-  element with the type's `+` (an int sum errs on overflow); an empty list
-  is `0`, `0.0` or the decimal 0, by its element type.
+  iterates in is not defined in cel-go: an expression whose result could
+  depend on it (`map` or `filter` over a mapping, the only ways CEL here
+  has to build a list from its keys) is refused by the evaluator
+  (`unsupported`), never given a second order ([Ranges that are
+  mappings](#expressions), above).
+- **`<list>.sum()`** of ints or doubles starts from `0` (or `0.0`) and
+  adds each element in order with the type's `+`: an int sum errs on
+  overflow, an empty list is `0` or `0.0` by its element type,
+  `[-0.0].sum()` is +0.0 (`0.0 + -0.0`), and a null element errs
+  (`no_overload`). The decimal sum (`list_decimal_sum`) waits for E4.
 - **Rule results.** A rule's expression is `pass` when it gives `true`,
   `fail` when `false`, and `error` when it errs or gives anything else.
   Through `rule test` and `testRule` that is all: a rule that reads an
@@ -2078,11 +2285,43 @@ anything past a `too_costly` or DomainForge's time limit.
   give):
   - one per expression node evaluated (a node not evaluated, the other
     branch of `?:` or a term after `&&` settles, costs nothing), and one
-    per comprehension iteration;
+    per element a comprehension takes from its range, charged before
+    its condition (so `[1, 0, 2].all(x, x > 0)` charges three: the third
+    element's condition stops the loop); a comprehension's `init` is
+    charged once, its condition and step each time they are evaluated,
+    and its result once;
   - the length of every list or map a literal builds (its entries, after
     duplicate keys merge), and of every string or list `+` builds (the two
     operands' lengths, in bytes for a string, charged before it is built)
     or a one-argument call returns (a string, in bytes);
+  - **except a comprehension's append to its own accumulator**: a step
+    that is `_+_` of the comprehension's accumulator variable and a list
+    literal that does not read that accumulator, or a `?:` step with such
+    an `_+_` as a branch (what `map` and `filter` expand to), appends in
+    place and charges the appended list's length (1 for `map` and
+    `filter`), not the two operands', so building a list of n elements
+    is linear in n (cel-go's mutable accumulator; both runtimes recognise
+    the shape when they load the expression, and any other `+` copies and
+    charges both lengths);
+  - the extensions' work, after the call's own node:
+    - a strings-extension call (`charAt` … `strings.quote`): the bytes
+      (UTF-8) of the string it scans (the receiver; `strings.quote`'s
+      argument) divided by 16, rounded down, plus what it returns: a
+      string's bytes, or a list's elements (`split`);
+    - `matches`: ⌈(the string's bytes + 1) × the program's instruction
+      count ÷ 32⌉, charged before it runs, from the count in the bundle
+      (the Go runtime never recounts it), so both charge the same
+      whatever `regexp` does;
+    - `sort` and `@sortByAssociatedKeys`: one per comparison the shared
+      copy of `sort.Slice` makes, plus the length of the list returned;
+    - `distinct`: each equality it evaluates, as `==` charges (one per
+      pair, its elements' pairs more), plus the length returned;
+      `hasAll`, `hasAny`, `hasOnly`, `hasExactly`: each element looked up
+      as `in` charges it;
+    - `flatten`: one per element it visits, at every level it descends;
+      `slice` and `reverse`: the length returned;
+    - `sum`, and `math.@min` and `math.@max` of a list: one per element;
+      the other math functions nothing more;
   - **an equality is charged per pair of values it compares**, the pair
     it starts from included: comparing two lists, or two maps, of the
     same size compares their elements pair by pair (a list in order, a map
@@ -2096,15 +2335,21 @@ anything past a `too_costly` or DomainForge's time limit.
     elements' pairs (`@dec.in` the same, by `@dec.eq`; on a map with a
     decimal operand, per key);
   - a map lookup (an index, a field, `in` on a map, `has`) is a hash
-    lookup and costs nothing beyond its node; a string comparison or a
-    string function is one step whatever the length (each is bounded by
-    the strings' sizes, themselves charged when built);
+    lookup and costs nothing beyond its node; a string comparison,
+    `size`, `contains`, `startsWith` and `endsWith` are one step whatever
+    the length (each is bounded by the strings' sizes, themselves charged
+    when built, or the payload's limit);
   - a map's keys iterate in the order they were first set: a payload's
     mapping in its keys' code-point order (byte order of UTF-8, not
     JavaScript's UTF-16 order), a literal's in the order written;
-  - each regular-expression step. The two limits are not the same
-  limit: results are defined to agree only for evaluations well below
-  both, and a `too_costly` (or DomainForge's "too costly" and "took too
+  - the vectors: `TestSteps_ExactCounts` and `testdata/steps.golden`
+    hold a vector for each comprehension macro (stopping early, running
+    out, erring, over a mapping, nested), each append, and each
+    extension function and its charge, which the TypeScript runtime
+    replays (the vectors from before keep their counts).
+
+  The two limits are not the same limit: results are defined to agree
+  only for evaluations well below both, and a `too_costly` (or DomainForge's "too costly" and "took too
   long") is never an authoritative answer; an input near a limit may err
   in one and not the other. The differential tests stay below them.
 - **Error kinds** (an evaluator's error is `{kind, message}`, the message
@@ -2114,14 +2359,14 @@ anything past a `too_costly` or DomainForge's time limit.
   | Kind | When |
   |---|---|
   | `absent` | a variable, key or field the payload does not set; a field selected, a key indexed or a range iterated on a null (`tags[0]` on a null is "no such key: 0") |
-  | `no_overload` | an operator or function given a value of a type it does not take at run time (a null, a decimal beside a double under `dyn`, a non-bool in `&&`) |
+  | `no_overload` | an operator or function given a value of a type it does not take at run time (a null, a decimal beside a double under `dyn`, a non-bool in `&&`); a comprehension's range that is neither a list, a mapping nor a null; a NaN `math.least` or `math.greatest` compares; sort keys that are not comparable or of two types |
   | `overflow` | int or uint arithmetic or conversion out of range |
   | `divide_by_zero` | int or uint `/` or `%` by zero; `decimals.divide` by zero |
-  | `index` | a list index out of range |
+  | `index` | a list index out of range; a position or offset out of range in `charAt`, `indexOf`, `lastIndexOf`, `substring` and `slice` (and their reversed ranges) |
   | `no_such_key` | a mapping read with a key it lacks, inside an expression (not a payload's field) |
-  | `bad_value` | a payload value that does not convert (the whole call), a conversion function given text it cannot read (`int("x")`, `decimal("x")`, `timestamp("x")`); an effect's value that does not fit its field (a type, a bytes value, a non-string map key, a `uint` past int64, a `date` with a time of day), is null, or is or holds a NaN or an infinity; a NaN or an infinity in a `step` or `simulate` state or payload (the whole call); a status value or state name that names no state, a machine `states` names that the object lacks; a NaN or an infinity in a `runFlow` object or payload; a name `runFlow` is given that names no instance, step, failure path, interruption or lock of the flow, and its other input refusals ([Flows outside DomainForge](#flows-outside-domainforge)) |
+  | `bad_value` | a payload value that does not convert (the whole call), a conversion function given text it cannot read (`int("x")`, `decimal("x")`, `timestamp("x")`); a literal `matches` pattern that is not RE2; an effect's value that does not fit its field (a type, a bytes value, a non-string map key, a `uint` past int64, a `date` with a time of day), is null, or is or holds a NaN or an infinity; a NaN or an infinity in a `step` or `simulate` state or payload (the whole call); a status value or state name that names no state, a machine `states` names that the object lacks; a NaN or an infinity in a `runFlow` object or payload; a name `runFlow` is given that names no instance, step, failure path, interruption or lock of the flow, and its other input refusals ([Flows outside DomainForge](#flows-outside-domainforge)) |
   | `too_large` | a payload over the payload limits (the whole call, before anything runs); an effect's value nested past 64 levels; the object after an event's effects over the payload limits (the event is blocked); more than 1000 events in a call; a flow of more than 1000 steps or declared instances, or more than 1000 entries in one of `runFlow`'s inputs |
-  | `range` | a timestamp or duration out of its range |
+  | `range` | a timestamp or duration out of its range; a negative `flatten` depth or bit shift; `math.least` or `math.greatest` of an empty list |
   | `scale` | a decimal past 38 digits or places, or past a field's `scale` |
   | `too_costly` | the step budget of one evaluation; a call's 10,000,000 steps across its evaluations (the whole call) |
   | `unsupported` | a construct the evaluator refuses (below); `step` and `simulate` on an object whose machines share a status field, and `runFlow` on a flow with an instance of one (the whole call) |
@@ -2167,8 +2412,10 @@ anything past a `too_costly` or DomainForge's time limit.
   warning, or an error under `strict`): timestamp getters with an IANA zone
   name (`getHours('America/Chicago')`: the answer depends on a tz database;
   a fixed offset such as `'+05:30'` is supported); `matches` with a pattern
-  that is not a literal; iteration over a mapping whose order the result
-  could observe; `type()` of anything but a primitive; bytes values; an
+  that is not a literal, or whose program has more than 4096
+  instructions; iteration over a mapping whose order the result could
+  observe (`map` or `filter` over a range that is not a list by type);
+  `type()` of anything but a primitive; bytes values (so `sort` of bytes); an
   expression that reads a variable of a type that does not resolve (a
   `dyn` field or event; `dyn(x)` itself is supported); and any overload
   the runtimes' tables lack. cel-go's two-variable comprehensions are not
@@ -2186,7 +2433,7 @@ eval](generation.md#eval)):
   `pass`, `fail` or `error`, in `testRule` and in `checkObject`. `&&` and
   `||` give `unsupported` only when no term settles them (`false &&
   X` is `false` whatever `X` is). A field constraint the evaluator
-  refuses (`pattern`, until regular expressions land) is a field issue
+  refuses (a `pattern` whose program is past the cap) is a field issue
   of kind `unsupported` at each value it would apply to, never no issue;
   a constraint issue (`min` … `pattern`, `constraint`, `constraint_error`,
   `unsupported`) names its constraint in `constraint`. `unchecked` is
