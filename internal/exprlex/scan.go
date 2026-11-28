@@ -30,29 +30,66 @@ const (
 	TokMinus
 )
 
+// tokComment is a // comment, to the end of its line: the scanner yields
+// it for Roles and InLiteral; Scan leaves it out.
+const tokComment Kind = 255
+
 // Scan splits src into CEL tokens: whitespace and // comments are
 // skipped; identifiers (also `quoted` ones), numbers (ints, uints, hex,
 // floats with an exponent, .5), strings with their r, b, rb prefixes,
 // single, double and triple quotes, escapes outside raw strings; the
 // two-character operators; brackets, paired.
-func Scan(src []rune) []Token { //nolint:gocognit // one flat case per kind of token
+func Scan(src []rune) []Token {
 	var out []Token
 	var stack []int
-	add := func(start, end int, k Kind) {
-		out = append(out, Token{Start: start, End: end, Kind: k, Match: -1})
+	sc := scanner{src: src}
+	for {
+		t, ok := sc.next()
+		if !ok {
+			return out
+		}
+		switch t.Kind {
+		case tokComment:
+			continue
+		case TokOpen:
+			stack = append(stack, len(out))
+		case TokClose:
+			if n := len(stack); n > 0 {
+				o := stack[n-1]
+				stack = stack[:n-1]
+				out[o].Match, t.Match = len(out), o
+			}
+		}
+		out = append(out, t)
 	}
-	addString := func(start, end int, closed bool) {
-		out = append(out, Token{Start: start, End: end, Kind: TokString, Match: -1, Unclosed: !closed})
-	}
-	for i := 0; i < len(src); {
-		c := src[i]
+}
+
+// scanner yields src's tokens one at a time (comments too, unpaired):
+// what Scan, Roles and InLiteral share, so the editors allocate nothing
+// per token.
+type scanner struct {
+	src     []rune
+	i       int
+	operand bool // the last token (not a comment) ends an operand
+}
+
+// next is the token at or after the scanner's place, or false at the end.
+func (s *scanner) next() (Token, bool) { //nolint:gocognit // one flat case per kind of token
+	src := s.src
+	for s.i < len(src) {
+		i, c := s.i, src[s.i]
+		var t Token
 		switch {
 		case c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f' || c == '\v':
-			i++
+			s.i++
+			continue
 		case c == '/' && i+1 < len(src) && src[i+1] == '/':
-			for i < len(src) && src[i] != '\n' {
-				i++
+			j := i
+			for j < len(src) && src[j] != '\n' {
+				j++
 			}
+			s.i = j
+			return Token{Start: i, End: j, Kind: tokComment, Match: -1}, true
 		case IsIdentStart(c):
 			j := i
 			for j < len(src) && IsIdentPart(src[j]) {
@@ -61,12 +98,10 @@ func Scan(src []rune) []Token { //nolint:gocognit // one flat case per kind of t
 			if j < len(src) && (src[j] == '"' || src[j] == '\'') && stringPrefix(src[i:j]) {
 				raw := src[i] == 'r' || src[i] == 'R' || j-i == 2 && (src[i+1] == 'r' || src[i+1] == 'R')
 				end, closed := stringEnd(src, j, raw)
-				addString(i, end, closed)
-				i = end
-				continue
+				t = Token{Start: i, End: end, Kind: TokString, Unclosed: !closed}
+			} else {
+				t = Token{Start: i, End: j, Kind: TokIdent}
 			}
-			add(i, j, TokIdent)
-			i = j
 		case c == '`':
 			j := i + 1
 			for j < len(src) && src[j] != '`' && src[j] != '\n' {
@@ -75,65 +110,43 @@ func Scan(src []rune) []Token { //nolint:gocognit // one flat case per kind of t
 			if j < len(src) && src[j] == '`' {
 				j++
 			}
-			add(i, j, TokIdent)
-			i = j
+			t = Token{Start: i, End: j, Kind: TokIdent}
 		case c == '"' || c == '\'':
 			end, closed := stringEnd(src, i, false)
-			addString(i, end, closed)
-			i = end
-		case isDigit(c) || c == '.' && i+1 < len(src) && isDigit(src[i+1]) && !afterOperand(out):
-			end := numberEnd(src, i)
-			add(i, end, TokNumber)
-			i = end
+			t = Token{Start: i, End: end, Kind: TokString, Unclosed: !closed}
+		case isDigit(c) || c == '.' && i+1 < len(src) && isDigit(src[i+1]) && !s.operand:
+			t = Token{Start: i, End: numberEnd(src, i), Kind: TokNumber}
 		case c == '(' || c == '[' || c == '{':
-			stack = append(stack, len(out))
-			add(i, i+1, TokOpen)
-			i++
+			t = Token{Start: i, End: i + 1, Kind: TokOpen}
 		case c == ')' || c == ']' || c == '}':
-			add(i, i+1, TokClose)
-			if n := len(stack); n > 0 {
-				o := stack[n-1]
-				stack = stack[:n-1]
-				out[o].Match, out[len(out)-1].Match = len(out)-1, o
-			}
-			i++
+			t = Token{Start: i, End: i + 1, Kind: TokClose}
 		case c == '.':
-			add(i, i+1, TokDot)
-			i++
+			t = Token{Start: i, End: i + 1, Kind: TokDot}
 		case c == '-':
-			add(i, i+1, TokMinus)
-			i++
+			t = Token{Start: i, End: i + 1, Kind: TokMinus}
 		case i+1 < len(src) && twoChar(c, src[i+1]):
-			add(i, i+2, TokOther)
-			i += 2
+			t = Token{Start: i, End: i + 2, Kind: TokOther}
 		default:
-			add(i, i+1, TokOther)
-			i++
+			t = Token{Start: i, End: i + 1, Kind: TokOther}
 		}
+		t.Match = -1
+		s.i = t.End
+		// An identifier, a literal or a closer ends an operand: a '.'
+		// after it is a selection, not the start of a number.
+		s.operand = t.Kind == TokIdent || t.Kind == TokNumber || t.Kind == TokString || t.Kind == TokClose
+		return t, true
 	}
-	return out
+	return Token{}, false
 }
 
 func isDigit(r rune) bool { return r >= '0' && r <= '9' }
 
 func twoChar(a, b rune) bool {
-	switch string([]rune{a, b}) {
-	case "==", "!=", "<=", ">=", "&&", "||":
-		return true
-	}
-	return false
-}
-
-// afterOperand reports whether the last token ends an operand (an
-// identifier, a literal, a closer): a '.' after it is a selection, not
-// the start of a number.
-func afterOperand(toks []Token) bool {
-	if len(toks) == 0 {
-		return false
-	}
-	switch toks[len(toks)-1].Kind {
-	case TokIdent, TokNumber, TokString, TokClose:
-		return true
+	switch {
+	case b == '=':
+		return a == '=' || a == '!' || a == '<' || a == '>'
+	case a == b:
+		return a == '&' || a == '|'
 	}
 	return false
 }

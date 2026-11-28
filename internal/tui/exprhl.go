@@ -53,9 +53,9 @@ func exprLineRoles(s string) ([]rune, []uint8) {
 	return out, outRoles
 }
 
-// inString reports whether the end of r (the cursor) is inside a string
-// literal.
-func inString(r []rune) bool { return exprlex.InString(r) }
+// inLiteral reports whether the end of r (the cursor) is inside a string
+// literal or a // comment, where completion offers nothing.
+func inLiteral(r []rune) bool { return exprlex.InLiteral(r) }
 
 // hlStyle is a role's style.
 func (st styles) hlStyle(role uint8) lipgloss.Style {
@@ -147,8 +147,8 @@ const (
 // variable, which the completion does not follow).
 func (sc exprScope) complete(text string) []string {
 	r := []rune(text)
-	if inString(r) {
-		return nil // inside a string literal
+	if inLiteral(r) {
+		return nil // inside a string literal or a comment
 	}
 	i := len(r)
 	for i > 0 && (isIdentPart(r[i-1]) || r[i-1] == '.') {

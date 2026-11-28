@@ -60,6 +60,11 @@ func TestExactRules(t *testing.T) {
 		{"identifiers are ASCII", "é == 1", "303305", false},
 		{"a function name with a space before (", "size (x)", "22220313", false},
 		{"a dot after a closer selects", "(x).5", "31335", false},
+		{"tabs and line breaks are plain", "a\tb\nc", "10101", false},
+		{"an exponent needs its digits", "1e", "51", false},
+		{"an exponent with its digits", "1e5 + 2E-3", "5550305555", false},
+		{"a second point selects", "1.5.6", "55535", false},
+		{"a comment ends at its line", "x // c\ny", "10000001", false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			assert.Equal(t, c.roles, roles(c.src))
@@ -115,6 +120,12 @@ func FuzzLexUTF16(f *testing.F) {
 	}
 	f.Fuzz(func(t *testing.T, s string, cursor int) {
 		l := LexUTF16(s, cursor)
+		r := []rune(s)
+		for pos := 0; pos <= len(r) && pos < 64; pos++ {
+			if _, quiet := lex(r, pos); quiet != InLiteral(r[:pos]) {
+				t.Fatalf("lex at %d of %q: %v, InLiteral %v", pos, s, quiet, !quiet)
+			}
+		}
 		units := len(utf16.Encode([]rune(s)))
 		if len(l.Roles) != units {
 			t.Fatalf("%d roles for %d units", len(l.Roles), units)
@@ -128,4 +139,45 @@ func FuzzLexUTF16(f *testing.F) {
 			t.Fatalf("token %q at %d of %d units", l.Token, l.TokenStart, units)
 		}
 	})
+}
+
+// The cursor's place, from the one pass: inside a string or a // comment
+// completion offers nothing.
+func TestInLiteral(t *testing.T) {
+	for _, c := range []struct {
+		src string
+		in  bool
+	}{
+		{"x // it's self.a", true},
+		{"x // c\nself.a", false},
+		{"x /", false},
+		{"x //", true},
+		{"'a' + self.a", false},
+		{"'a + self.a", true},
+		{"r'''a'", true},
+		{"''", false},
+	} {
+		assert.Equal(t, c.in, InLiteral([]rune(c.src)), c.src)
+		assert.Equal(t, c.in, LexUTF16(c.src, 1<<30).InString, c.src)
+	}
+	assert.False(t, InString([]rune("x // it's")), "a comment is not a string")
+	assert.False(t, LexUTF16("x // it's self.a", 2).InString, "the cursor before the comment")
+}
+
+// lexSample is 4000 characters of every kind of token, comments too.
+var lexSample = strings.Repeat(`self.total > 0 && size(name) == 3 || 'it\'s' in tags // c`+"\n", 70)[:4000]
+
+// The editors lex on every keystroke (in wasm too): one pass, and a fixed
+// number of allocations whatever the text's length (the runes, the roles,
+// the roles' text, the token).
+func TestLexUTF16Allocs(t *testing.T) {
+	n := testing.AllocsPerRun(20, func() { _ = LexUTF16(lexSample, 2000) })
+	assert.LessOrEqual(t, n, 4.0)
+}
+
+func BenchmarkLexUTF16(b *testing.B) {
+	b.ReportAllocs()
+	for b.Loop() {
+		_ = LexUTF16(lexSample, 2000)
+	}
 }

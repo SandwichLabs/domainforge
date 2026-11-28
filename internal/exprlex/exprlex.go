@@ -29,57 +29,136 @@ const (
 func IsIdentStart(r rune) bool { return r == '_' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' }
 func IsIdentPart(r rune) bool  { return IsIdentStart(r) || isDigit(r) }
 
-// Roles gives each rune of s its role, from Scan's tokens: an identifier
-// is a literal keyword (Number), the in operator (Op), a function before
-// "(" (Func) or an Ident; numbers and strings (with their prefixes) keep
-// theirs; every other token is an Op; whitespace and // comments are
-// Plain.
+// Roles gives each rune of s its role, from the scanner's tokens: an
+// identifier is a literal keyword (Number), the in operator (Op), a
+// function before "(" (Func) or an Ident; numbers and strings (with their
+// prefixes) keep theirs; every other token is an Op; whitespace and //
+// comments are Plain.
 func Roles(s []rune) []uint8 {
+	roles, _ := lex(s, -1)
+	return roles
+}
+
+// lex is Roles and, for pos >= 0 (a rune index), whether the cursor at
+// pos is inside a string literal or a // comment (InLiteral of s[:pos]),
+// in one pass over s that allocates only the roles.
+func lex(s []rune, pos int) ([]uint8, bool) {
 	roles := make([]uint8, len(s))
-	toks := Scan(s)
-	for i, t := range toks {
+	paint := func(t Token, role uint8) {
+		for k := t.Start; k < t.End; k++ {
+			roles[k] = role
+		}
+	}
+	// An identifier's role waits for the next token that is not a
+	// comment: a function's is "(".
+	var ident Token
+	pending, quiet := false, false
+	flush := func(paren bool) {
+		if pending {
+			paint(ident, identRole(s[ident.Start:ident.End], paren))
+			pending = false
+		}
+	}
+	sc := scanner{src: s}
+	for {
+		t, ok := sc.next()
+		if !ok {
+			flush(false)
+			return roles, quiet
+		}
+		if t.Start < pos && pos <= t.End {
+			quiet = quietIn(s, t, pos)
+		}
+		switch t.Kind {
+		case tokComment:
+			continue
+		case TokIdent:
+			flush(false)
+			ident, pending = t, true
+			continue
+		}
+		flush(t.Kind == TokOpen && s[t.Start] == '(')
 		role := Op
 		switch t.Kind {
-		case TokIdent:
-			role = identRole(s, toks, i)
 		case TokNumber:
 			role = Number
 		case TokString:
 			role = String
 		}
-		for k := t.Start; k < t.End; k++ {
-			roles[k] = role
-		}
+		paint(t, role)
 	}
-	return roles
 }
 
-// identRole is the role of identifier token i: a literal keyword, the in
-// operator, a function (the next token is "("), else an identifier.
-func identRole(s []rune, toks []Token, i int) uint8 {
-	switch string(s[toks[i].Start:toks[i].End]) {
-	case "true", "false", "null":
-		return Number
-	case "in":
-		return Op
+// quietIn reports whether the cursor at pos, inside or at the end of
+// token t of s, is inside a string literal or a comment as s[:pos] reads:
+// a comment once its // is typed; a string as InString reads s[t.Start:pos]
+// (the tokens before t are the same in s[:pos]).
+func quietIn(s []rune, t Token, pos int) bool {
+	switch t.Kind {
+	case tokComment:
+		return pos >= t.Start+2
+	case TokString:
+		return InString(s[t.Start:pos])
 	}
-	if i+1 < len(toks) && toks[i+1].Kind == TokOpen && s[toks[i+1].Start] == '(' {
+	return false
+}
+
+// identRole is the role of the identifier w: a literal keyword, the in
+// operator, a function (paren: the next token is "("), else an
+// identifier.
+func identRole(w []rune, paren bool) uint8 {
+	switch {
+	case word(w, "true"), word(w, "false"), word(w, "null"):
+		return Number
+	case word(w, "in"):
+		return Op
+	case paren:
 		return Func
 	}
 	return Ident
 }
 
-// InString reports whether the end of r (the cursor) is inside a string
-// literal, as CEL reads them (Scan): the last token is a string still
-// open at the end, so "it's", 'a\'b' and r"\" are closed, and a triple quote
-// opens a string that only the same triple closes.
-func InString(r []rune) bool {
-	toks := Scan(r)
-	if len(toks) == 0 {
+// word reports whether w is the ASCII word k.
+func word(w []rune, k string) bool {
+	if len(w) != len(k) {
 		return false
 	}
-	last := toks[len(toks)-1]
-	return last.Kind == TokString && last.Unclosed && last.End == len(r)
+	for i := range w {
+		if w[i] != rune(k[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+// last is r's last token, comments included, or false for none.
+func last(r []rune) (Token, bool) {
+	sc := scanner{src: r}
+	var t Token
+	found := false
+	for {
+		n, ok := sc.next()
+		if !ok {
+			return t, found
+		}
+		t, found = n, true
+	}
+}
+
+// InString reports whether the end of r (the cursor) is inside a string
+// literal, as CEL reads them: the last token is a string still open at
+// the end, so "it's", 'a\'b' and r"\" are closed, and a triple quote
+// opens a string that only the same triple closes.
+func InString(r []rune) bool {
+	t, ok := last(r)
+	return ok && t.Kind == TokString && t.Unclosed && t.End == len(r)
+}
+
+// InLiteral reports whether the end of r (the cursor) is inside a string
+// literal or a // comment: where completion offers nothing.
+func InLiteral(r []rune) bool {
+	t, ok := last(r)
+	return ok && t.End == len(r) && (t.Kind == tokComment || t.Kind == TokString && t.Unclosed)
 }
 
 // TokenStart is where the field path that ends at pos starts (letters,
@@ -94,7 +173,8 @@ func TokenStart(r []rune, pos int) int {
 
 // Lexed is an expression lexed for an editor that counts in UTF-16 units
 // (the browser's input.value): the role of each unit as a digit, and for
-// the cursor (a UTF-16 index) whether it is inside a string literal and
+// the cursor (a UTF-16 index) whether it is inside a string literal or a
+// // comment (InLiteral: in_string keeps its wire name), and
 // where the field path before it starts (a UTF-16 index) with its text.
 type Lexed struct {
 	Roles      string `json:"roles"`
@@ -108,28 +188,26 @@ type Lexed struct {
 // surrogate, which reaches Go as U+FFFD, takes one.
 func LexUTF16(s string, cursor int) Lexed {
 	r := []rune(s)
-	roles := Roles(r)
+	pos, units := len(r), 0 // the cursor as a rune index
+	for i, c := range r {
+		if units >= cursor {
+			pos = i
+			break
+		}
+		units += max(utf16.RuneLen(c), 1)
+	}
+	roles, quiet := lex(r, pos)
 	var b strings.Builder
 	b.Grow(len(r))
-	units := 0
-	pos := len(r) // the cursor as a rune index
 	for i, c := range r {
-		if units >= cursor && pos == len(r) {
-			pos = i
-		}
-		n := utf16.RuneLen(c)
-		if n < 1 {
-			n = 1
-		}
-		for range n {
+		for range max(utf16.RuneLen(c), 1) {
 			b.WriteByte('0' + roles[i])
 		}
-		units += n
 	}
 	start := TokenStart(r, pos)
 	startUnits := 0
 	for _, c := range r[:start] {
 		startUnits += max(utf16.RuneLen(c), 1)
 	}
-	return Lexed{Roles: b.String(), InString: InString(r[:pos]), TokenStart: startUnits, Token: string(r[start:pos])}
+	return Lexed{Roles: b.String(), InString: quiet, TokenStart: startUnits, Token: string(r[start:pos])}
 }

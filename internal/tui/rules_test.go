@@ -191,6 +191,8 @@ func TestExprScope_Complete(t *testing.T) {
 	assert.Empty(t, sc.complete("lines.pr"), "a list ends a path")
 	assert.Empty(t, sc.complete("customer.na"), "a reference ends a path")
 	assert.Empty(t, sc.complete("status == 'dr"), "inside a string")
+	assert.Empty(t, sc.complete("x // it's self.to"), "inside a comment")
+	assert.Equal(t, []string{"self.total"}, sc.complete("x // c\nself.to"), "the comment ended")
 	assert.Empty(t, sc.complete("1"))
 	assert.Empty(t, sc.complete("event.am"), "a rule has no event")
 	_, ev := h.m.objectNamed("Ordering.PaymentReceived")
