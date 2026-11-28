@@ -1,0 +1,36 @@
+ DomainForge · Checkout · main ●                                                                               ⚠ 2  ✖ 5 
+   Projects   Domain   Schema   Flows   Rules   Generate                                                                
+╭─ [1] Machines ──────────────────── 1/2 ╮╭────────────────────────────────────────────────────────────────────────────╮
+│▸ ◆ Ordering.Order           status · 7 ││ Run Ordering.Refund: payloads                                              │
+│  ◆ Payments.Payment         status · 3 ││                                                                            │
+╰────────────────────────────────────────╯│ object of old             {}                                               │
+╭─ [2] States · Order ────────────── 1/7 ╮│                           starts with lines=[], total={"amount":5,"curren… │
+│▸ ▸ Draft                       initial ││ object of new             {}                                               │
+│    Placed                              ││                           starts with nope=1, placedAt="2026-01-02T03:04:… │
+│    Paid                                ││ object of lost            {}                                               │
+│    Shipped                             ││ object of Ordering.Order  {}                                               │
+│  ◉ Delivered                  terminal ││ payload of CancelOld      {}                                               │
+│  ◉ Cancelled                  terminal ││ payload of PlaceNew       {}                                               │
+│  ◉ Refunded                   terminal ││ interruption              (none)                                           │
+╰────────────────────────────────────────╯│ in place of step          CancelOld                                        │
+╭─ [3] Transitions · Order ───────── 1/8 ╮│                                                                            │
+│▸   Draft → Placed ↯ OrderP… λ 1 action ││ each instance's starting object and each step's event payload, as JSON or …│
+│    Placed → Paid ↯ PaymentReceived   λ ││                                                                            │
+│    Paid → Shipped ↯ OrderShipped       ││                                                                            │
+│    Shipped → Delivered ↯ OrderDelive…  ││                                                                            │
+│    Draft → Cancelled ↯ OrderCancelled  ││                                                                            │
+│    Placed → Cancelled ↯ OrderCancell…  ││                                                                            │
+│    Paid → Refunded ↯ OrderR…  1 action ││                                                                            │
+│    Placed → Cancelled ↯ Payments.Pay…  ││                                                                            │
+╰────────────────────────────────────────╯│                                                                            │
+╭─ [4] Flows · Ordering ──────────── 2/2 ╮│                                                                            │
+│  PlaceOrder                    2 steps ││                                                                            │
+│▸ Refund                      4 steps ✖ ││                                                                            │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+╰────────────────────────────────────────╯╰────────────────────────────────────────────────────────────────────────────╯
+╭─ Command log ────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ Every change shows its CLI command here.                                                                             │
+│                                                                                                                      │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+  INSERT   enter commit  tab next  esc cancel                                                                    ? help 

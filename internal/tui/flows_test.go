@@ -1236,6 +1236,144 @@ func TestFlows_HostileInstancesAndInterruptions(t *testing.T) {
 	}
 }
 
+// withFlow is refundFlow whose instances start with values: old with two
+// fine ones, new with one fine and one Order lacks
+// (flow.with_unknown_field).
+func withFlow() string {
+	f := strings.Replace(refundFlow, "    start: Placed\n",
+		"    start: Placed\n    with:\n      total: {currency: EUR, amount: 5}\n      lines: []\n", 1)
+	return strings.Replace(f, "  - name: new\n    aggregate: Order\n",
+		"  - name: new\n    aggregate: Order\n    with: {status: null, nope: 1, placedAt: '2026-01-02T03:04:05Z'}\n", 1)
+}
+
+// An instance's with: values show read-only on its row, field=value
+// sorted by field, a value as compact JSON; a pair with a problem is
+// marked on its own field and drawn first; the Run flow form names them
+// under the instance's object, and a run sends only what is typed there
+// (core applies with: itself).
+func TestFlows_InstanceWithShown(t *testing.T) {
+	h := newHarness(t, "checkout", 120, 36)
+	toRefund(h, withFlow())
+	fields := map[string]bool{}
+	for _, p := range h.m.snap.problems {
+		if strings.Contains(p.Location, "refund.yaml") {
+			fields[p.Code+" "+p.Field] = true
+		}
+	}
+	require.True(t, fields["flow.with_unknown_field instances/1/with/nope"], "%v", fields)
+	require.True(t, fields["flow.with_status instances/1/with/status"], "%v", fields)
+	f := h.frame()
+	assert.Contains(t, f, `◇ old: Order (starts Placed)  with lines=[], total={"amount":5,"currenc… │`, "cut at the pane's edge")
+	assert.Contains(t, f, `◇ new: Order (starts initial)  with ✖ nope=1, ✖ status=null, placedAt="… │`,
+		"the marked pairs first, each by its own field")
+	h.send(tea.WindowSizeMsg{Width: 200, Height: 50})
+	f = h.frame()
+	assert.Contains(t, f, `◇ old: Order (starts Placed)  with lines=[], total={"amount":5,"currency":"EUR"} `)
+	assert.Contains(t, f, `◇ new: Order (starts initial)  with ✖ nope=1, ✖ status=null, placedAt="2026-01-02T03:04:05Z" `)
+	h.send(tea.WindowSizeMsg{Width: 120, Height: 36})
+
+	// The run form names them under the object they seed.
+	h.press("p")
+	require.NotNil(t, h.m.form)
+	subs := map[string]string{}
+	for _, fl := range h.m.form.fields {
+		subs[fl.label] = fl.sub
+	}
+	assert.Equal(t, `starts with lines=[], total={"amount":5,"currency":"EUR"}`, subs["object of old"])
+	assert.Equal(t, `starts with nope=1, placedAt="2026-01-02T03:04:05Z", status=null`, subs["object of new"])
+	assert.Empty(t, subs["object of lost"])
+	f = h.frame()
+	assert.Contains(t, f, "│ object of old             {}                                               │\n")
+	assert.Contains(t, f, "│ object of old             {}                                               │\n╭─ [2] States · Order ────────────── 1/7 ╮│                           starts with lines=[], total={\"amount\":5,\"curren… │", "under its field, cut to the pane")
+	h.press("ctrl+u")
+	h.typ(`{"lines": [{"x": 1}]}`)
+	h.m.form.cur = len(h.m.form.fields) - 1
+	h.press("enter")
+	require.Nil(t, h.m.form)
+	in := h.m.fw.run.in(h.m.fwFlow().c, h.m.fwFlow().f)
+	assert.Equal(t, []string{`old={"lines": [{"x": 1}]}`}, in.Object, "with: is never sent: core applies it under the object")
+
+	// ASCII stays ASCII.
+	h2 := newHarness(t, "checkout", 120, 36, withTheme(ThemeMono, GlyphsASCII))
+	toRefund(h2, withFlow())
+	f2 := h2.frame()
+	assert.Contains(t, f2, `o new: Order (starts initial)  with x nope=1, x status=null`)
+	h2.press("p")
+	for _, r := range h2.frame() {
+		require.Less(t, r, rune(128), "ASCII mode drew %q", r)
+	}
+}
+
+// Hostile with: values (a key with a newline and an escape, a value of a
+// megabyte, deep nesting, hundreds of keys) draw on one line, cut, at
+// every size, and the run form's line likewise.
+func TestFlows_InstanceWithHostile(t *testing.T) {
+	var b strings.Builder
+	b.WriteString("name: Hostile\ninstances:\n  - name: one\n    aggregate: Order\n    with:\n")
+	b.WriteString("      \"bad\\nkey\\u001b[2J\": \"v\\u0007\\r\"\n")
+	b.WriteString("      big: \"" + strings.Repeat("é", 100_000) + "\"\n")
+	b.WriteString("      deep: " + strings.Repeat("[", 28) + strings.Repeat("]", 28) + "\n")
+	for i := range 300 {
+		fmt.Fprintf(&b, "      k%03d: {a: [1, 2, {b: \"<&>\"}]}\n", i)
+	}
+	b.WriteString("steps:\n  - command: One\n    instance: one\n    event: OrderPlaced\n")
+	h := newHarness(t, "checkout", 120, 36)
+	h.write("contexts/ordering/flows/hostile.yaml", b.String())
+	h.press("R")
+	toFlows(h, fFlows, "Ordering.Hostile")
+	h.press("enter")
+	for _, sz := range [][2]int{{40, 10}, {60, 18}, {80, 24}, {120, 36}, {200, 60}} {
+		h.send(tea.WindowSizeMsg{Width: sz[0], Height: sz[1]})
+		f := h.frame() // checks w×h
+		assert.NotContains(t, f, "\x1b", "%v", sz)
+		assert.NotContains(t, f, "\a", "%v", sz)
+		assert.NotContains(t, f, "\r", "%v", sz)
+	}
+	h.send(tea.WindowSizeMsg{Width: 200, Height: 60})
+	f := h.frame()
+	assert.Contains(t, f, `with ✖ bad\nkey[2J="v\u0007\r", big="ééé`, "a key on one line, its escape dropped; the whole list marked (too large)")
+	assert.NotContains(t, f, "k299", "the pairs stop at the pane's edge")
+	h.press("p")
+	require.NotNil(t, h.m.form)
+	sub := h.m.form.fields[0].sub
+	assert.Less(t, len(sub), 1200, "the run form's line is cut before it is drawn")
+	assert.Contains(t, sub, `big="ééé`)
+	f = h.frame()
+	assert.NotContains(t, f, "\x1b")
+	assert.NotContains(t, f, "\a")
+}
+
+// cutJSON writes payload JSON (keys sorted, no HTML escaping) and stops
+// at its budget, however large or deep the value.
+func TestCutJSON(t *testing.T) {
+	for _, tc := range []struct {
+		v    any
+		want string
+	}{
+		{nil, "null"},
+		{map[string]any{"b": 1, "a": []any{true, "<&>", 2.5}}, `{"a":[true,"<&>",2.5],"b":1}`},
+		{[]any{}, "[]"},
+		{map[string]any{}, "{}"},
+		{int64(-3), "-3"},
+	} {
+		var b strings.Builder
+		cutJSON(&b, tc.v, 1000)
+		assert.Equal(t, tc.want, b.String())
+	}
+	deep := any("x")
+	for range 10_000 {
+		deep = []any{deep}
+	}
+	var b strings.Builder
+	cutJSON(&b, deep, 128)
+	assert.LessOrEqual(t, b.Len(), 129, "stops at the budget, never at the bottom")
+	b.Reset()
+	cutJSON(&b, strings.Repeat("a", 1<<20), 128)
+	assert.LessOrEqual(t, b.Len(), 132)
+	assert.Equal(t, `x=[1,2,3]`, withPair("x", []any{1, 2, 3}, "…"))
+	assert.Equal(t, `x="`+strings.Repeat("a", 30)+"…", withPair("x", strings.Repeat("a", 1<<20), "…"))
+}
+
 // Deleting a flow counts its instances and interruptions with it.
 func TestFlows_DeleteFlowCountsInstancesAndInterruptions(t *testing.T) {
 	h := newHarness(t, "checkout", 120, 36)

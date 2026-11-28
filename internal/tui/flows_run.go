@@ -171,7 +171,7 @@ func (m *Model) runInputs() tea.Cmd {
 		return m.say("Select a flow ([4]): p gives its run's payloads")
 	}
 	r := m.runFor(*f)
-	fields, sets := runFormFields(*f, r)
+	fields, sets := runFormFields(*f, r, m.g.ellipsis)
 	if len(fields) == 0 {
 		return m.say("This flow has no instance or event to give a payload")
 	}
@@ -197,15 +197,26 @@ func (m *Model) runInputs() tea.Cmd {
 }
 
 // runFormFields are the run form's fields, each with what it sets.
-func runFormFields(f flowEntry, r *flowRun) ([]*formField, []func(*flowRun, string)) {
+func runFormFields(f flowEntry, r *flowRun, ell string) ([]*formField, []func(*flowRun, string)) {
 	var fields []*formField
 	var sets []func(*flowRun, string)
 	add := func(fl *formField, set func(*flowRun, string)) {
 		fields = append(fields, fl)
 		sets = append(sets, set)
 	}
+	with := map[string]map[string]any{}
+	for _, in := range f.f.Instances {
+		if _, dup := with[in.Name]; !dup {
+			with[in.Name] = in.With // the first of a name, as core takes it
+		}
+	}
 	for _, k := range runKeys(f.c, f.f) {
-		add(textField("object of "+k, orEmpty(r.objects[k])), func(r *flowRun, v string) { r.objects[k] = v })
+		fl := textField("object of "+k, orEmpty(r.objects[k]))
+		if w := with[k]; len(w) > 0 {
+			// Read-only here: flow instance edit --with changes them.
+			fl.sub = "starts with " + withText(w, ell, 200)
+		}
+		add(fl, func(r *flowRun, v string) { r.objects[k] = v })
 	}
 	for _, s := range f.f.Steps {
 		if deref(s.Event) != "" {

@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/SandwichLabs/domainforge/internal/contract"
 	"github.com/SandwichLabs/domainforge/internal/core"
 	"github.com/SandwichLabs/domainforge/internal/store"
 )
@@ -238,6 +239,33 @@ func TestImports_TermsInTheLanguagePanel(t *testing.T) {
 	assert.Equal(t, h.m.snap.gen, h.m.imp.snap, "what the panel shows after the release is the current snapshot's read")
 	h.run(h.m.wants())
 	assert.Contains(t, h.frame(), "⇲RLTO Tenant", "the current snapshot's read replaces it")
+}
+
+// As the page does: an import list that failed says so in the Language
+// panel (the local terms stand), and an import's terms past the cap are
+// counted, never silently left out.
+func TestImports_TermsErrorAndCap(t *testing.T) {
+	h := importsHarness(t, 120, 36, withImportRoot)
+	h.press("g", "d")
+	h.run(h.m.wants())
+	require.Equal(t, h.m.snap.gen, h.m.imp.snap)
+	keep := h.m.imp
+	h.m.imp.out, h.m.imp.err = nil, []contract.Problem{{Code: "import.error", Message: "boom\n\x1b[2Jagain"}}
+	lines := h.m.importedTerms(78, "")
+	require.Len(t, lines, 1)
+	assert.Contains(t, lines[0], `Imported terms could not be read: boom\n[2Jagain`)
+	assert.NotContains(t, lines[0], "\x1b[2J")
+
+	h.m.imp = keep
+	var terms []core.ImportTerm
+	for i := range maxUsesShown + 7 {
+		terms = append(terms, core.ImportTerm{Name: "T" + strconv.Itoa(i)})
+	}
+	h.m.imp.out = []core.ImportView{{Name: "Big", TermCount: len(terms), Terms: terms}}
+	lines = h.m.importedTerms(78, "")
+	require.Len(t, lines, 1+maxUsesShown+1, "the heading, the cap's terms, the count of the rest")
+	assert.Contains(t, lines[len(lines)-1], "7 more (domainforge import list lists them)")
+	assert.Len(t, h.m.importedTerms(78, "T1"), 1+111, "filtered first, then capped: T1, T10–T19, T100–T199")
 }
 
 // Without Deps.Imports no read runs for the panel, and it shows none.

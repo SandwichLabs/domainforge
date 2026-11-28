@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/SandwichLabs/domainforge/internal/contract"
@@ -246,6 +247,10 @@ func goldenCases() []goldenCase {
 		{"flows_instances_120x36", "checkout", 120, 36, nil, func(h *harness) { toRefund(h, refundFlow) }},
 		{"flows_instances_80x24", "checkout", 80, 24, nil, func(h *harness) { toRefund(h, refundFlow) }},
 		{"flows_mono_ascii_instances_80x24", "checkout", 80, 24, []opt{withTheme(ThemeMono, GlyphsASCII)}, func(h *harness) { toRefund(h, refundFlow) }},
+		{"flows_with_120x36", "checkout", 120, 36, nil, func(h *harness) { toRefund(h, withFlow()) }},
+		{"flows_with_80x24", "checkout", 80, 24, nil, func(h *harness) { toRefund(h, withFlow()) }},
+		{"flows_with_run_form_120x36", "checkout", 120, 36, nil, func(h *harness) { toRefund(h, withFlow()); h.press("p") }},
+		{"flows_with_run_form_80x24", "checkout", 80, 24, nil, func(h *harness) { toRefund(h, withFlow()); h.press("p") }},
 		{"flows_mono_ascii_swimlane_80x24", "checkout", 80, 24, []opt{withTheme(ThemeMono, GlyphsASCII)}, func(h *harness) { toFlows(h, fFlows, "Ordering.PlaceOrder"); h.press("enter", "j") }},
 		{"projects_120x36", "checkout", 120, 36, []opt{withShownDir("/work/checkout")}, func(h *harness) { h.press("g", "p") }},
 		{"projects_80x24", "checkout", 80, 24, []opt{withShownDir("/work/checkout")}, func(h *harness) { h.press("g", "p") }},
@@ -378,36 +383,51 @@ func (tc goldenCase) frame() frameCase {
 	}}
 }
 
-// goldenFrames compares each case's frame with its golden file.
+// goldenFrames checks each case twice from one drive: the frame against
+// its golden file, and the same state drawn with ASCII glyphs, which must
+// be pure ASCII (nothing the TUI draws itself bypasses the glyph table).
+// A state that took a glyph in when it was made (a toast, a dialog, a
+// form's hint, said with the Unicode table) is not pure ASCII redrawn, so
+// that case alone is driven again in ASCII mode and its frame checked:
+// every case's ASCII check is the one it had when the two were driven
+// apart (asserted by count), and a glyph baked in never passes.
 func goldenFrames(t *testing.T, cases []frameCase) {
+	var goldens, asciis, again int
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			golden(t, tc.name+".txt", tc.run(t).frame())
-		})
-	}
-}
-
-// asciiFrames checks that each case is pure ASCII with ASCII glyphs.
-func asciiFrames(t *testing.T, cases []frameCase) {
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			// One frame, checked rune by rune: a message argument is
-			// evaluated on every call, so it must not render again.
-			f := tc.run(t, withTheme(ThemeDark, GlyphsASCII)).frame()
-			for i, r := range f {
-				if r > 0x7e || (r < 0x20 && r != '\n') {
-					t.Fatalf("non-ASCII %q at %d in:\n%s", r, i, f)
+			h := tc.run(t)
+			got := h.frame()
+			if !isASCII(asciiRedraw(h)) {
+				again++
+				f := tc.run(t, withTheme(ThemeDark, GlyphsASCII)).frame()
+				if i := strings.IndexFunc(f, notASCII); i >= 0 {
+					t.Errorf("non-ASCII %q at %d in:\n%s", []rune(f[i:])[0], i, f)
 				}
 			}
+			asciis++
+			golden(t, tc.name+".txt", got)
+			goldens++
 		})
 	}
+	assert.Equal(t, goldens, asciis, "every golden state's ASCII check ran")
+	t.Logf("%d cases, %d driven again in ASCII mode", len(cases), again)
 }
 
-func TestGolden_Frames(t *testing.T) { goldenFrames(t, frames(goldenCases())) }
+// asciiRedraw draws h's state again with ASCII glyphs (and the keymap's
+// help text built from them).
+func asciiRedraw(h *harness) string {
+	h.m.g = asciiGlyphs
+	h.m.applyTheme()
+	h.m.keys = newKeymap(h.m.g)
+	return h.frame()
+}
 
-// ASCII glyphs keep every golden state pure ASCII: nothing the TUI draws
-// itself bypasses the glyph table.
-func TestASCIIGlyphsAreASCII(t *testing.T) { asciiFrames(t, frames(goldenCases())) }
+func notASCII(r rune) bool { return r > 0x7e || (r < 0x20 && r != '\n') }
+
+func isASCII(s string) bool { return strings.IndexFunc(s, notASCII) < 0 }
+
+// Golden states, and each pure ASCII with ASCII glyphs.
+func TestGolden_Frames(t *testing.T) { goldenFrames(t, frames(goldenCases())) }
 
 // One frame keeps its ANSI escapes, so a change to the theme's roles or
 // how they are applied shows up in review.

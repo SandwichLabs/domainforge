@@ -269,10 +269,8 @@ func (tc pjCase) frame() frameCase {
 	}}
 }
 
+// Every Projects state, and each pure ASCII with ASCII glyphs.
 func TestProjects_Golden(t *testing.T) { goldenFrames(t, frames(pjCases())) }
-
-// Every Projects state is pure ASCII with ASCII glyphs.
-func TestProjects_ASCII(t *testing.T) { asciiFrames(t, frames(pjCases())) }
 
 // Every Projects state, dialog and form fits every size.
 func TestProjects_FitsEverySize(t *testing.T) {

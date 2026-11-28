@@ -5,6 +5,10 @@ package tui
 // The Flows workspace's Swimlane tab: a flow's instances, steps, failures and interruptions, with their locks and targets.
 
 import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -106,9 +110,10 @@ func (ln lane) capRows(rows []string, n int) []string {
 }
 
 // instances are the flow's declared instances, one row each: name,
-// aggregate and the state it starts in, marked by validate's problems on
-// their field (instances/<i>/aggregate, instances/<i>/start); at most n
-// rows, the first a heading.
+// aggregate, the state it starts in, shared and its with: values, marked
+// by validate's problems on their field (instances/<i>/aggregate,
+// instances/<i>/start, instances/<i>/with[/<field>]); at most n rows, the
+// first a heading.
 func (ln lane) instances(f flowEntry, n int) []string {
 	st, g := ln.m.st, ln.m.g
 	if len(f.f.Instances) == 0 || n < 2 {
@@ -132,10 +137,159 @@ func (ln lane) instances(f flowEntry, n int) []string {
 			// One aggregate every run drives (the tla target's runs).
 			text += st.muted.Render("  ") + st.accent.Render("shared")
 		}
+		if len(in.With) > 0 {
+			text += st.muted.Render("  with ") + ln.withPairs(in.With, at+"/with", ln.iw-4-width(text))
+		}
 		body = append(body, "   "+fitStyled(text, ln.iw-4, g.ellipsis))
 	}
 	return append(rows, ln.capRows(body, n-1)...)
 }
+
+// withPairs is an instance's with: values (read-only: the CLI edits them,
+// flow instance edit --with) as field=value pairs, each value compact
+// JSON as payloads are written (null as such) and cut to maxWithValue
+// cells. A pair is marked by validate's problems on its field
+// (at/<field>), and the marked pairs come first, then the others, each
+// group by field, so a row cut at the pane's edge keeps the marks; a
+// problem on the whole (at: too large) marks the list. Pairs stop once
+// they pass room cells, so a large map is never drawn whole each frame.
+func (ln lane) withPairs(with map[string]any, at string, room int) string {
+	st, g := ln.m.st, ln.m.g
+	keys := withKeys(with)
+	sevs := make(map[string]contract.Severity, len(keys))
+	for _, k := range keys {
+		sevs[k] = ln.refMark(nil, at+"/"+k)
+	}
+	slices.SortStableFunc(keys, func(a, b string) int {
+		ma, mb := sevs[a] != "", sevs[b] != ""
+		switch {
+		case ma == mb:
+			return 0
+		case ma:
+			return -1
+		}
+		return 1
+	})
+	var parts []string
+	lead, used := "", 0
+	if mark, sty := ln.marked("", st.text, ln.refMark(nil, at)); mark != "" {
+		lead, used = sty.Render(mark), width(mark)
+	}
+	for _, k := range keys {
+		if used > room {
+			break
+		}
+		pair, sty := ln.marked(withPair(k, with[k], g.ellipsis), st.text, sevs[k])
+		parts = append(parts, sty.Render(pair))
+		used += width(pair) + 2
+	}
+	return lead + strings.Join(parts, st.muted.Render(", "))
+}
+
+// withKeys are an instance's with: fields, sorted (as core lists them).
+func withKeys(with map[string]any) []string {
+	keys := make([]string, 0, len(with))
+	for k := range with {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	return keys
+}
+
+// withPair is one with: value as field=value: the value compact JSON
+// (null as such), cut to maxWithValue cells; both on one line.
+func withPair(k string, v any, ell string) string {
+	var b strings.Builder
+	const budget = 4 * maxWithValue
+	cutJSON(&b, v, budget)
+	val := truncRight(oneLine(b.String()), maxWithValue, ell)
+	if b.Len() > budget && !strings.HasSuffix(val, ell) {
+		val += ell // stopped early, though what it wrote fits
+	}
+	return truncRight(oneLine(k), maxWithValue, ell) + "=" + val
+}
+
+// cutJSON writes v as compact JSON (map keys sorted) to b, stopping once
+// b holds more than budget bytes: a hand-written with: of a megabyte is
+// never encoded whole to draw its first cells. The caller cuts the text.
+func cutJSON(b *strings.Builder, v any, budget int) {
+	if b.Len() > budget {
+		return
+	}
+	switch x := v.(type) {
+	case nil:
+		b.WriteString("null")
+	case string:
+		if len(x) > budget {
+			x = x[:budget+1] // cut further by the caller; a split rune is replaced
+		}
+		writeJSON(b, x)
+	case []any:
+		b.WriteByte('[')
+		for i, e := range x {
+			if b.Len() > budget {
+				return
+			}
+			if i > 0 {
+				b.WriteByte(',')
+			}
+			cutJSON(b, e, budget)
+		}
+		if b.Len() <= budget {
+			b.WriteByte(']')
+		}
+	case map[string]any:
+		b.WriteByte('{')
+		for i, k := range withKeys(x) {
+			if b.Len() > budget {
+				return
+			}
+			if i > 0 {
+				b.WriteByte(',')
+			}
+			cutJSON(b, k, budget)
+			b.WriteByte(':')
+			cutJSON(b, x[k], budget)
+		}
+		if b.Len() <= budget {
+			b.WriteByte('}')
+		}
+	default:
+		writeJSON(b, x)
+	}
+}
+
+// writeJSON writes one value as compact JSON, as payloads are written
+// (no HTML escaping), or as Go prints it when it has no JSON form.
+func writeJSON(b *strings.Builder, v any) {
+	var e bytes.Buffer
+	enc := json.NewEncoder(&e)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(v); err != nil {
+		b.WriteString(fmt.Sprint(v))
+		return
+	}
+	b.Write(bytes.TrimSuffix(e.Bytes(), []byte("\n")))
+}
+
+// withText is an instance's with: values as plain pairs, stopping once
+// they pass room cells (the line is cut where it is drawn).
+func withText(with map[string]any, ell string, room int) string {
+	var parts []string
+	used := 0
+	for _, k := range withKeys(with) {
+		if used > room {
+			break
+		}
+		p := withPair(k, with[k], ell)
+		parts = append(parts, p)
+		used += width(p) + 2
+	}
+	return strings.Join(parts, ", ")
+}
+
+// maxWithValue is how many cells of one with: value is drawn.
+const maxWithValue = 32
 
 // interruptions are what may cut the flow short at any step, one row
 // each: when, the event delivered as compensation, the compensation;

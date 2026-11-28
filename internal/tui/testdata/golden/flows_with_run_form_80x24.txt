@@ -1,0 +1,24 @@
+ DomainForge · Checkout · main ●                                       ⚠ 2  ✖ 5 
+   Projects   Domain   Schema   Flows   Rules   Generate                        
+╭─ [1] Machines ────── 1/2 ╮╭──────────────────────────────────────────────────╮
+│▸ ◆ Ordering.… status · 7 ││ Run Ordering.Refund: payloads                    │
+│  ◆ Payments.… status · 3 ││                                                  │
+╰──────────────────────────╯│ object of old             {}                     │
+╭─ [2] States · Orde…─ 1/7 ╮│                           starts with lines=[],… │
+│▸ ▸ Draft         initial ││ object of new             {}                     │
+│    Placed                ││                           starts with nope=1, p… │
+│    Paid                  ││ object of lost            {}                     │
+│    Shipped               ││ object of Ordering.Order  {}                     │
+╰──────────────────────────╯│ payload of CancelOld      {}                     │
+╭─ [3] Transitions ·…─ 1/8 ╮│ payload of PlaceNew       {}                     │
+│▸   Draft → P… λ 1 action ││ interruption              (none)                 │
+│    Placed → Paid ↯ Pa… λ ││ in place of step          CancelOld              │
+│    Paid → Shipped ↯ Or…  ││                                                  │
+│    Shipped → Delivered…  ││ each instance's starting object and each step's …│
+│    Draft → Cancelled ↯…  ││                                                  │
+╰──────────────────────────╯│                                                  │
+╭─ [4] Flows · Order…─ 2/2 ╮│                                                  │
+│  PlaceOrder      2 steps ││                                                  │
+│▸ Refund        4 steps ✖ ││                                                  │
+╰──────────────────────────╯╰──────────────────────────────────────────────────╯
+  INSERT   enter commit  tab next  esc cancel                            ? help 
