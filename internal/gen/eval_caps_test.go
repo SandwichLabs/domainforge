@@ -174,7 +174,7 @@ func TestEval_OverloadReasons(t *testing.T) {
 		"xs.sortBy(a, dyn(a)).size() > 0": "@sortByAssociatedKeys of a dyn value, which could need overloads the evaluator lacks (list_bytes_sortByAssociatedKeys)",
 		"size(b'ab') == 2":                "bytes are not supported",
 	}
-	// E4: the decimal sum and the sorts of timestamps and durations lower.
+	// The decimal sum and the sorts of timestamps and durations lower.
 	for _, src := range []string{"dyn(xs).sum() == 0", "[duration('1s')].sort().size() == 1", "[timestamp(1)].sortBy(x, x).size() == 1"} {
 		a, iss := ck.Check(vars, src)
 		require.Empty(t, iss, src)

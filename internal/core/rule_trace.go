@@ -28,15 +28,12 @@ type traceItem struct {
 // past it each result gets only the fixed stub (omitted: the budget is
 // spent), so an output's traces and whys are at most MaxTraceOutput plus
 // one stub per result. The traces get a time budget of their own
-// (Deps.TraceBudget, else the rule budget again), from parent: never what
+// (the rule budget again, or a test's traceBudget), from parent: never what
 // is left of the verdicts'.
 func traceResults(parent context.Context, d Deps, items []traceItem) {
-	budget := d.TraceBudget
+	budget := d.traceBudget
 	if budget <= 0 {
-		budget = d.RuleBudget
-	}
-	if budget <= 0 {
-		budget = model.ValidateTimeout
+		budget = d.rulesBudget()
 	}
 	ctx, cancel := context.WithTimeout(parent, budget)
 	defer cancel()

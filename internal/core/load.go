@@ -76,7 +76,7 @@ func validateProject(ctx context.Context, d Deps, p *model.Project) []contract.P
 func validateWith(ctx context.Context, d Deps, p *model.Project, cases *model.CaseMemo) []contract.Problem {
 	lookup, set := schemaLookup(ctx, d, p)
 	version := set.Version
-	probs := model.Validate(ctx, p, model.Options{Schema: lookup, Expressions: expressions(d), RuleBudget: d.RuleBudget, Cases: cases})
+	probs := model.Validate(ctx, p, model.Options{Schema: lookup, Expressions: expressions(d), RuleBudget: d.ruleBudget, Cases: cases})
 	if lookup == nil || version == "" || p.SchemaorgVersion == "" || version == p.SchemaorgVersion {
 		return append(probs, outOfDomain(p, set)...)
 	}

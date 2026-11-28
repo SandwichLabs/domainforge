@@ -96,7 +96,8 @@ internal/
                       decimal type (decimal*.go: the functions, the value, literal typing, the private-operator
                       rewrite); plain Go
   decimal/            exact decimals: a decimal field's values in CEL, payloads and TLA+ (rounding modes); plain Go
-  exprlex/            the expression editor's lexer, shared by the TUI and the playground (bridge's exprLex); plain Go
+  exprlex/            the expression editor's lexer, shared by the TUI and the playground (bridge's exprLex), on CEL's exact
+                      scanner (Scan), which expr's traces use for their spans; plain Go
   goldentest/         the tests' golden files: the -update flag, File (compare or rewrite) and MaskLines
   diff/               line-based unified diffs (Myers) plus the structured hunks; plain Go
   diagram/            a state machine's text layout (the TUI's Flows Diagram and the playground's, via the bridge's diagram); plain Go

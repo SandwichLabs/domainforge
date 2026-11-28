@@ -120,7 +120,21 @@ This is the complete list; anything else that writes a project goes through `edi
   Change what an event does in `simulator`, never in one of the two callers.
 - **Payloads are bounded and converted in `model` (`Scope`, `Check.Bind`), not in the engine**: 64 KiB, 1024 items, depth 32; simulations 1000 events and 10 s. `internal/expr` refuses `replace`, `join`, `format` and `lists.range` at compile time (they grow values before the cost check runs). Keep any new CEL function that can grow its input out, or bound it.
 - **Expressions go through `model.Options.Expressions`**, never a direct CEL import in `model`: `edit` validates on-disk state without it (only structural problems matter there), and `validateProject` passes `core.Deps.Expressions` (default `expr.New()`). A rule or guard that does not type-check, and a failing rule case, are semantic errors: writes go ahead. Payload numbers are normalised (a whole number is an int64) so YAML and JSON documents agree; `expr` converts values to the declared types before evaluating.
-- Rule cases share one 30 s budget per validation (`model.Options.RuleBudget`; `Deps.RuleBudget` shortens it in tests). Cases it does not reach are one `rule.unchecked` warning, never `rule.test_failed`. `edit` passes one `model.CaseMemo` (keyed on a type-tagged payload: 2 is not 2.0) to its before and after validations: it keeps only cases that ran, so unchanged cases run once and "after" tries only those "before" did not reach. `newProblems` matches the budget warning without its count.
+- Rule cases share one 30 s budget per validation (`model.Options.RuleBudget`; core's unexported `Deps.ruleBudget` shortens it in tests). Cases it does not reach are one `rule.unchecked` warning, never `rule.test_failed`. `edit` passes one `model.CaseMemo` (keyed on a type-tagged payload: 2 is not 2.0) to its before and after validations: it keeps only cases that ran, so unchanged cases run once and "after" tries only those "before" did not reach. `newProblems` matches the budget warning without its count.
+- **The clocks one command can start.** Every evaluation has its own 2 s cap (`expr.Timeout`) and CEL's cost
+  limit; above that, each clock below is `model.ValidateTimeout` (30 s) and starts on its own, never sharing
+  what another left:
+  - a validation (`validateProject`: validate, gen, `--check`, and `edit`'s before and after, which share one
+    `CaseMemo`): the rule cases' clock (`Options.RuleBudget`), and the `with:` values' clock, from the first
+    `with:` value (`withCheck`; `Options.WithBudget`, set only by tests);
+  - `rule test` and `rule report` (no validation): the verdicts' clock (`runRules`, `Deps.rulesBudget`; an
+    ad-hoc payload has none, its one evaluation only the 2 s cap), then with `--trace` the traces' clock, from
+    the command's context (`traceResults`; tests shorten it apart with `Deps.traceBudget`);
+  - a simulation or flow run: `model.SimTimeout` (10 s) for the whole run.
+
+  So a slow model costs at most about 60 s a validation (120 s for an `edit`) and 60 s for `rule report
+  --trace`. A clock that runs out leaves work unchecked (`rule.unchecked`, a `flow.with_value` error that says
+  so, a trace's `omitted`), never a wrong verdict.
 
 ## Identity of copies
 

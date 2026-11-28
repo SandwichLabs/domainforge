@@ -5,6 +5,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -180,6 +181,38 @@ func TestEval_CostLimit(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "too costly")
 	assert.Less(t, after.TotalAlloc-before.TotalAlloc, uint64(64<<20), "allocated")
+}
+
+// The cost and the time limit are model.ErrEvalLimit (errors.Is), through
+// the model's wrapping too; any other evaluation error is not.
+func TestEval_LimitsAreErrEvalLimit(t *testing.T) {
+	s := checkoutScope(t)
+	tags := make([]any, 1000)
+	for i := range tags {
+		tags[i] = "t"
+	}
+	costly, iss := s.Compile(orderVars(false), "tags.map(a, tags.map(b, tags.map(c, a + b + c))).size() > 0")
+	require.Empty(t, iss)
+	_, err := costly.Eval(context.Background(), map[string]any{"tags": tags})
+	require.ErrorIs(t, err, model.ErrEvalLimit)
+	assert.Contains(t, err.Error(), "too costly")
+
+	ten := "[0, 1, 2, 3, 4, 5, 6, 7, 8, 9]"
+	slow, iss := s.Compile(orderVars(false), ten+".all(a, "+ten+".all(b, "+ten+".all(c, true)))")
+	require.Empty(t, iss)
+	spent, cancel := context.WithDeadline(context.Background(), time.Time{})
+	defer cancel()
+	_, err = slow.Eval(spent, map[string]any{})
+	require.ErrorIs(t, err, model.ErrEvalLimit)
+	assert.Contains(t, err.Error(), "took too long")
+	assert.Equal(t, model.TestResult{Result: model.ResultError, Error: err.Error(), Limit: true}, model.Evaluate(spent, slow, map[string]any{}))
+
+	missing, iss := s.Compile(orderVars(false), "customer == 'x'")
+	require.Empty(t, iss)
+	_, err = missing.Eval(context.Background(), map[string]any{})
+	require.Error(t, err)
+	assert.NotErrorIs(t, err, model.ErrEvalLimit)
+	assert.False(t, model.Evaluate(context.Background(), missing, map[string]any{}).Limit)
 }
 
 // Functions that build values far larger than their input are refused at

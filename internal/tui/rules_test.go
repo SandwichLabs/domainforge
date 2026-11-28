@@ -191,6 +191,8 @@ func TestExprScope_Complete(t *testing.T) {
 	assert.Empty(t, sc.complete("lines.pr"), "a list ends a path")
 	assert.Empty(t, sc.complete("customer.na"), "a reference ends a path")
 	assert.Empty(t, sc.complete("status == 'dr"), "inside a string")
+	assert.Empty(t, sc.complete("x // it's self.to"), "inside a comment")
+	assert.Equal(t, []string{"self.total"}, sc.complete("x // c\nself.to"), "the comment ended")
 	assert.Empty(t, sc.complete("1"))
 	assert.Empty(t, sc.complete("event.am"), "a rule has no event")
 	_, ev := h.m.objectNamed("Ordering.PaymentReceived")
@@ -218,6 +220,20 @@ func TestExprRoles(t *testing.T) {
 	assert.Len(t, roles, len([]rune(src)))
 	assert.Empty(t, exprRoles(nil))
 	assert.Equal(t, []uint8{hlString, hlString}, exprRoles([]rune(`"a`)), "an open string runs to the end")
+}
+
+// A multi-line expression is lexed as written, then put on one line: the
+// line break ends a // comment (the \n shown for it is plain), and the
+// exact rules hold (a raw string's backslash escapes nothing).
+func TestExprLineRoles(t *testing.T) {
+	r, roles := exprLineRoles("x // c\r\n&& r\"\\\" == y")
+	assert.Equal(t, `x // c\n&& r"\" == y`, string(r))
+	assert.Equal(t, oneLine("x // c\r\n&& r\"\\\" == y"), string(r))
+	var b strings.Builder
+	for _, x := range roles {
+		b.WriteByte('0' + x)
+	}
+	assert.Equal(t, "10000000330444403301", b.String())
 }
 
 // The Tests tab: n adds a case, e edits it, d removes it (after the

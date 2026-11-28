@@ -3,6 +3,7 @@ package model
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -80,6 +81,9 @@ type SimCandidate struct {
 	Guard      string `json:"guard" jsonschema:"its guard, empty when it has none"`
 	Result     string `json:"result" jsonschema:"pass (no guard, or the guard holds), fail, or error (it could not be evaluated, or an effect of it could not)"`
 	Error      string `json:"error,omitempty" jsonschema:"why the guard or an effect could not be evaluated"`
+	// Limit marks an Error that is the engine's cost or time limit
+	// (ErrEvalLimit): the result is not the guard's. Not on the wire.
+	Limit bool `json:"-"`
 }
 
 // SimStep is what one event did.
@@ -116,6 +120,9 @@ type SimRuleResult struct {
 	Was     string `json:"was,omitempty" jsonschema:"its result before the step (pass, fail or error); empty at the start"`
 	Message string `json:"message,omitempty" jsonschema:"the rule's message"`
 	Error   string `json:"error,omitempty" jsonschema:"why it could not be evaluated"`
+	// Limit marks an Error that is the engine's cost or time limit
+	// (ErrEvalLimit). Not on the wire.
+	Limit bool `json:"-"`
 }
 
 // SimRuleUnchecked is a rule a simulation could not check: the object
@@ -266,6 +273,18 @@ type simulator struct {
 	// only (step resets them): the same event given twice carries its
 	// own payload each time.
 	events map[string]map[string]any
+	// limits counts the evaluations that stopped at the engine's cost or
+	// time limit (evalErr): what they decided is marked Limit.
+	limits int
+}
+
+// evalErr is an evaluation error's text, counting it in limits when it
+// is the engine's limit (ErrEvalLimit).
+func (s *simulator) evalErr(err error) string {
+	if errors.Is(err, ErrEvalLimit) {
+		s.limits++
+	}
+	return err.Error()
 }
 
 // simBudget is the bytes of changes a run listed so far; cut is set once
@@ -369,7 +388,7 @@ func (s *simulator) guard(t *Transition, obj map[string]any, ev SimEvent) (strin
 	ok, err := e.EvalBound(s.ctx, vars)
 	switch {
 	case err != nil:
-		return ResultError, err.Error()
+		return ResultError, s.evalErr(err)
 	case ok:
 		return ResultPass, ""
 	}
@@ -455,7 +474,7 @@ func (s *simulator) effectValues(t *Transition, obj map[string]any, ev SimEvent)
 	for _, e := range es {
 		v, err := e.Eval(s.ctx, vars)
 		if err != nil {
-			return nil, "the effect on " + e.Field + ": " + err.Error()
+			return nil, "the effect on " + e.Field + ": " + s.evalErr(err)
 		}
 		set[e.Field] = v
 	}
@@ -467,15 +486,17 @@ func (s *simulator) effectValues(t *Transition, obj map[string]any, ev SimEvent)
 // event like an erring guard.
 func (s *simulator) candidate(t *Transition, obj map[string]any, ev SimEvent, first bool) (SimCandidate, map[string]any, bool) {
 	cand := SimCandidate{Transition: t.Key(), To: t.To, Guard: t.Guard, Result: ResultPass}
+	limits := s.limits
 	if t.Guard != "" {
 		cand.Result, cand.Error = s.guard(t, obj, ev)
+		cand.Limit = s.limits > limits
 	}
 	if cand.Result != ResultPass || !first || len(t.Effects) == 0 {
 		return cand, nil, false
 	}
 	set, why := s.effectValues(t, obj, ev)
 	if why != "" {
-		cand.Result, cand.Error = ResultError, why
+		cand.Result, cand.Error, cand.Limit = ResultError, why, s.limits > limits
 		return cand, nil, true
 	}
 	return cand, set, false
@@ -861,7 +882,7 @@ func (s *simulator) evalRule(rl *Rule, obj map[string]any) (string, string) {
 	holds, err := e.EvalBound(s.ctx, ObjectVars(obj))
 	switch {
 	case err != nil:
-		return ResultError, err.Error()
+		return ResultError, s.evalErr(err)
 	case !holds:
 		return ResultFail, ""
 	}
@@ -887,10 +908,11 @@ func (s *simulator) exprRules() []*Rule {
 func (s *simulator) baseline(obj map[string]any) []SimRuleResult {
 	var out []SimRuleResult
 	for _, rl := range s.exprRules() {
+		limits := s.limits
 		res, why := s.evalRule(rl, obj)
 		s.ruleWas[rl] = res
 		if res == ResultFail || res == ResultError {
-			out = append(out, SimRuleResult{Rule: rl.ID, Result: res, Message: rl.Message, Error: why})
+			out = append(out, SimRuleResult{Rule: rl.ID, Result: res, Message: rl.Message, Error: why, Limit: s.limits > limits})
 		}
 	}
 	return out
@@ -905,13 +927,14 @@ func (s *simulator) ruleChanges(obj map[string]any, changed map[string]bool) []S
 		if e != nil && !slices.ContainsFunc(e.Fields(), func(f string) bool { return changed[f] }) && !(e.Deep() && len(e.Fields()) == 0) {
 			continue // the step changed nothing it reads
 		}
+		limits := s.limits
 		res, why := s.evalRule(rl, obj)
 		was := s.ruleWas[rl]
 		s.ruleWas[rl] = res
 		if res == "" || res == was {
 			continue
 		}
-		out = append(out, SimRuleResult{Rule: rl.ID, Result: res, Was: was, Message: rl.Message, Error: why})
+		out = append(out, SimRuleResult{Rule: rl.ID, Result: res, Was: was, Message: rl.Message, Error: why, Limit: s.limits > limits})
 	}
 	return out
 }

@@ -79,12 +79,12 @@ func ApplyDocument(p *Project, doc *Document) (ApplyResult, error) {
 	a.snapshot()
 	a.docShard = doc.Shard
 	if doc.Shard != nil && !IsShardName(*doc.Shard) {
-		a.refused = append(a.refused, contract.Problem{Code: "model.bad_value", Severity: contract.SeverityError, Location: DocumentName,
+		a.refused = append(a.refused, contract.Problem{Code: CodeBadValue, Severity: contract.SeverityError, Location: DocumentName,
 			Message: fmt.Sprintf("the document's shard %q is not a shard name: lower-case letters, digits and hyphens, at most %d", ClipAt(*doc.Shard, 64), MaxShardName)})
 		a.docShard = nil
 	}
 	if doc.shardsFault != "" {
-		a.refused = append(a.refused, contract.Problem{Code: "model.bad_value", Severity: contract.SeverityError, Location: DocumentName,
+		a.refused = append(a.refused, contract.Problem{Code: CodeBadValue, Severity: contract.SeverityError, Location: DocumentName,
 			Message: "the document's " + doc.shardsFault})
 	}
 	a.renames(doc)
@@ -983,7 +983,7 @@ func (a *applier) shard(dst *string, v *string, isNew bool, dir string, line int
 	}
 	if pick != nil {
 		if !IsShardName(*pick) {
-			a.refused = append(a.refused, contract.Problem{Code: "model.bad_value", Severity: contract.SeverityError, Location: a.docLoc(line, label),
+			a.refused = append(a.refused, contract.Problem{Code: CodeBadValue, Severity: contract.SeverityError, Location: a.docLoc(line, label),
 				Message: fmt.Sprintf("%s names the shard %q; a shard's name is lower-case letters, digits and hyphens, at most %d", label, ClipAt(*pick, 64), MaxShardName)})
 			return
 		}

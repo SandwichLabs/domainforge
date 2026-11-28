@@ -296,7 +296,7 @@ func decimalCostTrackers() []cost.TrackerOption {
 // elementCount is how many items a list or map holds, nested ones too
 // (bounded: a payload is bounded, and the count stops at a million).
 func elementCount(v ref.Val, depth int) uint64 {
-	if depth > maxEqualDepth {
+	if depth > MaxEqualDepth {
 		return 0
 	}
 	var n uint64

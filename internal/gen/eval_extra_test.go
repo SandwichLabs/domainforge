@@ -104,7 +104,7 @@ func TestEval_FloatInputsAgree(t *testing.T) {
 				want := model.Evaluate(context.Background(), chk, model.ObjectVars(pl))
 				res, err := ev.TestRule(id, pl)
 				require.NoError(t, err)
-				if !skipped(want.Error) {
+				if !want.Limit {
 					compared++
 					assert.Equal(t, want.Result, res.Result, "%s %v: %s / %v", id, pl, want.Error, res.Error)
 				}

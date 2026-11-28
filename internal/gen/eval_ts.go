@@ -224,12 +224,12 @@ func (b *evalBuild) tsPackage(data []byte, objs []*evalObject) []*File {
 			use[n] = use[n] || use[p]
 		}
 	}
-	out := []*File{b.bundleTS(data, objs), b.file("ts/index.ts", b.indexTS(objs, use), objs)}
+	out := []*File{b.bundleTS(data), b.file("ts/index.ts", b.indexTS(objs, use))}
 	for _, rf := range evalTSRuntimeFiles() {
 		if evalTSPartFile(rf.name) && !use[evalTSPartName(rf.name)] {
 			continue
 		}
-		out = append(out, b.file("ts/runtime/"+rf.name, []byte(b.tsHeader()+"\n\n"+rf.src), objs))
+		out = append(out, b.file("ts/runtime/"+rf.name, []byte(b.tsHeader()+"\n\n"+rf.src)))
 	}
 	if b.cfg.Get("tests") == "true" {
 		body := evalTSTestBody + evalTSSchemaTestBody(objs, b.emptyOK)
@@ -239,7 +239,7 @@ func (b *evalBuild) tsPackage(data []byte, objs []*evalObject) []*File {
 		if len(b.flowList) > 0 {
 			body += evalTSFlowTestBody
 		}
-		out = append(out, b.file("ts/eval.test.ts", []byte(b.tsHeader()+"\n"+body), objs))
+		out = append(out, b.file("ts/eval.test.ts", []byte(b.tsHeader()+"\n"+body)))
 	}
 	return out
 }
@@ -247,7 +247,7 @@ func (b *evalBuild) tsPackage(data []byte, objs []*evalObject) []*File {
 // bundleTS is bundle.ts: the document's lines, each a string literal, so
 // the text it exports is bundle.json's, byte for byte (each line traced as
 // bundle.json's is).
-func (b *evalBuild) bundleTS(data []byte, objs []*evalObject) *File {
+func (b *evalBuild) bundleTS(data []byte) *File {
 	e := newEmitter()
 	proj := b.g.src.project
 	e.line(proj, "", b.tsHeader())

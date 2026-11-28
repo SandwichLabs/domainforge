@@ -404,11 +404,11 @@ func (m *Model) ruleTab(e ruleEntry, iw, ih int) []string {
 }
 
 // highlightLines is an expression, highlighted by role, wrapped into lines
-// of w cells at spaces where it can (the roles come from the whole text,
-// so a string literal across a break keeps its color).
+// of w cells at spaces where it can (the roles come from the whole text
+// as written, so a string literal across a break keeps its color and a
+// line break ends a // comment: exprLineRoles).
 func (st styles) highlightLines(s string, w int) []string {
-	r := []rune(oneLine(s))
-	roles := exprRoles(r)
+	r, roles := exprLineRoles(s)
 	w = max(w, 8)
 	var out []string
 	for i := 0; i < len(r); {

@@ -70,7 +70,7 @@ func evalEdgeExprs() []string {
 		"{'a': 1, 'b': 2}.size() == 2", "size({'a': 1, 'a': 2}) == 1", "null == null", "[null] == [null]",
 		"(q > 0 ? s : 'x') == 'a'", "dyn(n) in {1: 'x'}", "dyn(1u) in {1: 'x'}", "dyn(q) in {1u: 'x'}", "dyn({1: 'a'}) == dyn({1u: 'a'})",
 		"{1: 'a'} == {1: 'a'}", "dyn({'a': 1}) == dyn({'a': 1u})", "(b ? dyn(q) : dyn(n)) > 0",
-		// E3: comprehensions, the extensions, sum, matches.
+		// Comprehensions, the extensions, sum, matches.
 		"xs.all(x, x > 0)", "xs.exists(x, 1 / x > 0)", "xs.exists_one(x, x / (x - 1) > 0)", "xs.map(x, 1 / x).size() == 1",
 		"xs.filter(x, x > q).size() == 0", "[1, 0, 2].all(x, x > 0)", "{'a': q, 'b': 2}.all(k, k != s)", "xs.map(x, xs.map(x, x)).size() > 0",
 		"s.charAt(5) == ''", "s.charAt(q) == 'h'", "s.indexOf('', 9) == 5", "s.indexOf('l', q) >= 0", "s.lastIndexOf('l', 9) == -1",

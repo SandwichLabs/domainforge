@@ -243,6 +243,10 @@ type FlowRunOutput struct {
 	Final        []FlowRunObject      `json:"final" jsonschema:"each instance at the end"`
 	ChangesCut   bool                 `json:"changes_cut,omitempty" jsonschema:"the changes passed 64 KiB: later ones are not listed"`
 	Note         string               `json:"note,omitempty" jsonschema:"anything worth knowing about the whole run"`
+	// Limited marks a run in which an evaluation stopped at the engine's
+	// cost or time limit (ErrEvalLimit): some result in it is not the
+	// expression's. Not on the wire.
+	Limited bool `json:"-"`
 }
 
 // runInstance is an instance's simulator and object during a run.
@@ -366,6 +370,7 @@ func (fr *flowRun) finish(out *FlowRunOutput) {
 	for _, inst := range fr.insts {
 		fo := FlowRunObject{Instance: inst.Name, Machines: []FlowRunState{}}
 		if inst.sim != nil {
+			out.Limited = out.Limited || inst.sim.limits > 0
 			inst.sim.setStatus(inst.obj)
 			fo.Machines, fo.Object, fo.Unchecked = inst.states(), PayloadValue(inst.obj), inst.sim.uncheckedRules()
 			n := jsonLen(fo.Object)

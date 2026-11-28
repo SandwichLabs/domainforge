@@ -2,7 +2,6 @@ package store
 
 import (
 	"context"
-	"io"
 	"net/http"
 	"net/url"
 	"slices"
@@ -88,22 +87,14 @@ func (h *HTTPImports) open(projectDir, path string) (*core.ImportDir, error) {
 	if err != nil {
 		return nil, unavailable("bad API address")
 	}
-	req.Header.Set(filesapi.TokenHeader, h.Token)
 	client := h.HTTP
 	if client == nil {
 		client = &http.Client{}
 	}
-	resp, err := client.Do(req)
+	c := httpCall{client: client, token: h.Token, parent: parent, ctx: ctx, timeout: timeout}
+	resp, raw, err := c.do(req, filesapi.MaxResponse, "the response is over "+strconv.Itoa(filesapi.MaxResponse>>20)+" MiB")
 	if err != nil {
-		return nil, failedIn(parent, ctx, timeout, "the request failed")
-	}
-	defer func() { _ = resp.Body.Close() }()
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, filesapi.MaxResponse+1))
-	switch {
-	case err != nil:
-		return nil, failedIn(parent, ctx, timeout, "reading the response failed")
-	case len(raw) > filesapi.MaxResponse:
-		return nil, unavailable("the response is over " + strconv.Itoa(filesapi.MaxResponse>>20) + " MiB")
+		return nil, err
 	}
 	var out filesapi.TreeOut
 	if err := decodeAs(resp, raw, &out, false); err != nil {
@@ -122,7 +113,7 @@ func (h *HTTPImports) open(projectDir, path string) (*core.ImportDir, error) {
 		code, msg := model.CodeImportUnreadable, err.Error()
 		if ps := contract.ProblemsOf(err); len(ps) > 0 {
 			msg = ps[0].Message
-			if ps[0].Code == "project.too_large" {
+			if ps[0].Code == model.CodeProjectTooLarge {
 				code = model.CodeImportTooLarge
 			}
 		}

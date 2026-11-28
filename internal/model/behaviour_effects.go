@@ -271,7 +271,7 @@ func (e *Effect) Eval(ctx context.Context, vars map[string]any) (any, error) {
 
 // nonFinite reports whether v is or holds a NaN or an infinite double.
 func nonFinite(v any, depth int) bool {
-	if depth > 2*maxPayloadDepth+8 {
+	if depth > 2*MaxPayloadDepth+8 {
 		return false // deeper than any value Coerce gives
 	}
 	switch x := v.(type) {

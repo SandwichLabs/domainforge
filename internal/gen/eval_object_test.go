@@ -155,7 +155,7 @@ func TestEval_CheckObjectAgreesWithCheckInstance(t *testing.T) {
 								ok = false
 							}
 							g := got.Rules[i]
-							if g.Result == evalrt.ResultUnsupported || skipped(r.Error) {
+							if g.Result == evalrt.ResultUnsupported || r.Limit {
 								skippedRules++
 								excluded = true
 								continue

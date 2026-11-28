@@ -537,7 +537,7 @@ its program's own size) and the TypeScript VM to `regexp` on the corpus, its loa
 `sort.Slice` is held to it on order and comparisons
 (`TestSort_CopyIsSortSlice`, the corpus's `sort` lines); the
 comprehension and string bombs are `too_costly`, and at the budget's edge
-both runtimes turn `too_costly` on the same input (`budgetE3`). The
+both runtimes turn `too_costly` on the same input (`budgetExt`). The
 decimals, timestamps and durations are in their own fuzz
 (`TestEval_DecimalTimeFuzzAgreesWithCEL`, over an object with every such
 field and payloads at the limits and past the strict shapes: 3 rounds in
@@ -555,7 +555,7 @@ a value past the scale, a decimal and a number swapped, a date moved off
 midnight, an overflow, an offset timestamp read back by the next event's
 guard through `string()`), in the corpus too; the conversion and decimal
 `sum` bombs are `too_costly` and both runtimes turn on the same input
-(`budgetE4`); the checkout example lowers whole
+(`budgetDecTime`); the checkout example lowers whole
 (`TestEval_CheckoutLowersWhole`: R-001 too, and a complete order is
 `ok`); and DomainForge itself never uses the host's zone
 (`TestTimestamps_HostZoneIsNeverUsed`, under `TZ=America/Chicago`).

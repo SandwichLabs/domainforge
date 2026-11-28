@@ -43,8 +43,8 @@ type ImportDir struct {
 // Caps of one operation's imports, all of them together (each is also a
 // project, so the same caps hold for it alone).
 const (
-	MaxImportFiles = 10000
-	MaxImportBytes = 256 << 20
+	MaxImportFiles = model.MaxTreeEntries
+	MaxImportBytes = model.MaxTreeBytes
 )
 
 // errImportTooLarge is a read past the imports' caps.
