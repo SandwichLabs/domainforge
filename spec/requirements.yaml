@@ -569,7 +569,7 @@ requirements:
   - id: REQ-062
     title: Reports as CI gates, payloads from files, quieter generation output
     status: done
-    body: 'object check --check and machine analyze --check exit 1 on what they find; payload flags read @FILE, - and @- (the CLI reads, capped; core refuses @); gen text output collapses unchanged files and folds advisory infos; gen diff --stat; gen check names witnesses reached/unreached; camelCase OpenAPI summaries; gen targets shows what is on disk (issue #112; docs/contract.md, docs/generation.md).'
+    body: 'object check --check and machine analyze --check exit 1 on what they find; payload flags read @FILE, - and @- (the CLI reads, capped; core refuses @); gen text output collapses unchanged files and folds advisory infos; gen diff --stat; gen check names witnesses reached/unreached; camelCase OpenAPI summaries; gen targets shows what is on disk (issue #112; docs/contract.md and docs/generation.md).'
     acceptance:
       - A CI step can gate recorded fixtures with object check --check --payload @FILE.
       - gen all with nothing changed prints a count, not a line per file.
