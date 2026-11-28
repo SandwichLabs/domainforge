@@ -76,8 +76,6 @@ func ghAuthToken(ctx context.Context, bin string, timeout time.Duration) string 
 
 func cleanToken(s string) string { return ghrelease.CleanToken(s) }
 
-func origin(u *url.URL) string { return ghrelease.Origin(u) }
-
 func resetsAt(h http.Header, now time.Time) string { return ghrelease.ResetsAt(h, now) }
 
 // ghRelease is the part of GitHub's release object read here: its id. Its
