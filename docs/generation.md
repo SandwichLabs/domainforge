@@ -443,8 +443,9 @@ no operation (`gen.unknown_event`), each a warning.
   `handOut` and `hand_out` are `hand`, `out`), lower case, the first word's first letter upper case, joined by
   spaces (`Hand out a loan (LoanHandedOut)`, never `HandOut a loan`); an
   acronym is lower-cased as in the object's words (`placeHTTPOrder` is
-  `Place http order`). Only the summary is in words: the path segment and
-  the `operationId` keep the command as written. An operation with no
+  `Place http order`). Only the summary changes: the path segment
+  (`model.Kebab`: `hand-out`) and the `operationId` (`handOutLoan`) are
+  as they were (`TestOpenAPI_CommandSummaryInWords`). An operation with no
   command keeps `Event (object)`. Its description
   lists the transitions it fires and their guards, and
   `x-domainforge-transitions` carries them (`machine`, `field`, `from`,
@@ -519,8 +520,12 @@ left out, and an element left with none writes nothing. A run that
 leaves a source out so (it has keys, none of them chosen: by default a
 source with only `path`, `line` or `symbol`) says so once, one
 `gen.sources_left_out` info for the run (whatever targets left sources
-out), its last problem, after the generators' findings: it counts them
-(a source once, however many targets left it out) and names the
+out), its last problem, after the generators' findings: it counts the
+sources of the objects (an object's own, its fields', machines',
+transitions' and expression rules', which every target with
+`source_keys` writes; a context's, a requirement's, a term's and a
+flow's are not counted), a source once however many targets left it
+out, and names the
 targets, saying they are left out by default (published documents carry
 `ref` and `url` only) or, with a `source_keys` the file sets, which keys
 it chose. It has no hint: whether to publish paths is the person's call.

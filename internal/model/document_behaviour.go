@@ -394,7 +394,7 @@ func (d decoder) docRules(n *yaml.Node) []*DocRule {
 			dr.Tests = []*DocRuleTest{}
 			for _, t := range d.seq(tn, "tests") {
 				tv := d.docMapping(t, "a rule test", "name", "expect", "payload")
-				dr.Tests = append(dr.Tests, &DocRuleTest{Name: d.str(tv["name"], "test name"), Expect: d.str(tv["expect"], "expect"),
+				dr.Tests = append(dr.Tests, &DocRuleTest{Name: d.str(tv["name"], "case name"), Expect: d.str(tv["expect"], "expect"),
 					Payload: d.payloadMap(tv["payload"], "payload")})
 			}
 		}

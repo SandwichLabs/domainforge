@@ -17,19 +17,19 @@ import (
 type MachineSimulateIn struct {
 	Machine string   `json:"machine,omitempty" arg:"machine" jsonschema:"the machine: Ordering.Order#lifecycle; left out with flow, the run follows the flow's steps instead (flow simulate)"`
 	From    string   `json:"from,omitempty" flag:"from" jsonschema:"the state to start in (default: the initial state)"`
-	Event   []string `json:"event,omitempty" flag:"event" jsonschema:"an event to apply, in order (repeat the flag): its name, or Name=PAYLOAD with the event's payload as JSON or YAML, e.g. PaymentReceived={\"amount\": {\"amount\": 25, \"currency\": \"EUR\"}}"`
-	Object  string   `json:"object,omitempty" flag:"object" jsonschema:"the object's payload as JSON or YAML (its fields; the status field is set as the machine moves)"`
+	Event   []string `json:"event,omitempty" flag:"event" payload:"keyed" jsonschema:"an event to apply, in order (repeat the flag): its name, or Name=PAYLOAD with the event's payload as JSON or YAML, e.g. PaymentReceived={\"amount\": {\"amount\": 25, \"currency\": \"EUR\"}}"`
+	Object  string   `json:"object,omitempty" flag:"object" payload:"value" jsonschema:"the object's payload as JSON or YAML (its fields; the status field is set as the machine moves)"`
 	Flow    string   `json:"flow,omitempty" flag:"flow" jsonschema:"with a machine: simulate in this flow, starting where it starts the machine (an instance's start state), the events the ones given; with no machine: run the flow's steps end to end (flow simulate), the result in run"`
 	// Instance and Interrupt need Flow.
 	Instance         string `json:"instance,omitempty" flag:"instance" jsonschema:"the flow's instance whose start state to begin in (default: the implicit instance, which starts in the initial state)"`
 	Interrupt        string `json:"interrupt,omitempty" flag:"interrupt" jsonschema:"the flow's interruption to deliver (its when text, or its number): after the events (with a machine) or in place of the step interrupt_at names (a flow run); its event is delivered as compensation and the run ends interrupted"`
-	InterruptPayload string `json:"interrupt_payload,omitempty" flag:"interrupt-payload" jsonschema:"the payload of the interruption's event, as JSON or YAML"`
+	InterruptPayload string `json:"interrupt_payload,omitempty" flag:"interrupt-payload" payload:"value" jsonschema:"the payload of the interruption's event, as JSON or YAML"`
 	// A flow run (flow with no machine; flow simulate's input): the
 	// output is run.
-	InstanceObject []string `json:"instance_object,omitempty" flag:"instance-object" jsonschema:"with flow and no machine: an instance's starting object (repeat the flag), INSTANCE=PAYLOAD over its with: values; INSTANCE a declared instance's name, or an object a step names as aggregate for its implicit instance"`
-	Payload        []string `json:"payload,omitempty" flag:"payload" jsonschema:"with flow and no machine: a step's event payload (repeat the flag), STEP=PAYLOAD, STEP its command or number"`
+	InstanceObject []string `json:"instance_object,omitempty" flag:"instance-object" payload:"keyed" jsonschema:"with flow and no machine: an instance's starting object (repeat the flag), INSTANCE=PAYLOAD over its with: values; INSTANCE a declared instance's name, or an object a step names as aggregate for its implicit instance"`
+	Payload        []string `json:"payload,omitempty" flag:"payload" payload:"keyed" jsonschema:"with flow and no machine: a step's event payload (repeat the flag), STEP=PAYLOAD, STEP its command or number"`
 	Failure        []string `json:"failure,omitempty" flag:"failure" jsonschema:"with flow and no machine: the failure path a blocked step takes (repeat the flag), STEP=WHEN (its when or number; default the first)"`
-	FailurePayload []string `json:"failure_payload,omitempty" flag:"failure-payload" jsonschema:"with flow and no machine: the payload of the event a step's failure path delivers (repeat the flag), STEP=PAYLOAD (default empty)"`
+	FailurePayload []string `json:"failure_payload,omitempty" flag:"failure-payload" payload:"keyed" jsonschema:"with flow and no machine: the payload of the event a step's failure path delivers (repeat the flag), STEP=PAYLOAD (default empty)"`
 	InterruptAt    string   `json:"interrupt_at,omitempty" flag:"interrupt-at" jsonschema:"with flow and no machine: the step the interruption takes the place of (its command or number, 1 before the first); needed with interrupt"`
 	Expect         *string  `json:"expect,omitempty" flag:"expect" jsonschema:"with flow and no machine: make the run a check, the end it must have (done, failed, stuck or interrupted, optionally @STEP); another end fails (exit 1)"`
 	Held           []string `json:"held,omitempty" flag:"held" jsonschema:"with flow and no machine: a held instance (one a step holds) whose lock another run holds throughout (repeat the flag): a step that names it is blocked, a compensation skips it"`

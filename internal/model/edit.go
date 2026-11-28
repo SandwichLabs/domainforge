@@ -685,3 +685,9 @@ func embedsObject(r *Resolution, x, o *Object) bool {
 // FieldLocation is where validation locates a problem about field f of o:
 // its file and line, then the element (Order.total).
 func FieldLocation(c *Context, o *Object, f *Field) string { return fieldLoc(c, o, f) }
+
+// ObjectLocation is where validation locates a problem about object o.
+func ObjectLocation(c *Context, o *Object) string { return objLoc(c, o) }
+
+// RuleLocation is where validation locates a problem about rule r of o.
+func RuleLocation(c *Context, o *Object, r *Rule) string { return ruleLoc(c, o, r) }

@@ -492,7 +492,8 @@ ok: false
 rules: []
 ```
 
-`object check` reports and exits 0 (`ok: false` is the verdict). See
+`object check` reports and exits 0 (`ok: false` is the verdict); add
+`--check` to make it a gate that exits 1 when `ok` is false. See
 [project-behaviour.md, Checking an
 instance](../project-behaviour.md#checking-an-instance).
 

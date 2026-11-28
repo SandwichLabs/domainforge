@@ -649,10 +649,15 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 			Annotations: map[string]string{"operation": "object.check", "read_only": "true"},
 			RunE: func(cmd *cobra.Command, args []string) error {
 				in.Object = args[0]
+				pl := newPayloadReads(cmd, a)
+				if err := pl.value("payload", &in.Payload); err != nil {
+					return err
+				}
 				return runOp(cmd, a, core.ObjectCheck(), in)
 			},
 		}
-		cmd.Flags().StringVar(&in.Payload, "payload", "", "the state to check, as JSON or YAML: the object's fields ({} for none)")
+		cmd.Flags().StringVar(&in.Payload, "payload", "", "the state to check, as JSON or YAML: the object's fields ({} for none) (@FILE or - reads it from a file or stdin)")
+		cmd.Flags().BoolVar(&in.Check, "check", false, "a gate (docs/contract.md, Checks): fail (exit 1, object.bad_field per field issue, object.rule_failed per failing error-severity rule) unless ok; the report is printed in text mode")
 		group(root, "object").AddCommand(cmd)
 	}
 	{ // object.edit
@@ -1489,6 +1494,7 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 				return runOp(cmd, a, core.MachineAnalyze(), in)
 			},
 		}
+		cmd.Flags().BoolVar(&in.Check, "check", false, "a gate (docs/contract.md, Checks): fail (exit 1) when the machine has an error finding, the errors first; warnings alone pass; the report is printed in text mode")
 		group(root, "machine").AddCommand(cmd)
 	}
 	{ // machine.simulate
@@ -1506,20 +1512,39 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 				if cmd.Flags().Changed("expect") {
 					in.Expect = &flagExpect
 				}
+				pl := newPayloadReads(cmd, a)
+				if err := pl.list("event", in.Event, true); err != nil {
+					return err
+				}
+				if err := pl.value("object", &in.Object); err != nil {
+					return err
+				}
+				if err := pl.value("interrupt-payload", &in.InterruptPayload); err != nil {
+					return err
+				}
+				if err := pl.list("instance-object", in.InstanceObject, true); err != nil {
+					return err
+				}
+				if err := pl.list("payload", in.Payload, true); err != nil {
+					return err
+				}
+				if err := pl.list("failure-payload", in.FailurePayload, true); err != nil {
+					return err
+				}
 				return runOp(cmd, a, core.MachineSimulate(), in)
 			},
 		}
 		cmd.Flags().StringVar(&in.From, "from", "", "the state to start in (default: the initial state)")
-		cmd.Flags().StringArrayVar(&in.Event, "event", nil, "an event to apply, in order (repeat the flag): its name, or Name=PAYLOAD with the event's payload as JSON or YAML, e.g. PaymentReceived={\"amount\": {\"amount\": 25, \"currency\": \"EUR\"}}")
-		cmd.Flags().StringVar(&in.Object, "object", "", "the object's payload as JSON or YAML (its fields; the status field is set as the machine moves)")
+		cmd.Flags().StringArrayVar(&in.Event, "event", nil, "an event to apply, in order (repeat the flag): its name, or Name=PAYLOAD with the event's payload as JSON or YAML, e.g. PaymentReceived={\"amount\": {\"amount\": 25, \"currency\": \"EUR\"}} (@FILE or - reads it from a file or stdin)")
+		cmd.Flags().StringVar(&in.Object, "object", "", "the object's payload as JSON or YAML (its fields; the status field is set as the machine moves) (@FILE or - reads it from a file or stdin)")
 		cmd.Flags().StringVar(&in.Flow, "flow", "", "with a machine: simulate in this flow, starting where it starts the machine (an instance's start state), the events the ones given; with no machine: run the flow's steps end to end (flow simulate), the result in run")
 		cmd.Flags().StringVar(&in.Instance, "instance", "", "the flow's instance whose start state to begin in (default: the implicit instance, which starts in the initial state)")
 		cmd.Flags().StringVar(&in.Interrupt, "interrupt", "", "the flow's interruption to deliver (its when text, or its number): after the events (with a machine) or in place of the step interrupt_at names (a flow run); its event is delivered as compensation and the run ends interrupted")
-		cmd.Flags().StringVar(&in.InterruptPayload, "interrupt-payload", "", "the payload of the interruption's event, as JSON or YAML")
-		cmd.Flags().StringArrayVar(&in.InstanceObject, "instance-object", nil, "with flow and no machine: an instance's starting object (repeat the flag), INSTANCE=PAYLOAD over its with: values; INSTANCE a declared instance's name, or an object a step names as aggregate for its implicit instance")
-		cmd.Flags().StringArrayVar(&in.Payload, "payload", nil, "with flow and no machine: a step's event payload (repeat the flag), STEP=PAYLOAD, STEP its command or number")
+		cmd.Flags().StringVar(&in.InterruptPayload, "interrupt-payload", "", "the payload of the interruption's event, as JSON or YAML (@FILE or - reads it from a file or stdin)")
+		cmd.Flags().StringArrayVar(&in.InstanceObject, "instance-object", nil, "with flow and no machine: an instance's starting object (repeat the flag), INSTANCE=PAYLOAD over its with: values; INSTANCE a declared instance's name, or an object a step names as aggregate for its implicit instance (@FILE or - reads it from a file or stdin)")
+		cmd.Flags().StringArrayVar(&in.Payload, "payload", nil, "with flow and no machine: a step's event payload (repeat the flag), STEP=PAYLOAD, STEP its command or number (@FILE or - reads it from a file or stdin)")
 		cmd.Flags().StringArrayVar(&in.Failure, "failure", nil, "with flow and no machine: the failure path a blocked step takes (repeat the flag), STEP=WHEN (its when or number; default the first)")
-		cmd.Flags().StringArrayVar(&in.FailurePayload, "failure-payload", nil, "with flow and no machine: the payload of the event a step's failure path delivers (repeat the flag), STEP=PAYLOAD (default empty)")
+		cmd.Flags().StringArrayVar(&in.FailurePayload, "failure-payload", nil, "with flow and no machine: the payload of the event a step's failure path delivers (repeat the flag), STEP=PAYLOAD (default empty) (@FILE or - reads it from a file or stdin)")
 		cmd.Flags().StringVar(&in.InterruptAt, "interrupt-at", "", "with flow and no machine: the step the interruption takes the place of (its command or number, 1 before the first); needed with interrupt")
 		cmd.Flags().StringVar(&flagExpect, "expect", "", "with flow and no machine: make the run a check, the end it must have (done, failed, stuck or interrupted, optionally @STEP); another end fails (exit 1)")
 		cmd.Flags().StringArrayVar(&in.Held, "held", nil, "with flow and no machine: a held instance (one a step holds) whose lock another run holds throughout (repeat the flag): a step that names it is blocked, a compensation skips it")
@@ -1585,16 +1610,29 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 				if cmd.Flags().Changed("expect") {
 					in.Expect = &flagExpect
 				}
+				pl := newPayloadReads(cmd, a)
+				if err := pl.list("object", in.Object, true); err != nil {
+					return err
+				}
+				if err := pl.list("payload", in.Payload, true); err != nil {
+					return err
+				}
+				if err := pl.list("failure-payload", in.FailurePayload, true); err != nil {
+					return err
+				}
+				if err := pl.value("interrupt-payload", &in.InterruptPayload); err != nil {
+					return err
+				}
 				return runOp(cmd, a, core.FlowSimulate(), in)
 			},
 		}
-		cmd.Flags().StringArrayVar(&in.Object, "object", nil, "an instance's starting object (repeat the flag): INSTANCE=PAYLOAD, the payload as JSON or YAML over the instance's with: values (key by key at the top level); INSTANCE is a declared instance's name, or an object a step names as aggregate (Order, Payments.Payment) for its implicit instance")
-		cmd.Flags().StringArrayVar(&in.Payload, "payload", nil, "a step's event payload (repeat the flag): STEP=PAYLOAD, STEP its command or number (1 the first), the payload as JSON or YAML")
+		cmd.Flags().StringArrayVar(&in.Object, "object", nil, "an instance's starting object (repeat the flag): INSTANCE=PAYLOAD, the payload as JSON or YAML over the instance's with: values (key by key at the top level); INSTANCE is a declared instance's name, or an object a step names as aggregate (Order, Payments.Payment) for its implicit instance (@FILE or - reads it from a file or stdin)")
+		cmd.Flags().StringArrayVar(&in.Payload, "payload", nil, "a step's event payload (repeat the flag): STEP=PAYLOAD, STEP its command or number (1 the first), the payload as JSON or YAML (@FILE or - reads it from a file or stdin)")
 		cmd.Flags().StringArrayVar(&in.Failure, "failure", nil, "the failure path a step takes when it is blocked (repeat the flag): STEP=WHEN, WHEN the failure's when text or number (default: the step's first)")
-		cmd.Flags().StringArrayVar(&in.FailurePayload, "failure-payload", nil, "the payload of the event a step's failure path delivers (repeat the flag): STEP=PAYLOAD, as JSON or YAML (default: empty)")
+		cmd.Flags().StringArrayVar(&in.FailurePayload, "failure-payload", nil, "the payload of the event a step's failure path delivers (repeat the flag): STEP=PAYLOAD, as JSON or YAML (default: empty) (@FILE or - reads it from a file or stdin)")
 		cmd.Flags().StringVar(&in.Interrupt, "interrupt", "", "the flow's interruption that happens (its when text, or its number), in place of the step interrupt_at names: its event is delivered as compensation to every instance and the run ends interrupted")
 		cmd.Flags().StringVar(&in.InterruptAt, "interrupt-at", "", "the step the interruption takes the place of: its command or number (1: before the first step); needed with interrupt")
-		cmd.Flags().StringVar(&in.InterruptPayload, "interrupt-payload", "", "the payload of the interruption's event, as JSON or YAML")
+		cmd.Flags().StringVar(&in.InterruptPayload, "interrupt-payload", "", "the payload of the interruption's event, as JSON or YAML (@FILE or - reads it from a file or stdin)")
 		cmd.Flags().StringArrayVar(&in.Held, "held", nil, "a held instance (one a step holds: holds:) whose lock another run holds throughout (repeat the flag): a step that names it is blocked (refused), and a failure path's or interruption's event skips it")
 		cmd.Flags().StringVar(&flagExpect, "expect", "", "make the run a check: the end it must have, done, failed, stuck or interrupted, optionally @STEP (failed@2, stuck@CapturePayment) for the step it ends at; another end fails (exit 1); expect alone is the gate")
 		cmd.Flags().BoolVar(&in.Check, "check", false, "make the run a check (docs/contract.md, Checks): with expect, the same; without it, the run must end done")
@@ -2010,13 +2048,20 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 			Annotations: map[string]string{"operation": "rule.case.add", "read_only": "false"},
 			RunE: func(cmd *cobra.Command, args []string) error {
 				in.Rule = args[0]
+				pl := newPayloadReads(cmd, a)
+				if err := pl.value("payload", &in.Payload); err != nil {
+					return err
+				}
+				if err := pl.list("case", in.Case, false); err != nil {
+					return err
+				}
 				return runOp(cmd, a, core.RuleCaseAdd(), in)
 			},
 		}
-		cmd.Flags().StringVar(&in.Payload, "payload", "", "the sample: the object's fields as JSON or YAML, e.g. {\"quantity\": 0}; omitted, {} (no fields)")
+		cmd.Flags().StringVar(&in.Payload, "payload", "", "the sample: the object's fields as JSON or YAML, e.g. {\"quantity\": 0}; omitted, {} (no fields) (@FILE or - reads it from a file or stdin)")
 		cmd.Flags().StringVar(&in.Expect, "expect", "", "what the rule should make of it: pass or fail (needed unless case gives the cases)")
 		cmd.Flags().StringVar(&in.Name, "name", "", "a name for the case: total matches the lines (not a number: numbers name cases by position)")
-		cmd.Flags().StringArrayVar(&in.Case, "case", nil, "several cases at once, all or none: each a JSON object {\"name\": …, \"expect\": \"pass\", \"payload\": {…}} (repeat the flag; instead of payload, expect and name)")
+		cmd.Flags().StringArrayVar(&in.Case, "case", nil, "several cases at once, all or none: each a JSON object {\"name\": …, \"expect\": \"pass\", \"payload\": {…}} (repeat the flag; instead of payload, expect and name) (@FILE or - reads it from a file or stdin)")
 		cmd.Flags().BoolVar(&in.IfNotExists, "if-not-exists", false, "succeed without changes when the rule already has a case with this name (or, unnamed, this payload)")
 		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the changes without writing")
 		group(root, "rule", "case").AddCommand(cmd)
@@ -2043,10 +2088,14 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 				if cmd.Flags().Changed("name") {
 					in.Name = &flagName
 				}
+				pl := newPayloadReads(cmd, a)
+				if err := pl.ptr("payload", in.Payload); err != nil {
+					return err
+				}
 				return runOp(cmd, a, core.RuleCaseEdit(), in)
 			},
 		}
-		cmd.Flags().StringVar(&flagPayload, "payload", "", "its new sample payload, as JSON or YAML")
+		cmd.Flags().StringVar(&flagPayload, "payload", "", "its new sample payload, as JSON or YAML (@FILE or - reads it from a file or stdin)")
 		cmd.Flags().StringVar(&flagExpect, "expect", "", "pass or fail")
 		cmd.Flags().StringVar(&flagName, "name", "", "its new name (not a number); empty clears")
 		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the changes without writing")
@@ -2080,10 +2129,14 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 				if len(args) > 0 {
 					in.Rule = args[0]
 				}
+				pl := newPayloadReads(cmd, a)
+				if err := pl.value("payload", &in.Payload); err != nil {
+					return err
+				}
 				return runOp(cmd, a, core.RuleTest(), in)
 			},
 		}
-		cmd.Flags().StringVar(&in.Payload, "payload", "", "a sample to evaluate instead of the rule's cases, as JSON or YAML: the object's fields (and, for a guard, event: the event's payload)")
+		cmd.Flags().StringVar(&in.Payload, "payload", "", "a sample to evaluate instead of the rule's cases, as JSON or YAML: the object's fields (and, for a guard, event: the event's payload) (@FILE or - reads it from a file or stdin)")
 		cmd.Flags().StringVar(&in.Expect, "expect", "", "with payload: pass or fail; a different result is a failure")
 		cmd.Flags().StringVar(&in.Expression, "expression", "", "an ad-hoc CEL expression to type-check and evaluate on payload, instead of the rule's")
 		cmd.Flags().BoolVar(&in.Trace, "trace", false, "add each result's trace: the sub-expressions' values that decided it (results[].trace); a failure's message then ends with the why. It changes no result and no exit code")
@@ -2292,6 +2345,7 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 		cmd.Flags().BoolVar(&flagDryRun, "dry-run", false, "report each file's diff without writing (the default); false writes")
 		cmd.Flags().BoolVar(&in.Yes, "yes", false, "when writing, replace or remove generated files edited by hand since")
 		cmd.Flags().BoolVar(&in.Check, "check", false, "a gate: fail (exit 1, gen.out_of_date per file) unless a real run would write or remove nothing and the model has no errors; a dry run")
+		cmd.Flags().BoolVar(&in.Stat, "stat", false, "leave the diffs out: each file's status and its lines added and removed only")
 		group(root, "gen").AddCommand(cmd)
 	}
 	{ // gen.trace

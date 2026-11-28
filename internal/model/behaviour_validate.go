@@ -138,7 +138,7 @@ func (b *blocker) behaviour(c *Context, o *Object) {
 		}
 		b.text(rloc, "rule "+r.ID, append([]string{r.ID, r.Severity, r.Expression, r.Message}, r.Requirements...)...)
 		for _, t := range r.Tests {
-			b.text(rloc, "a test of rule "+r.ID, t.Name, t.Expect)
+			b.text(rloc, "a case of rule "+r.ID, t.Name, t.Expect)
 		}
 	}
 }
@@ -331,20 +331,20 @@ func (v *validator) checkBehaviourValues(c *Context, o *Object) {
 		}
 		for i, t := range r.Tests {
 			if !slices.Contains(RuleExpectations(), t.Expect) {
-				v.add(CodeInvalid, contract.SeverityError, loc, "", "test %s of %s expects %q; a test expects pass or fail", testLabel(t, i), r.ID, t.Expect)
+				v.add(CodeInvalid, contract.SeverityError, loc, "", "case %s of %s expects %q; a case expects pass or fail", testLabel(t, i), r.ID, t.Expect)
 			}
 			// A case is named by its name (rule case edit|rm): white space
 			// around it does not survive the command line's trimming.
 			if t.Name != strings.TrimFunc(t.Name, unicode.IsSpace) {
 				v.add(CodeCaseNameSpace, contract.SeverityWarning, loc, "",
-					"test %d of %s is named %q, with white space around it; remove it (in the object's file) so the case can be named", i+1, r.ID, t.Name)
+					"case %d of %s is named %q, with white space around it; remove it (in the object's file) so the case can be named", i+1, r.ID, t.Name)
 			}
 			if CaseNameIsNumber(t.Name) {
 				// A warning, so a project written before the rule still loads:
 				// the commands name a case by its number when it has no name.
 				v.add(CodeInvalidName, contract.SeverityWarning, loc,
 					"domainforge rule case edit "+r.ID+" "+QuoteArg(strings.TrimSpace(t.Name))+" --name 'case "+strings.TrimSpace(t.Name)+"'",
-					"test %d of %s is named %q: a number names a case by its position, so give it a name with a letter in it", i+1, r.ID, t.Name)
+					"case %d of %s is named %q: a number names a case by its position, so give it a name with a letter in it", i+1, r.ID, t.Name)
 			}
 		}
 	}

@@ -311,10 +311,10 @@ func checkBaseInTree(d Deps, base string) error {
 		return nil
 	}
 	proj := d.RealPath(projectDirOf(d))
-	top := proj
+	top, inGit := proj, false
 	for dir, i := proj, 0; i < 64; dir, i = filepath.Dir(dir), i+1 {
 		if hasGit(d, dir) {
-			top = dir
+			top, inGit = dir, true
 			break
 		}
 		if filepath.Dir(dir) == dir {
@@ -324,6 +324,12 @@ func checkBaseInTree(d Deps, base string) error {
 	resolved := d.RealPath(filepath.Join(proj, filepath.FromSlash(base)))
 	rel, err := filepath.Rel(top, resolved)
 	if err != nil || rel == ".." || strings.HasPrefix(filepath.ToSlash(rel), "../") {
+		if !inGit {
+			// The hint stays empty: sources: is written by hand, and the
+			// advice is no one command (docs/contract.md, Project model).
+			return contract.Fail(contract.ExitUsage, CodeSourceBadBase,
+				fmt.Sprintf("sources.base %s leaves %s: the project is in no git work tree, so the base must be inside the project directory; set sources.base to a directory inside it, or put the project in a git work tree that also holds %s", base, top, base), "")
+		}
 		return contract.Fail(contract.ExitUsage, CodeSourceBadBase,
 			fmt.Sprintf("sources.base %s leaves %s (the git work tree holding the project, or the project directory when there is none)", base, top), "")
 	}

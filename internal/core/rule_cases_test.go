@@ -71,7 +71,7 @@ func TestRuleCase_NumberNamesAreRefused(t *testing.T) {
 	}
 	require.NotNil(t, warn)
 	assert.Equal(t, contract.SeverityWarning, warn.Severity)
-	assert.Contains(t, warn.Message, `test 2 of R-002 is named "1"`)
+	assert.Contains(t, warn.Message, `case 2 of R-002 is named "1"`)
 	assert.Contains(t, warn.Hint, "domainforge rule case edit R-002 1 --name 'case 1'")
 	_, err = RuleCaseEdit().Run(ctx, d, RuleCaseEditIn{Rule: "R-002", Case: "1", Name: strPtr("case 1")})
 	require.NoError(t, err)

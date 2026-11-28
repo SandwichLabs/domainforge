@@ -212,7 +212,7 @@ func TestGenerate_ToggleTarget(t *testing.T) {
 	_, ok := statuses(h.m.gw.run.Files)["gen/openapi.yaml"]
 	assert.False(t, ok, "gen all skips it")
 	h.press("space")
-	assert.Contains(t, h.read("domainforge.yaml"), "enabled: true")
+	assert.NotContains(t, h.read("domainforge.yaml"), "gen:", "enabled is the default again: the entry goes")
 }
 
 // Keys that act on the dry run wait while it is not the current

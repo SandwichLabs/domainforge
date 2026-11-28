@@ -8,6 +8,13 @@ import { hostOf } from "./layout.js";
 const STATE = new Map([["up_to_date", ["✓", "up to date"]], ["stale", ["~", "stale"]], ["edited", ["✎", "edited by hand"]], ["never", ["·", "never generated"]], ["failing", ["✖", "failing: generating it fails"]]]);
 const stateOf = (s) => STATE.get(s) || ["?", String(s || "")];
 
+// checkVerdict is a check's verdict as the text says it: a witness's
+// violated is reached, its holds unreached (core.CheckWords).
+function checkVerdict(c) {
+  if (c.expect !== "violated") return c.verdict;
+  return c.verdict === "violated" ? "reached" : c.verdict === "holds" ? "unreached" : c.verdict;
+}
+
 export function genViewOf(host) {
   host = hostOf("generate-view", host); // a missing name throws, naming the part
   const { ctx, P, page, G, F, wsEl, TABS, SIDE_MIN, statusOf, checkError, checkRows, clickOutput, clickTarget, current, errors, file, files, focusPanel, followTarget, jumpLint, jumpSource, linesOf, lintProblems, remap, render, rowsOf, setCur, sideOn, target, targetRows, toast, trace, traceAt, wide } = host;
@@ -339,8 +346,8 @@ export function genViewOf(host) {
     const rows = checkRows();
     G.cRow = Math.min(Math.max(G.cRow, 0), Math.max(rows.length - 1, 0));
     const head = [h("p", {}, h("strong", {}, d.passed ? "✓ Passed" : "✖ Failed"),
-      h("span", { class: "muted" }, " · " + t.checks + " checks in " + (d.modules || []).length + " modules: " + t.holds + " hold, " + t.reached + " witnesses reached, " +
-        t.violated + " violated, " + t.unreached + " unreached, " + t.errors + " not finished"))];
+      h("span", { class: "muted" }, " · " + t.checks + " checks in " + (d.modules || []).length + " modules: properties " + t.holds + " hold, " + t.violated + " violated; witnesses " +
+        t.reached + " reached, " + t.unreached + " unreached; " + t.errors + " not finished"))];
     if (G.check.gen !== P.S.gen) head.push(h("p", { class: "error-text" }, "The model changed since this check: C checks it again."));
     if (d.stale) head.push(h("p", { class: "muted small" }, "gen/tla is not what the model generates now: what it generates was checked."));
     const ul = h("ul", { id: "g-checks", class: "list", role: "listbox", tabindex: "0", "aria-label": "Checks" });
@@ -352,7 +359,7 @@ export function genViewOf(host) {
       const li = h("li", { role: "option", id: "gc-" + i, class: "row" + (i === G.cRow ? " on" : "") + (bad ? " error" : ""), "aria-selected": i === G.cRow ? "true" : "false", "data-index": i },
         h("span", { class: "sev", "aria-label": bad ? "failed" : "passed" }, bad ? "✖" : "✓"), " ",
         cell(r.module, "dim", 80), " ", cell(c.name, "strong", 80), " ",
-        h("span", { class: "dim" }, "should " + (c.expect === "holds" ? "hold" : "be violated") + " · " + c.verdict + " · " + c.states + " states" + (c.depth ? " · depth " + c.depth : "") + " · " + c.trust));
+        h("span", { class: "dim" }, "should " + (c.expect === "holds" ? "hold" : "be reached") + " · " + checkVerdict(c) + " · " + c.states + " states" + (c.depth ? " · depth " + c.depth : "") + " · " + c.trust));
       li.onclick = () => { G.cRow = i; G.focus = "main"; render(); };
       put(ul, li);
     });

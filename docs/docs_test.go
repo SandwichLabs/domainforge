@@ -284,17 +284,32 @@ func firstWords(s string) string {
 }
 
 // repoFiles lists the repository's files by slash path from the root:
-// the tracked ones (git ls-files), so a stray file in a working tree
-// fails nothing; without git, every file but those under skipDirs.
+// the tracked ones (git ls-files), and of the untracked files git does not
+// ignore (git ls-files --others --exclude-standard) the docs readDocs
+// reads, so a new doc is checked and can be linked to before it is added
+// (docs/README.md, Checking the docs); any other stray file in a working
+// tree fails nothing. Without git, every file but those under skipDirs.
+//
+// The go test cache does not see these git subprocesses: a new untracked
+// doc does not invalidate a cached pass (go test -count=1 ./docs/).
 func repoFiles(t *testing.T) []string {
 	t.Helper()
 	if out, err := exec.Command("git", "-C", root, "ls-files", "-z").Output(); err == nil && len(out) > 0 {
 		var files []string
-		for f := range strings.SplitSeq(strings.TrimRight(string(out), "\x00"), "\x00") {
-			if info, err := os.Lstat(filepath.Join(root, f)); err == nil && info.Mode().IsRegular() {
-				files = append(files, f) // a tracked file removed in the tree is gone
+		add := func(out []byte, keep func(string) bool) {
+			for f := range strings.SplitSeq(strings.TrimRight(string(out), "\x00"), "\x00") {
+				if f == "" || !keep(f) {
+					continue
+				}
+				if info, err := os.Lstat(filepath.Join(root, f)); err == nil && info.Mode().IsRegular() {
+					files = append(files, f) // a tracked file removed in the tree is gone
+				}
 			}
 		}
+		add(out, func(string) bool { return true })
+		others, err := exec.Command("git", "-C", root, "ls-files", "-z", "--others", "--exclude-standard").Output()
+		require.NoError(t, err)
+		add(others, isDoc)
 		return files
 	}
 	var files []string
@@ -316,13 +331,18 @@ func repoFiles(t *testing.T) []string {
 	return files
 }
 
+// isDoc is whether p is a doc the checks read.
+func isDoc(p string) bool {
+	return p == "README.md" || p == "CLAUDE.md" || (strings.HasPrefix(p, "docs/") && strings.HasSuffix(p, ".md"))
+}
+
 // readDocs reads every doc: docs/**/*.md, README.md and CLAUDE.md, by
 // slash path from the root.
 func readDocs(t *testing.T, files []string) map[string]string {
 	t.Helper()
 	out := map[string]string{}
 	for _, p := range files {
-		if p == "README.md" || p == "CLAUDE.md" || (strings.HasPrefix(p, "docs/") && strings.HasSuffix(p, ".md")) {
+		if isDoc(p) {
 			b, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(p)))
 			require.NoError(t, err)
 			out[p] = string(b)

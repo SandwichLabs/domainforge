@@ -2,14 +2,17 @@ package cli
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
+	"strings"
 
 	"github.com/spf13/cobra"
 
 	"github.com/SandwichLabs/domainforge/internal/contract"
 	"github.com/SandwichLabs/domainforge/internal/core"
+	"github.com/SandwichLabs/domainforge/internal/model"
 )
 
 // readFileFlag reads the file a file:"name" input field names (see
@@ -59,4 +62,138 @@ func readFileFlag(cmd *cobra.Command, a *app, flag, path string, dst *string) er
 // whole.
 func readCapped(r io.Reader) ([]byte, error) {
 	return io.ReadAll(io.LimitReader(r, core.MaxDocumentBytes+1))
+}
+
+// payloadReads reads the @FILE, @- and - values of one command's payload
+// flags (a payload:"value" or payload:"keyed" input field; see
+// tools/opgen and docs/contract.md, Payloads from a file): stdin at most
+// once, at most core.MaxDocumentBytes in all, each value at most one byte
+// past the payload text cap, so core refuses an oversized one as it
+// refuses that text inline. Core never reads a file: it gets the text.
+type payloadReads struct {
+	cmd   *cobra.Command
+	a     *app
+	stdin bool
+	total int
+}
+
+func newPayloadReads(cmd *cobra.Command, a *app) *payloadReads {
+	return &payloadReads{cmd: cmd, a: a}
+}
+
+// ptr reads *dst when the flag was given.
+func (r *payloadReads) ptr(flag string, dst *string) error {
+	if dst == nil {
+		return nil
+	}
+	return r.value(flag, dst)
+}
+
+// list reads each value of a repeated flag: the whole value, or with
+// keyed the part after the first = (a value with no = is left for core
+// to refuse).
+func (r *payloadReads) list(flag string, dst []string, keyed bool) error {
+	for i := range dst {
+		if !keyed {
+			if err := r.value(flag, &dst[i]); err != nil {
+				return err
+			}
+			continue
+		}
+		k, v, ok := strings.Cut(dst[i], "=")
+		if !ok {
+			continue
+		}
+		if err := r.value(flag, &v); err != nil {
+			return err
+		}
+		dst[i] = k + "=" + v
+	}
+	return nil
+}
+
+// value replaces *dst with what it refers to: the file of @PATH, or stdin
+// for - and @-. Any other value is the payload itself and is left alone.
+func (r *payloadReads) value(flag string, dst *string) error {
+	v := *dst
+	if v != "-" && !strings.HasPrefix(v, "@") {
+		return nil
+	}
+	if v == "@" {
+		return contract.Fail(contract.ExitUsage, core.CodeBadValue, "--"+flag+": @ needs a file: @PATH, or - for stdin", "")
+	}
+	if r.total >= core.MaxDocumentBytes {
+		return contract.Fail(contract.ExitUsage, model.CodeTooLarge,
+			fmt.Sprintf("--%s: the payloads read from files and stdin pass %d bytes in all", flag, core.MaxDocumentBytes), "")
+	}
+	var data []byte
+	var err error
+	what := "stdin"
+	if v == "-" || v == "@-" {
+		if r.stdin {
+			return contract.Fail(contract.ExitUsage, core.CodeBadValue, "--"+flag+": stdin can be read once per command", "")
+		}
+		r.stdin = true
+		data, err = io.ReadAll(io.LimitReader(r.cmd.InOrStdin(), model.MaxPayloadText+1))
+	} else {
+		path := v[1:]
+		what = path
+		data, err = r.readFile(flag, path)
+	}
+	if err != nil {
+		return err
+	}
+	r.total += len(data)
+	if len(data) > model.MaxPayloadText {
+		// Read one byte past the cap: refused here, as core refuses such
+		// text inline, whatever the text is (all blank included).
+		return contract.Fail(contract.ExitUsage, model.CodeTooLarge,
+			fmt.Sprintf("--%s %s is too large: more than %d bytes of text", flag, v, model.MaxPayloadText), "")
+	}
+	if strings.TrimSpace(string(data)) == "" {
+		msg := "--" + flag + " " + v + ": the file is empty"
+		if what == "stdin" {
+			msg = "--" + flag + " " + v + ": stdin is empty"
+		}
+		return contract.Fail(contract.ExitUsage, core.CodeBadValue, msg, "")
+	}
+	*dst = string(data)
+	return nil
+}
+
+// readFile reads a payload file through the opener a file flag uses: the
+// OS (a regular file only, after links, so a FIFO never blocks), or
+// Options.ReadFile where there is no OS filesystem.
+func (r *payloadReads) readFile(flag, path string) ([]byte, error) {
+	var f io.ReadCloser
+	var err error
+	if r.a.opts.ReadFile != nil {
+		f, err = r.a.opts.ReadFile(path)
+	} else {
+		var info os.FileInfo
+		if info, err = os.Stat(path); err == nil && !info.Mode().IsRegular() {
+			return nil, unreadable(flag, path, path+" is not a regular file; pipe it to - instead")
+		}
+		if err == nil {
+			f, err = os.Open(path)
+		}
+	}
+	var data []byte
+	if err == nil {
+		data, err = io.ReadAll(io.LimitReader(f, model.MaxPayloadText+1))
+		_ = f.Close()
+	}
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return nil, contract.Fail(contract.ExitNotFound, "file.not_found", "--"+flag+": "+path+" does not exist", "")
+	case err != nil:
+		return nil, unreadable(flag, path, "cannot read "+path+": "+err.Error())
+	}
+	return data, nil
+}
+
+func unreadable(flag, path, msg string) error {
+	return &contract.Error{Exit: contract.ExitUnavailable, Err: errors.New(msg), Problems: []contract.Problem{{
+		Code: core.CodeFileUnreadable, Severity: contract.SeverityError, Message: "--" + flag + ": " + msg, Location: path,
+	}}}
 }

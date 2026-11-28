@@ -303,10 +303,10 @@ func RuleEdit() Op[RuleEditIn, EditOut] {
 // RuleCaseAddIn adds a sample payload to a rule, or (case) several.
 type RuleCaseAddIn struct {
 	Rule        string   `json:"rule" arg:"rule" jsonschema:"the rule: R-001"`
-	Payload     string   `json:"payload,omitempty" flag:"payload" jsonschema:"the sample: the object's fields as JSON or YAML, e.g. {\"quantity\": 0}; omitted, {} (no fields)"`
+	Payload     string   `json:"payload,omitempty" flag:"payload" payload:"value" jsonschema:"the sample: the object's fields as JSON or YAML, e.g. {\"quantity\": 0}; omitted, {} (no fields)"`
 	Expect      string   `json:"expect,omitempty" flag:"expect" jsonschema:"what the rule should make of it: pass or fail (needed unless case gives the cases)"`
 	Name        string   `json:"name,omitempty" flag:"name" jsonschema:"a name for the case: total matches the lines (not a number: numbers name cases by position)"`
-	Case        []string `json:"case,omitempty" flag:"case" jsonschema:"several cases at once, all or none: each a JSON object {\"name\": …, \"expect\": \"pass\", \"payload\": {…}} (repeat the flag; instead of payload, expect and name)"`
+	Case        []string `json:"case,omitempty" flag:"case" payload:"value" jsonschema:"several cases at once, all or none: each a JSON object {\"name\": …, \"expect\": \"pass\", \"payload\": {…}} (repeat the flag; instead of payload, expect and name)"`
 	IfNotExists bool     `json:"if_not_exists,omitempty" flag:"if-not-exists" jsonschema:"succeed without changes when the rule already has a case with this name (or, unnamed, this payload)"`
 	DryRun      bool     `json:"dry_run,omitempty" flag:"dry-run" jsonschema:"show the changes without writing"`
 }
@@ -522,7 +522,7 @@ func RuleCaseRm() Op[RuleCaseRmIn, EditOut] {
 type RuleCaseEditIn struct {
 	Rule    string  `json:"rule" arg:"rule" jsonschema:"the rule: R-001"`
 	Case    string  `json:"case" arg:"case" jsonschema:"the case: its name, or its number (1 is the first)"`
-	Payload *string `json:"payload,omitempty" flag:"payload" jsonschema:"its new sample payload, as JSON or YAML"`
+	Payload *string `json:"payload,omitempty" flag:"payload" payload:"value" jsonschema:"its new sample payload, as JSON or YAML"`
 	Expect  *string `json:"expect,omitempty" flag:"expect" jsonschema:"pass or fail"`
 	Name    *string `json:"name,omitempty" flag:"name" jsonschema:"its new name (not a number); empty clears"`
 	DryRun  bool    `json:"dry_run,omitempty" flag:"dry-run" jsonschema:"show the changes without writing"`

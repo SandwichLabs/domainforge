@@ -334,6 +334,22 @@ func TestParity_Checks(t *testing.T) {
 		{"rule test every rule", example, []string{"rule", "test"}, "", "rule_test", map[string]any{}},
 		{"rule test every rule fails", failingRule, []string{"rule", "test"}, "", "rule_test", map[string]any{}},
 		{"rule test payload without a rule", example, []string{"rule", "test", "--payload", "{}"}, "", "rule_test", map[string]any{"payload": "{}"}},
+		// gen diff --stat (generate's stat): no diffs, the same counts.
+		{"gen diff stat", stale, []string{"gen", "diff", "--stat"}, "", "generate", map[string]any{"stat": true}},
+		{"gen check stat fails", stale, []string{"gen", "diff", "--check", "--stat"}, "", "generate", map[string]any{"check": true, "stat": true}},
+		// A payload from stdin on the CLI is the inline payload over MCP
+		// (docs/contract.md, Payloads from a file).
+		{"rule test payload from stdin", example, []string{"rule", "test", "R-001", "--payload", "-", "--expect", "pass"}, sumPayload,
+			"rule_test", map[string]any{"rule": "R-001", "payload": sumPayload, "expect": "pass"}},
+		{"rule test payload from stdin, @-", example, []string{"rule", "test", "R-001", "--payload", "@-", "--expect", "pass"}, sumPayload,
+			"rule_test", map[string]any{"rule": "R-001", "payload": sumPayload, "expect": "pass"}},
+		// A value that is no reference (space first) reaches core, which
+		// refuses @ as it does over MCP.
+		{"rule test payload starting with @ is refused", example, []string{"rule", "test", "R-001", "--payload", " @order.json"}, "",
+			"rule_test", map[string]any{"rule": "R-001", "payload": " @order.json"}},
+		{"simulate an event payload from stdin", example, []string{"machine", "simulate", "Ordering.Order#lifecycle", "--event", "OrderPlaced",
+			"--event", "PaymentReceived=-"}, `{"amount": {"amount": 7, "currency": "EUR"}}`,
+			"machine_simulate", map[string]any{"machine": "Ordering.Order#lifecycle", "event": []any{"OrderPlaced", `PaymentReceived={"amount": {"amount": 7, "currency": "EUR"}}`}}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -373,3 +389,6 @@ func treeOf(t *testing.T, dir string) map[string]string {
 	}))
 	return out
 }
+
+// sumPayload is an order whose total is its lines' sum: R-001 passes.
+const sumPayload = `{"total": {"amount": 0.3, "currency": "EUR"}, "lines": [{"quantity": 2, "price": {"amount": 0.1, "currency": "EUR"}}, {"quantity": 1, "price": {"amount": 0.1, "currency": "EUR"}}]}`

@@ -225,6 +225,8 @@ func (m *Model) checkSummary(iw int) []string {
 	if !r.Passed {
 		verdict = st.er.Render(g.errG + " not passed")
 	}
+	// Witnesses in their own words (docs/tla-checking.md): reached and
+	// unreached, never violated.
 	sum := fmt.Sprintf("%d check%s %s %d hold %s %d violated %s %d reached %s %d unreached %s %d error%s",
 		t.Checks, plural(t.Checks), g.dot, t.Holds, g.dot, t.Violated, g.dot, t.Reached, g.dot, t.Unreached, g.dot, t.Errors, plural(t.Errors))
 	if t.Unchecked > 0 {
@@ -296,15 +298,7 @@ func (m *Model) checkLine(r checkRow, cur bool, w int) string {
 		gl, s = g.errG, st.er
 	}
 	left := st.on(s, cur).Render(gl+" ") + st.on(st.text, cur).Render(oneLine(run.Name)) + st.on(st.muted, cur).Render("  "+oneLine(r.module))
-	verdict := oneLine(run.Verdict)
-	if run.Expect == "violated" { // a witness: violated is reached
-		switch run.Verdict {
-		case "violated":
-			verdict = "reached"
-		case "holds":
-			verdict = "unreached"
-		}
-	}
+	_, verdict := core.CheckWords(run.Expect, oneLine(run.Verdict)) // a witness: violated is reached
 	trust := oneLine(run.Trust)
 	if trust == "trustworthy" {
 		trust = "trusted"

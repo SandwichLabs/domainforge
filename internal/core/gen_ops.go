@@ -112,6 +112,7 @@ type GenerateIn struct {
 	DryRun  *bool    `json:"dry_run,omitempty" flag:"dry-run" jsonschema:"report each file's diff without writing (the default); false writes"`
 	Yes     bool     `json:"yes,omitempty" flag:"yes" jsonschema:"when writing, replace or remove generated files edited by hand since"`
 	Check   bool     `json:"check,omitempty" flag:"check" jsonschema:"a gate: fail (exit 1, gen.out_of_date per file) unless a real run would write or remove nothing and the model has no errors; a dry run"`
+	Stat    bool     `json:"stat,omitempty" flag:"stat" jsonschema:"leave the diffs out: each file's status and its lines added and removed only"`
 }
 
 const genDestructive = true // a run removes the generated files the model no longer makes, and with yes replaces hand edits
@@ -201,7 +202,7 @@ func GenDiff() Op[GenerateIn, GenOut] {
 			if len(names) > 0 {
 				again = "domainforge gen diff --target " + strings.Join(names, ",") + " --dry-run=false"
 			}
-			return runGen(ctx, d, genRequest{targets: names, dryRun: dry, yes: in.Yes, check: in.Check, again: again})
+			return runGen(ctx, d, genRequest{targets: names, dryRun: dry, yes: in.Yes, check: in.Check, stat: in.Stat, again: again})
 		},
 	}
 }
@@ -212,6 +213,7 @@ type genRequest struct {
 	dryRun    bool
 	yes       bool
 	check     bool   // a dry run that fails unless nothing would change
+	stat      bool   // leave the diffs out
 	again     string // the command that runs it for real
 }
 
@@ -326,6 +328,11 @@ func runGen(ctx context.Context, d Deps, req genRequest) (Result[GenOut], error)
 		res.Targets = append(res.Targets, GenRun{Name: c.Target.Name, Output: c.Output, Settings: c.Settings})
 	}
 	res.addFiles(pl, req.dryRun)
+	if req.stat {
+		for i := range res.Files {
+			res.Files[i].Diff, res.Files[i].Truncated, res.Files[i].FullDiff = "", false, ""
+		}
+	}
 	// A target whose run failed (eval under strict) is never up to date,
 	// whatever is on disk: its error findings say why.
 	res.UpToDate = res.Totals.New+res.Totals.Changed+res.Totals.Removed == 0 && len(out.Failed) == 0
@@ -337,14 +344,18 @@ func runGen(ctx context.Context, d Deps, req genRequest) (Result[GenOut], error)
 		b.Severity = contract.SeverityError
 		return Result[GenOut]{}, checkFailed(res, []contract.Problem{b}, nil)
 	}
+	findings := out.Findings
+	if left := sourcesLeftOut(p, run); left != nil {
+		findings = append(slices.Clone(findings), *left) // the run's last problem
+	}
 	if req.check && (blocked != nil || !res.UpToDate) {
-		return Result[GenOut]{}, genCheckFailed(res, blocked, req.again, append(probs, append(pl.Problems, out.Findings...)...))
+		return Result[GenOut]{}, genCheckFailed(res, blocked, req.again, append(probs, append(pl.Problems, findings...)...))
 	}
 	if blocked != nil {
 		probs = append(probs, *blocked)
 	}
 	probs = append(probs, pl.Problems...)
-	probs = append(probs, out.Findings...)
+	probs = append(probs, findings...)
 	if len(out.Failed) > 0 && !req.dryRun {
 		// Written (the failed target's files removed), then exit 1 with
 		// the findings, the error ones among them saying why.
@@ -468,6 +479,7 @@ type GenTargetInfo struct {
 	Settings     []gen.Value `json:"settings" jsonschema:"its settings, each with its value and where it came from"`
 	State        string      `json:"state" jsonschema:"up_to_date, stale (generating would change files), edited (a generated file was edited by hand), never (nothing generated yet) or failing (generating it fails: eval under strict with an expression it refuses)"`
 	Files        int         `json:"files" jsonschema:"how many files it generates now"`
+	OnDisk       int         `json:"on_disk" jsonschema:"how many files of its plan are on disk now: those it generates that are there, and those gen/.manifest lists for it that it no longer generates"`
 	Changes      int         `json:"changes" jsonschema:"how many of them generating would create, replace or remove"`
 	Hash         string      `json:"hash" jsonschema:"a fingerprint of the files it last wrote, from gen/.manifest; empty when never"`
 }
@@ -529,6 +541,9 @@ func targetState(info *GenTargetInfo, pl *gen.Plan) {
 		}
 		if f.Status != gen.StatusRemoved {
 			info.Files++
+		}
+		if f.Old != nil {
+			info.OnDisk++
 		}
 		if f.Status != gen.StatusUnchanged {
 			info.Changes++

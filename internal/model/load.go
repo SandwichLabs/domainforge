@@ -553,7 +553,7 @@ func decodeRule(d decoder, n *yaml.Node) *Rule {
 	for _, tn := range d.seq(v["tests"], "tests") {
 		tv := d.mapping(tn, "a rule test", "name", "expect", "payload")
 		r.Tests = append(r.Tests, &RuleTest{
-			Name:    d.str(tv["name"], "test name"),
+			Name:    d.str(tv["name"], "case name"),
 			Expect:  d.str(tv["expect"], "expect"),
 			Payload: d.payloadMap(tv["payload"], "payload"),
 			Pos:     Pos{File: d.file, Line: tn.Line},

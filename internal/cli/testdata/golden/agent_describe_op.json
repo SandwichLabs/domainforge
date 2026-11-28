@@ -44,7 +44,7 @@
         "name": "verbose",
         "short": "v",
         "type": "bool",
-        "usage": "write debug logs to stderr"
+        "usage": "write debug logs to stderr and list everything in text output"
       },
       {
         "name": "config",

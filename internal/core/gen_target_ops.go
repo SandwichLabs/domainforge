@@ -62,6 +62,7 @@ func genToggleOp(on bool) Op[GenToggleIn, EditOut] {
 				} else {
 					p.Gen[i].Enabled = &on
 				}
+				pruneGenEntry(p, name)
 				// Enabling a target that is off by default (tla) makes its
 				// output count: refuse one that would overlap another's.
 				_, after := gen.Resolve(p, nil)
@@ -266,6 +267,7 @@ func genWrite(ctx context.Context, d Deps, t *gen.Target, key string, v *string,
 			}
 			delete(p.Gen[i].Settings, sk)
 			changed = true
+			pruneGenEntry(p, t.Name)
 			return genChangeProblems(d, p, files, before, was)
 		}
 		_, declared := t.Key(key)
@@ -284,6 +286,7 @@ func genWrite(ctx context.Context, d Deps, t *gen.Target, key string, v *string,
 		if changed = setGenKey(p.Gen[i], key, v); !changed {
 			return nil
 		}
+		pruneGenEntry(p, t.Name)
 		return genChangeProblems(d, p, files, before, was)
 	})
 	if err != nil {
@@ -297,6 +300,22 @@ func genWrite(ctx context.Context, d Deps, t *gen.Target, key string, v *string,
 }
 
 func hasKey(m map[string]string, k string) bool { _, ok := m[k]; return ok }
+
+// pruneGenEntry clears a target entry's enabled when it equals the
+// target's default and the entry holds nothing else, so the file loses
+// the entry (docs/generation.md, Output and settings): gen disable tla
+// after gen enable tla leaves no gen: behind.
+func pruneGenEntry(p *model.Project, name string) {
+	i := slices.IndexFunc(p.Gen, func(g *model.GenTarget) bool { return g.Name == name })
+	t := gen.TargetNamed(name)
+	if i < 0 || t == nil {
+		return
+	}
+	g := p.Gen[i]
+	if g.Enabled != nil && *g.Enabled == t.EnabledByDefault() && g.Output == "" && len(g.Settings) == 0 {
+		g.Enabled, g.PruneEnabled = nil, true
+	}
+}
 
 // setGenKey sets key of g to *v, or removes it (nil): the output, else a
 // setting (a settings key named output, which no target has, when only

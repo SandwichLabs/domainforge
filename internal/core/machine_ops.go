@@ -690,6 +690,7 @@ type MachineAnalyzeOut struct {
 // MachineAnalyzeIn names the machine to analyse.
 type MachineAnalyzeIn struct {
 	Machine string `json:"machine" arg:"machine" jsonschema:"the machine: Ordering.Order#lifecycle"`
+	Check   bool   `json:"check,omitempty" flag:"check" jsonschema:"a gate (docs/contract.md, Checks): fail (exit 1) when the machine has an error finding, the errors first; warnings alone pass; the report is printed in text mode"`
 }
 
 // MachineAnalyze reports a machine's structural findings: unreachable
@@ -724,6 +725,17 @@ func MachineAnalyze() Op[MachineAnalyzeIn, MachineAnalyzeOut] {
 				}
 			}
 			out.Errors, out.Warnings, _ = countSeverities(probs)
+			if in.Check && out.Errors > 0 {
+				var errs, rest []contract.Problem
+				for _, pr := range probs {
+					if pr.Severity == contract.SeverityError {
+						errs = append(errs, pr)
+					} else {
+						rest = append(rest, pr)
+					}
+				}
+				return Result[MachineAnalyzeOut]{}, checkFailed(out, errs, rest)
+			}
 			next := []string{"domainforge machine simulate " + quote(el.name()) + " --event <Event>"}
 			if len(probs) > 0 && probs[0].Hint != "" {
 				next = append([]string{probs[0].Hint}, next...)

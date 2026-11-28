@@ -163,6 +163,19 @@ func TestSourceOps_List(t *testing.T) {
 	d.RealPath = func(s string) string { a, _ := filepath.Abs(s); return a }
 	_, err = SourceList().Run(ctx, d, SourceListIn{})
 	assert.Equal(t, contract.ExitUsage, exitOf(err))
+	require.Equal(t, CodeSourceBadBase, contract.ProblemsOf(err)[0].Code)
+	assert.Contains(t, contract.ProblemsOf(err)[0].Message, "the git work tree holding the project")
+
+	// With no git work tree at all, the message says why and what to do;
+	// the hint stays empty (hints are exact commands).
+	require.NoError(t, os.Remove(filepath.Join(dir, ".git")))
+	_, err = SourceList().Run(ctx, d, SourceListIn{})
+	require.Equal(t, contract.ExitUsage, exitOf(err))
+	pr := contract.ProblemsOf(err)[0]
+	assert.Equal(t, CodeSourceBadBase, pr.Code)
+	assert.Contains(t, pr.Message, "the project is in no git work tree, so the base must be inside the project directory")
+	assert.Contains(t, pr.Message, "or put the project in a git work tree that also holds ..")
+	assert.Empty(t, pr.Hint)
 }
 
 func TestReq_ExternalID(t *testing.T) {
