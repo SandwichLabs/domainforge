@@ -192,6 +192,60 @@ func TestBrowser_DiskImports(t *testing.T) {
 	assert.Contains(t, warn, "import.changed")
 }
 
+// One import list per snapshot for both readers (Projects' Imports tab
+// and Domain's imported terms), held across a change on disk: the held
+// reply, asked for the snapshot before, installs nothing; the snapshot
+// after reads once, and both readers show its list.
+func TestBrowser_DiskImportsOneHeldRead(t *testing.T) {
+	t.Parallel()
+	s := newFedSession(t)
+	b := s.open(t, nil, "?dftest", true)
+	key := b.diskKey("Condo")
+	b.openDisk(key)
+	b.domain()
+	poll[bool](b, `!document.getElementById("x-terms").hidden && dfPage.busy === 0`, wait)
+	b.projectsWS()
+	b.pTab("Imports")
+	reads := eval[int](b, `dfPage.domain.state.imported.reads`)
+	require.Equal(t, 1, reads, "the Imports tab shows the Language panel's list: one read")
+	g0 := b.snapGen()
+	reading := func() int { return eval[int](b, `dfPage.projectsWS.state.importsReading`) }
+
+	// A change on disk; its snapshot's list is held.
+	b.hold()
+	editOutside(t, s.condo, "domainforge.yaml", "name: Condo", "name: Condo2")
+	eval[bool](b, `(() => { window.dispatchEvent(new Event("focus")); return true })()`)
+	for try := 0; try < 200 && !(reading() != 0 && b.snapGen() > g0); try++ {
+		b.releaseWhere(`(d) => true`)
+		eval[bool](b, `new Promise((r) => setTimeout(() => r(true), 25))`)
+	}
+	first := reading()
+	require.NotZero(t, first, "the snapshot after asked")
+	g1 := b.snapGen()
+	// Another change while that list is held: the snapshot moves again.
+	editOutside(t, s.condo, "domainforge.yaml", "name: Condo2", "name: Condo3")
+	eval[bool](b, `(() => { window.dispatchEvent(new Event("focus")); return true })()`)
+	for try := 0; try < 200 && !(reading() != 0 && reading() != first && b.snapGen() > g1); try++ {
+		b.releaseWhere(fmt.Sprintf(`(d) => d.id !== %d`, first))
+		eval[bool](b, `new Promise((r) => setTimeout(() => r(true), 25))`)
+	}
+	require.NotEqual(t, first, reading(), "the newest snapshot asked again")
+	b.releaseWhere(fmt.Sprintf(`(d) => d.id === %d`, first))
+	im := b.importsShown()
+	require.NotNil(t, im)
+	assert.Equal(t, g0, im.Gen, "the held reply installed nothing: the list shown is still the first snapshot's")
+	b.release()
+	b.pjSettled()
+	im = b.importsShown()
+	require.NotNil(t, im)
+	assert.Equal(t, b.snapGen(), im.Gen, "the current snapshot's list")
+	assert.Equal(t, reads+2, eval[int](b, `dfPage.domain.state.imported.reads`), "one read per snapshot, for both readers")
+	b.domain()
+	poll[bool](b, `document.getElementById("x-terms").textContent.includes("Tenant") && dfPage.busy === 0`, wait)
+	assert.Equal(t, b.snapGen(), eval[int](b, `dfPage.domain.state.imported.gen`))
+	assert.Equal(t, reads+2, eval[int](b, `dfPage.domain.state.imported.reads`), "Domain asks nothing more")
+}
+
 // An import list for the Language panel that fails (here its run's tree:
 // serve answers files.busy) installs its error for its snapshot and shows
 // it; it is not asked again off its own render (no loop), only for a new
