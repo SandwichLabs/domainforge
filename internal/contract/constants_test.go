@@ -80,7 +80,10 @@ func (cs *constScan) learn(fset *token.FileSet, f *ast.File, dir string, build c
 			continue
 		}
 		for _, spec := range gd.Specs {
-			v := spec.(*ast.ValueSpec)
+			v, ok := spec.(*ast.ValueSpec)
+			if !ok {
+				continue
+			}
 			for i, name := range v.Names {
 				if i >= len(v.Values) || !isCodeName(name.Name) {
 					continue
