@@ -610,7 +610,7 @@ go: to add module requirements and sums:
 	go mod tidy
 ok: false
 R-001 fail
-R-002 unchecked
+R-002 pass
 ```
 
 The target also writes tests of every rule case, machine example and flow
