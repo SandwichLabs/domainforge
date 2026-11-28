@@ -129,7 +129,7 @@ domainforge validate # exit 3
 ```
 
 ```text
-error: not a DomainForge project: there is no domainforge.yaml here or above (the search stopped at /tmp/tmp.bxreUrWNIN/home/helpdesk, the git work tree's root); domain/ holds one
+error: not a DomainForge project: there is no domainforge.yaml here or above (the search stopped at /home/you/helpdesk, the git work tree's root); domain/ holds one
   fix: domainforge validate --project domain
 ```
 
@@ -156,11 +156,11 @@ domainforge config path
 ```
 
 ```text
-user     /tmp/tmp.bxreUrWNIN/config/domainforge/config.yaml  (default, missing)
-project  /tmp/tmp.bxreUrWNIN/home/helpdesk/domain/domainforge.yaml  (exists)
+user     /home/you/.config/domainforge/config.yaml   (default, missing)
+project  /home/you/helpdesk/domain/domainforge.yaml  (exists)
 ```
 
-(The paths differ on your machine.) [contract.md, Configuration
+(`/home/you` stands for your home directory.) [contract.md, Configuration
 commands](../contract.md#configuration-commands) lists the keys and which
 of them only a user file may set.
 

@@ -20,7 +20,12 @@
 #   - tutorials.sh on a stub binary: sh blocks share one shell, sh norun and
 #     text blocks never run, `# exit N` must be met, a failure names its block;
 #     `sh db` blocks are skipped and counted without DOMAINFORGE_TUTORIAL_DB,
-#     and with it run after one `db pull --from`, before the first of them.
+#     and with it run after one `db pull --from`, before the first of them;
+#     the output check: a text block after a run sh block must be its
+#     output (stderr too, no subset match), `…` elides lines or characters,
+#     ULIDs, durations, blank runs and the scratch paths are masked, only
+#     that pairing is compared (nocheck, after a text, yaml or skipped db
+#     block is not), file= blocks are written, TUTORIALS_DUMP dumps.
 #   - db-release.sh on a stub gh (no network): uploads only the missing
 #     database files, never with --clobber, the manifest last; a missing
 #     release fails unless FIRST=1; a missing manifest fails; FROM dropping
@@ -285,9 +290,9 @@ chmod +x "$T/tut/df"
 tut() { # NAME BODY: write a tutorial
 	printf '%b' "$2" >"$T/tut/$1"
 }
-tut 01-ok.md '# A\n```sh\nmkdir d && cd d\nX=1\n```\n```text\nnot run\n```\n```sh norun\nfalse\n```\n```sh\n[ "$(basename "$PWD")" = d ] && [ "$X" = 1 ]\ndomainforge missing   # exit 3\ndomainforge version\n```\n'
+tut 01-ok.md '# A\n```sh\nmkdir d && cd d\nX=1\n```\n```sh norun\nfalse\n```\n```text\nnot run\n```\n```sh\n[ "$(basename "$PWD")" = d ] && [ "$X" = 1 ]\ndomainforge missing   # exit 3\ndomainforge version\n```\n'
 expect_rc 0 "tutorials: blocks share a shell; norun and text not run; # exit 3 met" "$ROOT/scripts/tutorials.sh" "$T/tut/df" "$T/tut/01-ok.md"
-has "tutorials: counts only sh blocks" '01-ok.md \(2 blocks\)'
+has "tutorials: counts only sh blocks" '01-ok.md \(2 blocks, 0 outputs\)'
 tut 02-wrong-exit.md '```sh\ndomainforge missing   # exit 1: wrong\n```\n'
 expect_rc 1 "tutorials: a command that exits otherwise than marked fails" "$ROOT/scripts/tutorials.sh" "$T/tut/df" "$T/tut/02-wrong-exit.md"
 has "tutorials: says which exit it wanted" 'wanted exit 1, got 3'
@@ -301,17 +306,17 @@ hasnt "tutorials: stops at the failure" '^after$'
 # they run. The stub logs every call.
 printf '#!/bin/sh\necho "$*" >>%q\n' "$T/tut/calls" >"$T/tut/dflog"
 chmod +x "$T/tut/dflog"
-tut 04-db.md '```sh\ndomainforge first\n```\n```sh db\ndomainforge search one\n```\n```text\nout\n```\n```sh\ndomainforge middle\n```\n```sh db\ndomainforge search two\n```\n'
+tut 04-db.md '```sh\ndomainforge first\n```\n```sh db\ndomainforge search one\n```\n```text nocheck\nout\n```\n```sh\ndomainforge middle\n```\n```sh db\ndomainforge search two\n```\n'
 : >"$T/tut/calls"
 expect_rc 0 "tutorials: db blocks are skipped without the variable" env -u DOMAINFORGE_TUTORIAL_DB "$ROOT/scripts/tutorials.sh" "$T/tut/dflog" "$T/tut/04-db.md"
-has "tutorials: says how many db blocks it skipped" '04-db.md \(2 blocks, 2 db blocks skipped'
+has "tutorials: says how many db blocks it skipped" '04-db.md \(2 blocks, 0 outputs, 2 db blocks skipped'
 if [[ $(cat "$T/tut/calls") == $'first\nmiddle' ]]; then ok "tutorials: no pull and no db block without the variable"; else
 	bad "tutorials: calls without the variable: $(cat "$T/tut/calls")"
 fi
 : >"$T/tut/schema.db"
 : >"$T/tut/calls"
 expect_rc 0 "tutorials: db blocks run with the variable" env DOMAINFORGE_TUTORIAL_DB="$T/tut/schema.db" "$ROOT/scripts/tutorials.sh" "$T/tut/dflog" "$T/tut/04-db.md"
-has "tutorials: counts the db blocks it ran" '04-db.md \(4 blocks\)'
+has "tutorials: counts the db blocks it ran" '04-db.md \(4 blocks, 0 outputs\)'
 want=$(printf 'first\ndb pull --from %s\nsearch one\nmiddle\nsearch two' "$T/tut/schema.db")
 if [[ $(cat "$T/tut/calls") == "$want" ]]; then ok "tutorials: the database is pulled once, before the first db block"; else
 	bad "tutorials: calls with the variable: $(cat "$T/tut/calls")"
@@ -329,6 +334,40 @@ has "tutorials: shows the pull's output" 'stub: pull refused'
 if [[ $(cat "$T/tut/calls") == "$(printf 'first\ndb pull --from %s' "$T/tut/schema.db")" ]]; then ok "tutorials: no db block runs after a failed pull"; else
 	bad "tutorials: calls after a failed pull: $(cat "$T/tut/calls")"
 fi
+
+# The output check: a text block after an sh block (prose between or not)
+# must be what the block printed, stdout and stderr, after the masks.
+tut 05-out.md 'Run it:\n```sh\necho one\necho two >&2\n```\nIt prints:\n```text\none\ntwo\n```\n'
+expect_rc 0 "tutorials: a text block after an sh block is its output, stderr too" "$ROOT/scripts/tutorials.sh" "$T/tut/df" "$T/tut/05-out.md"
+has "tutorials: counts the outputs it compared" '05-out.md \(1 blocks, 1 outputs\)'
+tut 06-drift.md '```sh\necho one\necho changed\n```\n```text\none\ntwo\n```\n'
+expect_rc 1 "tutorials: an output that differs fails" "$ROOT/scripts/tutorials.sh" "$T/tut/df" "$T/tut/06-drift.md"
+has "tutorials: names the text block that differs" '06-drift.md:6: the output shown differs'
+has "tutorials: shows the shown line" '^-two$'
+has "tutorials: shows the printed line" '^\+changed$'
+tut 07-extra.md '```sh\necho one\necho new\n```\n```text\none\n```\n'
+expect_rc 1 "tutorials: a printed line the text does not show fails (no subset match)" "$ROOT/scripts/tutorials.sh" "$T/tut/df" "$T/tut/07-extra.md"
+tut 08-elide.md '```sh\necho head; echo a; echo b; echo tail\n```\n```text\nhead\n  …\ntail\n```\n```sh\necho head; echo tail\n```\n```text\nhead\n…\ntail\n```\n```sh\necho "took 12 things in total"\n```\n```text\ntook … in total\n```\n'
+expect_rc 0 "tutorials: a lone … matches any lines (none too); an inline … any characters" "$ROOT/scripts/tutorials.sh" "$T/tut/df" "$T/tut/08-elide.md"
+tut 09-elide-bad.md '```sh\necho "took 12 things"\n```\n```text\ntook … in total\n```\n'
+expect_rc 1 "tutorials: an inline … still needs the text around it" "$ROOT/scripts/tutorials.sh" "$T/tut/df" "$T/tut/09-elide-bad.md"
+tut 10-masks.md '```sh\necho "uri: df://x#01ARZ3NDEKTSV4RRFFQ69G5FAV"\necho "ok (1.934136ms) and 12s, duration_ms 98.5"\nprintf "a    b   \\n"\necho "here: $PWD"\necho "config: $XDG_CONFIG_HOME/domainforge/config.yaml"\necho "data: $XDG_DATA_HOME/db"\necho\n```\n```text\nuri: df://x#01M8H7CW5YR1VJ6TAJTY98FN5S\nok (0.5ms) and 3s, duration_ms 1\na b\nhere: /home/you\nconfig: /home/you/.config/domainforge/config.yaml\ndata: /home/you/.local/share/db\n```\n'
+expect_rc 0 "tutorials: ULIDs, durations, blank runs and the scratch paths are masked" "$ROOT/scripts/tutorials.sh" "$T/tut/df" "$T/tut/10-masks.md"
+tut 11-not-masked.md '```sh\necho "R-012s and 3sx"\n```\n```text\nR-099s and 4sx\n```\n'
+expect_rc 1 "tutorials: a number before a word is no duration" "$ROOT/scripts/tutorials.sh" "$T/tut/df" "$T/tut/11-not-masked.md"
+tut 12-pairing.md '```sh\necho one\n```\n```text\none\n```\n```text\nnot compared: after a text block\n```\n```sh\necho two\n```\n```text nocheck\nnot compared: nocheck\n```\n```yaml\nx: 1\n```\n```text\nnot compared: after a yaml block\n```\n'
+expect_rc 0 "tutorials: only a text block whose last block is a run sh block is compared" "$ROOT/scripts/tutorials.sh" "$T/tut/df" "$T/tut/12-pairing.md"
+has "tutorials: compared one output" '12-pairing.md \(2 blocks, 1 outputs\)'
+tut 13-file.md '```yaml file=model.yaml\nname: x\n```\n```sh\ncat model.yaml\n```\n```text\nname: x\n```\n'
+expect_rc 0 "tutorials: a file= block is written where the run is" "$ROOT/scripts/tutorials.sh" "$T/tut/df" "$T/tut/13-file.md"
+tut 14-dbtext.md '```sh db\necho db\n```\n```text\nnot compared without the database\n```\n```sh\necho one\n```\n```text\none\n```\n'
+expect_rc 0 "tutorials: a text block after a skipped db block is not compared" env -u DOMAINFORGE_TUTORIAL_DB "$ROOT/scripts/tutorials.sh" "$T/tut/df" "$T/tut/14-dbtext.md"
+has "tutorials: the plain block's output still is" '14-dbtext.md \(1 blocks, 1 outputs, 1 db blocks skipped'
+mkdir -p "$T/tut/dump"
+expect_rc 0 "tutorials: TUTORIALS_DUMP writes the printed output" env TUTORIALS_DUMP="$T/tut/dump" "$ROOT/scripts/tutorials.sh" "$T/tut/df" "$T/tut/10-masks.md"
+if grep -q '^uri: df://x#01ARZ3NDEKTSV4RRFFQ69G5FAV$' "$T/tut/dump/10-masks.md.11.txt" && grep -q '^here: /home/you$' "$T/tut/dump/10-masks.md.11.txt"; then
+	ok "tutorials: the dump keeps identities and masks the paths"
+else bad "tutorials: the dump: $(ls "$T/tut/dump"; cat "$T/tut/dump"/* 2>&1)"; fi
 
 # --- db-release.sh on a stub gh: a release's assets are files under
 # $GHS/assets, every call is logged to $GHS/calls.

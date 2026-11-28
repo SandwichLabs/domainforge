@@ -104,7 +104,7 @@ the same operations, inputs and JSON output as people do.
 This is a whole project's model as one document. `apply` reads this shape
 and `export` writes it.
 
-```yaml
+```yaml file=model.yaml
 # model.yaml
 glossary:
   - name: Loan
@@ -146,10 +146,17 @@ domainforge init Library --namespace org.example.library
 domainforge apply -f model.yaml      # --dry-run first shows the diff
 domainforge validate                 # OK: 7 files checked, 0 warnings, 0 info.
 domainforge rule test                # 1 rule: 2 passed, 0 failed.
+```
+
+Simulate a loan renewed three times already, then renewed and returned:
+
+```sh
 domainforge machine simulate Lending.Loan --object '{"renewals": 3}' --event LoanRenewed --event LoanReturned
 ```
 
 ```text
+info: LoanRenewed in Active: no guard passed
+  at: contexts/lending/objects/loan.yaml
 Lending.Loan#lifecycle from Active:
   LoanRenewed: blocked in Active (no guard passed)
       guard of Active:LoanRenewed:Active: renewals < 3: fail
@@ -162,12 +169,13 @@ endpoint that says what it does:
 
 ```yaml
   /loans/{id}/renew:
+    parameters:
+      …
     post:
       operationId: renewLoan
       summary: Renew a loan (LoanRenewed)
-      description: "Records the event LoanRenewed on a loan, which fires its lifecycle:
-        Active → Active when renewals < 3. From any other state, or when no guard holds,
-        it is a 409. The path's id names the loan."
+      description: "Records the event LoanRenewed on a loan, which fires its lifecycle: Active → Active when renewals < 3. From any other state, or when no guard holds, it is a 409. The path's id names the loan."
+      …
 ```
 
 The `eval` target writes the evaluator: `domainforge gen enable eval`, then
@@ -198,7 +206,7 @@ DomainForge builds from source, on Linux or macOS, with Go and
 [Task](https://taskfile.dev) ([the versions and the optional
 tools](CONTRIBUTING.md#requirements)). There are no release binaries yet.
 
-```sh
+```sh norun
 git clone https://github.com/SandwichLabs/domainforge.git
 cd domainforge
 task build                    # dist/domainforge, a static binary
@@ -269,7 +277,7 @@ and the build commands. `spec/` models DomainForge itself as a
 DomainForge project: its requirements track each change, and its
 glossary defines the project's terms. The main commands:
 
-```sh
+```sh norun
 task check        # blobs, fmt, tidy, gen, vet, lint, build, wasm and go test (CI's check job)
 task gate:fast    # what a change must pass before review; scripts/gate.sh has every gate
 task example      # rebuild examples/checkout from the edit commands and compare
