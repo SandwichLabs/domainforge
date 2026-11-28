@@ -19,7 +19,7 @@ format, the commands and what an edit does as a user sees it are the spec,
 ## Where the operations live
 
 - The project commands (`init`, `validate`, `export`, `apply`, `fmt`) live in `internal/core/project_ops.go` (`project restore` in `restore_ops.go`; `project list|show|open|archive|unarchive|forget` in `project_registry_ops.go`, `project edit` in `project_edit_ops.go`, `project duplicate` in `project_duplicate.go`, `project delete` in `project_delete.go`; `gen enable|disable|set|unset|locate` in `gen_target_ops.go`);
-  the edit commands in `context_ops.go`, `object_ops.go`, `field_ops.go`, `glossary_ops.go`, `req_ops.go`, `schema_map.go`, `schema_suggest.go` (the batch in `schema_suggest_batch.go`), `machine_ops.go` (`machine simulate` in `machine_simulate.go`), `flow_ops.go`, `source_ops.go` (`source add|set|clear|list`), `shard_ops.go` (the term and req commands' `--shard` and `--external-id`), `rule_ops.go` (`rule link|unlink` too; `rule test` in `rule_test_ops.go`; `rule check` in `rule_check.go`, `rule report` in `rule_report.go`, `rule scaffold` in `rule_scaffold.go`) and `element_ops.go` (`rm`, `rename`, and the noun `rm`s built from `remove`).
+  the edit commands in `context_ops.go`, `object_ops.go`, `field_ops.go`, `glossary_ops.go`, `req_ops.go`, `schema_map.go`, `schema_suggest.go` (the batch in `schema_suggest_batch.go`), `machine_ops.go` (`machine simulate` in `machine_simulate.go`), `flow_ops.go`, `source_ops.go` (`source add|set|clear|list`), `shard_ops.go` (the term and req commands' `--shard` and `--external-id`), `rule_ops.go` (`rule link|unlink` too; `rule test` in `rule_test_ops.go`; `rule typecheck` in `rule_typecheck.go`, the run of every rule's cases (`runRules`, `rule test` with no rule or `--report`) in `rule_runs.go`, `rule scaffold` in `rule_scaffold.go`) and `element_ops.go` (`rm`, `rename`, and the noun `rm`s built from `remove`).
 
 - References on the command line resolve in `internal/core/refs.go` (`resolve`): `Ctx.Obj`, bare
   `Obj` if unique, `Ctx.Obj.field`, terms, `REQ-nnn`, `From -> To`,
@@ -65,6 +65,9 @@ the MCP tool from its tags.
   operation that offers those inputs on the CLI: opgen checks that it exists, has no tool, and has a field of
   the same JSON name and type for each MCP-only one. `machine.simulate` (via `flow.simulate`) is the one
   user ([contract.md, MCP-only inputs](contract.md#mcp-only-inputs)).
+- No tag keeps an old name: a renamed flag, field or command keeps none (the `deprecated` tag is
+  removed by slices S5 and S7). Gates and reports take `--report` or `--check` by their polarity
+  ([contract.md, Checks](contract.md#checks)).
 
 Every field needs `arg`, `flag` or `file`, or `mcp:"only"`, so the CLI and MCP surfaces cannot drift apart
 unnoticed. A `deprecated:"NEW"` field (an old flag name, hidden from help) is left out of the MCP input
@@ -115,7 +118,7 @@ This is the complete list; anything else that writes a project goes through `edi
 - `project restore` (`restore_ops.go`, `model.PlanRestore`, then `model.Apply`): undo and redo in the TUI and the playground; model files only, each must hold the recorded hash, `Simulate` then the structural check.
 - `project delete` (`project_delete.go`, below): it removes the project rather than changing the model.
 - `agent init` (`agent_init.go`, `model.Apply`): the marked section of `AGENTS.md` and the skill file, never a model file.
-- `gen.Apply` (`gen all`, `gen <target>`, `generate` with `dry_run: false`): generated files and `gen/.manifest`, never a model file.
+- `gen.Apply` (`gen all`, `gen <target>`, `gen run --write`, `generate` with `write: true`): generated files and `gen/.manifest`, never a model file.
 - `config set` (`Config.WriteUser`): the user config file, not the project.
 - `bundle.Write` (the playground's zip import): a new project, every file through `WriteNew`, all or nothing.
 
@@ -132,7 +135,7 @@ This is the complete list; anything else that writes a project goes through `edi
 
 ## Events
 
-- **Events follow one rule in core** (`eventRef`/`CheckEventName` in `machine_ops.go`, for `machine transition add|edit`, `flow step add|edit`, `flow failure add` `rule check --new-event`): a bare identifier names an object of the context (a transition creates it, kind event, when new; a flow never creates), `Context.Event` must exist (never created in another context); anything else is `machine.bad_event` (exit 2), an unknown context or qualified name `machine.unknown_event` and a non-event object `machine.not_an_event` (exit 1, refused, nothing written).
+- **Events follow one rule in core** (`eventRef`/`CheckEventName` in `machine_ops.go`, for `machine transition add|edit`, `flow step add|edit`, `flow failure add` `rule typecheck --new-event`): a bare identifier names an object of the context (a transition creates it, kind event, when new; a flow never creates), `Context.Event` must exist (never created in another context); anything else is `machine.bad_event` (exit 2), an unknown context or qualified name `machine.unknown_event` and a non-event object `machine.not_an_event` (exit 1, refused, nothing written).
   Validate keeps reporting hand-written files as before.
   Apply documents (`runApply`) and `createProject` (`init --template`, `project duplicate`) refuse only `machine.bad_event` (`applyEvents` over `model.ApplyResult.Events`, the names a document writes or changes, after the merge; a name no command can write); an unknown or non-event event is reported with `ok: true` and never created, because the commands write such states (`rm` never rewrites references, `object edit --kind`, `object mv`) and states the commands can write round-trip (`TestApply_StatesTheCommandsWriteRoundTrip`: export → init → apply into an empty project reproduces the files).
   The TUI and the playground check the create row inline with core's message before sending.
@@ -159,20 +162,20 @@ This is the complete list; anything else that writes a project goes through `edi
   Change what an event does in `simulator`, never in one of the two callers.
 - **Payloads are bounded and converted in `model` (`Scope`, `Check.Bind`), not in the engine**: 64 KiB, 1024 items, depth 32; simulations 1000 events and 10 s. `internal/expr` refuses `replace`, `join`, `format` and `lists.range` at compile time (they grow values before the cost check runs). Keep any new CEL function that can grow its input out, or bound it.
 - **Expressions go through `model.Options.Expressions`**, never a direct CEL import in `model`: `edit` validates on-disk state without it (only structural problems matter there), and `validateProject` passes `core.Deps.Expressions` (default `expr.New()`). A rule or guard that does not type-check, and a failing rule case, are semantic errors: writes go ahead. Payload numbers are normalised (a whole number is an int64) so YAML and JSON documents agree; `expr` converts values to the declared types before evaluating.
-- Rule cases share one 30 s budget per validation (`model.Options.RuleBudget`; core's unexported `Deps.ruleBudget` shortens it in tests). Cases it does not reach are one `rule.unchecked` warning, never `rule.test_failed`. `edit` passes one `model.CaseMemo` (keyed on a type-tagged payload: 2 is not 2.0) to its before and after validations: it keeps only cases that ran, so unchanged cases run once and "after" tries only those "before" did not reach. `newProblems` matches the budget warning without its count.
+- Rule cases share one 30 s budget per validation (`model.Options.RuleBudget`; core's unexported `Deps.ruleBudget` shortens it in tests). Cases it does not reach are one `rule.not_run` warning, never `rule.test_failed`. `edit` passes one `model.CaseMemo` (keyed on a type-tagged payload: 2 is not 2.0) to its before and after validations: it keeps only cases that ran, so unchanged cases run once and "after" tries only those "before" did not reach. `newProblems` matches the budget warning by its code alone (`rule.not_run`, one per validation), so a change of its count is not a new problem; nothing reads a problem's message.
 - **The clocks one command can start.** Every evaluation has its own 2 s cap (`expr.Timeout`) and CEL's cost
   limit; above that, each clock below is `model.ValidateTimeout` (30 s) and starts on its own, never sharing
   what another left:
   - a validation (`validateProject`: validate, gen, `--check`, and `edit`'s before and after, which share one
     `CaseMemo`): the rule cases' clock (`model.Options.RuleBudget`), and the `with:` values' clock, from the first
     `with:` value (`withCheck`; `model.Options.WithBudget`, set only by tests);
-  - `rule test` and `rule report` (no validation): the verdicts' clock (`runRules`, `Deps.rulesBudget`; an
+  - `rule test` (no validation; `--report` too): the verdicts' clock (`runRules`, `Deps.rulesBudget`; an
     ad-hoc payload has none, its one evaluation only the 2 s cap), then with `--trace` the traces' clock, from
     the command's context (`traceResults`; tests shorten it apart with `Deps.traceBudget`);
   - a simulation or flow run: `model.SimTimeout` (10 s) for the whole run.
 
-  So a slow model costs at most about 60 s a validation (120 s for an `edit`) and 60 s for `rule report
-  --trace`. A clock that runs out leaves work unchecked (`rule.unchecked`, a `flow.with_value` error that says
+  So a slow model costs at most about 60 s a validation (120 s for an `edit`) and 60 s for `rule test
+  --report --trace`. A clock that runs out leaves work undone (`rule.not_run`, a `flow.with_value` error that says
   so, a trace's `omitted`), never a wrong verdict.
 
 ## Identity of copies

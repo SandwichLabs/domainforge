@@ -5,7 +5,9 @@ implements it; change the two together, and treat any change here as a
 breaking change unless it only adds fields.
 
 - [Output](#output)
+  - [Text output](#text-output)
   - [Payloads from a file](#payloads-from-a-file)
+  - [Dates and other values](#dates-and-other-values)
 - [Problems](#problems)
   - [General](#general)
   - [Schema](#schema)
@@ -78,7 +80,7 @@ stdout. Logs and progress always go to stderr.
 |---|---|---|
 | `ok` | bool | `true` when the operation succeeded |
 | `data` | object or `null` | The operation's result. `null` exactly when `ok` is `false` |
-| `problems` | array, never `null` | Errors when `ok` is false; warnings may accompany a success. A write (`apply`, `fmt`) that succeeds may also carry semantic model errors: see [project-format.md](project-format.md#validate) |
+| `problems` | array, never `null` | Errors when `ok` is false; warnings may accompany a success. A write (`apply`, `fmt`) that succeeds may also carry semantic model errors ([project-format.md](project-format.md#validate)), and a report (`validate --report`, `rule test --report`: [Checks](#checks)) carries its findings, errors included |
 | `next` | array of strings, never `null` | Likely follow-up commands, e.g. `domainforge schema show schema:Order` |
 
 Errors that happen before an operation runs (an unknown command, a bad flag)
@@ -111,13 +113,86 @@ the same with or without `--verbose`, every file and every problem in it.
   envelope and do not fold; the playground's command bar runs the CLI, so
   its text output folds.
 - **A generation lists what it changes.** `gen all`, `gen TARGET` and `gen
-  diff` (with or without `--check`, whose failing report is the same
+  run` (with or without `--check`, whose failing report is the same
   text) print the headline (`Generated: 0 new, 0 changed, 14 unchanged, 0
   removed.`, which already counts the unchanged files) and a line per file
   whose status is not `unchanged` (`+`, `~`, `-`, `!`), then the emptied
   directories and, on a dry run, the diffs. The `=` lines of unchanged
   files print only with `--verbose`. With nothing to list the headline is
   the whole output.
+
+### Text output
+
+Every operation's data has a text form written for a person. Text mode
+never prints a YAML dump of `data`: the one YAML output is `export`'s,
+whose data is the apply document, YAML by design. `-o yaml` and `--json`
+are the envelope, every field of it, whatever text mode leaves out.
+
+A test fails when an operation's output type has no text form
+(`TestText_NoYAMLFallback`, in `internal/cli`): for each operation in
+`core.Operations()` it renders a populated value of its output type (every
+list with an item, every flag set, every optional part present, each
+mode's variant: a traced run, a flow run, a check) and fails when the
+renderer reaches the YAML encoder. `model.Document` is its one exemption.
+
+The conventions, for the outputs that had no text form (`context show`,
+`object show`, `term show`, `req show`, `machine show`, `flow show`,
+`rule show`, `object check`, `machine analyze`, `rule typecheck`, `rule
+scaffold`, `rule test --report`, `source list`, `import list`, `gen
+locate`, `gen settings`, `db status`, `db pull`, `embed status` and
+`embed pull`):
+
+- **A headline, then rows.** The first line names what is shown: its kind
+  and qualified name, then what qualifies it in parentheses (`object
+  Lending.Member (aggregate root, schema:Person)`). Then `key  value` rows,
+  the keys aligned, in the order the struct declares them (never sorted).
+- **Sections for lists.** Each list is a heading (`Fields:`), then a table
+  indented two spaces, with the upper-case column headers the list commands
+  use (`NAME  TYPE  REQUIRED`), or one line per item where an item is a
+  sentence (a requirement's acceptance criteria).
+- **Left out:** an empty string, a false flag, an empty list and its
+  heading, and a zero that means none. Meta URIs (the element's and its
+  parts') print only with `--verbose`; the `file` row always prints.
+- **The verdict first.** A report with a verdict starts with it, never
+  with `ok: false`: `Lending.Member: 3 issues` or `Lending.Member: valid`
+  (`object check`), `Ordering.Order#lifecycle: 1 error, 2 warnings`
+  (`machine analyze`), `Lending.Loan: valid` or `Lending.Loan: 2 issues`
+  (`rule typecheck`, naming what it checked against), then the details.
+  The report is the same text whether it is a report's output or a failed
+  gate's (`object check`'s Field issues and Rules tables print in both, as
+  `rule test`'s runs do). Findings that exist only as problems
+  (`machine analyze`'s) are not repeated on stdout: they go to stderr as
+  every problem does.
+- **An empty list is one line**: `No sources.`, `No imports.`, `No
+  generated lines come from Lending.Loan.`
+- User text goes through `printable` as everywhere (control and format
+  characters escaped). `--quiet` hides no part of it (it is the result).
+
+Each one's layout:
+
+| Output (command) | Headline | Rows | Sections |
+|---|---|---|---|
+| `ContextShowOut` (`context show`) | `context NAME` (`import I` when an import's) | description, file | Relations (`→ TO  KIND  ROLE`), Related by (`FROM →`), Objects (`NAME  KIND  FIELDS`) |
+| `ObjectShowOut` (`object show`) | `KIND Context.Name` (aggregate root or its aggregate, schema) | description, requirements, machines, rules, source, file | Fields (`NAME  TYPE  REQUIRED  SCHEMA  CONSTRAINTS`: `identity` and `custom` in REQUIRED's place when set; constraints as `min 1, max_length 40, enum a\|b`), References, Referenced by |
+| `TermShowOut` (`term show`) | `term NAME` | definition, synonyms, forbidden, shard, file | Used by, Forbidden uses, Sources |
+| `ReqShowOut` (`req show`) | `REQ-nnn TITLE (STATUS)` | external id, shard | Body (as written), Acceptance (one line each), Linked by, Sources |
+| `MachineShowOut` (`machine show`) | `machine Context.Object#name (field F)` | description, file | States (`STATE  INITIAL  TERMINAL  REACHABLE`, the marks as `yes` or blank), Transitions (`FROM  EVENT  TO  GUARD  EFFECTS`) |
+| `FlowShowOut` (`flow show`) | `flow Context.Name` | description, requirements, file | Instances (`NAME  AGGREGATE  START  WITH`), Steps (`#  COMMAND  ACTOR  AGGREGATE  EVENT  FAILURES`), Interruptions |
+| `RuleShowOut` (`rule show`) | `R-nnn KIND on TARGET (SEVERITY, ENFORCEMENT)` | expression, message, requirements, file | Cases (`#  NAME  EXPECT  PAYLOAD`, the payload as one line of JSON, clipped at 80 columns) |
+| `ObjectCheckOut` (`object check`) | the verdict | | Field issues (`PATH  KIND  MESSAGE`; `… and N more` when truncated), Rules (`ID  RESULT  MESSAGE`, `missing` after an unchecked one) |
+| `MachineAnalyzeOut` (`machine analyze`) | the verdict | | States (`STATE  REACHABLE  DEAD END`); the findings are its problems |
+| `RuleCheckOut` (`rule typecheck`) | the verdict | expression, event, field | Issues (`LINE:COL  MESSAGE`), Reads |
+| `RuleScaffoldOut` (`rule scaffold`) | `R-nnn on Context.Object` | expression | Valid sample, Invalid sample (each: its result, what it violates, the payload as indented JSON), Notes |
+| `RuleTestOut` with `--report` (`rule test --report`) | `N passed, N failed, N not run, N rules broken` | | per rule as `rule test` prints a traced run today (`renderRuleRuns`), traced or not |
+| `SourceListOut` (`source list`) | `base DIR` | note | Sources (`ELEMENT  #  SOURCE`) |
+| `ImportListOut` (`import list`) | | | Imports (`NAME  PATH  PIN  STATE  USES`), then each message that is not empty |
+| `GenLocateOut` (`gen locate`) | `KIND LABEL` | | Locations (`FILE:FROM-TO  TARGET  KIND  LABEL`, `(inside)` when not direct) |
+| `GenSettingsOut` (`gen settings`) | | | per target, `TARGET (enabled\|disabled): SUMMARY`, then `KEY  VALUE  KIND` rows and the key's problem under it |
+| `DBInfo` (`db status`, `db pull`) | `active VERSION` or `no database installed` | dir | Installed (`VERSION  BYTES  MODEL  DIMS  BUILT`) |
+| `ModelInfo` (`embed status`, `embed pull`) | `PROVIDER ID (DIMS dims)` | server, check, similarity, path, installed, bytes | |
+
+Each layout is pinned by a golden file (`text_<op>.txt` under
+`internal/cli/testdata/golden`).
 
 ### Payloads from a file
 
@@ -221,6 +296,52 @@ core never reads a file or stdin (as for `apply -f`).
   since stderr and stdout interleave in no fixed order: `Created field
   Lending.Loan.title; 1 error to resolve.` (not "(shown above)").
 
+### Dates and other values
+
+A value DomainForge writes (a simulated object, a change's before and
+after, a flow run's final objects, a trace's values) is written by the
+type its field declares, the same in text and JSON, over the CLI and MCP,
+and in both generated evaluators:
+
+| Declared | Written | Example |
+|---|---|---|
+| `date` | its UTC calendar day, `YYYY-MM-DD` (`time.DateOnly`) | `"2026-03-02"` |
+| `datetime` | UTC RFC 3339 with nanoseconds as needed (`time.RFC3339Nano`) | `"2026-03-02T09:30:00Z"` |
+| `decimal` | its exact text, a string | `"10.5"` |
+| `duration` | Go's `Duration.String` | `"1h30m0s"` |
+| anything else | as JSON writes it | |
+
+The rules ([project-behaviour.md, Dates](project-behaviour.md#dates) holds
+them for the model):
+
+- **By the declared type, at any depth.** A `list date`'s elements are
+  dates; an embedded object's fields are written by their own types.
+- **A timestamp with no declared type is a `datetime`**: a key the object
+  does not declare (kept as it was given, so it is the text it was), a
+  `dyn` field, an intermediate value in a trace (`borrowedOn +
+  duration('504h')`, `timestamp('…')`). A trace node that reads a `date`
+  field is a date: `borrowedOn`, `self.borrowedOn`, an embedded object's
+  `total.dueOn`, a guard's `event.returnedOn` (a field of the event's
+  object), an element of a `list date` (`dates[0]`, and the variable of a
+  comprehension over one, `d` in `dates.all(d, d > borrowedOn)`). Any
+  other node is a `datetime` even when its operands are dates: a
+  conditional (`c ? dueOn : returnedOn`), a `map` (`dates.map(d, d)`), a
+  list or map literal holding dates, a function's result. Only a read of
+  a declared `date` is written as a day.
+- **Text kept as written is not rewritten**: a rule case's payload
+  (`rule show`, `export`), a flow instance's `with:` values (`flow show`)
+  and `rule scaffold`'s samples (already `2026-01-01`) are the model's or
+  the sample's text, not values DomainForge converted.
+- **Input is unchanged.** A `date` field still takes any of the three
+  shapes a payload takes (`2026-03-02`, `2026-03-02T00:00:00Z`,
+  `2026-03-02T00:00:00`) when it is a UTC midnight, so output given back
+  as input reads as before, and the date form is the one the generated
+  JSON Schema's `format: date` asks for.
+- **What counts a value's text counts the written form**: the 256-byte cut
+  of a change's value, the 64 KiB check of the object after the effects,
+  and whether a field changed (compared by that text: the same instant
+  writes the same text either way, so no change appears or disappears).
+
 ## Problems
 
 ```json
@@ -309,7 +430,7 @@ Codes in use (the registry is `contract.Codes` in `internal/contract/codes.go`, 
 - `term.reserved_colon` (warning; an error, semantic, when the part before its first colon is an import's name)
 - from the commands, a `--source` that does not read or is not a mapping is `model.bad_payload`, one over its limits or more than 64 `model.too_large`, an empty source, a bad URL, path or line, an element kind that carries no sources, an `--external-id` of the wrong shape, a `--shard` that is not a shard name or is given in the `file` layout `model.bad_value` (all exit 2)
 - and an `--external-id` another requirement has `model.exists` (exit 5). Imports ([project-federation.md](project-federation.md)): `import.not_allowed`, `import.not_found`, `import.unreadable`, `import.namespace_mismatch`, `import.self`, `import.duplicate`, `import.too_large`, `import.unknown`, `import.not_importable`, `import.broken`, `import.transitive` (errors, semantic; `import.transitive` a warning when nothing here needs what it names)
-- `import.changed` (warning; an error under `validate --check`, and a real `gen` run or `gen diff --check` refuses with `gen.blocked`)
+- `import.changed` (warning; an error under `validate` without `--report`, and a real `gen` run or `gen run --check` refuses with `gen.blocked`)
 - `import.unavailable` (warning: imports cannot be read here; gen refuses as for `import.changed`)
 - from the commands, `import.read_only` (exit 2: a command would change an imported element)
 - `import.unknown` and `import.unavailable` (exit 3: a command would write a name into an import the project does not declare, or that does not load here; a read of an element of an import that does not load fails with the import's problem, exit 3)
@@ -324,14 +445,14 @@ Codes in use (the registry is `contract.Codes` in `internal/contract/codes.go`, 
 
 ### Machines, rules, flows: rule commands
 
-- `rule.type_error` and `rule.test_failed` (exit 1 from `rule test`: the expression does not type-check or uses `replace`, `join`, `format` or `lists.range`; or a case is not what it expects, or a payload cannot be evaluated; data is null, the problems say which)
-- `rule.type_error` from `rule check` (exit 0: a check reports, it does not fail; `data.valid` is false and `data.issues` lists each problem with its 1-based line and column, one error problem per issue; an expression over 4 KiB is `model.too_large`, exit 2, as is a guard over 4 KiB given to `machine transition add` or `edit`)
-- `rule.test_failed`, `rule.type_error` and `rule.unchecked` from `rule report` (exit 0: it reports every case's result as data, `data.rules[].results` per case with its CEL error, one error problem per failing case and per type issue, a warning counting the cases its 30-second budget did not reach; a rule in prose only is `model.bad_value`, exit 2)
-- `--trace` on `rule test` and `rule report` (`rule_test`'s `trace`) adds `results[].trace` ([project-behaviour.md, Why a rule failed: traces](project-behaviour.md#why-a-rule-failed-traces)): a flat list of nodes with `parent` and `depth`, or `omitted` with the reason when none was made;
+- `rule.type_error` and `rule.test_failed` (exit 1 from `rule test`, a gate: the expression does not type-check or uses `replace`, `join`, `format` or `lists.range`; or a case is not what it expects, or a payload cannot be evaluated; data is null, the problems say which)
+- `rule.type_error` from `rule typecheck` (exit 0: a report; `data.valid` is false and `data.issues` lists each problem with its 1-based line and column, one error problem per issue; with `--check` a gate, exit 1, the same problems; an expression over 4 KiB is `model.too_large`, exit 2, as is a guard over 4 KiB given to `machine transition add` or `edit`)
+- `rule.test_failed`, `rule.type_error` and `rule.not_run` from `rule test --report` (`rule_test` with `report`; exit 0: it reports every case's result as data, `data.rules[].results` per case with its CEL error, one error problem per failing case and per type issue, and a `rule.not_run` warning counting the cases its 30-second budget did not reach, the count also in `data.not_run` and each rule's `not_run`; a rule in prose only is `model.bad_value`, exit 2)
+- `--trace` on `rule test` (`rule_test`'s `trace`) adds `results[].trace` ([project-behaviour.md, Why a rule failed: traces](project-behaviour.md#why-a-rule-failed-traces)), and with `--report` `rules[].results[].trace`: a flat list of nodes with `parent` and `depth`, or `omitted` with the reason when none was made;
   with it a failing `rule test` gate's `rule.test_failed` messages end with the why (no hint is added), and text mode prints the traces;
-  without `--trace` the output is as it was, `rule scaffold` (read-only; integer samples stay within ±2^53, with a note when bounds lie beyond it, and notes for a min above the max, a min_length over 4096 and an enum with no value of the field's type: `data.valid` and `data.invalid` samples, each with `result` pass, fail or error from the rule as it stands, `violates` naming the one constraint or required field the invalid one breaks; `invalid` is absent and `notes` says why when nothing is required or constrained; a rule that does not type-check is `rule.type_error`, exit 1; a sample over the payload limits `model.too_large`, exit 2)
+  without `--trace` the output is as it was, `rule scaffold` (read-only; integer samples stay within ±2^53, with a note when bounds lie beyond it, and notes for a min above the max, a min_length over 4096 and an enum with no value of the field's type: `data.valid` and `data.invalid` samples, each with `result` pass, fail or error from the rule as it stands, `violates` naming the one constraint or required field the invalid one breaks; `invalid` is absent and `notes` says why when nothing is required or constrained; a rule that does not type-check is `rule.type_error`, exit 1, since it cannot make its report; a sample over the payload limits `model.too_large`, exit 2)
 - `rule link` and `rule unlink` (add or remove one requirement link of a rule; `model.not_found`, exit 3, for an unknown requirement or a link that is not there; `rule unlink` removes a link as written without resolving it, so a link to a requirement that is gone can be removed)
-- `rule report` with more than one of `--rule`, `--object` and `--context` (`model.bad_value`, exit 2)
+- `rule test` with a rule and `--object` or `--context`, or with both of those (`model.bad_value`, exit 2: `--object` and `--context` narrow the run of every rule's cases); `rule test --payload P --report` (`model.bad_value`: `--report` runs cases; a payload without `--expect` already reports)
 - `rule case add` and `rule case edit --name` with a name that is all digits (`model.bad_name`, exit 2: a number names a case by its position)
 - `rule case add --case` (several cases in one write, all or none; at most 64, `model.too_large`, exit 2)
 
@@ -342,7 +463,7 @@ Codes in use (the registry is `contract.Codes` in `internal/contract/codes.go`, 
 
 ### Machines, rules, flows: event names
 
-- the event a transition or a flow step names (`machine transition add|edit --event`, `flow step add|edit --event`, `flow failure add --event`, `rule check --event … --new-event`): `machine.bad_event` (exit 2: neither an identifier nor `Context.Event`)
+- the event a transition or a flow step names (`machine transition add|edit --event`, `flow step add|edit --event`, `flow failure add --event`, `rule typecheck --event … --new-event`): `machine.bad_event` (exit 2: neither an identifier nor `Context.Event`)
 - `machine.unknown_event` (exit 1: a context that does not exist, a qualified name that names nothing, or for a flow any name that names nothing; a transition creates a new bare name as an event object) and `machine.not_an_event` (exit 1: an object that is not an event); these refuse the write (nothing is written), while `validate` keeps reporting hand-written files as before; an `apply` document, `init --template` and `project duplicate` refuse only `machine.bad_event` (at its `document:line`) and report the other two with `ok: true`, never creating an event (project-format.md, apply and export)
 
 ### Machines, rules, flows: machine simulate
@@ -366,21 +487,22 @@ Codes in use (the registry is `contract.Codes` in `internal/contract/codes.go`, 
 ### Machines, rules, flows: effects and `with:`
 
 - effects and `with:` values on the command line (`machine transition add|edit --effect FIELD=EXPR`, `--effects-clear`, `flow instance add|edit --with FIELD=VALUE`, `--with-clear`): a malformed `FIELD=…` or a `with:` value that does not read or is null is `model.bad_value` or `model.bad_payload` (exit 2), more than 64 effects, an effect over 4 KiB or `with:` values over the payload limits `model.too_large` (exit 2), a target an effect may not have `machine.effect_unknown_field`, `machine.effect_status` or `machine.effect_identity`, and a `with:` field that is none of the aggregate's or a status field `flow.with_unknown_field` or `flow.with_status` (exit 1, refused, nothing written);
-  an effect whose type does not fit (`machine.effect_type`) or a `with:` value that does not (`flow.with_value`) is semantic and written, `rule check --field F` (the expression checked as a value of field F, with `--event` as the transition's effect: `data.valid`, `data.issues` as for a condition, the problems `machine.effect_type` or the target's code, exit 0).
+  an effect whose type does not fit (`machine.effect_type`) or a `with:` value that does not (`flow.with_value`) is semantic and written, `rule typecheck --field F` (the expression checked as a value of field F, with `--event` as the transition's effect: `data.valid`, `data.issues` as for a condition, the problems `machine.effect_type` or the target's code, exit 0).
 
 ### Objects: object check
 
-- `object check OBJECT --payload P` (CLI only, read-only; [project-behaviour.md, Checking an instance](project-behaviour.md#checking-an-instance)): without `--check` exits 0 whatever it finds (`data.ok` false on a field issue or an error-severity rule that fails or errs)
+- `object check OBJECT --payload P` (CLI only, read-only; [project-behaviour.md, Checking an instance](project-behaviour.md#checking-an-instance)): a gate ([Checks](#checks)); with `--report` it exits 0 whatever it finds (`data.ok` false on a field issue or an error-severity rule that fails or errs)
 - `data.fields` lists each issue (`path`, `kind`: `required`, `null`, `type`, `scale`, `enum`, `min`, `max`, `min_length`, `max_length`, `pattern`, `constraint` (does not type-check) or `constraint_error` (its evaluation erred: not authoritative); at most 1000, then `truncated`)
 - `data.rules` each of the object's rules (`pass`, `fail`, `error`, `unchecked` with `missing`, `prose`)
 - `model.unknown_payload_key` (warning), a blank payload `model.bad_value`, one that does not read or is not a mapping (`null` too) `model.bad_payload`, one over the payload limits `model.too_large` (all exit 2), an unknown object `model.not_found` (exit 3)
-- `object check --check` (the gate, [Checks](#checks)): exit 1 when `ok` is false, with `object.bad_field` (error) per field issue, in `fields`' order (the issue's message, which names the payload path, `lines[0].price.amount: …`, prefixed with the path when it does not; `Problem.Field` the top-level field's name, a path in the object's definition as everywhere else, `Location` that field's line in the object's file and `URI` its meta URI), one more `object.bad_field` when the issues were `truncated` ("more than 1000 issues: the rest are left out"), then `object.rule_failed` (error) per rule of severity error whose result is `fail` or `error` ("rule R-001 fails on the state", or "… cannot be evaluated on the state: WHY", located at the rule), then the run's warnings (`model.unknown_payload_key`). A rule that is `unchecked` or `prose`, and a warning's or info's failing rule, are not findings: they leave `ok` true
+- `object check` without `--report` (the gate, [Checks](#checks)): exit 1 when `ok` is false, with `object.bad_field` (error) per field issue, in `fields`' order (the issue's message, which names the payload path, `lines[0].price.amount: …`, prefixed with the path when it does not; `Problem.Field` the top-level field's name, a path in the object's definition as everywhere else, `Location` that field's line in the object's file and `URI` its meta URI), one more `object.bad_field` when the issues were `truncated` ("more than 1000 issues: the rest are left out"), then `object.rule_failed` (error) per rule of severity error whose result is `fail` or `error` ("rule R-001 fails on the state", or "… cannot be evaluated on the state: WHY", located at the rule), then the run's warnings (`model.unknown_payload_key`). A rule that is `unchecked` or `prose`, and a warning's or info's failing rule, are not findings: they leave `ok` true
 
 ### Machines, rules, flows: validate, rule test
 
 - From `validate`: `machine.*`, `rule.*` and `flow.*`, listed in [project-format.md](project-format.md#validate) (`rule.number_equality`, info: a rule or guard compares a `number`, a binary double, with `==` or `!=`; a `decimal` field compares exactly)
-- `rule.unchecked` (a warning) also counts the rule cases a validation did not run because its 30-second budget ran out, instead of failing them; a flow instance's `with:` value whose constraints its own 30-second budget did not finish is instead a `flow.with_value` error ("its constraints were not checked"), so `validate --check` fails closed on it. `rule test` with no rule runs every rule's cases (every rule with an expression and cases, in model order, as `rule report` does)
-- `rule.test_failed`, `rule.type_error` and `rule.unchecked` (exit 1 from `rule test` with no rule and from `rule report --check`: a case that fails or errs, a rule that does not type-check, cases the 30-second budget did not reach; a gate never passes on cases that did not run)
+- `rule.not_run` (a warning: the rule cases a validation did not run because its 30-second budget ran out, instead of failing them, or because the caller cancelled it; one per run, its count also `data.not_run`). A flow instance's `with:` value whose constraints its own 30-second budget did not finish is instead a `flow.with_value` error ("its constraints were not checked"), so `validate` fails closed on it. `rule test` with no rule runs every rule's cases (every rule with an expression and cases, in model order)
+- `rule.unchecked` (a warning, at most one: no rule or guard expression was type-checked or run, because no expression checker was given or it could not be built; its message says which). A checker that fails to build for a rule command is the internal error, code `internal`, exit 70: a bug
+- `rule.test_failed`, `rule.type_error` and `rule.not_run` (exit 1 from `rule test` with no rule: a case that fails or errs, a rule that does not type-check, cases the 30-second budget did not reach, `rule.not_run` then an error; a gate never passes on cases that did not run)
 
 ### init
 
@@ -502,9 +624,9 @@ Codes in use (the registry is `contract.Codes` in `internal/contract/codes.go`, 
 - `gen.stale_output` (info: a file the manifest lists for a target that ran, outside where it writes now, as after its output moved: status `stale`, never written or removed; remove it by hand)
 - `gen.dir_kept` (warning: a directory the run's removals left empty that it could not remove, another writer's file in it, a read-only parent or a link on its way; the run still succeeds, the files and manifest written)
 - `gen.disabled` (info: `gen all` skipped a disabled target)
-- `gen.sources_left_out` (info, at most one per run, the run's last problem, after the generators' findings, located at `domainforge.yaml`: sources that none of their target's `source_keys` reach are left out of the output: "3 sources are left out of openapi and jsonschema by default (published documents carry ref and url only)", or with a `source_keys` the file (or the run) sets, "2 sources are left out of jsonschema: they have none of the keys source_keys chooses (jsonschema: ref)"; each source counted once; no hint (whether to publish paths, lines or symbols is the person's call); a source with only a `note` is never counted (a note alone is a remark, not a citation); [generation.md, Which keys](generation.md#which-keys)). Reported by the runs that generate (`gen all`, `gen TARGET`, `gen diff`, `generate`), not by `gen targets`, `gen trace`, `gen locate` or `gen check`; not for a model with no sources, nor for a source written with some of its keys left out. Distinct from `gen.tla_sources_dropped`
-- `gen diff --stat` (`generate` with `stat`): the same run with no diffs in `data` (each file's `diff` empty and `truncated` false; `added` and `removed` stay) and none printed: the headline and the file lines only. A gate with it (`--check --stat`) is the same gate
-- `gen.out_of_date` (exit 1 from `gen diff --check`: one per file a real run would create, replace or remove, the manifest included, located at the file; see [Checks](#checks))
+- `gen.sources_left_out` (info, at most one per run, the run's last problem, after the generators' findings, located at `domainforge.yaml`: sources that none of their target's `source_keys` reach are left out of the output: "3 sources are left out of openapi and jsonschema by default (published documents carry ref and url only)", or with a `source_keys` the file (or the run) sets, "2 sources are left out of jsonschema: they have none of the keys source_keys chooses (jsonschema: ref)"; each source counted once; no hint (whether to publish paths, lines or symbols is the person's call); a source with only a `note` is never counted (a note alone is a remark, not a citation); [generation.md, Which keys](generation.md#which-keys)). Reported by the runs that generate (`gen all`, `gen TARGET`, `gen run`, `generate`), not by `gen targets`, `gen trace`, `gen locate` or `gen check`; not for a model with no sources, nor for a source written with some of its keys left out. Distinct from `gen.tla_sources_dropped`
+- `gen run --stat` (`generate` with `stat`): the same run with no diffs in `data` (each file's `diff` empty and `truncated` false; `added` and `removed` stay) and none printed: the headline and the file lines only. A gate with it (`--check --stat`) is the same gate
+- `gen.out_of_date` (exit 1 from `gen run --check`: one per file a real run would create, replace or remove, the manifest included, located at the file; see [Checks](#checks))
 - `gen.not_found` (exit 3: `gen trace` of a file no target generates)
 - `gen.bad_location` (exit 2: not `FILE[:LINE|#POINTER]`, or past the end)
 - `gen.trace_stale` (warning: the file on disk is not what the model generates now). `gen enable` and `gen disable` (CLI only) set `gen.<target>.enabled` in `domainforge.yaml` through the edit path, so they report `action` (`unchanged` when the target already is so) and dry-run like any edit; `gen set TARGET KEY VALUE` and `gen unset TARGET KEY` (CLI only, the same way; `element_ref.kind` is `setting`, its label `setting TARGET.KEY`) set or remove `gen.<target>.output` (key `output`) or `gen.<target>.settings.<key>`: an unknown target is `gen.unknown_target`, a key the target does not declare (`gen unset` also takes any key the file sets under the target's `settings`, to remove it, and `settings.KEY` for that key as written, whatever it is)
@@ -526,7 +648,7 @@ Codes in use (the registry is `contract.Codes` in `internal/contract/codes.go`, 
 - `gen.tla_sources_dropped` (a module that would pass 4 MiB with its source comments is written without them)
 - `gen.tla_state_collision` (error: a machine whose states share a status value, whose status field is not text, or which shares its field with another machine, gets no module, nor does a flow driving it)
 - `gen.tla_out_of_range` (error: a value past TLC's integers, ±2^31−1, refuses the module) and `gen.tla_literals` (numeric literals past 16 are not added to `Ints`; the header lists them)
-- `gen.tla_wide` (info: a rules module's class of integer fields is not narrowed because a cap of narrowing is passed: it keeps `Ints`, exact but larger); its `int_min` above `int_max`, or more than 64 apart, is `gen.bad_config`. The `docs` target adds `gen.docs_diagram_omitted` (info: a machine's or flow's Mermaid diagram past the size caps is left out, its tables written) and `gen.docs_too_large` (warning: a page over 4 MiB is written as a stub). The `eval` target adds `gen.eval_unsupported` (warning: a rule or field constraint the evaluator cannot evaluate exactly, named with why; it evaluates as `unsupported`. An error under its `strict` setting, which then writes nothing, removes the target's files and fails the run, exit 1, a real run after writing the other targets; `gen diff --check` fails, and `gen targets` shows the target's state `failing`)
+- `gen.tla_wide` (info: a rules module's class of integer fields is not narrowed because a cap of narrowing is passed: it keeps `Ints`, exact but larger); its `int_min` above `int_max`, or more than 64 apart, is `gen.bad_config`. The `docs` target adds `gen.docs_diagram_omitted` (info: a machine's or flow's Mermaid diagram past the size caps is left out, its tables written) and `gen.docs_too_large` (warning: a page over 4 MiB is written as a stub). The `eval` target adds `gen.eval_unsupported` (warning: a rule or field constraint the evaluator cannot evaluate exactly, named with why; it evaluates as `unsupported`. An error under its `strict` setting, which then writes nothing, removes the target's files and fails the run, exit 1, a real run after writing the other targets; `gen run --check` fails, and `gen targets` shows the target's state `failing`)
 - `gen.eval_too_large` (warning: the bundle or an evaluator file over 4 MiB, nothing is written; `json_schema`'s `ts/schemas.json` over it, only that file is left out) and `gen.eval_unloadable` (warning: the bundle does not load in the evaluator's runtime, a model past one of its caps; nothing is written); [generation.md, eval](generation.md#eval). `generate`'s diffs are capped: none for a new file, at most 8 KiB per file (`truncated: true`). See [generation.md](generation.md)
 
 ### TLA+ checker
@@ -558,7 +680,14 @@ Codes in use (the registry is `contract.Codes` in `internal/contract/codes.go`, 
 ### Renamed codes
 
 Codes are renamed outright, with no aliases: an agent that branches on an old name must change.
-[CHANGELOG.md](../CHANGELOG.md) records every rename.
+Before a release so are commands, MCP tools' inputs and output fields: `gen diff` is `gen run`,
+`object field mv` is `object field reorder`, `rule check` is `rule typecheck`, `rule report` is
+`rule test --report`, `generate`'s `dry_run`
+is `write` (inverted), and the rule cases a budget did not reach are `rule.not_run`, counted in
+`not_run` (was `unchecked`). Not renamed: a generation's `dry_run` in its data (`GenOut`: whether
+the run wrote), and `unchecked` wherever it means a rule whose evaluation needed an absent field
+(`machine_simulate`'s and a flow run's `unchecked` list, a result `unchecked`,
+`machine.rule_unchecked`). [CHANGELOG.md](../CHANGELOG.md) records every rename.
 
 ## Help and usage errors
 
@@ -613,7 +742,7 @@ help, never the root's:
 | Code | Meaning |
 |---|---|
 | 0 | Success |
-| 1 | The model has validation errors, or a check did not pass: a rule case (`rule test`), a flow run that does not end as it expects (`flow simulate --check` or `--expect`), generated files out of date (`gen diff --check`), a document that would change the project (`apply --check`), `validate --check`, `rule report --check`, a state that is not a valid instance (`object check --check`), a machine with error findings (`machine analyze --check`), a TLA+ check that should hold violated or not finished (`gen check`); see [Checks](#checks) |
+| 1 | A gate did not pass ([Checks](#checks)): the model's errors (`validate`), a rule case (`rule test`), a state that is not a valid instance (`object check`), a TLA+ check that should hold violated or not finished (`gen check`), and with `--check` generated files out of date (`gen run --check`), a document that would change the project (`apply --check`), an expression that does not type-check (`rule typecheck --check`), a machine with error findings (`machine analyze --check`), a flow run that does not end as it expects (`flow simulate --check` or `--expect`); or a write the model's errors refuse (`gen.blocked`, a structural error) |
 | 2 | Usage error: unknown command, bad flag or argument, invalid config value |
 | 3 | Not found: project, object or schema term |
 | 4 | The schema database or the embedding model is unavailable |
@@ -622,30 +751,80 @@ help, never the root's:
 
 ## Checks
 
-A gate is a command that reports, made into a check for CI: it exits 0 when the check passes and 1
-when it does not, with no `jq` needed. One idiom: a command that reports becomes a gate with
-`--check` (`check: true` over MCP); `rule test` and `gen check` are gates already. A check that does
-not pass is a failure like any other (`ok: false`, `data` null, exit 1), and its problems say what
-failed, the verdict first: one error problem per finding, located at its file where it has one. In
-text mode the CLI also prints the report the check made (what the same command without the check
-prints) on stdout, unless `--quiet`; the problems go to stderr as always. A check that passes is the
-plain command's success envelope.
+A gate is a command that exits 0 when what it checks passes and 1 when it does not, so CI needs no
+`jq`. A report is a command that says what it found and exits 0 whatever that is. One rule decides
+which a command is by default, its **polarity**:
+
+- **A command whose last word is `test`, `check` or `validate` is a gate**: `rule test`, `object
+  check`, `gen check`, `validate`. `--report` (`report: true` over MCP) makes it a report: the same
+  run, every finding as data, exit 0.
+- **Every other command that reports a verdict is a report**: `machine analyze`, `flow simulate`,
+  `rule typecheck`, `gen run`, and `apply`'s comparison with the model. `--check`
+  (`check: true`) makes it a gate. A gate takes no `--check` and a report no `--report`.
+- **A command with no verdict takes neither**: `machine simulate` (a simulation reports, it does
+  not judge), `rule scaffold`, `gen trace`, `gen locate`, `gen targets`, `gen settings`, `project
+  show`, `source list`, `import list`, `schema suggest`, `db status`, `embed status`, the `list` and
+  `show` commands.
+- **The flags change the exit code and the envelope, never the run.** Neither changes what is run or
+  the report's shape: a gate's data when it passes, and the report its failure prints, are the
+  `--report` run's data, field for field. A command that cannot make its report (a bad argument, a model that does
+  not load, `rule scaffold` of a rule that does not type-check, a write `gen.blocked` refuses) fails
+  as it always has, with its own code and exit, gate or report.
+
+A check that does not pass is a failure like any other (`ok: false`, `data` null, exit 1), and its
+problems say what failed, the verdict first: one error problem per finding, located at its file
+where it has one. In text mode the CLI also prints the report the check made on stdout, unless
+`--quiet`; the problems go to stderr as always. A check that passes is the report's success
+envelope. A report is a success (`ok: true`, exit 0) whose `data` carries the verdict and whose
+problems are its findings at their severities, errors included.
+
+Every command that reports, before and after S6 (cleanup 4):
+
+| Command (MCP) | Before | Now |
+|---|---|---|
+| `validate` (`validate`) | exit 1 on any error; `--check` (`--strict`) also fails on stale pins | a gate: exit 1 on any error, a stale import pin included; `--report` the report (exit 0, `data.errors`, the problems, stale pins as warnings); no `--check` or `--strict` |
+| `object check OBJECT --payload P` (CLI only) | a report; `--check` the gate | a gate; `--report` the report |
+| `rule test RULE` (`rule_test`) | a gate (a case not as it expects) | a gate; `--report` the report (was `rule report --rule RULE`) |
+| `rule test RULE --payload P` | evaluated and reported (exit 0) unless it cannot be evaluated (exit 1); `--expect` a gate on the result | without `--expect` an evaluation, not a gate: exit 0 with the result, `error` included; with `--expect` a gate on the result; `--report` with a payload is `model.bad_value` |
+| `rule test` with no rule (`rule_test` without `rule`) | a gate | a gate, narrowed by `--object` or `--context`; `--report` the report (was `rule report`) |
+| `rule report [--rule\|--object\|--context] [--check]` | a report; `--check` the gate | gone: `rule test [RULE] [--object O\|--context C] [--report]` |
+| `rule check` | a report (`data.valid`) | gone: `rule typecheck`, a report; `--check` the gate (new) |
+| `machine analyze MACHINE` | a report; `--check` the gate | unchanged |
+| `flow simulate FLOW` (`machine_simulate` with `flow`) | a report; `--check` or `--expect` the gate | unchanged |
+| `machine simulate` (`machine_simulate`) | a report, no gate (`check` with a machine is `model.bad_value`) | unchanged |
+| `gen diff` (`generate`) | a dry run, a report (`data.up_to_date`); `--check` the gate | `gen run`, the same |
+| `gen check` (CLI only) | a gate; `--report` the report | unchanged |
+| `apply -f FILE` (`model_apply`) | a write; `--check` (`--check-unchanged`) the gate (a dry run) | `--check` the gate; no `--check-unchanged` |
+| `rule scaffold` | a report; exit 1 when the rule does not type-check | unchanged (no report can be made) |
+
+Each gate:
 
 | Gate | Flag (MCP) | Passes when | Fails (exit 1) with |
 |---|---|---|---|
-| `validate` | `--check` (`validate` with `check`) | the model has no errors, stale import pins counted as errors | each error problem, as `validate` reports it; the report is the counts (files, errors, warnings, info); validate without the check fails on errors too |
-| `gen diff [--target T,…]` | `--check` (`generate` with `check`) | a real run would write or remove nothing: every file of the targets, and `gen/.manifest`, is `unchanged` (or `stale`, which no run touches), and the model has no errors | `gen.out_of_date` per file a real run would create (`new`: missing), replace (`changed`: out of date, or edited by hand) or remove (`removed`: listed in the manifest, no longer generated), hint `domainforge gen all`; `gen.blocked` (an error here) first when the model has errors. Files under `gen/` that the manifest does not list and no target writes are not looked at |
+| `validate` | always (`validate`; `--report`, `report`, the same run as data at exit 0) | the model has no errors, stale import pins counted as errors | each error problem, as `validate` reports it; the report is the counts (files, errors, warnings, info, not run) |
+| `gen run [--target T,…]` | `--check` (`generate` with `check`) | a real run would write or remove nothing: every file of the targets, and `gen/.manifest`, is `unchanged` (or `stale`, which no run touches), and the model has no errors | `gen.out_of_date` per file a real run would create (`new`: missing), replace (`changed`: out of date, or edited by hand) or remove (`removed`: listed in the manifest, no longer generated), hint `domainforge gen all`; `gen.blocked` (an error here) first when the model has errors. Files under `gen/` that the manifest does not list and no target writes are not looked at |
 | `apply -f FILE` | `--check` (`model_apply` with `check`) | applying the document would create, update and write nothing | `apply.would_change` per element it would create or update (`the document would update object Ordering.Order`), then per file it would write (`… would change (+2 -1)`); a project awaiting `fmt` fails on its files alone, hint `domainforge fmt` |
-| `rule report`, `rule test` with no rule | `rule report --check` (CLI only); `rule test` always (`rule_test` without `rule`) | every case of every rule it runs (with an expression and cases; `rule report`'s `--rule`, `--object` and `--context` narrow it) passes | `rule.test_failed` per case that fails or cannot be evaluated, `rule.type_error` per issue of a rule that does not type-check, `rule.unchecked` when the 30-second budget left cases unrun; the report is `rule report`'s |
+| `rule test` | always (`rule_test`; `--report`, `report`, the same run as data at exit 0) | a rule named: each of its cases is what it expects (or the payload's result is `--expect`'s); none named: every case of every rule it runs (with an expression and cases; `--object` and `--context` narrow it) passes, every rule type-checks and every case ran | `rule.test_failed` per case that fails or cannot be evaluated, `rule.type_error` per issue of a rule that does not type-check, `rule.not_run` (an error here) when the 30-second budget left cases unrun; with no rule named, the report is `rule test --report`'s |
+| `rule typecheck` | `--check` (CLI only) | the expression type-checks (`data.valid`) | `rule.type_error` per issue (or the target's code, for `--field`); the report is `rule typecheck`'s |
 | `flow simulate FLOW` | `--check`, `--expect END[@STEP]` (`machine_simulate` with `flow`, no `machine`, and `check` or `expect`) | the run ends `END` (`done`, `failed`, `stuck` or `interrupted`), at step `STEP` (its command or number) when given; `--check` without `--expect` expects `done` | `flow.unexpected_end` ("flow Ordering.PlaceOrder ended failed at step 2 (CapturePayment), not done"), located at the flow's file, then the run's info problems; the report is the run (project-behaviour.md, Running a flow) |
-| `object check OBJECT --payload P` | `--check` (CLI only) | `ok` is true: no field issue, and no rule of severity error is `fail` or `error` (`unchecked` and `prose` rules pass) | `object.bad_field` per field issue (and one for a truncated list), `object.rule_failed` per failing or erring error-severity rule, then the warnings; the report is `object check`'s |
+| `object check OBJECT --payload P` | always (CLI only; `--report` the same run as data at exit 0) | `ok` is true: no field issue, and no rule of severity error is `fail` or `error` (`unchecked` and `prose` rules pass) | `object.bad_field` per field issue (and one for a truncated list), `object.rule_failed` per failing or erring error-severity rule, then the warnings; the report is `object check --report`'s |
 | `machine analyze MACHINE` | `--check` (CLI only) | the machine has no error finding (`data.errors` is 0); warnings pass | each error finding, as `machine analyze` reports it, then its warnings; the report is the analysis |
 | `gen check` | always (CLI only; `--report` is the same run as data at exit 0) | every check of every module the tla target generates finished, and each that should hold (a `.cfg`'s) holds; witnesses (a `.witness.cfg`'s) may be violated, as they should | `tla.violated` per check that should hold and is violated, `tla.check_fail` per check not finished (a cap, an evaluation error), `tla.unchecked` per module the generator refused and per check the time budget left unrun; `gen.blocked` when the model has errors; a witness that holds is a `tla.unreached` warning, never a failure |
 
-- `gen diff --check` is a dry run: it never writes, and with `--dry-run=false`
-  (`dry_run: false`) it is `model.bad_value` (exit 2).
+No old name is kept, flag or command: `--strict` (validate's), `--check-unchanged` (apply's) and
+`--expr` (rule check's) are gone, and the `deprecated` tag that kept them goes with them (slices S5
+and S7 remove the mechanism). `gen diff`,
+`rule report`, `rule check`, `object field mv` and `rule.unchecked`'s budget
+meaning are gone ([CHANGELOG.md](../CHANGELOG.md)).
+
+- `gen run` is a dry run unless `--write` (`write: true`), which writes what it showed;
+  `--check` is a dry run, so `--check --write` is `model.bad_value` (exit 2).
+  `--yes` without `--write` changes nothing. The command a hint gives to
+  write (`gen.out_of_date`'s, `confirm.required`'s with ` --yes`) is
+  `domainforge gen all`, or `domainforge gen run --target T,… --write`
+  for a run of named targets.
   `apply --check` is a dry run whatever `--dry-run` says.
-- `gen diff`'s data carries `up_to_date` (true when the run wrote, or a
+- `gen run`'s data carries `up_to_date` (true when the run wrote, or a
   real run would write, or remove nothing) with or without `--check`, so
   an agent reads the verdict from a plain dry run at exit 0.
 - `apply --check` is one-directional: elements the document
@@ -654,26 +833,32 @@ plain command's success envelope.
   not fail it either (`validate` is that gate); structural ones refuse the
   document as they do for `apply` (exit 1). Export, then apply with the
   check, passes on any project that is formatted.
-- `rule test` with no rule runs what `rule report` runs; its data (when
-  every case passes) has `rule` and `expression` empty, `results` empty,
-  `rules` (each rule's run, as `rule report` gives it), and the totals.
-  `payload`, `expect` and `expression` need a rule (`model.bad_value`,
-  exit 2). Naming a rule keeps `rule test` as it was. `rule report`
-  without `--check` reports every result as data at exit 0. `trace`
-  changes no verdict and no exit code.
-- `validate` exits 1 on any error and 0 with warnings or info, with or
-  without `--check`; the check adds the stale pins and the report.
-  `object check` and `machine analyze` without `--check` report at exit 0
-  as before (`ok: false`, `errors: 2`); the check changes no field of
+- `rule test`'s data has one shape, gate or report; what it holds
+  follows whether a rule is named, never `--report`. A rule named: `rule`,
+  `expression`, `results` (one per case, or the payload's), `passed`,
+  `failed`, `evaluated`, and `issues` (why it does not type-check; then
+  `broken` is 1 and no case ran), `rules` empty. No rule named: `rules`
+  (each rule's run: `rule`, `object`, `uri`, `expression`, `results`,
+  `passed`, `failed`, `not_run`, `issues`) and the totals `passed`,
+  `failed`, `not_run` and `broken`, with `rule`, `expression` and
+  `results` empty. The run is the same too: a named rule's cases run
+  without the 30-second budget, as `rule test R` always has (`not_run` is
+  0), every rule's within it. `payload`, `expect` and `expression` need a
+  rule (`model.bad_value`, exit 2). `trace` changes no verdict and no exit
+  code.
+- `validate` fails on any error, a stale import pin (`import.changed`)
+  counted as one; `validate --report` reports at exit 0 (`data.errors`
+  counts the errors, the problems list them, a stale pin as a warning).
+  `object check --report` and `machine analyze`
+  report at exit 0 (`ok: false`, `errors: 2`); the gate changes no field of
   their report, only the exit code and envelope. Both are CLI only, as
-  `rule report --check` is: neither is an MCP tool (an agent has
-  `model_get`, `validate` and `machine_simulate`; the tool count is
+  `rule typecheck` is: none is an MCP tool (an agent has
+  `model_get`, `validate`, `rule_test` and `machine_simulate`; the tool count is
   capped), so they have no parity case, and the `agent describe`
-  catalog lists `check` with their other inputs. `machine simulate` reports a rejected,
-  unknown or blocked event and a failing rule as info at exit 0 (a
-  simulation reports, it does not judge), so it is not a gate (`check`
-  with a machine is `model.bad_value`, exit 2), nor is
-  `flow simulate` without `--check` or `--expect` (any end exits 0).
+  catalog lists `check` and `report` with their other inputs. `machine simulate` reports a rejected,
+  unknown or blocked event and a failing rule as info at exit 0, so it
+  is not a gate (`check` with a machine is `model.bad_value`, exit 2),
+  nor is `flow simulate` without `--check` or `--expect` (any end exits 0).
   `gen check` is CLI only
   under the MCP tool policy for now: an agent with a shell runs `domainforge
   gen check --report --json` (the same envelope); its result is flat (no
@@ -706,11 +891,11 @@ jobs:
       - name: install domainforge
         run: go install github.com/SandwichLabs/domainforge/cmd/domainforge@VERSION # pin a release tag or commit
       - name: the model is valid
-        run: domainforge validate --check --offline
+        run: domainforge validate --offline
       - name: every rule's cases pass
         run: domainforge rule test --offline
       - name: gen/ is up to date
-        run: domainforge gen diff --check --offline
+        run: domainforge gen run --check --offline
       - name: the model already holds what model.yaml says
         run: domainforge apply -f model.yaml --check --offline
 ```
@@ -742,23 +927,41 @@ files edited by hand. Other writes leave it unset, since `apply`, `rename`,
 additive.
 
 Tools today (22; `TestMCP_ToolCount` caps the list, so a new tool needs a
-reason): `version`,
-`schema_search`, `schema_show`, `schema_tree`, `db_status`, `db_pull`,
-`embed_status`, `embed_pull`, `project_init`, `validate`, `model_get` (CLI
-`export`), `model_apply` (CLI `apply`), `model_fmt` (CLI `fmt`), `model_rm`
-(CLI `rm`), `model_rename` (CLI `rename`), `schema_map`, `schema_unmap`,
-`schema_suggest`, `rule_test` (CLI `rule test`) and `machine_simulate` (CLI
-`machine simulate`, and `flow simulate` for a flow run), `generate` (CLI `gen diff`) and `trace`
-(CLI `gen trace`). The CLI's `gen openapi`, `gen jsonschema`, `gen all` (which write by default)
-and `gen targets` are CLI only.
+reason), each with the operation behind it and its CLI command (the
+`agent describe` catalog's `name`, `command` and `tool`; a docs test
+compares this table with the catalog):
+
+| Tool | Operation | CLI |
+|---|---|---|
+| `version` | `version` | `version` |
+| `schema_search`, `schema_show`, `schema_tree` | `schema.search`, `schema.show`, `schema.tree` | `schema search`, `schema show`, `schema tree` |
+| `db_status`, `db_pull` | `db.status`, `db.pull` | `db status`, `db pull` |
+| `embed_status`, `embed_pull` | `embed.status`, `embed.pull` | `embed status`, `embed pull` |
+| `project_init` | `init` | `init` |
+| `validate` | `validate` | `validate` |
+| `model_get` | `export` | `export` |
+| `model_apply` | `apply` | `apply` |
+| `model_fmt` | `fmt` | `fmt` |
+| `model_rm` | `rm` | `rm` |
+| `model_rename` | `rename` | `rename` |
+| `schema_map`, `schema_unmap`, `schema_suggest` | `schema.map`, `schema.unmap`, `schema.suggest` | `schema map`, `schema unmap`, `schema suggest` |
+| `rule_test` | `rule.test` | `rule test` |
+| `machine_simulate` | `machine.simulate` | `machine simulate` (a flow run: `flow simulate`) |
+| `generate` | `gen.run` | `gen run` |
+| `trace` | `gen.trace` | `gen trace` |
+
+A tool's name is the command's path joined by `_` unless the table says
+otherwise; the `model_*` tools act on the whole model, and `generate` and
+`trace` keep the names agents know.
 
 - `rule_test` and `machine_simulate` are read-only and exist because an agent cannot run a rule's
   cases on a payload of its choosing, or step a lifecycle through events, with the others;
   machines, rules and flows themselves are added and changed through `model_apply`.
-- `generate` is a dry run (every file's diff) unless `dry_run` is `false`, and takes the `targets`
-  to run (default every enabled one) and `check` (the gate of [Checks](#checks)); `model_apply`
-  and `validate` take `check`, and `rule_test` runs every rule's cases when `rule` is left out
-  (the same gates).
+- `generate` is a dry run (every file's diff) unless `write` is true, and takes the `targets` to
+  run (default every enabled one), `yes`, `stat` and `check` (the gate of [Checks](#checks));
+  `model_apply` takes `check`, `validate` takes `report`, and `rule_test` runs every rule's cases
+  when `rule` is left out (the same gate; `object` or `context` narrows it, and `report` makes any
+  run of cases a report).
 - `machine_simulate` with `flow` and no `machine` runs the flow's steps end to end (its output is
   `data.run`, the other fields then empty), taking the [flow-run inputs](#mcp-only-inputs). A
   flow run is that tool's mode rather than a tool of its own because it is a simulation over the
@@ -766,6 +969,9 @@ and `gen targets` are CLI only.
 - `trace` takes a `location` (`gen/openapi.yaml:42`, `gen/schemas/Order.json#/properties/total`)
   and returns the model element it comes from, then each enclosing one, with the project file
   and line that hold each.
+- The CLI's `gen openapi`, `gen jsonschema`, `gen tla`, `gen docs`, `gen eval` and `gen all`
+  (which write by default: `gen all` is `gen run --write`, and `gen TARGET` is `gen run --target
+  TARGET --write` with `--output` and `--set` for the run) and `gen targets` are CLI only.
 
 The fine-grained edit commands (`context …`, `object …`, `object field …`,
 `term …`, `req …`, `machine …`, `flow …`, `rule …` but `rule test` and

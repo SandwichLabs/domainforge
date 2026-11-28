@@ -17,8 +17,8 @@ files), so adding one changes nothing else.
 | CLI | MCP tool | What it does |
 |---|---|---|
 | `gen openapi`, `gen jsonschema`, `gen tla`, `gen docs`, `gen eval` | (CLI only) | Generate one target (`gen tla`, `gen docs` and `gen eval` run even while disabled); `--dry-run` shows each file's diff, `--output` and `--set KEY=VALUE` (repeat) override `domainforge.yaml` for this run |
-| `gen all` | (CLI only) | Generate every enabled target |
-| `gen diff [--target T,…] [--check] [--stat]` | `generate` | What generating would change, as diffs: a dry run unless `--dry-run=false` (`dry_run: false`), which writes. `up_to_date` says whether a real run would write or remove nothing. `--check` (`check: true`) is the CI gate: exit 1, `gen.out_of_date` per file, when a real run would create, replace or remove any file (the manifest included) or the model has errors ([contract.md](contract.md#checks)). `--stat` (`stat: true`) leaves the diffs out, in the data and the text: what changes and by how many lines, nothing else |
+| `gen all` | (CLI only) | Generate every enabled target (`gen run --write`); `--dry-run` shows each file's diff |
+| `gen run [--target T,…] [--write] [--yes] [--check] [--stat]` | `generate` | Generate the targets (default every enabled one), as a dry run that shows what would change, as diffs, unless `--write` (`write: true`), which writes. It is the MCP tool's command; `gen all` and `gen TARGET` are the CLI's writing shortcuts for it, writing by default. `up_to_date` says whether a real run would write or remove nothing. `--check` (`check: true`) is the CI gate: exit 1, `gen.out_of_date` per file, when a real run would create, replace or remove any file (the manifest included) or the model has errors ([contract.md](contract.md#checks)). `--stat` (`stat: true`) leaves the diffs out, in the data and the text: what changes and by how many lines, nothing else |
 | `gen trace FILE[:LINE\|#POINTER]` | `trace` | The model element a generated line or JSON pointer comes from |
 | `gen targets` | (CLI only) | Every target: enabled, output, settings with their source, the files it generates and how many are on disk, and state |
 | `gen settings` | (CLI only) | Every target's keys as `domainforge.yaml` sets them (else the default), each with its problem; works when `gen:` does not resolve |
@@ -533,7 +533,7 @@ A source with only a `note` is never counted. So a person who wrote
 `path:` sources finds out why the API shows none. A source written with some of its keys
 left out (a `path` beside a `ref`) is the setting doing its job and is
 not counted, and a model with no sources says nothing. The runs that
-generate report it (`gen all`, `gen TARGET`, `gen diff`, `generate`);
+generate report it (`gen all`, `gen TARGET`, `gen run`, `generate`);
 `gen targets`, `gen trace`, `gen locate` and `gen check` do not.
 TLA+ comments write every key (they stay beside the model). Text goes through the same
 checks as all model text in generated files (hidden runes escaped).
@@ -603,7 +603,7 @@ that is as current as the model, because it is generated from it. It
 covers what OpenAPI and JSON Schema leave out: the glossary,
 requirements with their external IDs and status, flows, and the
 behaviour of machines and rules. It is **off unless enabled** (`gen
-enable docs`), like `tla`, so no project's outputs (nor its `gen diff
+enable docs`), like `tla`, so no project's outputs (nor its `gen run
 --check`) change until it asks; `gen docs` runs it either way.
 
 ### The docs files
@@ -854,7 +854,7 @@ target (the manifest included).
 
 - **Only this project is generated.** Imported elements appear only where
   this project names them; nothing of the imported project is regenerated
-  or written. A real run, `gen diff --check` and `gen check` refuse while
+  or written. A real run, `gen run --check` and `gen check` refuse while
   an import the model names does not load (`import.unavailable`
   included) or is not what its `pin` says (`import.changed`): `gen.blocked`
   with that problem (`genGate` makes both errors for generation). When any
