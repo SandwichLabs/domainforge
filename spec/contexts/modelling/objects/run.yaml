@@ -14,7 +14,7 @@ fields:
     required: true
     description: the flow, Context.Name
   - name: instances
-    type: list Instance
+    type: list RunInstance
     description: the instances it drives as they start, the declared ones then the implicit ones
   - name: end
     type: string
@@ -28,9 +28,6 @@ fields:
   - name: interruption
     type: string
     description: the interruption that ended it, by its when
-  - name: locks
-    type: list Lock
-    description: the locks held at the end
 meta: # written by DomainForge; do not edit
   uri: df://dev.sandwichlabs.domainforge/modelling/Run#01M8FRV57EMPQBAJM1WZZCPTPX
   fields:
@@ -39,10 +36,8 @@ meta: # written by DomainForge; do not edit
     end: df://dev.sandwichlabs.domainforge/modelling/Run/end#01M8FRV57EZZ5QVM1QEYXD6TZM
     at: df://dev.sandwichlabs.domainforge/modelling/Run/at#01M8FRV57EYX68KV7Y4G3W5JKW
     interruption: df://dev.sandwichlabs.domainforge/modelling/Run/interruption#01M8FRV57EX0PDKGKP6KR1WS4F
-    locks: df://dev.sandwichlabs.domainforge/modelling/Run/locks#01M8FRV57EE583F0R3636QTXEG
   refs:
-    Instance: df://dev.sandwichlabs.domainforge/modelling/Instance#01M8FRV57ES58B5WNGERBP0CVN
-    Lock: df://dev.sandwichlabs.domainforge/modelling/Lock#01M8FRV57EXEASRS75T2D2WPAM
+    RunInstance: df://dev.sandwichlabs.domainforge/modelling/RunInstance#01M8FSYXNVSM2QVB6ZQK4T9AJD
     REQ-040: df://dev.sandwichlabs.domainforge/requirements/REQ-040
     REQ-043: df://dev.sandwichlabs.domainforge/requirements/REQ-043
     REQ-054: df://dev.sandwichlabs.domainforge/requirements/REQ-054

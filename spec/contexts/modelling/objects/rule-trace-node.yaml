@@ -1,4 +1,4 @@
-name: TraceNode
+name: RuleTraceNode
 kind: value_object
 description: One sub-expression of a trace, with the value it had and whether it decided the result.
 requirements: [REQ-057]
@@ -62,21 +62,21 @@ fields:
     required: true
     description: the node determined the result
 meta: # written by DomainForge; do not edit
-  uri: df://dev.sandwichlabs.domainforge/modelling/TraceNode#01M8FRV57EM6KSRF3ZJ65ESZFG
+  uri: df://dev.sandwichlabs.domainforge/modelling/RuleTraceNode#01M8FRV57EM6KSRF3ZJ65ESZFG
   fields:
-    id: df://dev.sandwichlabs.domainforge/modelling/TraceNode/id#01M8FRV57EBTH54RR6JW0895QN
-    parent: df://dev.sandwichlabs.domainforge/modelling/TraceNode/parent#01M8FRV57EBVF4CK6PZK6E97R5
-    depth: df://dev.sandwichlabs.domainforge/modelling/TraceNode/depth#01M8FRV57EGH40ZF00JE02Y0HD
-    start: df://dev.sandwichlabs.domainforge/modelling/TraceNode/start#01M8FRV57E6NR3Z2BG1X5K1HZC
-    end: df://dev.sandwichlabs.domainforge/modelling/TraceNode/end#01M8FRV57E0V0QCQE5HNEM63CM
-    text: df://dev.sandwichlabs.domainforge/modelling/TraceNode/text#01M8FRV57E9JFC2FTVX58TZE01
-    text_cut: df://dev.sandwichlabs.domainforge/modelling/TraceNode/text_cut#01M8FRV57E3V6XBSHX3F227FVK
-    op: df://dev.sandwichlabs.domainforge/modelling/TraceNode/op#01M8FRV57EA5C33C33WNKG2D6D
-    state: df://dev.sandwichlabs.domainforge/modelling/TraceNode/state#01M8FRV57EXKG4H2TVX6Z4THY4
-    value: df://dev.sandwichlabs.domainforge/modelling/TraceNode/value#01M8FRV57EY8TMTQ3XZ6CNGCR3
-    truncated: df://dev.sandwichlabs.domainforge/modelling/TraceNode/truncated#01M8FRV57E19NKKGNX8P5JSJ96
-    opaque: df://dev.sandwichlabs.domainforge/modelling/TraceNode/opaque#01M8FRV57EZVBP38YRXR6677D1
-    error: df://dev.sandwichlabs.domainforge/modelling/TraceNode/error#01M8FRV57E3RG8GK9ENF9QVGA4
-    decided: df://dev.sandwichlabs.domainforge/modelling/TraceNode/decided#01M8FRV57ETPFPTG03EF947ZSD
+    id: df://dev.sandwichlabs.domainforge/modelling/RuleTraceNode/id#01M8FRV57EBTH54RR6JW0895QN
+    parent: df://dev.sandwichlabs.domainforge/modelling/RuleTraceNode/parent#01M8FRV57EBVF4CK6PZK6E97R5
+    depth: df://dev.sandwichlabs.domainforge/modelling/RuleTraceNode/depth#01M8FRV57EGH40ZF00JE02Y0HD
+    start: df://dev.sandwichlabs.domainforge/modelling/RuleTraceNode/start#01M8FRV57E6NR3Z2BG1X5K1HZC
+    end: df://dev.sandwichlabs.domainforge/modelling/RuleTraceNode/end#01M8FRV57E0V0QCQE5HNEM63CM
+    text: df://dev.sandwichlabs.domainforge/modelling/RuleTraceNode/text#01M8FRV57E9JFC2FTVX58TZE01
+    text_cut: df://dev.sandwichlabs.domainforge/modelling/RuleTraceNode/text_cut#01M8FRV57E3V6XBSHX3F227FVK
+    op: df://dev.sandwichlabs.domainforge/modelling/RuleTraceNode/op#01M8FRV57EA5C33C33WNKG2D6D
+    state: df://dev.sandwichlabs.domainforge/modelling/RuleTraceNode/state#01M8FRV57EXKG4H2TVX6Z4THY4
+    value: df://dev.sandwichlabs.domainforge/modelling/RuleTraceNode/value#01M8FRV57EY8TMTQ3XZ6CNGCR3
+    truncated: df://dev.sandwichlabs.domainforge/modelling/RuleTraceNode/truncated#01M8FRV57E19NKKGNX8P5JSJ96
+    opaque: df://dev.sandwichlabs.domainforge/modelling/RuleTraceNode/opaque#01M8FRV57EZVBP38YRXR6677D1
+    error: df://dev.sandwichlabs.domainforge/modelling/RuleTraceNode/error#01M8FRV57E3RG8GK9ENF9QVGA4
+    decided: df://dev.sandwichlabs.domainforge/modelling/RuleTraceNode/decided#01M8FRV57ETPFPTG03EF947ZSD
   refs:
     REQ-057: df://dev.sandwichlabs.domainforge/requirements/REQ-057

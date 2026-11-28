@@ -1,7 +1,7 @@
 name: Check
 kind: value_object
 description: 'One check of a TLA+ module the tla target generates, as gen check runs it with the Go checker (internal/tlacheck, which agrees with TLC): an invariant or property of a .cfg that should hold, or a witness of a .witness.cfg that should be violated (its state, step or rule reached).'
-requirements: [REQ-037, REQ-042]
+requirements: [REQ-037, REQ-042, REQ-045]
 sources:
   - path: internal/core/gen_check.go
     symbol: GenCheckRun
@@ -38,8 +38,8 @@ fields:
   - name: trust
     type: string
     required: true
-    description: optimistic in a module with unknowns or inexact effects (or whose InBounds does not hold)
-    enum: [trustworthy, optimistic]
+    description: optimistic in a module with unknowns or inexact effects (or whose InBounds does not hold); unknown for a check with no verdict (error or unchecked)
+    enum: [trustworthy, optimistic, unknown]
   - name: element
     type: Modelling.MetaURI
     description: the element it checks
@@ -78,3 +78,4 @@ meta: # written by DomainForge; do not edit
     Modelling.MetaURI: df://dev.sandwichlabs.domainforge/modelling/MetaURI#01M7NJCZBB2V72Z0M3VE24AGXN
     REQ-037: df://dev.sandwichlabs.domainforge/requirements/REQ-037
     REQ-042: df://dev.sandwichlabs.domainforge/requirements/REQ-042
+    REQ-045: df://dev.sandwichlabs.domainforge/requirements/REQ-045

@@ -564,15 +564,13 @@ spec/Tooling_RenameProject.witness.cfg violated StepDelivers_MarkCopy states=11 
 spec/Tooling_RenameProject.witness.cfg violated StepDelivers_MarkOld states=42 depth=5  # old starts at Complete (REQ-039 G1)
 spec/Tooling_RenameProject.witness.cfg violated StepDelivers_RemoveOld states=63 depth=6
 spec/Tooling_RenameProject.witness.cfg violated StepDelivers_TakeLocks states=3 depth=2
-spec/Tooling_Lease_lifecycle.cfg holds AlwaysTerminates states=5  # the Lease machine: a disk project's write lease from begin to end or expiry (DiskProjects.tla's lease)
-spec/Tooling_Lease_lifecycle.cfg holds NoDeadEnd states=5  # the Lease machine: a disk project's write lease from begin to end or expiry (DiskProjects.tla's lease)
-spec/Tooling_Lease_lifecycle.cfg holds NoTrap states=5  # the Lease machine: a disk project's write lease from begin to end or expiry (DiskProjects.tla's lease)
-spec/Tooling_Lease_lifecycle.cfg holds TypeOK states=5  # the Lease machine: a disk project's write lease from begin to end or expiry (DiskProjects.tla's lease)
-spec/Tooling_Lease_lifecycle.witness.cfg violated Reachable_Ended states=4 depth=3  # the Lease machine: a disk project's write lease from begin to end or expiry (DiskProjects.tla's lease)
-spec/Tooling_Lease_lifecycle.witness.cfg violated Reachable_Expired states=5 depth=3  # the Lease machine: a disk project's write lease from begin to end or expiry (DiskProjects.tla's lease)
-spec/Tooling_Lease_lifecycle.witness.cfg violated Reachable_Live states=2 depth=2  # the Lease machine: a disk project's write lease from begin to end or expiry (DiskProjects.tla's lease)
-spec/Tooling_Lease_lifecycle.witness.cfg violated Reachable_Refused states=3 depth=2  # the Lease machine: a disk project's write lease from begin to end or expiry (DiskProjects.tla's lease)
-spec/Tooling_Lease_lifecycle.witness.cfg violated Reachable_Requested states=- depth=1  # the Lease machine: a disk project's write lease from begin to end or expiry (DiskProjects.tla's lease)
+spec/Tooling_Lease_lifecycle.cfg holds AlwaysTerminates states=3  # the Lease machine: a disk project's write lease from begin to end or expiry (DiskProjects.tla's lease)
+spec/Tooling_Lease_lifecycle.cfg holds NoDeadEnd states=3  # the Lease machine: a disk project's write lease from begin to end or expiry (DiskProjects.tla's lease)
+spec/Tooling_Lease_lifecycle.cfg holds NoTrap states=3  # the Lease machine: a disk project's write lease from begin to end or expiry (DiskProjects.tla's lease)
+spec/Tooling_Lease_lifecycle.cfg holds TypeOK states=3  # the Lease machine: a disk project's write lease from begin to end or expiry (DiskProjects.tla's lease)
+spec/Tooling_Lease_lifecycle.witness.cfg violated Reachable_Ended states=2 depth=2  # the Lease machine: a disk project's write lease from begin to end or expiry (DiskProjects.tla's lease)
+spec/Tooling_Lease_lifecycle.witness.cfg violated Reachable_Expired states=3 depth=2  # the Lease machine: a disk project's write lease from begin to end or expiry (DiskProjects.tla's lease)
+spec/Tooling_Lease_lifecycle.witness.cfg violated Reachable_Live states=- depth=1  # the Lease machine: a disk project's write lease from begin to end or expiry (DiskProjects.tla's lease)
 
 # docs/specs/: the hand-written specifications (docs/specs/README.md).
 # The browser's OPFS projects, as the code is after V1 and its review.

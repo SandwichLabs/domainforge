@@ -1,4 +1,4 @@
-name: Trace
+name: RuleTrace
 kind: value_object
 description: 'Why a rule gave its result: the values its sub-expressions had, from a second evaluation that never changes a verdict, as a flat list with parent and depth (MCP output schemas cannot nest).'
 requirements: [REQ-057, REQ-058]
@@ -13,7 +13,7 @@ fields:
     type: text
     description: the expression the spans index (for a field's constraints, the checked text)
   - name: nodes
-    type: list TraceNode
+    type: list RuleTraceNode
     description: the sub-expressions in source order, at most 256, the decided ones kept first
     max_length: 256
   - name: why
@@ -28,14 +28,14 @@ fields:
     type: string
     description: set instead of nodes when no trace was made, saying why (the time budget, the output's budget, a run that disagreed with the result)
 meta: # written by DomainForge; do not edit
-  uri: df://dev.sandwichlabs.domainforge/modelling/Trace#01M8FRV57E3GS4NKA0Z3Y8XG75
+  uri: df://dev.sandwichlabs.domainforge/modelling/RuleTrace#01M8FRV57E3GS4NKA0Z3Y8XG75
   fields:
-    source: df://dev.sandwichlabs.domainforge/modelling/Trace/source#01M8FRV57EA15FT1PE9WS2W07C
-    nodes: df://dev.sandwichlabs.domainforge/modelling/Trace/nodes#01M8FRV57E64500JZX32H1C5DH
-    why: df://dev.sandwichlabs.domainforge/modelling/Trace/why#01M8FRV57EGG35PZ3PJ9ZFCCY9
-    truncated: df://dev.sandwichlabs.domainforge/modelling/Trace/truncated#01M8FRV57E65AXX5EJY39V1TFF
-    omitted: df://dev.sandwichlabs.domainforge/modelling/Trace/omitted#01M8FRV57EPXCJ3TZEK9AEX2YD
+    source: df://dev.sandwichlabs.domainforge/modelling/RuleTrace/source#01M8FRV57EA15FT1PE9WS2W07C
+    nodes: df://dev.sandwichlabs.domainforge/modelling/RuleTrace/nodes#01M8FRV57E64500JZX32H1C5DH
+    why: df://dev.sandwichlabs.domainforge/modelling/RuleTrace/why#01M8FRV57EGG35PZ3PJ9ZFCCY9
+    truncated: df://dev.sandwichlabs.domainforge/modelling/RuleTrace/truncated#01M8FRV57E65AXX5EJY39V1TFF
+    omitted: df://dev.sandwichlabs.domainforge/modelling/RuleTrace/omitted#01M8FRV57EPXCJ3TZEK9AEX2YD
   refs:
-    TraceNode: df://dev.sandwichlabs.domainforge/modelling/TraceNode#01M8FRV57EM6KSRF3ZJ65ESZFG
+    RuleTraceNode: df://dev.sandwichlabs.domainforge/modelling/RuleTraceNode#01M8FRV57EM6KSRF3ZJ65ESZFG
     REQ-057: df://dev.sandwichlabs.domainforge/requirements/REQ-057
     REQ-058: df://dev.sandwichlabs.domainforge/requirements/REQ-058
