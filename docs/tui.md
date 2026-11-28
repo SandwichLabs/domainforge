@@ -108,6 +108,16 @@ cover model files only, not generated ones.
 
 ### Projects
 
+The session starts on the project `--project` names, else the one the
+[project search](project-format.md#finding-the-project) finds from where
+DomainForge started (*slice P*): `Options.Dir` is that directory, and
+`Options.Cwd` stays where it started (typed directories resolve against
+it). The command log logs no `--project` for the found project
+(`ProjectFlag` is `--project`'s value only), since commands run from the
+same directory find it again. With nothing found the session's directory
+is the current one, which `n` inits by default, as today. No note is
+drawn: the header names the project.
+
 The Projects workspace lists the list of projects (`project list`) with a
 problem badge per visible row (`project show DIR`, one at a time, never
 logged) and, for the selected project, its git state and log; templates

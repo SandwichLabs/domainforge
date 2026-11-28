@@ -109,7 +109,13 @@ The rules (`internal/assets/github.go`):
   rate-limit time that does not read, or is out of range, is not repeated.
 - **No source.** With `db.url` empty, `db.no_source`'s hint becomes
   `domainforge config set db.url github://OWNER/REPO, or domainforge db
-  pull --from FILE`.
+  pull --from FILE`. *Slice P* names the published source instead,
+  `domainforge config set db.url github://SandwichLabs/domainforge, then
+  domainforge db pull` (or `db pull --from FILE`), and every "not
+  installed" problem takes the same hint from the seam when `db.url` is
+  empty (`schemadb.NotInstalled` gets the configured URL; with one set
+  it stays `domainforge db pull`): [project-format.md,
+  Hints](project-format.md#hints).
 - **Unchanged.** `db.auto_pull` pulls through it on the first schema
   command. `db pull --from` still takes only a file or an http(s) URL.
   `db status` shows `db.url` as written (it holds no secret).

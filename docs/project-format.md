@@ -32,6 +32,7 @@ parser is plain Go and builds for `js`.
 - [Federation: imports](#federation-imports)
 - [Formatting](#formatting)
 - [apply and export](#apply-and-export)
+- [Finding the project](#finding-the-project)
 - [Commands](#commands)
   - [Templates](#templates)
   - [Write results](#write-results)
@@ -39,6 +40,7 @@ parser is plain Go and builds for `js`.
   - [Edits](#edits)
   - [schema suggest](#schema-suggest)
 - [validate](#validate)
+  - [Hints](#hints)
 - [Generation](#generation)
 - [The checkout example](#the-checkout-example)
 
@@ -962,8 +964,16 @@ contexts:
   document are kept, so a partial document is a safe patch.
 - **Delete candidates are warnings.** For each element the document leaves
   out, `apply` reports `apply.not_in_document`, a warning that names the
-  element's URI with a hint (`domainforge object rm …`). The exit code
-  stays 0.
+  element's URI and says it is kept. The exit code stays 0. It has no
+  hint: nothing needs fixing when the document is a patch, and a `fix:`
+  line naming `rm` in a passing CI log invites deleting what was left out
+  on purpose. The message says how to remove it if that was meant:
+  `object Lending.Copy (df://…) is not in the document; apply keeps it
+  (list it in the document, or remove it with domainforge object rm
+  Lending.Copy)`; a relation's names `domainforge context unrelate`. Both
+  places that report it (`missing` and the relations' loop in
+  `document_apply.go`) say the same. *(Designed, slice P: today the hint
+  is the `rm` command.)*
   - Children are flagged only when their parent is in the document and
     lists that kind of child (`objects:`, `fields:`, `relations:`), or the
     document is a whole model. A document that lists the Ordering context
@@ -998,11 +1008,122 @@ contexts:
   out stay `apply.not_in_document` warnings and never fail it
   ([contract.md](contract.md#checks)).
 
+## Finding the project
+
+*Designed (issue #112, slice P), not yet built: until it lands the
+project is the current directory or `--project`, and nothing is searched.*
+
+Without `--project`, a command looks for the project the way git looks
+for its repository: in the current directory, then in each parent, and
+uses the nearest one it finds. Reads and writes then act on that project
+exactly as if `--project` had named it: the rest of this page, the config
+layer, imports and every path in the output follow from that one rule.
+
+- **Where it looks.** The search starts at the current directory's real
+  path (symbolic links resolved, as `RealPath` does), so it walks the
+  physical parents, never back through a link (`cd link/sub` searches
+  `sub`'s real parents, as git does). The start directory is always
+  looked at (that is today's behaviour). Parents are looked at upwards
+  until one of these, whichever comes first:
+  - the root of the git work tree holding the start: the nearest
+    directory, the start included, that has a `.git` entry (a directory,
+    or a file as in a linked worktree or a submodule). It is looked at,
+    and the search stops after it, so a project never comes from outside
+    the repository it is run in;
+  - the home directory, which is never looked at (unless it is the start);
+  - a volume's root (`/`, `C:\`), never looked at either;
+  - 64 levels, the cap `sources.base` already uses.
+  Without a git work tree the search therefore stops below the home
+  directory, or below the volume's root for a start outside it.
+- **What counts.** A directory is the project when loading there would
+  find `domainforge.yaml`: the same lookup `model.Lstat` makes (the exact
+  name, else the one entry matching it ignoring case on a disk that folds
+  case; two such entries are ambiguous and count as found, so loading
+  reports them). The search reads at most that one file per directory:
+  - a regular file that reads (at most 1 MiB) as YAML whose top level has
+    `project:` is the project;
+  - a regular file that reads as a YAML mapping with no `project:` is tool
+    config only (as `init` allows): it is passed over and the search goes
+    on upwards;
+  - anything else ends the search there, and that directory is used: a
+    symbolic link named `domainforge.yaml` (never read through), a file
+    that does not read, is over the cap or is not YAML. Loading then
+    reports it exactly as it does with `--project` (a broken project file
+    is still the project you are in).
+  - Natively, on a platform with file owners, a `domainforge.yaml` in a
+    *parent* owned by neither the current user nor root ends the search
+    with nothing found, and the not-found message names it: a file
+    planted in a shared directory (`/tmp`) must never choose where writes
+    go. The start directory is not checked (that is today's behaviour, and
+    the user chose it). Windows has no such check.
+- **Nesting.** The nearest wins: inside a project nested in another, the
+  inner one; anywhere else in the outer one, the outer one. `init` in a
+  directory below another project warns `init.inside_project` (naming
+  the outer one, relative to the new one) and goes ahead.
+- **Which commands search.** Every command but these, which use the
+  current directory as today: `init` (CLI; it creates where it is told,
+  and `project_init` over MCP inits the server's directory, which the
+  server found at its start), `version`, and `serve` (whose `--project` is
+  its own flag, naming what it serves; it never serves a directory it was
+  not given). The exemption is the operation's `Meta.NoDiscover`, which
+  opgen writes into the command's annotations; `serve` sets it by hand.
+  Commands that never open the project (`schema search`, `db status`,
+  `config get`) still search, cheaply, so the config layer they report is
+  the project's they would act on.
+- **It never fails a command.** The search only looks: any failure to
+  list or read a directory on the way ends it with nothing found, and the
+  command runs in the current directory as it does today (so `version`,
+  `db status` and the rest work outside any project).
+- **Shown.** When the project found is not the current directory, the CLI
+  writes one line on stderr when the project's files are first opened
+  (commands that never open them say nothing): `using the project in
+  ../.. (found above the current directory)`, the directory relative to
+  the current one. It is a progress line: `--quiet` hides it, and it is
+  never in the envelope (`--json` output is unchanged, so the CLI and MCP
+  agree). `project show` and `config path` name the project's directory,
+  for scripts and agents that must know.
+- **Paths in output** stay relative to the project, as with `--project`
+  (`at: contexts/lending/objects/loan.yaml`); paths given on the command
+  line (`apply -f FILE`) stay relative to the current directory.
+- **The config layer** is the found project's `domainforge.yaml`
+  (flag > env > that file > user config > default). A tool-config-only
+  `domainforge.yaml` passed over on the way up is not read as config:
+  config comes from the project the command acts on. `import_roots` is
+  user-only and unchanged; a project's imports resolve from the found
+  project's directory, as from `--project`'s.
+- **Nothing found.** The command runs in the current directory, and a
+  command that needs a project fails as today, `project.not_found` (exit
+  3), with a message that says where it looked: `not a DomainForge
+  project: there is no domainforge.yaml here or above (searched up to
+  /repo, the git work tree's root)`. The CLI, which knows its command
+  line, then looks one level down: the current directory's subdirectories
+  (at most 256 entries listed, dot directories and symbolic links
+  skipped) holding a `domainforge.yaml` with `project:`, and the projects
+  in the list of projects that are inside the current directory; at most
+  three, nearest (then by name) first. With exactly one, the hint is the
+  same command with `--project` (`domainforge validate --project
+  domain`); with more, the message names them and the hint is
+  `domainforge validate --project <dir>`; with none, it is `domainforge
+  init <name>, or domainforge validate --project <dir> for a project
+  elsewhere`. That rewrite is the CLI's (core names no flag); MCP keeps
+  core's message and hint. `--project` given turns the search, and the
+  rewrite, off.
+- **The MCP server and the TUI** search once, when they start, like any
+  command; the project is then fixed for the session (the TUI's Projects
+  workspace still opens others). The TUI's command log logs commands
+  without `--project` for the found project (run from the same directory
+  they find it again). A server started at the repository root does not
+  find a project in `domain/` (the search goes up, never down), which is
+  why [`agent init`](contract.md#agents) puts `--project` in the snippets
+  it prints.
+- **The browser** never searches: the playground passes the open
+  project (`cli.Options.WorkDir`), and the seam is nil there.
+
 ## Commands
 
 | CLI | MCP tool | What it does |
 |---|---|---|
-| `init <name>` | `project_init` | Create a project in the project directory (`--project`, default the current one) |
+| `init <name>` | `project_init` | Create a project in the project directory (`--project`, default the current one: init never [searches](#finding-the-project)) |
 | `validate` | `validate` | Check the model; exit 1 on errors (`--check`, the gate: a stale import pin too; `--strict` is its old name) |
 | `export` | `model_get` | The whole model as one document (`--import NAME`: an import's project, read-only) |
 | `apply -f FILE` | `model_apply` | Merge a document into the model; `--check`: exit 1 if it would change anything |
@@ -1277,6 +1398,24 @@ behave alike:
   text renderer appends the flags that confirm to a `confirm.required`
   message, keyed on the code and the command's input: `(--yes)`, or
   `(--yes --confirm-name NAME)` for `project delete`.
+  - **A removal's problems never hint to undo it.** A problem the removal
+    would leave (listed after `confirm.required`, and reported with the
+    result under `--yes`) that is there because a referrer still names
+    what is removed gets the referrer's fix, never the command that
+    re-creates the removed element: a field typed with a removed object
+    (`model.unknown_type`), `domainforge object field edit
+    Lending.Loan.copy --type <type>, or domainforge object field rm
+    Lending.Loan.copy`; a transition fired by a removed event
+    (`machine.unknown_event`), `domainforge machine transition edit
+    'T' --event <Event>, or domainforge rm 'T'`; a flow's step, instance or
+    failure naming a removed object (`flow.unknown_object`), `domainforge
+    flow show F` (the flow commands then fix it). Core rewrites the hints
+    of the problems the removal introduced (the edit path's new-problem
+    diff already knows them), matching each to a removed element by the
+    referrer's URI and the name it holds, never by message text. A
+    forward reference that was never there (`type: Invoice` before
+    `Invoice` exists) keeps `object add`'s hint. *(Designed, slice P:
+    today the hint is `object add`, which adds it back.)*
 - **Idempotency.** Adds fail with `model.exists` (exit 5) unless
   `--if-not-exists`, which then changes nothing (`action: unchanged`). A
   context or object whose name differs only in case or underscores
@@ -1515,7 +1654,8 @@ ahead (`ok: true`, exit 0), so a model can be built up one step at a time;
 
 **Schema checks never download.** `validate` and `apply` look up every
 mapping in one query against the installed database. With none installed
-they report `model.schema_unchecked` (hint `domainforge db pull`), even when
+they report `model.schema_unchecked` (hint `domainforge db pull`, or with
+no `db.url` the one in [Hints](#hints)), even when
 `db.auto_pull` would install one for `schema search`. When the installed
 database is another release than `schemaorg_version` pins, unknown terms
 are warnings and `model.schema_version_mismatch` says why (hint `domainforge
@@ -1528,6 +1668,70 @@ Reading a project can fail before validation with `model.parse_error`
 fail with `model.conflict` (exit 5, above), `project.write_failed` (exit 4),
 and, for library callers, `model.missing_id` or `model.render_mismatch`
 (exit 70).
+
+### Hints
+
+*Designed (issue #112, slice P), not yet built.* A hint is the command
+that fixes the problem (contract.md, Problems); these are the rules for
+the hints that led newcomers astray.
+
+- **A type that is almost a name.** `model.unknown_type` on a field whose
+  type is close to a primitive or an object suggests it instead of
+  creating an object of that name: `Loan.title: type strin is neither a
+  primitive nor an object in Lending (did you mean string?)`, hint
+  `domainforge object field edit Lending.Loan.title --type string`.
+  - Candidates: the primitives (`model.Primitives()`, in that order),
+    then the objects of the context the type names (the field's own when
+    it is bare), by name. A `ref X` considers objects only; `list` and
+    `ref` are kept in the suggestion (`list strin` → `list string`).
+  - Distance: Levenshtein over the names compared ignoring case (so
+    `String` suggests `string` at 0); a suggestion needs distance at most
+    1 for a name of up to 4 runes, at most 2 above that, and the name at
+    most 64 bytes (longer are never compared). The smallest distance
+    wins; a tie goes to a primitive, then to the earlier candidate. One
+    function, `model.Nearest`, shared with `schema suggest` (its
+    `levenshtein` moves from core to model).
+  - The existing rule comes first: a bare name that is an object of
+    another context still suggests `Context.Name`. With no candidate near
+    enough the hint stays `domainforge object add Ctx.Name --kind
+    <kind>; the type resolves once it exists` (a forward reference).
+- **A status field built before its states.** `machine.state_mismatch`
+  gives one hint that never removes what was written:
+  - the machine has no states yet: no `state_mismatch` at all (nothing to
+    compare). `machine.no_initial`'s hint then adds the first enum value
+    as the initial state: `domainforge machine state add
+    'Lending.Loan#lifecycle' Requested --initial` (the state named from
+    the value: `requested` → `Requested`, `in_progress` → `InProgress`;
+    a value that makes no identifier keeps today's `<State>` hint);
+  - only enum values with no state (the machine is being built state by
+    state): the message says which values have no state yet and the hint
+    adds the next one, `domainforge machine state add
+    'Lending.Loan#lifecycle' Returned`;
+  - only states missing from the enum: the hint sets the enum to the
+    enum as written plus the missing values, in the states' order
+    (`--enum 'requested,active,returned'`), never a subset;
+  - both: the hint sets the enum to the states' values (today's
+    `stateEnum`), which is never empty since there are states.
+- **A guard that reads a field its event lacks.** A guard or effect type
+  error on `event.F`, where the transition's event is an object of this
+  project without the field `F`, hints `domainforge object field add
+  Ctx.Event F <type>` instead of editing the guard. The field comes from
+  CEL's parsed AST (the `event.F` select at the error's offset), never
+  from the message text, the same reading `rule check --new-event` makes.
+  `machine transition add` that creates the event also says so in its
+  result, `also object Lending.HandOut (created, no fields)`, and its
+  problems carry that hint: the guard fails to type-check until the
+  field is added, which is expected while building.
+- **No schema database.** The hint of every "the database is not
+  installed" problem (`db.unavailable`, `model.schema_unchecked`, `schema
+  map`'s) is the Schema seam's: core copies it from the seam's exit-4
+  error instead of writing `domainforge db pull` itself, since only the
+  seam knows `db.url`. With `db.url` set it is `domainforge db pull`; with
+  it empty, `domainforge config set db.url github://SandwichLabs/domainforge,
+  then domainforge db pull` (the published source:
+  [schema-db.md](schema-db.md#from-a-github-release)), which `db.no_source`
+  uses too (no longer `OWNER/REPO`). The TUI's Schema workspace shows the
+  same text.
 
 ## Generation
 
