@@ -22,8 +22,10 @@ type Code struct {
 // contract.md's Renamed codes lists every rename. Names follow its
 // conventions (bad_ for a malformed value, never invalid_; cancelled).
 var Codes = []Code{
+	{Code: "agent.bad_dir", Area: "agent", Severities: []Severity{SeverityError}, Doc: "contract.md#problems"},
 	{Code: "agent.bad_markers", Area: "agent", Severities: []Severity{SeverityError}, Doc: "contract.md#problems"},
 	{Code: "agent.not_text", Area: "agent", Severities: []Severity{SeverityError}, Doc: "contract.md#problems"},
+	{Code: "agent.old_section", Area: "agent", Severities: []Severity{SeverityInfo}, Doc: "contract.md#problems"},
 	{Code: "agent.unknown_operation", Area: "agent", Severities: []Severity{SeverityError}, Doc: "contract.md#problems"},
 	{Code: "api.bad_request", Area: "api", Severities: []Severity{SeverityError}, Doc: "contract.md#schema-api"},
 	{Code: "api.busy", Area: "api", Severities: []Severity{SeverityError}, Doc: "contract.md#schema-api"},
@@ -31,7 +33,7 @@ var Codes = []Code{
 	{Code: "api.too_large", Area: "api", Severities: []Severity{SeverityError}, Doc: "contract.md#schema-api"},
 	{Code: "apply.id_in_use", Area: "apply", Severities: []Severity{SeverityWarning}, Doc: "contract.md#problems"},
 	{Code: "apply.no_document", Area: "apply", Severities: []Severity{SeverityError}, Doc: "contract.md#problems"},
-	{Code: "apply.not_in_document", Area: "apply", Severities: []Severity{SeverityWarning}, Doc: "contract.md#problems"},
+	{Code: "apply.not_in_document", Area: "apply", Severities: []Severity{SeverityInfo}, Doc: "contract.md#problems"},
 	{Code: "apply.shard_ignored", Area: "apply", Severities: []Severity{SeverityWarning}, Doc: "contract.md#problems"},
 	{Code: "apply.too_large", Area: "apply", Severities: []Severity{SeverityError}, Doc: "contract.md#problems"},
 	{Code: "apply.would_change", Area: "apply", Severities: []Severity{SeverityError}, Doc: "contract.md#problems"},
@@ -159,6 +161,7 @@ var Codes = []Code{
 	{Code: "import.unreadable", Area: "import", Severities: []Severity{SeverityError}, Doc: "contract.md#problems"},
 	{Code: "init.bad_template", Area: "init", Severities: []Severity{SeverityError}, Doc: "contract.md#problems"},
 	{Code: "init.default_namespace", Area: "init", Severities: []Severity{SeverityInfo}, Doc: "contract.md#problems"},
+	{Code: "init.inside_project", Area: "init", Severities: []Severity{SeverityWarning}, Doc: "contract.md#problems"},
 	{Code: "internal", Area: "general", Severities: []Severity{SeverityError}, Doc: "contract.md#problems"},
 	{Code: "machine.bad_command", Area: "machine", Severities: []Severity{SeverityError}, Doc: "project-format.md#validate"},
 	{Code: "machine.bad_event", Area: "machine", Severities: []Severity{SeverityError}, Doc: "contract.md#problems"},

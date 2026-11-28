@@ -129,6 +129,9 @@ type SchemaLookup interface {
 // Options configure Validate.
 type Options struct {
 	Schema SchemaLookup
+	// SchemaHint is the fix model.schema_unchecked offers when Schema is
+	// nil: the Schema seam's (only it knows db.url); empty is db pull.
+	SchemaHint string
 	// Expressions checks rule and guard expressions and runs rule tests;
 	// nil skips them, with one rule.unchecked warning when there are any.
 	Expressions Expressions
@@ -578,17 +581,49 @@ func (v *validator) checkFieldTypes(c *Context, o *Object) {
 				home = c.Name
 			}
 			hint := "domainforge object add " + QuoteArg(home+"."+t.Name) + " --kind <kind>; the type resolves once it exists"
-			if alt := v.elsewhere(c, t); alt != "" {
+			alt := v.elsewhere(c, t)
+			if alt != "" {
 				hint = "domainforge object field edit " + QuoteArg(c.Name+"."+o.Name+"."+f.Name) + " --type " +
 					QuoteArg(FieldType{List: t.List, Ref: t.Ref, Context: v.elsewhereContext(c, t), Name: t.Name}.String())
+			} else if near, ok := v.nearType(home, t); ok {
+				alt = " (did you mean " + near.String() + "?)"
+				hint = "domainforge object field edit " + QuoteArg(c.Name+"."+o.Name+"."+f.Name) + " --type " + QuoteArg(near.String())
 			}
 			v.add(CodeUnknownType, contract.SeverityError, loc, hint, "%s.%s: type %s is neither a primitive nor an object in %s%s",
-				o.Name, f.Name, f.Type, c.Name, v.elsewhere(c, t))
+				o.Name, f.Name, f.Type, c.Name, alt)
 		case !t.Ref && o.Kind == KindAggregate && target.Kind == KindAggregate:
 			v.add(CodeAggregateByValue, contract.SeverityWarning, loc, "", "%s.%s embeds the aggregate %s; reference it by identity instead (type: %s)",
 				o.Name, f.Name, target.Name, FieldType{List: t.List, Ref: true, Context: t.Context, Name: t.Name})
 		}
 	}
+}
+
+// nearType is the type a typo'd one probably meant (docs/project-format.md,
+// Hints): the nearest primitive (not for a ref) or object of the context
+// the type names, by model.Nearest, keeping list, ref and the context as
+// written.
+func (v *validator) nearType(home string, t FieldType) (FieldType, bool) {
+	var cands []string
+	if !t.Ref && t.Context == "" {
+		cands = append(cands, Primitives()...)
+	}
+	nPrim := len(cands)
+	if hc := v.r.ctxByName[home]; hc != nil {
+		names := make([]string, 0, len(hc.Objects))
+		for _, ob := range hc.Objects {
+			names = append(names, ob.Name)
+		}
+		slices.Sort(names)
+		cands = append(cands, names...)
+	}
+	best := Nearest(t.Name, cands)
+	if best == "" {
+		return FieldType{}, false
+	}
+	if i := slices.Index(cands, best); i < nPrim {
+		return FieldType{List: t.List, Primitive: best}, true
+	}
+	return FieldType{List: t.List, Ref: t.Ref, Context: t.Context, Name: best}, true
 }
 
 // elsewhere suggests the qualified name when an unqualified type names an
@@ -744,7 +779,11 @@ func (v *validator) checkSchema(ctx context.Context, db SchemaLookup) {
 		return
 	}
 	if db == nil {
-		v.add(CodeSchemaUnchecked, contract.SeverityWarning, "", "domainforge db pull",
+		hint := v.opts.SchemaHint
+		if hint == "" {
+			hint = "domainforge db pull"
+		}
+		v.add(CodeSchemaUnchecked, contract.SeverityWarning, "", hint,
 			"schema.org mappings were not checked: no schema database is installed")
 		return
 	}

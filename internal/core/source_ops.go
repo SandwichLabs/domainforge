@@ -3,7 +3,6 @@ package core
 import (
 	"context"
 	"fmt"
-	"io/fs"
 	"path"
 	"path/filepath"
 	"slices"
@@ -311,15 +310,10 @@ func checkBaseInTree(d Deps, base string) error {
 		return nil
 	}
 	proj := d.RealPath(projectDirOf(d))
-	top, inGit := proj, false
-	for dir, i := proj, 0; i < 64; dir, i = filepath.Dir(dir), i+1 {
-		if hasGit(d, dir) {
-			top, inGit = dir, true
-			break
-		}
-		if filepath.Dir(dir) == dir {
-			break
-		}
+	top := workTreeRoot(func(dir string) (Files, error) { return d.OpenFiles(dir, false) }, d.RealPath, nil, "", proj)
+	inGit := top != ""
+	if top == "" {
+		top = proj
 	}
 	resolved := d.RealPath(filepath.Join(proj, filepath.FromSlash(base)))
 	rel, err := filepath.Rel(top, resolved)
@@ -334,16 +328,6 @@ func checkBaseInTree(d Deps, base string) error {
 			fmt.Sprintf("sources.base %s leaves %s (the git work tree holding the project, or the project directory when there is none)", base, top), "")
 	}
 	return nil
-}
-
-func hasGit(d Deps, dir string) bool {
-	files, err := d.OpenFiles(dir, false)
-	if err != nil {
-		return false
-	}
-	defer closeFiles(files)
-	_, err = fs.Stat(files, ".git")
-	return err == nil
 }
 
 func closeFiles(f Files) {

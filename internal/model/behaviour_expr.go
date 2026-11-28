@@ -237,8 +237,8 @@ func (v *validator) checkRule(ctx context.Context, sc *Scope, rc *caseRun, c *Co
 func (v *validator) checkGuard(sc *Scope, c *Context, o *Object, m *Machine, t *Transition) {
 	what := "the guard of " + MachineRef(o, m) + "/" + t.Key()
 	ge, issues := sc.Compile(GuardVars(v.r, c, o, t), t.Guard)
-	if !v.typeErrors(transitionLoc(c, o, m, t), what, issues,
-		"domainforge machine transition edit "+QuoteArg(c.Name+"."+MachineRef(o, m)+"/"+t.Key())+" --guard '…'") && ge.DoubleEquality() {
+	if !v.typeErrorsWith(transitionLoc(c, o, m, t), what, issues,
+		"domainforge machine transition edit "+QuoteArg(c.Name+"."+MachineRef(o, m)+"/"+t.Key())+" --guard '…'", v.eventFieldHint(o, t)) && ge.DoubleEquality() {
 		v.numberEquality(transitionLoc(c, o, m, t), what)
 	}
 }
@@ -250,13 +250,45 @@ func (v *validator) numberEquality(loc, what string) {
 		"%s compares a number with == or !=: a number is a binary double, which rarely equals what its text says (0.1 + 0.2 is not 0.3); a decimal field compares exactly", what)
 }
 
+// eventFieldHint is, for an issue reading event.F where the transition's
+// event is an object of this project without F, the command that adds
+// the field (docs/project-format.md, Hints); "" otherwise.
+func (v *validator) eventFieldHint(o *Object, t *Transition) func(ExprIssue) string {
+	return func(is ExprIssue) string {
+		if is.EventField == "" {
+			return ""
+		}
+		ev := v.r.Object(o, t.Event)
+		if ev == nil || v.r.ImportOf(ev) != nil || FieldNamed(ev, is.EventField) != nil {
+			return ""
+		}
+		ec := v.r.ContextOf(ev)
+		if ec == nil {
+			return ""
+		}
+		return "domainforge object field add " + QuoteArg(ec.Name+"."+ev.Name) + " " + QuoteArg(is.EventField) + " <type>"
+	}
+}
+
 func (v *validator) typeErrors(loc, what string, issues []ExprIssue, hint string) bool {
+	return v.typeErrorsWith(loc, what, issues, hint, nil)
+}
+
+// typeErrorsWith is typeErrors with a hint of its own for an issue that
+// has one (hintFor's non-empty answer).
+func (v *validator) typeErrorsWith(loc, what string, issues []ExprIssue, hint string, hintFor func(ExprIssue) string) bool {
 	for _, is := range issues {
 		at := ""
 		if is.Line > 0 {
 			at = fmt.Sprintf(" (line %d, column %d)", is.Line, is.Column)
 		}
-		v.add(CodeRuleTypeError, contract.SeverityError, loc, hint, "%s does not type-check%s: %s", what, at, is.Message)
+		h := hint
+		if hintFor != nil {
+			if own := hintFor(is); own != "" {
+				h = own
+			}
+		}
+		v.add(CodeRuleTypeError, contract.SeverityError, loc, h, "%s does not type-check%s: %s", what, at, is.Message)
 	}
 	return len(issues) > 0
 }

@@ -74,9 +74,9 @@ func TestNameTokens(t *testing.T) {
 	assert.Equal(t, []string{"order", "item"}, nameTokens("orderItems"))
 	assert.Equal(t, []string{"http", "server"}, nameTokens("HTTPServer"))
 	assert.Equal(t, []string{"address"}, nameTokens("address"))
-	assert.Equal(t, 0, levenshtein("abc", "abc"))
-	assert.Equal(t, 3, levenshtein("", "abc"))
-	assert.Equal(t, 1, levenshtein("color", "colour"))
+	assert.Equal(t, 0, model.Levenshtein("abc", "abc"))
+	assert.Equal(t, 3, model.Levenshtein("", "abc"))
+	assert.Equal(t, 1, model.Levenshtein("color", "colour"))
 }
 
 func TestIdentifierLike(t *testing.T) {

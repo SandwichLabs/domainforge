@@ -38,7 +38,7 @@ type InitOut struct {
 func Init() Op[InitIn, InitOut] {
 	return Op[InitIn, InitOut]{
 		Meta: Meta{Name: "init", Path: []string{"init"}, Tool: "project_init",
-			Summary: "Create a DomainForge project in the project directory"},
+			Summary: "Create a DomainForge project in the project directory", NoDiscover: true},
 		Run: runInit,
 	}
 }
@@ -66,7 +66,10 @@ func runInit(ctx context.Context, d Deps, in InitIn) (Result[InitOut], error) {
 			fmt.Sprintf("there is no template %q; templates: %s", in.Template, strings.Join(Templates(), ", ")),
 			"domainforge init "+quote(name))
 	}
-	var probs []contract.Problem
+	probs, err := initInside(d)
+	if err != nil {
+		return Result[InitOut]{}, err
+	}
 	ns := in.Namespace
 	if ns == "" {
 		k := model.Kebab(name)

@@ -14,6 +14,7 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"path/filepath"
 	"runtime/debug"
 	"sync"
 
@@ -76,6 +77,17 @@ type Options struct {
 	NoConfigFiles bool
 	// Stdin is the MCP server's input, and what a file flag of "-" reads.
 	Stdin io.Reader
+	// FindProject searches a start directory and its parents for the
+	// project when --project is not given (core.FindProject natively; nil
+	// in the browser and in tests that do not set it: no search).
+	FindProject func(start string) core.ProjectSearch
+	// Home is the home directory: agent init's walk to the work tree's
+	// root stops there (core.Deps.Home).
+	Home string
+	// Trust builds, for a start directory, the predicate saying whether an
+	// entry may decide the search or agent init's root (core.FindIn's
+	// Trusted); nil trusts everything.
+	Trust func(start string) func(path string) bool
 	// WorkDir is the project directory when --project is not given; empty
 	// means the current directory (the browser has none: the playground
 	// passes the open project's directory).
@@ -147,7 +159,8 @@ type app struct {
 	// global flags that are not config keys
 	configFile string
 	projectDir string
-	dir        string // the project directory setup resolved
+	dir        string              // the project directory setup resolved
+	search     *core.ProjectSearch // what the project search found, when it ran
 	jsonFlag   bool
 	quiet      bool
 	verbose    bool
@@ -266,10 +279,19 @@ func (a *app) setup(cmd *cobra.Command) error {
 			dir = wd
 		}
 	}
+	a.search = nil
+	if a.projectDir == "" && a.opts.FindProject != nil && cmd.Annotations["no_discover"] != "true" {
+		s := a.opts.FindProject(dir)
+		a.search = &s
+		if s.Dir != "" {
+			dir = s.Dir
+		}
+	}
 	a.dir = dir
 	src := config.Sources{
 		UserFile:    a.configFile,
 		ProjectDir:  dir,
+		ReadProject: a.readProject(dir),
 		Interactive: a.opts.Interactive,
 		NoFiles:     a.opts.NoConfigFiles,
 	}
@@ -307,7 +329,11 @@ func (a *app) setup(cmd *cobra.Command) error {
 		level = slog.LevelDebug
 	}
 	log := slog.New(slog.NewJSONHandler(a.stderr, &slog.HandlerOptions{Level: level}))
-	a.deps = core.Deps{Build: a.opts.Build, IDs: a.opts.IDs, Log: log, ProjectDir: dir, RealPath: a.opts.RealPath, CheckCaps: a.opts.CheckCaps}
+	a.deps = core.Deps{Build: a.opts.Build, IDs: a.opts.IDs, Log: log, ProjectDir: dir, RealPath: a.opts.RealPath, CheckCaps: a.opts.CheckCaps,
+		Search: a.search, Home: a.opts.Home, FindProject: a.opts.FindProject}
+	if a.opts.Trust != nil {
+		a.deps.Trusted = a.opts.Trust(dir)
+	}
 	if store != nil {
 		a.deps.Config = store
 	}
@@ -325,10 +351,52 @@ func (a *app) setup(cmd *cobra.Command) error {
 	}
 	if a.opts.OpenFiles != nil {
 		a.deps.OpenFiles = a.openFiles
-		a.deps.Files = sync.OnceValues(func() (core.Files, error) { return a.projectFiles(dir) })
+		a.deps.Files = sync.OnceValues(func() (core.Files, error) {
+			a.noteFound()
+			return a.projectFiles(dir)
+		})
 	}
 	log.Debug("configured", "command", cmd.CommandPath(), "output", cfg.Output)
 	return nil
+}
+
+// readProject reads dir's domainforge.yaml for the config layer through
+// the project's files, as the model loads it (config.Sources.ReadProject);
+// nil where there is no project storage (config then reads the OS).
+func (a *app) readProject(dir string) config.ProjectRead {
+	if a.opts.OpenFiles == nil || dir == "" {
+		return nil
+	}
+	return func() ([]byte, bool, error) {
+		files, err := a.opts.OpenFiles(dir)
+		if err != nil {
+			return nil, false, nil // no directory: no project file
+		}
+		defer func() {
+			if c, ok := files.(io.Closer); ok {
+				_ = c.Close()
+			}
+		}()
+		return config.ReadProjectFS(files)
+	}
+}
+
+// noteFound writes the found-project note (a progress line) when the
+// project search found the project above the current directory.
+func (a *app) noteFound() {
+	s := a.search
+	if s == nil || !s.Above {
+		return
+	}
+	from := s.Start
+	if a.opts.RealPath != nil {
+		from = a.opts.RealPath(from)
+	}
+	rel, err := filepath.Rel(from, s.Dir)
+	if err != nil {
+		rel = s.Dir
+	}
+	a.progress("using the project in %s (found above the current directory)", filepath.ToSlash(rel))
 }
 
 // projectFiles opens the project directory for core.Deps.Files.

@@ -13,8 +13,10 @@ import (
 // mapping is a schema.org term checked for use as a mapping.
 type mapping struct {
 	id string
-	// unchecked is set when there was no database to check it against.
+	// unchecked is set when there was no database to check it against;
+	// hint is then the seam's fix (DBPullHint).
 	unchecked bool
+	hint      string
 }
 
 // checkMapping normalizes a schema.org term and checks it against the
@@ -53,7 +55,7 @@ func checkMappings(ctx context.Context, d Deps, p *model.Project, terms []string
 	if err != nil {
 		if contract.ExitCode(err) == contract.ExitUnavailable {
 			for i, id := range ids {
-				out[i] = mapping{id: id, unchecked: true}
+				out[i] = mapping{id: id, unchecked: true, hint: seamHint(err)}
 			}
 			return out, nil
 		}
@@ -101,9 +103,13 @@ func uncheckedWarning(m mapping, probs []contract.Problem) []contract.Problem {
 // the fields'), unless validation already reported one.
 func uncheckedWarnings(ms []mapping, probs []contract.Problem) []contract.Problem {
 	var ids []string
+	hint := DBPullHint("set")
 	for _, m := range ms {
 		if m.unchecked && !slices.Contains(ids, m.id) {
 			ids = append(ids, m.id)
+			if m.hint != "" {
+				hint = m.hint
+			}
 		}
 	}
 	if len(ids) == 0 || slices.ContainsFunc(probs, func(p contract.Problem) bool { return p.Code == model.CodeSchemaUnchecked }) {
@@ -116,8 +122,31 @@ func uncheckedWarnings(ms []mapping, probs []contract.Problem) []contract.Proble
 	return append(probs, contract.Problem{
 		Code: model.CodeSchemaUnchecked, Severity: contract.SeverityWarning,
 		Message: strings.Join(ids, ", ") + verb + " not checked: no schema.org database is installed",
-		Hint:    "domainforge db pull",
+		Hint:    hint,
 	})
+}
+
+// DBPullHint is the fix for a missing schema database (docs/project-format.md,
+// Hints): db pull when db.url is set, else setting it to the published
+// source first. Only the seam knows db.url; core copies the hint from the
+// seam's exit-4 error (seamHint).
+func DBPullHint(dbURL string) string {
+	if dbURL == "" {
+		return "domainforge config set db.url " + PublishedDBSource + ", then domainforge db pull"
+	}
+	return "domainforge db pull"
+}
+
+// PublishedDBSource is where the schema database is published
+// (docs/schema-db.md, From a GitHub release).
+const PublishedDBSource = "github://SandwichLabs/domainforge"
+
+// seamHint is the hint of the Schema seam's exit-4 error, else db pull's.
+func seamHint(err error) string {
+	if ps := contract.ProblemsOf(err); len(ps) > 0 && ps[0].Hint != "" {
+		return ps[0].Hint
+	}
+	return DBPullHint("set")
 }
 
 // SchemaMapIn maps an object or field to schema.org.

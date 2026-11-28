@@ -182,7 +182,7 @@ func FindPaths(src Sources) Paths {
 	p.UserExists = exists(p.User)
 	if src.ProjectDir != "" {
 		p.Project = filepath.Join(src.ProjectDir, ProjectFile)
-		p.ProjectExists = exists(p.Project)
+		_, p.ProjectExists, _ = src.readProject()
 	}
 	return p
 }
@@ -210,6 +210,7 @@ func Explain(src Sources, flags map[string]string) ([]Setting, []contract.Proble
 		merged.Set(k, v)
 	}
 	var user, project *viper.Viper
+	var projectData []byte
 	var paths Paths
 	if !src.NoFiles {
 		paths = FindPaths(src)
@@ -220,10 +221,10 @@ func Explain(src Sources, flags map[string]string) ([]Setting, []contract.Proble
 			}
 		}
 		if paths.Project != "" {
-			project = readLayer(paths.Project, &probs)
+			project, projectData = readProjectLayer(src, paths.Project, &probs)
 		}
 		if project != nil {
-			mergeProject(merged, project, paths.Project, &probs)
+			mergeProject(merged, project, projectData, paths.Project, &probs)
 		}
 	}
 
@@ -261,7 +262,7 @@ func Explain(src Sources, flags map[string]string) ([]Setting, []contract.Proble
 // mergeProject layers the project file over merged as Load does. A file
 // that sets a user-only key makes Load fail; here it is reported and the
 // rest of the file is merged without those keys.
-func mergeProject(merged, project *viper.Viper, path string, probs *[]contract.Problem) {
+func mergeProject(merged, project *viper.Viper, data []byte, path string, probs *[]contract.Problem) {
 	var banned []string
 	for _, k := range UserOnlyKeys {
 		if project.IsSet(k) {
@@ -274,8 +275,8 @@ func mergeProject(merged, project *viper.Viper, path string, probs *[]contract.P
 		}
 	}
 	if len(banned) == 0 {
-		merged.SetConfigFile(path)
-		if err := merged.MergeInConfig(); err != nil {
+		merged.SetConfigType("yaml")
+		if err := merged.MergeConfig(bytes.NewReader(data)); err != nil {
 			*probs = append(*probs, warning(path, err.Error()))
 		}
 		return
@@ -336,6 +337,24 @@ func readLayer(path string, probs *[]contract.Problem) *viper.Viper {
 		return nil
 	}
 	return v
+}
+
+// readProjectLayer reads the project file through src.ReadProject; a
+// missing file is no layer, one that does not read a warning.
+func readProjectLayer(src Sources, path string, probs *[]contract.Problem) (*viper.Viper, []byte) {
+	data, exists, err := src.readProject()
+	if !exists {
+		return nil, nil
+	}
+	var v *viper.Viper
+	if err == nil {
+		v, err = yamlViper(data)
+	}
+	if err != nil {
+		*probs = append(*probs, warning(path, fmt.Sprintf("cannot read %s, so its settings are left out: %v", path, err)))
+		return nil, nil
+	}
+	return v, data
 }
 
 func format(v any) string {

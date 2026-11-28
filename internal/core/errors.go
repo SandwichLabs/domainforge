@@ -45,6 +45,8 @@ const (
 	CodeAgentUnknownOperation = "agent.unknown_operation"   // agent describe of an operation that is not one (exit 3)
 	CodeAgentNotText          = "agent.not_text"            // agent init over a file that is not text (exit 5)
 	CodeAgentBadMarkers       = "agent.bad_markers"         // agent init over a file whose markers do not pair (exit 5)
+	CodeAgentBadDir           = "agent.bad_dir"             // the project's path from the root cannot go into the guidance (exit 2)
+	CodeAgentOldSection       = "agent.old_section"         // an earlier run's section left in the project directory (info)
 )
 
 // CheckFailure is a check that did not pass (a command's check: gen diff,

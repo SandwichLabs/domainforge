@@ -58,7 +58,7 @@ func (l *lazyDB) open(ctx context.Context, pull bool) (*schemadb.DB, error) {
 	if len(inst) == 0 {
 		cfg := l.m.cfg
 		if !pull || !cfg.DB.AutoPull || cfg.DB.URL == "" || cfg.Offline {
-			return nil, schemadb.NotInstalled().Err()
+			return nil, schemadb.NotInstalled(cfg.DB.URL).Err()
 		}
 		if _, err := l.m.DBPull(ctx, core.DBPullQuery{}); err != nil {
 			return nil, err

@@ -73,7 +73,7 @@ func TestWithFrontmatter(t *testing.T) {
 // version, so rerunning agent init is a no-op across releases.
 func TestAgentSection(t *testing.T) {
 	t.Parallel()
-	s := agentSection()
+	s := agentSection(".")
 	assert.True(t, strings.HasPrefix(s, AgentBeginMarker+"\n"))
 	assert.True(t, strings.HasSuffix(s, "\n"+AgentEndMarker))
 	for _, e := range ExitCodes() {

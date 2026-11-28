@@ -963,8 +963,7 @@ contexts:
 - **Add and update only.** `apply` never deletes. Elements missing from the
   document are kept, so a partial document is a safe patch.
 - **Delete candidates are info.** For each element the document leaves
-  out, `apply` reports `apply.not_in_document`, an info problem (a
-  warning before slice P) that names the element's URI and says it is
+  out, `apply` reports `apply.not_in_document`, an info problem that names the element's URI and says it is
   kept, so `--quiet` hides it and it never reads as something to fix. The
   exit code stays 0. It has no hint: nothing needs fixing when the document is a patch, and a `fix:`
   line naming `rm` in a passing CI log invites deleting what was left out
@@ -973,8 +972,7 @@ contexts:
   (list it in the document, or remove it with domainforge object rm
   Lending.Copy)`; a relation's names `domainforge context unrelate`. Both
   places that report it (`missing` and the relations' loop in
-  `document_apply.go`) say the same. *(Designed, slice P: today the hint
-  is the `rm` command.)*
+  `document_apply.go`) say the same.
   - Children are flagged only when their parent is in the document and
     lists that kind of child (`objects:`, `fields:`, `relations:`), or the
     document is a whole model. A document that lists the Ordering context
@@ -1010,9 +1008,6 @@ contexts:
   ([contract.md](contract.md#checks)).
 
 ## Finding the project
-
-*Designed (issue #112, slice P), not yet built: until it lands the
-project is the current directory or `--project`, and nothing is searched.*
 
 Without `--project`, a command looks for the project the way git looks
 for its repository: in the current directory, then in each parent, and
@@ -1175,7 +1170,8 @@ pins the current directory (as any `--project` pins its directory).
   facts reach core as `Deps.Search`, and core writes the message and the
   hint, one envelope for the CLI and MCP alike (the parity rule holds):
   `not a DomainForge project: there is no domainforge.yaml here or above
-  (searched up to /repo, the git work tree's root); domain/ holds one`.
+  (the search stopped at /repo, the git work tree's root); domain/ holds
+  one`.
   The hint is the command that ran, from the operation's `Meta.Path`,
   with `--project`: with one nearby, `domainforge validate --project
   domain`; with more, `domainforge validate --project <dir>`; with none,
@@ -1203,14 +1199,18 @@ pins the current directory (as any `--project` pins its directory).
   a user-only key, a config-only file and an untrusted owner through a
   fake `Owned`; a planted `.git` with a planted file above it; a dotfiles
   `.git` at the fake home; a case-folded name; a nested project inside
-  `contexts/` for init) and assert what is found. The runners that run
+  `contexts/` for init) and assert what is found (`internal/core/project_find_test.go`,
+  `internal/cli/discover_test.go`). The runners that run
   the real binary below `/tmp` pin the stop: `scripts/tutorials.sh` and
   the TUI smoke (`task tui:smoke`) run below one shared scratch parent
-  that holds a trusted `.git` (made by `git init -q`, a populated
-  repository; the smoke's per-run directories are made inside that
-  parent, not as separate `t.TempDir()`s) and `HOME`, so the walk stops
-  there; a tutorial's own `git init` below is nearer and wins. Phase 2 lists every other script that runs the binary without
-  `--project` and pins it the same way.
+  that holds an empty `.git` directory (a trusted entry, so the search
+  stops there; git itself ignores an empty one, so nothing becomes a work
+  tree). The smoke's `HOME` and its per-run directories are all inside
+  that parent (`smokeEnv.runDir`, not separate `t.TempDir()`s);
+  `tutorials.sh` keeps the real `HOME` (tutorial 3 runs `go`), and a
+  tutorial's own `git init` below the parent is nearer and wins. The
+  other scripts that run the binary (`checkout.sh`, the gates) pass
+  `--project` or run inside this repository, whose `.git` is the stop.
 
 ## Commands
 
@@ -1507,8 +1507,7 @@ behave alike:
     diff already knows them), matching each to a removed element by the
     referrer's URI and the name it holds, never by message text. A
     forward reference that was never there (`type: Invoice` before
-    `Invoice` exists) keeps `object add`'s hint. *(Designed, slice P:
-    today the hint is `object add`, which adds it back.)*
+    `Invoice` exists) keeps `object add`'s hint.
 - **Idempotency.** Adds fail with `model.exists` (exit 5) unless
   `--if-not-exists`, which then changes nothing (`action: unchanged`). A
   context or object whose name differs only in case or underscores
@@ -1731,7 +1730,7 @@ fragment whatever its line is now. The checks:
 | `flow.with_status` | error | semantic | an instance's `with:` sets the status field of one of its aggregate's machines |
 | `rule.case_space` | warning | | a rule case's name has white space around it (`unicode.IsSpace`): `rule case edit` and `rm` name a case by its name (exact first, then trimmed, then its number) |
 | `flow.failure_space` | warning | | a failure's or interruption's `when` has white space around it (`unicode.IsSpace`, U+0085 included): `flow failure rm` and `flow interruption rm` name one by that text |
-| `apply.not_in_document` | info (a warning before slice P) | | `apply`: an element the document leaves out, kept (see [apply and export](#apply-and-export)) |
+| `apply.not_in_document` | info | | `apply`: an element the document leaves out, kept (see [apply and export](#apply-and-export)) |
 | `apply.id_in_use` | warning | | `apply`: a document element's fragment is another element's identity; it is matched by name instead |
 | `apply.shard_ignored` | warning | | `apply`: the document's `shard:` keys are ignored, because the project keeps that kind in one file (`layout:`) |
 
@@ -1764,7 +1763,7 @@ and, for library callers, `model.missing_id` or `model.render_mismatch`
 
 ### Hints
 
-*Designed (issue #112, slice P), not yet built.* A hint is the command
+A hint is the command
 that fixes the problem (contract.md, Problems); these are the rules for
 the hints that led newcomers astray.
 

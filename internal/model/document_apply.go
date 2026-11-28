@@ -802,10 +802,10 @@ func (a *applier) relations(c *Context, dc *DocContext) {
 	for _, r := range c.Relations {
 		if !seen[r] {
 			a.warns = append(a.warns, contract.Problem{
-				Code: CodeNotInDocument, Severity: contract.SeverityWarning,
+				Code: CodeNotInDocument, Severity: contract.SeverityInfo,
 				Location: location(orFile(r.Pos, ContextFile(c)), c.Name+" -> "+r.To),
-				Message:  fmt.Sprintf("the relation %s -> %s is not in the document; apply keeps it", c.Name, r.To),
-				Hint:     "domainforge context unrelate " + QuoteArg(c.Name) + " " + QuoteArg(r.To),
+				Message: fmt.Sprintf("the relation %s -> %s is not in the document; apply keeps it (list it in the document, or remove it with domainforge context unrelate %s %s)",
+					c.Name, r.To, QuoteArg(c.Name), QuoteArg(r.To)),
 			})
 		}
 	}
@@ -928,11 +928,15 @@ func (a *applier) typeRef(c *Context, typ string) string {
 	return t.String()
 }
 
-// missing reports an element the document leaves out.
-func (a *applier) missing(loc, label, uri, hint string) {
+// missing reports an element the document leaves out: info with no hint,
+// since a partial document is a patch and a fix: line naming rm in a
+// passing log invites deleting what was left out on purpose; the message
+// says how to remove it if that was meant (docs/project-format.md, apply
+// and export).
+func (a *applier) missing(loc, label, uri, remove string) {
 	a.warns = append(a.warns, contract.Problem{
-		Code: CodeNotInDocument, Severity: contract.SeverityWarning, Location: loc, Hint: hint,
-		Message: fmt.Sprintf("%s (%s) is not in the document; apply keeps it", label, uri),
+		Code: CodeNotInDocument, Severity: contract.SeverityInfo, Location: loc,
+		Message: fmt.Sprintf("%s (%s) is not in the document; apply keeps it (list it in the document, or remove it with %s)", label, uri, remove),
 	})
 }
 

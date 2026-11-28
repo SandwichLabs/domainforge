@@ -167,11 +167,36 @@ func compileSrc(env *cel.Env, src string, rootWant *types.Type) (*cel.Ast, []mod
 	if iss != nil && iss.Err() != nil {
 		var out []model.ExprIssue
 		for _, e := range iss.Errors() {
-			out = append(out, model.ExprIssue{Message: decimalHint(e.Message), Line: e.Location.Line(), Column: e.Location.Column() + 1})
+			out = append(out, model.ExprIssue{Message: decimalHint(e.Message), Line: e.Location.Line(), Column: e.Location.Column() + 1,
+				EventField: eventFieldAt(env, src, e.ExprID)})
 		}
 		return nil, out
 	}
 	return checked, nil
+}
+
+// eventFieldAt is F when the expression id of src (as the parser numbers
+// it: parsing is deterministic, and the checker keeps the parser's IDs)
+// is a select event.F; "" otherwise.
+func eventFieldAt(env *cel.Env, src string, id int64) string {
+	if id == 0 {
+		return ""
+	}
+	parsed, iss := env.Parse(src)
+	if iss != nil && iss.Err() != nil {
+		return ""
+	}
+	field := ""
+	ast.PreOrderVisit(parsed.NativeRep().Expr(), ast.NewExprVisitor(func(e ast.Expr) {
+		if field != "" || e.ID() != id || e.Kind() != ast.SelectKind {
+			return
+		}
+		sel := e.AsSelect()
+		if op := sel.Operand(); !sel.IsTestOnly() && op.Kind() == ast.IdentKind && op.AsIdent() == "event" {
+			field = sel.FieldName()
+		}
+	}))
+	return field
 }
 
 // valueCheck is CompileValue's check of an effect's type: assignable to

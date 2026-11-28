@@ -118,7 +118,7 @@ func TestParity_SchemaSuggest(t *testing.T) {
 
 func none(*testing.T) core.SchemaDB         { return nil }
 func fake(*testing.T) core.SchemaDB         { return fixtureSearcher{} }
-func notInstalled(*testing.T) core.SchemaDB { return schemadb.NotInstalled() }
+func notInstalled(*testing.T) core.SchemaDB { return schemadb.NotInstalled("") }
 
 func callTool(t *testing.T, d core.Deps, name string, args map[string]any) *sdk.CallToolResult {
 	t.Helper()

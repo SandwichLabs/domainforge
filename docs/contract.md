@@ -201,8 +201,7 @@ core never reads a file or stdin (as for `apply -f`).
   (an MCP client sends the payload): [model-internals.md, Input struct
   tags](model-internals.md#input-struct-tags).
 
-`--quiet` (`-q`), precisely (*slice P makes the code match; today a
-command that succeeds hides its error problems too*):
+`--quiet` (`-q`), precisely:
 
 - It hides warning and info problems, progress lines (downloads, the
   [found project](project-format.md#finding-the-project) note) and, for a
@@ -253,7 +252,7 @@ Codes in use (the registry is `contract.Codes` in `internal/contract/codes.go`, 
 - `project.not_found`, `project.unavailable` (no project storage on this platform). Without
   `--project`, core's `project.not_found` message says where it looked, why it stopped and what is
   nearby, and its hint is the command that ran with `--project` (from `Meta.Path`), the same over the
-  CLI and MCP ([Finding the project](project-format.md#finding-the-project); slice P)
+  CLI and MCP ([Finding the project](project-format.md#finding-the-project))
 - `offline`, `file.not_found` (exit 3)
 - `file.unreadable` (exit 4): a file named by `-f` that does not read, or is not a regular file
 
@@ -377,7 +376,7 @@ Codes in use (the registry is `contract.Codes` in `internal/contract/codes.go`, 
 - `init.default_namespace` (info)
 - `init.inside_project` (warning: the new project is below another one, which the message names
   relative to it; commands run inside the new one use it, as the nearest
-  ([Finding the project](project-format.md#finding-the-project)). Slice P)
+  ([Finding the project](project-format.md#finding-the-project)))
 - `project.nested`: see [Projects](#projects-cli-only); init refuses with it too
 - `projects.unreadable` (warning: the project was written but not added to the list of projects)
 - `project.linked_dir` (exit 5: making or opening the project directory would go through a symbolic link: the nearest existing part of a missing path is one, the directory is a dangling one, or a `..` leaves one; init, `project duplicate` and their dry runs refuse, nothing is made)
@@ -433,7 +432,7 @@ Codes in use (the registry is `contract.Codes` in `internal/contract/codes.go`, 
 ### apply
 
 - `apply.no_document`, `apply.too_large` (exit 2)
-- `apply.not_in_document` (info since slice P: an element the document leaves out, kept; no hint) and `apply.id_in_use` (warning)
+- `apply.not_in_document` (info: an element the document leaves out, kept; no hint) and `apply.id_in_use` (warning)
 - `apply.would_change` (exit 1 from `apply --check`: one per element the document would create or update, then one per file it would write, located at the file; see [Checks](#checks))
 
 ### project restore's codes
@@ -476,9 +475,9 @@ Codes in use (the registry is `contract.Codes` in `internal/contract/codes.go`, 
 - `agent.not_text` (exit 5: the file is not UTF-8 text, e.g. UTF-16)
 - `agent.bad_dir` (exit 2: the project's path from the work tree's root, which the guidance and the
   MCP snippets carry, has a control character, a line break or a backtick, or fails
-  `model.CleanRelPath`. Slice P)
+  `model.CleanRelPath`)
 - `agent.old_section` (info: the project directory, not the root, holds an `AGENTS.md` or skill file
-  with a marked section from an earlier `agent init`; it is left as it is, remove it by hand. Slice P)
+  with a marked section from an earlier `agent init`; it is left as it is, remove it by hand)
 
 ### Generation
 
@@ -679,7 +678,7 @@ checkout example's). Run them from the project directory, or add `--project DIR`
 
 `domainforge mcp` serves the same operations over stdio, on the project
 `--project` names, else the one [found](project-format.md#finding-the-project)
-from the directory it starts in (once, at start; slice P). Each tool's structured
+from the directory it starts in (once, at start). Each tool's structured
 content is the same envelope the CLI prints with `--json`, and the tool result
 has `isError: true` exactly when `ok` is false. A parity test
 (`internal/cli/parity_test.go`) runs every case through both and compares the
@@ -773,8 +772,7 @@ MCP client snippets (`claude mcp add domainforge -- domainforge mcp`, an
 `mcpServers` block, VS Code, Codex); they are not written anywhere.
 `--dry-run` shows the diff.
 
-Where it writes (*designed, slice P; today it writes into the project
-directory*):
+Where it writes:
 
 - **The root.** The nearest directory, the project's (real) directory
   included, that has a trusted `.git` entry (a directory, or a file: a

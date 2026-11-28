@@ -34,9 +34,9 @@ func (a *app) render(w io.Writer, env any, ok bool, problems []contract.Problem,
 	case config.OutputYAML:
 		return yamlEncode(w, env)
 	default:
-		if !a.quiet || !ok {
-			writeProblemsFolded(a.stderr, problems, a.confirmWith(), !a.verbose)
-		}
+		// --quiet hides warnings and info, never an error
+		// (docs/contract.md, Output).
+		writeProblemsFolded(a.stderr, a.shown(problems), a.confirmWith(), !a.verbose)
 		if !ok {
 			return nil
 		}
@@ -63,6 +63,20 @@ func cancelled(err error) *contract.Error {
 func (a *app) renderError(err error) {
 	env := contract.Failure[struct{}](err)
 	_ = a.render(a.stdout, env, false, env.Problems, nil)
+}
+
+// shown is the problems text mode writes: with --quiet, the errors only.
+func (a *app) shown(ps []contract.Problem) []contract.Problem {
+	if !a.quiet {
+		return ps
+	}
+	var out []contract.Problem
+	for _, p := range ps {
+		if p.Severity == contract.SeverityError {
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 // confirmWith is the flags that confirm the operation run (--yes before
@@ -423,9 +437,10 @@ func renderEdit(w io.Writer, d core.EditOut, problems int) error {
 	v := verbs[d.Action]
 	head := fmt.Sprintf("%s %s.\n", wouldBe(d.DryRun, v[0], v[1]), printable(d.Element))
 	if problems > 0 && d.Action != core.ActionUnchanged {
-		// Written, with problems the write introduced (shown above on
-		// stderr): say so, so an error line is not read as a failure.
-		head = fmt.Sprintf("%s %s, with %d %s to resolve (shown above).\n", wouldBe(d.DryRun, v[0], v[1]), printable(d.Element),
+		// Written, with problems the write introduced (listed on stderr,
+		// in no fixed order with stdout): say so, so an error line is not
+		// read as a failure.
+		head = fmt.Sprintf("%s %s; %d %s to resolve.\n", wouldBe(d.DryRun, v[0], v[1]), printable(d.Element),
 			problems, plural(problems, "error", "errors"))
 	}
 	if normalisedOnly(d) {
@@ -441,6 +456,12 @@ func renderEdit(w io.Writer, d core.EditOut, problems int) error {
 		rel := ""
 		if i < len(d.AlsoRefs) && d.AlsoRefs[i].Relation != "" {
 			rel = " (" + d.AlsoRefs[i].Relation + ")"
+			if d.AlsoRefs[i].Relation == core.RelCreated {
+				// Only an event a transition or step names is created
+				// alongside, always empty: its guard's event.F does not
+				// type-check until the field is added (docs/project-format.md, Hints).
+				rel = " (created, no fields)"
+			}
 		}
 		fmt.Fprintf(&b, "  also %s%s\n", printable(e), rel)
 	}

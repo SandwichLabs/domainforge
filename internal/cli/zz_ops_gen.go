@@ -16,7 +16,7 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 			Use:         "version",
 			Short:       "Print version and build information",
 			Args:        usageArgs(cobra.ExactArgs(0)),
-			Annotations: map[string]string{"operation": "version", "read_only": "true"},
+			Annotations: map[string]string{"operation": "version", "read_only": "true", "no_discover": "true"},
 			RunE: func(cmd *cobra.Command, args []string) error {
 				return runOp(cmd, a, core.Version(), in)
 			},
@@ -133,7 +133,7 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 			Use:         "init <name>",
 			Short:       "Create a DomainForge project in the project directory",
 			Args:        usageArgs(cobra.ExactArgs(1)),
-			Annotations: map[string]string{"operation": "init", "read_only": "false"},
+			Annotations: map[string]string{"operation": "init", "read_only": "false", "no_discover": "true"},
 			RunE: func(cmd *cobra.Command, args []string) error {
 				in.Name = args[0]
 				return runOp(cmd, a, core.Init(), in)

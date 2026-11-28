@@ -505,7 +505,7 @@ func nameSimilarity(fieldWords []string, field, label string) float64 {
 	a, b := strings.ToLower(field), strings.ToLower(label)
 	lev := 0.0
 	if n := max(len(a), len(b)); n > 0 {
-		lev = 1 - float64(levenshtein(a, b))/float64(n)
+		lev = 1 - float64(model.Levenshtein(a, b))/float64(n)
 	}
 	if lev <= levMin {
 		lev = 0 // unrelated words of similar length still share letters
@@ -539,26 +539,6 @@ func intersect(a, b []string) map[string]bool {
 		}
 	}
 	return out
-}
-
-func levenshtein(a, b string) int {
-	prev := make([]int, len(b)+1)
-	cur := make([]int, len(b)+1)
-	for j := range prev {
-		prev[j] = j
-	}
-	for i := 1; i <= len(a); i++ {
-		cur[0] = i
-		for j := 1; j <= len(b); j++ {
-			cost := 1
-			if a[i-1] == b[j-1] {
-				cost = 0
-			}
-			cur[j] = min(prev[j]+1, cur[j-1]+1, prev[j-1]+cost)
-		}
-		prev, cur = cur, prev
-	}
-	return prev[len(b)]
 }
 
 func clamp01(x float64) float64 { return math.Max(0, math.Min(1, x)) }

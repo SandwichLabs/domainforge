@@ -81,6 +81,23 @@ type Deps struct {
 	// current directory or --project); init registers it, and the project
 	// commands without a directory act on it. Empty where there is none.
 	ProjectDir string
+	// Search is what the project search found when it ran (no --project;
+	// docs/project-format.md, Finding the project); nil when it did not.
+	// Only the session project's project.not_found reads it.
+	Search *ProjectSearch
+	// FindProject is the project search (cli.Options.FindProject): init
+	// looks for a project around its directory with it. Nil: no search.
+	FindProject func(start string) ProjectSearch
+	// Home is the home directory (agent init's walk to the work tree's
+	// root stops there); empty where there is none.
+	Home string
+	// Trusted reports whether an entry (a .git) may decide where agent
+	// init writes: its owner is the current user, root or the project's
+	// owner. Nil trusts everything.
+	Trusted func(path string) bool
+	// opPath is the running operation's command path (Envelope sets it),
+	// for hints that name the command that ran.
+	opPath []string
 	// OpenFiles opens the project files of another directory, making it
 	// first when create is set (project show, duplicate, delete, init into
 	// a missing directory, and the TUI's other projects). The caller closes what it returns if it is an
@@ -173,6 +190,10 @@ type Meta struct {
 	// Destructive operations remove model elements; they need confirmation
 	// (a Yes input) and MCP clients are told so.
 	Destructive bool
+	// NoDiscover operations use the current directory as given and never
+	// search its parents for the project (init creates where it is told;
+	// version works anywhere): docs/project-format.md, Finding the project.
+	NoDiscover bool
 }
 
 // Result is what a successful operation returns.
@@ -203,6 +224,7 @@ func (o Op[In, Out]) Describe() Descriptor {
 // Envelope runs the operation and wraps the outcome in the wire envelope.
 // Front ends call this so they all report results identically.
 func (o Op[In, Out]) Envelope(ctx context.Context, d Deps, in In) (contract.Envelope[Out], error) {
+	d.opPath = o.Path
 	res, err := o.Run(ctx, d, in)
 	if err != nil {
 		return contract.Failure[Out](err), err

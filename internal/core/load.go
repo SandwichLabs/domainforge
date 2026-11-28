@@ -48,7 +48,7 @@ func loadProject(d Deps) (*model.Project, Files, error) {
 	}
 	p, err := model.Load(files)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, notFoundHere(context.Background(), d, err)
 	}
 	loadNamedImports(d, p, files)
 	return p, files, nil
@@ -74,9 +74,9 @@ func validateProject(ctx context.Context, d Deps, p *model.Project) []contract.P
 // validateWith is validateProject sharing rule case outcomes through
 // cases (edit's before and after: each unchanged case runs once).
 func validateWith(ctx context.Context, d Deps, p *model.Project, cases *model.CaseMemo) []contract.Problem {
-	lookup, set := schemaLookup(ctx, d, p)
+	lookup, set, hint := schemaLookup(ctx, d, p)
 	version := set.Version
-	probs := model.Validate(ctx, p, model.Options{Schema: lookup, Expressions: expressions(d), RuleBudget: d.ruleBudget, Cases: cases})
+	probs := model.Validate(ctx, p, model.Options{Schema: lookup, SchemaHint: hint, Expressions: expressions(d), RuleBudget: d.ruleBudget, Cases: cases})
 	if lookup == nil || version == "" || p.SchemaorgVersion == "" || version == p.SchemaorgVersion {
 		return append(probs, outOfDomain(p, set)...)
 	}
@@ -104,10 +104,10 @@ func expressions(d Deps) model.Expressions {
 // schemaLookup looks up every mapping in p at once. It returns nil, so
 // Validate warns once that mappings were not checked, when there is no
 // database (exit 4) or no mapping to check.
-func schemaLookup(ctx context.Context, d Deps, p *model.Project) (model.SchemaLookup, TermSet) {
+func schemaLookup(ctx context.Context, d Deps, p *model.Project) (model.SchemaLookup, TermSet, string) {
 	mappings := model.SchemaMappings(p)
 	if d.Schema == nil || len(mappings) == 0 {
-		return nil, TermSet{}
+		return nil, TermSet{}, ""
 	}
 	var ids []string
 	for _, m := range mappings {
@@ -121,11 +121,11 @@ func schemaLookup(ctx context.Context, d Deps, p *model.Project) (model.SchemaLo
 			if d.Log != nil {
 				d.Log.Debug("schema mappings not checked", "error", err)
 			}
-			return nil, TermSet{}
+			return nil, TermSet{}, seamHint(err)
 		}
-		return termLookup{err: err}, TermSet{}
+		return termLookup{err: err}, TermSet{}, ""
 	}
-	return termLookup{found: set.Found}, set
+	return termLookup{found: set.Found}, set, ""
 }
 
 // CodeOutOfDomain is the warning for a field mapped to a property that is

@@ -232,6 +232,7 @@ func edit(ctx context.Context, d Deps, opts editOpts, change func(p *model.Proje
 			return nil, err
 		}
 	}
+	introduced = removalHints(opts.destructive, base, p, introduced)
 	if what := ""; opts.destructive && !opts.yes && !opts.dryRun {
 		if what = opts.what(); what == "" {
 			goto confirmed // the change turned out to break nothing by nature (a relation)

@@ -93,6 +93,7 @@ func atDir(d Deps, dir string, create bool) (Deps, func(), error) {
 	out := d
 	out.Files = func() (Files, error) { return files, nil }
 	out.ProjectDir = dir
+	out.Search = nil // another directory: the search was about the session's
 	return out, func() {
 		if c, ok := files.(io.Closer); ok {
 			_ = c.Close()

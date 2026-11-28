@@ -152,7 +152,7 @@ Wrote 1 file:
 error: Loan#lifecycle has no initial state: mark the state a new Loan starts in
   at:  contexts/lending/objects/loan.yaml (Loan#lifecycle)
   fix: domainforge machine state edit 'Lending.Loan#lifecycle/<State>' --initial
-Created machine Lending.Loan#lifecycle, with 1 error to resolve (shown above).
+Created machine Lending.Loan#lifecycle; 1 error to resolve.
 Wrote 1 file:
   update  contexts/lending/objects/loan.yaml  +7 -0
 ```
@@ -260,18 +260,19 @@ domainforge machine transition add Lending.Loan Requested Active --event CopyHan
 ```text
 error: the guard of Loan#lifecycle/Requested:CopyHandedOut:Active does not type-check (line 1, column 6): undefined field 'handedOutOn'
   at:  contexts/lending/objects/loan.yaml (Loan#lifecycle/Requested:CopyHandedOut:Active)
-  fix: domainforge machine transition edit 'Lending.Loan#lifecycle/Requested:CopyHandedOut:Active' --guard '…'
-Created transition Lending.Loan#lifecycle/Requested:CopyHandedOut:Active, with 1 error to resolve (shown above).
-  also object Lending.CopyHandedOut (created)
+  fix: domainforge object field add Lending.CopyHandedOut handedOutOn <type>
+Created transition Lending.Loan#lifecycle/Requested:CopyHandedOut:Active; 1 error to resolve.
+  also object Lending.CopyHandedOut (created, no fields)
 Wrote 2 files:
   create  contexts/lending/objects/copy-handed-out.yaml  +4 -0
   update  contexts/lending/objects/loan.yaml             +11 -0
 ```
 
 DomainForge created `CopyHandedOut` as an event object, but with no
-fields, so the guard reads a field the event does not have. Type errors in
-CEL are found when you write the expression, not when it runs. Give the
-event its fields and the error goes:
+fields (it says so), so the guard reads a field the event does not have,
+and the fix is to add it. Type errors in CEL are found when you write the
+expression, not when it runs. Give the event its fields and the error
+goes:
 
 ```sh
 domainforge object field add Lending.CopyHandedOut loan "ref Loan" --required
@@ -381,7 +382,7 @@ Wrote 1 file:
 error: rule R-002: test 2 (back before borrowed) expects pass but the rule does not hold
   at:  contexts/lending/objects/loan.yaml:77 (R-002)
   fix: domainforge rule test R-002
-Updated rule R-002, with 1 error to resolve (shown above).
+Updated rule R-002; 1 error to resolve.
 Wrote 1 file:
   update  contexts/lending/objects/loan.yaml  +3 -0
 ```

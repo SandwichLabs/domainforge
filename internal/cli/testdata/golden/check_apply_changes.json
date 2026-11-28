@@ -15,18 +15,16 @@
     },
     {
       "code": "apply.not_in_document",
-      "severity": "warning",
-      "message": "object Payments.PaymentDeclined (df://com.example.checkout/payments/PaymentDeclined#01M823KSEH3ZZ2A544F4P11TG5) is not in the document; apply keeps it",
+      "severity": "info",
+      "message": "object Payments.PaymentDeclined (df://com.example.checkout/payments/PaymentDeclined#01M823KSEH3ZZ2A544F4P11TG5) is not in the document; apply keeps it (list it in the document, or remove it with domainforge object rm Payments.PaymentDeclined)",
       "location": "contexts/payments/objects/payment-declined.yaml:<n> (PaymentDeclined)",
-      "hint": "domainforge object rm Payments.PaymentDeclined",
       "uri": "df://com.example.checkout/payments/PaymentDeclined#01M823KSEH3ZZ2A544F4P11TG5"
     },
     {
       "code": "apply.not_in_document",
-      "severity": "warning",
-      "message": "object Payments.Payment (df://com.example.checkout/payments/Payment#01M7N59SS6VSJ5YJARWGS5BSAM) is not in the document; apply keeps it",
+      "severity": "info",
+      "message": "object Payments.Payment (df://com.example.checkout/payments/Payment#01M7N59SS6VSJ5YJARWGS5BSAM) is not in the document; apply keeps it (list it in the document, or remove it with domainforge object rm Payments.Payment)",
       "location": "contexts/payments/objects/payment.yaml:<n> (Payment)",
-      "hint": "domainforge object rm Payments.Payment",
       "uri": "df://com.example.checkout/payments/Payment#01M7N59SS6VSJ5YJARWGS5BSAM"
     },
     {

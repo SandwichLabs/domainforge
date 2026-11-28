@@ -110,7 +110,7 @@ cover model files only, not generated ones.
 
 The session starts on the project `--project` names, else the one the
 [project search](project-format.md#finding-the-project) finds from where
-DomainForge started (*slice P*): `Options.Dir` is that directory, and
+DomainForge started: `Options.Dir` is that directory, and
 `Options.Cwd` stays where it started (typed directories resolve against
 it). The command log logs no `--project` for the found project
 (`ProjectFlag` is `--project`'s value only), since commands run from the

@@ -116,7 +116,7 @@ func TestRun_Golden(t *testing.T) {
 		{"version.yaml", nil, []string{"version", "-o", "yaml"}, contract.ExitOK},
 		{"schema_search.json", fixtureSearcher{}, []string{"schema", "search", "order", "-n", "2", "--json"}, contract.ExitOK},
 		{"schema_search.txt", fixtureSearcher{}, []string{"schema", "search", "order"}, contract.ExitOK},
-		{"schema_search_no_db.json", schemadb.NotInstalled(), []string{"schema", "search", "order", "--json"}, contract.ExitUnavailable},
+		{"schema_search_no_db.json", schemadb.NotInstalled(""), []string{"schema", "search", "order", "--json"}, contract.ExitUnavailable},
 		{"unknown_command.json", nil, []string{"bogus", "--json"}, contract.ExitUsage},
 	}
 	for _, tc := range cases {
@@ -148,10 +148,10 @@ func TestRun_UsageErrorsExitTwo(t *testing.T) {
 }
 
 func TestRun_TextModeSendsProblemsToStderr(t *testing.T) {
-	r := run(t, schemadb.NotInstalled(), "schema", "search", "order")
+	r := run(t, schemadb.NotInstalled(""), "schema", "search", "order")
 	assert.Equal(t, contract.ExitUnavailable, r.code)
 	assert.Empty(t, r.stdout)
-	assert.Contains(t, r.stderr, "fix: domainforge db pull")
+	assert.Contains(t, r.stderr, "fix: domainforge config set db.url github://SandwichLabs/domainforge, then domainforge db pull")
 }
 
 func TestRun_EnvSelectsJSON(t *testing.T) {

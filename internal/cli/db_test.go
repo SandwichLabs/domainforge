@@ -123,7 +123,7 @@ func TestSchemaSuggest_Golden(t *testing.T) {
 		{"suggest_fields_keyword.txt", keywordOnlyDB, []string{"schema", "suggest", "Ordering.Order", "-n", "2"}, contract.ExitOK},
 		{"suggest_types.json", fixtureDB, []string{"schema", "suggest", "Ordering.OrderPlaced", "-n", "3", "--json"}, contract.ExitOK},
 		{"suggest_types_keyword.txt", keywordOnlyDB, []string{"schema", "suggest", "Ordering.OrderPlaced", "-n", "3"}, contract.ExitOK},
-		{"suggest_no_db.json", func(*testing.T) core.SchemaDB { return schemadb.NotInstalled() }, []string{"schema", "suggest", "Ordering.Order", "--json"}, contract.ExitUnavailable},
+		{"suggest_no_db.json", func(*testing.T) core.SchemaDB { return schemadb.NotInstalled("") }, []string{"schema", "suggest", "Ordering.Order", "--json"}, contract.ExitUnavailable},
 		{"suggest_bad_type.json", fixtureDB, []string{"schema", "suggest", "Ordering.Order", "--type", "customer", "--json"}, contract.ExitUsage},
 		{"suggest_batch.json", fixtureDB, []string{"schema", "suggest", "--all", "-n", "2", "--json"}, contract.ExitOK},
 		{"suggest_batch_context.txt", fixtureDB, []string{"schema", "suggest", "--context", "Payments", "-n", "2"}, contract.ExitOK},

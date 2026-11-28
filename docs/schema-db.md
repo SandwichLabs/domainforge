@@ -108,10 +108,8 @@ The rules (`internal/assets/github.go`):
   error after a redirect is rule 5 (its token was never sent). A
   rate-limit time that does not read, or is out of range, is not repeated.
 - **No source.** With `db.url` empty, `db.no_source`'s hint becomes
-  `domainforge config set db.url github://OWNER/REPO, or domainforge db
-  pull --from FILE`. *Slice P* names the published source instead,
   `domainforge config set db.url github://SandwichLabs/domainforge, then
-  domainforge db pull` (or `db pull --from FILE`), and every "not
+  domainforge db pull (or domainforge db pull --from FILE)`, and every "not
   installed" problem takes the same hint from the seam when `db.url` is
   empty (`schemadb.NotInstalled` gets the configured URL; with one set
   it stays `domainforge db pull`): [project-format.md,

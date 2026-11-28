@@ -217,8 +217,16 @@ func (m *Model) noDatabase(iw int) []string {
 	for _, l := range wrap("Install it on the command line, then press R:", iw-2) {
 		out = append(out, " "+st.text.Render(l))
 	}
-	return append(out, "   "+st.key.Render("domainforge db pull"),
-		" "+st.muted.Render(fitStyled("or db pull --from <file> for a local copy", iw-2, g.ellipsis)))
+	// The seam's hint when the error carried one (with no db.url: set it
+	// first; docs/project-format.md, Hints).
+	hint := "domainforge db pull"
+	if errs := m.sch.err; len(errs) > 0 && errs[0].Hint != "" {
+		hint = errs[0].Hint
+	}
+	for _, l := range wrap(hint, iw-4) {
+		out = append(out, "   "+st.key.Render(l))
+	}
+	return append(out, " "+st.muted.Render(fitStyled("or db pull --from <file> for a local copy", iw-2, g.ellipsis)))
 }
 
 // scoreBar is a fused score as five cells.
