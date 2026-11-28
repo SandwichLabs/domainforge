@@ -17,47 +17,54 @@ Read the area's doc before changing it: it holds the rules that area's reviews k
 | `internal/gen`, `internal/core/gen_*.go` | [docs/generation.md](docs/generation.md); the `tla` target (`internal/gen/tla*.go`): [docs/tla.md](docs/tla.md) |
 | the `eval` target: `internal/gen/eval*.go`, `internal/gen/evalrt` (Go and `ts/`), `scripts/eval-ts.mjs` | [docs/eval.md](docs/eval.md) ([Rules for changing the target](docs/eval.md#rules-for-changing-the-target) first) |
 | `internal/tlacheck`, `tools/tlacheck`, `tools/tlarun`, `internal/core/gen_check.go`, `scripts/tla-check.sh`, `scripts/tla-expect.txt` | [docs/tla-checking.md](docs/tla-checking.md), and [docs/tla.md](docs/tla.md#rules-for-changing-the-target) |
-| `docs/tutorials/`, or any change to a command's output, flags or exit codes (the tutorials run them) | [docs/tutorials/README.md](docs/tutorials/README.md): `task tutorials` reruns them; paste the new output where a `text` block shows it |
-| `scripts/` (the gates, smoke runs, the checkout build) | `scripts/gate.sh`'s header, and [Working in this repo](#working-in-this-repo-agents) below |
+| `docs/tutorials/`, or any change to a command's output, flags or exit codes (the tutorials run them) | [docs/tutorials/README.md](docs/tutorials/README.md): `task tutorials` reruns them and compares each `text` block with the output of the `sh` block before it; `TUTORIALS_DUMP=DIR task tutorials` writes the new output to paste |
+| `scripts/` (the gates, smoke runs, the checkout build) | `scripts/gate.sh`'s header, [CONTRIBUTING.md, The gates](CONTRIBUTING.md#the-gates) (each gate), and [Working in this repo](#working-in-this-repo-agents) below |
 | `internal/contract`, problem codes, MCP, config, the worker protocol, the schema API | [docs/contract.md](docs/contract.md) |
 | `internal/schemadb`, `internal/schemaorg`, `internal/embed`, `internal/embed/openai`, `internal/assets`, `internal/config`, `tools/dbbuild` | [docs/schema-db.md](docs/schema-db.md) |
 | `docs/specs/` (TLA+), and any change to the OPFS project protocol (`web/worker.js`, `web/worker-lock.js`, `web/opfs.js`, `web/session.js`'s load), the TUI's session switch (`switchTo`, epochs, held input, the executor) or the disk projects' `/api/files` protocol (`internal/filesapi`, `store.HTTPBackend`) | [docs/specs/README.md](docs/specs/README.md): change the protocol's spec with it |
 
 ## Build commands
 
-Automation is Taskfile.yml, not a Makefile; `task --list` shows every task. What to install for each:
-[CONTRIBUTING.md](CONTRIBUTING.md#requirements).
+Automation is Taskfile.yml, not a Makefile; `task` lists every task (`task --summary X` gives one's detail).
+What to install for each: [CONTRIBUTING.md](CONTRIBUTING.md#requirements); `task doctor` checks it.
 ```sh
 # everyday
 task build        # dist/domainforge, CGO_ENABLED=0
 task gen          # regenerate CLI commands, MCP tools, the catalog and cliform from core.Operations
 task test         # go test -race ./...
+task test:pkg -- ./internal/model  # some packages' tests (-run X before them for one test)
 task test:update  # rewrite the golden files (cli, tui, gen, gen/evalrt: internal/goldentest's -update); a full go test fails on an orphan golden
 task check        # blobs (unstaged and untracked files too; warns at 80 % of the 512 KiB cap), fmt, tidy, gen:check (opgen's staleness test), vet (native + js), lint, build, wasm, test
 task check:static # task check less its test (the gates' check; their test and test-tui run task test's go test, split)
-task gate:fast    # scripts/gate.sh fast: the builder's gate, every round (its gates: Working in this repo, below)
-task gate:full    # scripts/gate.sh full: every gate on the final tree (the lead's; run it gate by gate with --only)
+task gate:fast    # scripts/gate.sh fast: before you push (its gates: CONTRIBUTING.md, The gates)
+task gate:full    # scripts/gate.sh full: every gate, before merge, on the final tree (-- --only GATE for some)
+task gate:status  # the gate table for the current tree (the tier it ran at)
+task doctor       # what is installed against what the tasks and gates need (scripts/doctor.sh)
 task hooks        # use .githooks (pre-commit runs the blob check)
 # by area: the exit tests and the gates of their own
-task tutorials    # every sh block in docs/tutorials, in a fresh directory (scripts/tutorials.sh; gate checkout); `sh db` blocks
-                  # only with DOMAINFORGE_TUTORIAL_DB=path/to/schemaorg-30.1.db (the gate sets it from the main checkout's data/v1)
+task example      # examples/checkout rebuilt from the edit commands (scripts/checkout.sh; gate example)
+task tutorials    # every sh block in docs/tutorials and the README run in a fresh directory, each output block compared
+                  # (scripts/tutorials.sh; gate tutorials); `sh db` blocks only with
+                  # DOMAINFORGE_TUTORIAL_DB=path/to/schemaorg-30.1.db (the gate sets it from the main checkout's data/v1)
 task tui:smoke    # the TUI journey in a pseudo-terminal (the TUI's exit test; CI job tui-smoke)
 task wasm:smoke   # build GOOS=js and run `version --json` with no filesystem
 task web:build    # the playground's wasm bundle and wasm_exec.js into dist/web (never committed)
 task web:serve    # build, then domainforge serve on http://127.0.0.1:8765
-task web:smoke    # the playground in headless Chrome (CI job web-smoke; task web:chrome fetches the pinned browser)
+task web:smoke    # the playground in headless Chrome (CI job web-smoke; task fetch:chrome fetches the pinned browser;
+                  # on Ubuntu 24.04 Chrome's sandbox needs kernel.apparmor_restrict_unprivileged_userns=0)
 task web:smoke:gate # web:smoke once with the flake rule (scripts/web-smoke.sh; flakes in the main checkout's dist/gates/flakes.log)
-task docs:diagrams # the docs target's Mermaid diagrams through the pinned Pele (node 22+; gate pele)
+task docs:diagrams # the docs target's Mermaid diagrams through the pinned Pele (node 22+; gate docs-diagrams)
 task eval:ts      # the TS runtime against the Go one (scripts/eval-ts.mjs), eval.test.ts, tsc (node 22.6+; gate and CI job eval-ts)
 task test:property # the full property tests; PROPERTY_PARALLEL=8 locally (CI keeps -parallel 2 and GOMEMLIMIT 3GiB)
 task test:eval:full # the eval target's random differential tests in full (DF_PROPERTY=full; in no gate)
 task lint:openapi # Redocly on examples/checkout/gen/openapi.yaml (network; CI job)
-task tla:check    # TLC (pinned tla2tools.jar) on the tla target's output (checkout, hostile, condo, effects, locks, locks3, differential, spec/) and docs/specs/*.tla, against scripts/tla-expect.txt, verdicts and distinct-state counts (java; CI job tla; TLA_CHECKER=tlc|go|both picks the checker)
-task tla:check:both # the same through TLC and the Go checker (tools/tlacheck, issue #50): any disagreement fails (CI job tla: G and H)
+task tla:check    # TLC (pinned tla2tools.jar) on the tla target's output (checkout, hostile, condo, effects, locks, locks3, differential, spec/) and docs/specs/*.tla, against scripts/tla-expect.txt, verdicts and distinct-state counts (java; TLA_CHECKER=tlc|go|both picks the checker; the pinned jar from the shared cache, TLA2TOOLS_JAR, or the tools-v1 release)
+task tla:check:both # the same through TLC and the Go checker (tools/tlacheck, issue #50): any disagreement fails (CI jobs tla-g, tla-h)
 task tla:check:go # the Go checker alone (every core), against the expect file; no java (TLA_SCOPE, TLA_JOBS: docs/tla-checking.md#jobs-and-scopes)
 # maintainers
 task tla:update   # tla:check, then rewrite scripts/tla-expect.txt to what it found, comments kept (new/gone/flipped checks need TLA_REASONS)
 task db:release   # publish a database to the db-v1 GitHub release (scripts/db-release.sh, gh; MODEL= or FROM=DIR, FIRST=1); db:publish and data:* (R2) are dormant
+task tools:mirror # upload the pinned tla2tools.jar to the tools-v1 release (scripts/tools-mirror.sh, gh; FIRST=1 creates it)
 ```
 
 ## Architecture
@@ -129,13 +136,15 @@ internal/
   projects/           native core.Projects: the list of projects, projects.json in the data directory (!js)
 tools/opgen/          generator: core.Operations to Cobra commands, MCP tools, the agent describe catalog and cliform
 tools/tlacheck/       internal/tlacheck as a command (tla:check's TLA_CHECKER=go|both): one line of JSON per run
-tools/tlarun/         task tla:check's runner (scripts/tla-check.sh execs it): the pool, TLC and the Go checker, the expect file
+tools/tlarun/         task tla:check's runner (scripts/tla-check.sh execs it): the pool, TLC and the Go checker, the expect file,
+                      the pinned tla2tools.jar (jar.go: the shared cache, the tools-v1 release)
 tools/dbbuild/        builds dist/db/v1/{schemaorg-<v>-<sha12>.db.zst, manifest.json}
 deploy/data/          Worker serving the R2 bucket at domainforge.sandwichlabs.dev/data/
 spec/                 DomainForge modelled as a DomainForge project (dogfood); must stay valid; its TLA+ (tla off, as in the example) is generated and checked from a copy by tla:check
 docs/specs/           hand-written TLA+ of DomainForge's own protocols (OPFS projects, the TUI's and the page's session switch, disk projects' /api/files protocol)
-scripts/              each task's script (gate.sh, tla-check.sh with tla-expect.txt, web-smoke.sh, wasm-smoke.mjs, db-release.sh,
-                      checkout.sh, tutorials.sh, pele-check.mjs, eval-ts.mjs, check-blobs.sh, lint-openapi.sh), scripts-test.sh, testdata/
+scripts/              each task's script (gate.sh, doctor.sh, tla-check.sh with tla-expect.txt, web-smoke.sh, wasm-smoke.mjs,
+                      db-release.sh, tools-mirror.sh, checkout.sh, tutorials.sh, pele-check.mjs, eval-ts.mjs, check-blobs.sh,
+                      lint-openapi.sh), scripts-test.sh, testdata/
 ```
 One command end to end: `term add` is `runOp(cmd, a, core.TermAdd(), in)` in `internal/cli/zz_ops_gen.go`;
 TermAdd's closure goes to `edit`, which loads the project, runs it, `model.Plan`s the files and writes them.
@@ -272,8 +281,9 @@ defaults) in the spec or the area's doc before building on them, not in review.
   reads, node or tsc, sh or the built binary, which is why eval-ts, scripts, tui-smoke and web-smoke are gates of their own), and `task scripts:test`). The
   lead runs the full tier once, on the final tree, one gate a call: `scripts/gate.sh full --only GATE`
   for check, test-noprop (test less `TestProperty_`, which property runs in full), test-tui, tla-g,
-  tla-h-opfs, tla-h-rest, property, tui-smoke, web-smoke, wasm-smoke, checkout, pele, eval-ts and scripts,
-  then `scripts/gate.sh status`. Results are keyed by the tree (HEAD plus uncommitted changes) in
+  tla-h-opfs, tla-h-rest, property, tui-smoke, web-smoke, wasm-smoke, example, tutorials, docs-diagrams,
+  eval-ts and scripts, then `scripts/gate.sh status`. A `skip (no TOOL)` fails the table: install the tool, or
+  report it and set `GATE_ALLOW_SKIP=1` only when told to. Results are keyed by the tree (HEAD plus uncommitted changes) in
   `dist/gates/<key>/` (the newest 30 kept); paste the status table, and trust it for the same key instead
   of rerunning. Each go test gate's log ends with its 20 slowest tests (`<gate>.times` has all), and the
   tla gates' with every run's time: read those before blaming load.

@@ -267,9 +267,17 @@ tasks:
       - node scripts/wasm-smoke.mjs "{{.WASM_EXEC}}" dist/domainforge.wasm
 
   test:
-    desc: "Run every package's tests with the race detector (task test -- -run X for one)"
+    desc: "Run every package's tests with the race detector (task test:pkg -- ./internal/x for one)"
     cmds:
       - go test -race -timeout 10m {{.CLI_ARGS}} ./...
+
+  test:pkg:
+    desc: "Run some packages' tests with the race detector: task test:pkg -- [-run X] ./internal/model"
+    preconditions:
+      - sh: '[ -n "{{.CLI_ARGS}}" ]'
+        msg: "name the packages: task test:pkg -- ./internal/model (task test runs them all)"
+    cmds:
+      - go test -race -timeout 10m {{.CLI_ARGS}}
 
   test:property:
     desc: "Run the generic property tests in full (PROPERTY_PARALLEL=8 locally; the property gate)"

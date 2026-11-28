@@ -269,6 +269,8 @@ what each needs.
 
 ## Working on DomainForge
 
+CI is down (#108: every run fails on a billing error), so the local gates are the merge bar.
+
 Start with [CONTRIBUTING.md](CONTRIBUTING.md): what to install, the loop
 for one change and what a pull request needs.
 [docs/README.md](docs/README.md) lists every doc with a reading order for
@@ -278,9 +280,9 @@ DomainForge project: its requirements track each change, and its
 glossary defines the project's terms. The main commands:
 
 ```sh norun
-task check        # blobs, fmt, tidy, gen, vet, lint, build, wasm and go test (CI's check job)
-task gate:fast    # what a change must pass before review; scripts/gate.sh has every gate
-task example      # rebuild examples/checkout from the edit commands and compare
+task doctor       # what is installed against what the tasks and gates need
+task gate:fast    # before you push: the static checks and the tests (a few minutes)
+task              # every task, with what it does
 ```
 
 ## Licences

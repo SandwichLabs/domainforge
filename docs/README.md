@@ -17,7 +17,7 @@ by area:
 2. [Your first model](tutorials/01-first-model.md) (3,600 words) and
    [Behaviour](tutorials/02-behaviour.md) (4,300 words): the model and
    its behaviour, used from the CLI.
-3. [CONTRIBUTING.md](../CONTRIBUTING.md) (900 words): the tools to
+3. [CONTRIBUTING.md](../CONTRIBUTING.md) (1400 words): the tools to
    install, the loop for one change, the gates and the glossary
    ([spec/glossary.yaml](../spec/glossary.yaml): slice, gate, seam,
    golden file and the product's own terms).

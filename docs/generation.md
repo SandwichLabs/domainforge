@@ -795,7 +795,8 @@ a golden would turn each into a regeneration chore.
 ### Rendered, not only parsed
 
 Rendered, not only parsed by the test's grammar. `task docs:diagrams`
-(the full gate `pele`, skipped without node 22 or later) renders every
+(the full tier's `docs-diagrams` gate, `skip (no node)` without node 22
+or later) renders every
 Mermaid diagram of the checkout example's pages, `spec/`'s and the hostile
 fixture's (`TestDocs_HostileText`'s model) with
 [Pele](https://github.com/obsidianmd/pele) (MIT, no runtime dependencies,
