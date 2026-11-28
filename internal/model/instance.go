@@ -88,7 +88,7 @@ type instanceChecker struct {
 	ctx       context.Context
 	r         *Resolution
 	sc        *Scope
-	vars      map[*Object]objectVars // instanceVars and their key, by object, built once a check
+	vars      map[*Object]objectVars // InstanceVars and their key, by object, built once a check
 	issues    []InstanceIssue
 	truncated bool
 	// bad are the top-level fields with a value that does not convert;
@@ -309,7 +309,7 @@ func (ic *instanceChecker) compiled(o *Object, f *Field) []compiledPart {
 	var parts []compiledPart
 	ov, ok := ic.vars[o]
 	if !ok && ic.sc.canCompile() {
-		ov.vars = instanceVars(ic.r, o)
+		ov.vars = InstanceVars(ic.r, o)
 		ov.key = ic.sc.typesKey(ov.vars)
 		if ic.vars == nil {
 			ic.vars = map[*Object]objectVars{}
@@ -330,15 +330,16 @@ func (ic *instanceChecker) compiled(o *Object, f *Field) []compiledPart {
 	return parts
 }
 
-// objectVars are an object's instanceVars with their typesKey.
+// objectVars are an object's InstanceVars with their typesKey.
 type objectVars struct {
 	vars []ExprVar
 	key  string
 }
 
-// instanceVars are the variables a constraint of o's fields sees: the
-// fields (a field's constraint reads only its own).
-func instanceVars(r *Resolution, o *Object) []ExprVar {
+// InstanceVars are the variables a constraint of o's fields sees: the
+// fields (a field's constraint reads only its own). The eval target
+// compiles the constraints over them too.
+func InstanceVars(r *Resolution, o *Object) []ExprVar {
 	vars := make([]ExprVar, 0, len(o.Fields))
 	for _, f := range o.Fields {
 		vars = append(vars, ExprVar{Name: f.Name, Type: FieldExpr(r, o, f)})
@@ -397,45 +398,61 @@ func enumHas(t ExprType, enum []string, v any) bool {
 	return false
 }
 
-func enumEqual(t ExprType, e string, v any) bool {
+// EnumValue is the enum value e read as t's type, by the parsers
+// CheckInstance compares with: a string, an int64, a float64, a
+// decimal.Decimal, a bool, a time.Time or a time.Duration; false when it
+// does not read as t (it then matches nothing). The eval target writes an
+// enum's values with it.
+func EnumValue(t ExprType, e string) (any, bool) {
 	switch t.Kind {
 	case ExprString:
-		s, ok := v.(string)
-		return ok && s == e
+		return e, true
 	case ExprInt:
 		if !EnumValueFits("integer", e) {
-			return false
+			return nil, false
 		}
 		n, err := strconv.ParseInt(e, 10, 64)
-		x, ok := v.(int64)
-		return err == nil && ok && x == n
+		return n, err == nil
 	case ExprDouble:
 		if !EnumValueFits("number", e) {
-			return false
+			return nil, false
 		}
 		f, err := strconv.ParseFloat(e, 64)
-		x, ok := v.(float64)
-		return err == nil && ok && x == f
+		return f, err == nil
 	case ExprDecimal:
 		if !EnumValueFits("decimal", e) {
-			return false
+			return nil, false
 		}
 		d, err := decimal.Parse(e)
-		x, ok := v.(decimal.Decimal)
-		return err == nil && ok && x.Cmp(d) == 0
+		return d, err == nil
 	case ExprBool:
 		b, err := strconv.ParseBool(e)
-		x, ok := v.(bool)
-		return err == nil && ok && x == b
+		return b, err == nil
 	case ExprTimestamp:
 		ts, err := coerceTime(e, "")
-		x, ok := v.(time.Time)
-		y, isTime := ts.(time.Time)
-		return err == nil && ok && isTime && x.Equal(y)
+		x, ok := ts.(time.Time)
+		return x, err == nil && ok
 	case ExprDuration:
 		d, err := time.ParseDuration(e)
-		x, ok := v.(time.Duration)
-		return err == nil && ok && x == d
+		return d, err == nil
+	}
+	return nil, false
+}
+
+func enumEqual(t ExprType, e string, v any) bool {
+	want, ok := EnumValue(t, e)
+	if !ok {
+		return false
+	}
+	switch w := want.(type) {
+	case decimal.Decimal:
+		x, ok := v.(decimal.Decimal)
+		return ok && x.Cmp(w) == 0
+	case time.Time:
+		x, ok := v.(time.Time)
+		return ok && x.Equal(w)
+	case string, int64, float64, bool, time.Duration:
+		return v == want
 	}
 	return false
 }
