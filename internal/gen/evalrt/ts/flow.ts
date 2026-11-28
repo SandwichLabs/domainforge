@@ -8,7 +8,7 @@
 
 import { EvaluationError } from "./brand.ts";
 import type { Flow, FlowEvent, FlowExample, FlowInstance, FlowStep as DocStep, Machine } from "./document.ts";
-import { Budget, CallCostly, CALL_BUDGET, Engine, block, fail, finitePayload, objType, ruleChange, was, wire, type BoundEvent, type Change, type MachineStep, type MPart, type Prepared, type Reason, type RuleChange, type Unchecked } from "./machine.ts";
+import { Budget, CallCostly, CALL_BUDGET, Engine, block, fail, finitePayload, objType, ruleChange, wire, type BoundEvent, type Change, type MachineStep, type MPart, type Prepared, type Reason, type RuleChange, type RuleNow, type Unchecked } from "./machine.ts";
 import type { Evaluator } from "./object.ts";
 import { JsonNumber, checkPayload, coerce, readPayload, value, type P, type PMap } from "./payload.ts";
 import type { Part } from "./parts.ts";
@@ -329,7 +329,7 @@ class Run {
       fs.machines = flowStates(s);
       for (const rl of s.exprRules()) {
         const res = s.evalRule(rl);
-        const now = was(res.result);
+        const now = res.result as RuleNow; // a rule with an expression is never prose
         s.ruleWas.set(rl, now);
         if (now === "fail" || now === "error" || now === "unsupported") fs.start_rules.push(ruleChange(rl.id, now, "", res.error));
       }

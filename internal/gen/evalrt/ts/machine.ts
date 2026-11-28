@@ -10,7 +10,7 @@ import { Decimal } from "./decimal.ts";
 import { EvaluationError, isDuration, isTimestamp } from "./brand.ts";
 import type { Expression, Field, Machine, MachineExample, Obj, Rule, Transition } from "./document.ts";
 import { Run } from "./expr.ts";
-import { baselineSteps, info, objectVars, type ErrorInfo, type Evaluator, type RuleOutcome, type RuleResult } from "./object.ts";
+import { baselineSteps, info, objectVars, type ErrorInfo, type Evaluator, type RuleResult } from "./object.ts";
 import { JsonNumber, checkPayload, coerce, readPayload, value, type DocType, type P, type PMap } from "./payload.ts";
 import { MAX_INT64, clipText, sortCodePoint, utf8Len } from "./text.ts";
 import { CelMap, EvalErr, KindBadValue, KindNoOverload, KindTooCostly, KindTooLarge, KindTypeError, KindUnsupported, Uint, errorf, typeName, type Value } from "./value.ts";
@@ -323,7 +323,7 @@ export class Engine {
       if (ex.typeError === "" && !ex.reads.some((f) => changed.has(f)) && !(ex.deep && ex.reads.length === 0)) continue;
       const res = this.evalRule(rl);
       const before = this.ruleWas.get(rl) as RuleNow;
-      const now = was(res.result);
+      const now = res.result as RuleNow; // a rule with an expression is never prose
       this.ruleWas.set(rl, now);
       if (now === before) continue;
       out.push(ruleChange(rl.id, now, before, res.error, res.missing));
@@ -486,7 +486,7 @@ class Sim extends Engine {
     const startRules: RuleChange[] = [];
     for (const rl of this.exprRules()) {
       const res = this.evalRule(rl);
-      const now = was(res.result);
+      const now = res.result as RuleNow; // a rule with an expression is never prose
       this.ruleWas.set(rl, now);
       if (now === "fail" || now === "error" || now === "unsupported") startRules.push(ruleChange(rl.id, now, "", res.error));
     }
@@ -543,11 +543,6 @@ export function ruleChange(id: string, result: RuleNow, was0: RuleNow | "", erro
   if (missing !== undefined && missing.length > 0) r.missing = [...missing];
   if (error !== undefined) r.error = error;
   return r;
-}
-
-/** was is a rule's result as a step compares it (a rule with an expression is never prose). */
-export function was(res: RuleOutcome): RuleNow {
-  return res as RuleNow;
 }
 
 export function block(parts: MPart[], reason: Reason, by: string): void {

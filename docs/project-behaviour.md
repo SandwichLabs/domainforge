@@ -1250,11 +1250,17 @@ the same message whether its root or a deeper key is missing; so the
 chain is what is classified, and it is an absent-field error exactly
 when its root field is absent (`xs[0] > 0` with `xs` absent is
 `unchecked`, missing `xs`). cel-go fuses a conditional (`c ? a : b`) the
-same way, labelled at the `?:`: its condition's and branches' roots are
-all candidates, and the one the error is is the absent one cel-go's
-message names ("no such attribute(s): f", or "no such key: f" for
-`self.f`), so `(x > 0 ? y : 1 / zero) > 0` with `x: 0`, `zero: 0` and `y`
-absent is `error` (the division), not `unchecked`.
+same way, labelled at the `?:` whichever part erred: its condition's
+roots are candidates, and a branch's only when the condition took that
+branch (its value, `true` or `false`, read from a second, state-tracking
+run of the same program, made only for such an error); among the
+candidates left, the error is an absent-field error on the absent root
+cel-go's message names ("no such attribute(s): f", or "no such key: f"
+for `self.f`). So `(x > 0 ? y : 1 / zero) > 0` with `x: 0`, `zero: 0`
+and `y` absent is `error` (the division, in the branch taken), and
+`(has(self.shipping) ? shipping.country : self.country) == 'US'` with
+`shipping: {}` and `country` absent is `error` (no such key: country, in
+`shipping`), not `unchecked`.
 Everything else that errs stays `error`, as it does today:
 
 - a field of an embedded object the value leaves out (`total.amount`
@@ -1334,7 +1340,9 @@ each step that changes a field a rule reads, it is evaluated again, and
 the step's `rules` lists only the rules whose result changed, with `was`,
 its last result (`pass`, `fail`, `error` or `unchecked`; never empty: the
 baseline gave every rule one), and `missing` when the result is
-`unchecked`. On the wire this changes two things: `was` was empty (left
+`unchecked`. A step compares results only: a rule `unchecked` before and
+after it, missing another field (`x`, then `y`), is not listed; the run's
+`unchecked` names the field it missed last. On the wire this changes two things: `was` was empty (left
 out) after an unchecked evaluation and is now `unchecked`, and a step's
 rules now include a rule that became `unchecked` (it was skipped), with
 its `missing`. Unchecked rules are evaluated, so they spend the run's time and, in the `eval` target, its step budget. In text a step says:

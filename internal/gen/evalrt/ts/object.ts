@@ -247,15 +247,10 @@ export function objectVars(obj: CelMap): Map<string, Value> {
 }
 
 function outcome(res: Base, ex: Expression, vars: Map<string, Value>): RuleResult {
-  return outcomeSteps(res, ex, vars)[0];
+  return outcomeAbsent(res, ex, vars)[0];
 }
 
-function outcomeSteps(res: Base, ex: Expression, vars: Map<string, Value>): [RuleResult, number] {
-  const [out, n] = outcomeAbsent(res, ex, vars);
-  return [out, n];
-}
-
-/** outcomeAbsent is outcomeSteps, and the absent field the error it ended in arose reading ("" when none). */
+/** outcomeAbsent is a rule's result on vars, the steps it took, and the absent field the error it ended in arose reading ("" when none). */
 function outcomeAbsent(res: Base, ex: Expression, vars: Map<string, Value>): [RuleResult, number, string] {
   if (ex.unsupported !== "") return [{ ...res, result: "unsupported", error: { kind: KindUnsupported, message: ex.unsupported } }, 0, ""];
   const r = new Run(vars);

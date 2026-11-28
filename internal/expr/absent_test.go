@@ -21,6 +21,7 @@ func TestEval_AbsentFieldError(t *testing.T) {
 		{Name: "zero", Type: ty(model.ExprInt)}, {Name: "i", Type: ty(model.ExprInt)},
 		{Name: "d", Type: ty(model.ExprDecimal)}, {Name: "xs", Type: list(ty(model.ExprInt))},
 		{Name: "total", Type: money}, {Name: "m", Type: ty(model.ExprDyn)}, {Name: "status", Type: ty(model.ExprString)},
+		{Name: "n", Type: ty(model.ExprInt)}, {Name: "k", Type: ty(model.ExprString)}, {Name: "z", Type: ty(model.ExprString)},
 	}
 	sc, err := model.NewScopeFor(New(), map[string][]model.ExprField{
 		"C.Money": {{Name: "amount", Type: ty(model.ExprDecimal)}, {Name: "n", Type: ty(model.ExprInt)}},
@@ -79,6 +80,17 @@ func TestEval_AbsentFieldError(t *testing.T) {
 		{"(x > 0 ? xs : [1])[0] > 0", map[string]any{"x": 1}, "xs"},
 		{"(x > 0 ? 1 : 2) > 0", nil, "x"},
 		{"[y][0] > 0", nil, "y"},
+		// A fused conditional: only the branch taken counts, so a deeper
+		// key missing in it is no absent top-level field of the same name.
+		{"(has(self.total) ? total.n : self.n) > 0", map[string]any{"total": map[string]any{}}, "error"},
+		{"(has(self.total) ? total.n : self.n) > 0", nil, "self.n"},
+		{"(x > 0 ? m['y'] : self.y) > 0", map[string]any{"x": 1, "m": map[string]any{}}, "error"},
+		{"(x > 0 ? m['y'] : self.y) > 0", map[string]any{"x": 0}, "self.y"},
+		{"(x > 0 ? m['y'] : self.y) > 0", map[string]any{"x": 1}, "m"},
+		{"self.m[x > 0 ? self.k : self.z] > 0", map[string]any{"x": 1, "k": "z", "m": map[string]any{}}, "error"},
+		{"self.m[x > 0 ? self.k : self.z] > 0", map[string]any{"x": 1, "m": map[string]any{}}, "self.k"},
+		{"self.m[x > 0 ? self.k : self.z] > 0", map[string]any{"x": 0, "k": "z", "m": map[string]any{}}, "self.z"},
+		{"(x > 0 ? (y > 0 ? self.k : self.z) : self.k) == ''", map[string]any{"x": 1, "y": 0, "k": ""}, "self.z"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.src, func(t *testing.T) {

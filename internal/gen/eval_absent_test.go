@@ -23,6 +23,10 @@ contexts:
         kind: value_object
         fields:
           - {name: amount, type: decimal}
+      - name: Addr
+        kind: value_object
+        fields:
+          - {name: country, type: string}
       - name: Ticket
         kind: aggregate
         fields:
@@ -38,6 +42,10 @@ contexts:
           - {name: d, type: decimal}
           - {name: xs, type: list integer}
           - {name: total, type: Money}
+          - {name: country, type: string}
+          - {name: shipping, type: Addr}
+          - {name: k, type: string}
+          - {name: z, type: string}
         rules:
           - {id: R-001, expression: "!has(self.returnedOn) || returnedOn >= borrowedOn"}
           - {id: R-002, expression: "returnedOn >= borrowedOn || !has(self.returnedOn)"}
@@ -51,7 +59,31 @@ contexts:
           - {id: R-010, expression: "xs.filter(v, v > a).size() > 0"}
           - {id: R-011, expression: "has(self.total.amount)"}
           - {id: R-012, expression: "self.y > 0 || x > 0"}
+          # A fused conditional: only the branch taken counts, so a key the
+          # embedded value lacks is no absent top-level field of its name.
+          - {id: R-013, expression: "(has(self.shipping) ? shipping.country : self.country) == 'US'"}
+          - {id: R-014, expression: "(x > 0 ? (y > 0 ? self.k : self.z) : self.k) == ''"}
 `
+
+// evalAbsentCases are the table's states, with what each rule gives
+// (unchecked:FIELD for unchecked, missing FIELD).
+var evalAbsentCases = []struct {
+	state map[string]any
+	want  map[string]string
+}{
+	{map[string]any{"borrowedOn": "2026-03-02", "status": "open", "zero": 0}, map[string]string{
+		"R-001": "pass", "R-002": "pass", "R-003": "pass", "R-004": "pass", "R-005": "unchecked:x", "R-006": "error",
+		"R-007": "unchecked:d", "R-008": "unchecked:total", "R-009": "unchecked:xs", "R-011": "unchecked:total", "R-012": "unchecked:y",
+		"R-013": "unchecked:country", "R-014": "unchecked:x"}},
+	{map[string]any{"status": "resolved", "d": nil, "total": map[string]any{}, "xs": []any{1, 2}, "x": 1, "shipping": map[string]any{}}, map[string]string{
+		"R-003": "fail", "R-004": "unchecked:resolution", "R-005": "unchecked:y", "R-007": "error", "R-008": "error",
+		"R-009": "pass", "R-010": "unchecked:a", "R-011": "fail", "R-012": "pass", "R-013": "error"}},
+	{map[string]any{"xs": []any{}, "total": nil, "shipping": map[string]any{"country": "US"}, "x": 1, "y": 0, "k": ""}, map[string]string{
+		"R-009": "error", "R-011": "fail", "R-013": "pass", "R-014": "unchecked:z"}},
+	// A field that does not convert is dropped: a rule that reads it is
+	// unchecked without evaluating it, has() guard or not.
+	{map[string]any{"returnedOn": "not a date", "borrowedOn": "2026-03-02"}, map[string]string{"R-001": "unchecked:returnedOn", "R-002": "unchecked:returnedOn"}},
+}
 
 func TestEval_EvalRuleTableAgrees(t *testing.T) {
 	t.Parallel()
@@ -59,24 +91,15 @@ func TestEval_EvalRuleTableAgrees(t *testing.T) {
 	ev, _ := evalBundle(t, p)
 	or := newEvalOracle(t, p)
 	c := p.Contexts[0]
-	o := c.Objects[1]
-	cases := []struct {
-		state map[string]any
-		want  map[string]string // rule: result, or unchecked:field
-	}{
-		{map[string]any{"borrowedOn": "2026-03-02", "status": "open", "zero": 0}, map[string]string{
-			"R-001": "pass", "R-002": "pass", "R-003": "pass", "R-004": "pass", "R-005": "unchecked:x", "R-006": "error",
-			"R-007": "unchecked:d", "R-008": "unchecked:total", "R-009": "unchecked:xs", "R-011": "unchecked:total", "R-012": "unchecked:y"}},
-		{map[string]any{"status": "resolved", "d": nil, "total": map[string]any{}, "xs": []any{1, 2}, "x": 1}, map[string]string{
-			"R-003": "fail", "R-004": "unchecked:resolution", "R-005": "unchecked:y", "R-007": "error", "R-008": "error",
-			"R-009": "pass", "R-010": "unchecked:a", "R-011": "fail", "R-012": "pass"}},
-		{map[string]any{"xs": []any{}, "total": nil}, map[string]string{"R-009": "error", "R-011": "fail"}},
-		// A field that does not convert is dropped: a rule that reads it is
-		// unchecked without evaluating it, has() guard or not.
-		{map[string]any{"returnedOn": "not a date", "borrowedOn": "2026-03-02"}, map[string]string{"R-001": "unchecked:returnedOn", "R-002": "unchecked:returnedOn"}},
+	var o *model.Object
+	for _, x := range c.Objects {
+		if x.Name == "Ticket" {
+			o = x
+		}
 	}
+	require.NotNil(t, o)
 	ctx := context.Background()
-	for _, tc := range cases {
+	for _, tc := range evalAbsentCases {
 		mp := evalWireModel(t, tc.state)
 		fields, err := model.CheckInstance(ctx, p, or.sc, o, mp)
 		require.NoError(t, err)

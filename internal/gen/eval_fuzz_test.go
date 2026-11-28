@@ -145,13 +145,13 @@ func (g evalExprGen) mapLit(d int) string {
 func (g evalExprGen) leaf(kind string) string {
 	switch kind {
 	case "int":
-		return g.pick("q", "self.q", "0", "1", "-1", "2", "7", "9223372036854775807", "(-9223372036854775807 - 1)", "total.amount", "xs[0]", "size(xs)")
+		return g.pick("q", "self.q", "0", "1", "-1", "2", "7", "9223372036854775807", "(-9223372036854775807 - 1)", "total.amount", "xs[0]", "size(xs)", "amount", "self.amount")
 	case "uint":
 		return g.pick("0u", "1u", "3u", "18446744073709551615u", "uint(q)")
 	case "double":
 		return g.pick("n", "self.n", "0.5", "2.0", "1e308", "-0.0", "double(q)", "double('NaN')", "double('-inf')", "(n / 0.0)")
 	case "string":
-		return g.pick("s", "self.s", "''", "'a'", "'héllo'", "'1'", "'-5'", "'1.5'", "'true'", "total.cur", "ss[0]")
+		return g.pick("s", "self.s", "''", "'a'", "'héllo'", "'1'", "'-5'", "'1.5'", "'true'", "total.cur", "ss[0]", "cur", "self.cur")
 	case "list":
 		return g.pick("xs", "[1, 2]", "[]", "[q]", "self.xs")
 	}
@@ -177,20 +177,26 @@ contexts:
           - {name: xs, type: list integer}
           - {name: ss, type: list string}
           - {name: total, type: Money}
+          # Named as Money's keys: an absent top-level amount and a
+          # missing total.amount give the same "no such key" text.
+          - {name: amount, type: integer}
+          - {name: cur, type: string}
 `
 
 func evalFuzzPayload(r *rand.Rand) map[string]any {
 	vals := map[string][]any{
-		"q":     {int64(0), int64(1), int64(-1), int64(2), int64(9223372036854775807), int64(-9223372036854775808), int64(3), nil},
-		"n":     {int64(0), int64(2), decimal.MustParse("0.5"), decimal.MustParse("-1.25"), decimal.MustParse("1e30"), nil},
-		"s":     {"", "a", "héllo", "1", "-5", "1.5", "true", "NaN", nil},
-		"b":     {true, false, nil},
-		"xs":    {[]any{}, []any{int64(1)}, []any{int64(0), int64(2)}, []any{nil}, nil},
-		"ss":    {[]any{}, []any{"a"}, []any{nil, "b"}, nil},
-		"total": {map[string]any{"amount": int64(5), "cur": "EUR"}, map[string]any{"amount": nil}, map[string]any{}, nil},
+		"q":      {int64(0), int64(1), int64(-1), int64(2), int64(9223372036854775807), int64(-9223372036854775808), int64(3), nil},
+		"n":      {int64(0), int64(2), decimal.MustParse("0.5"), decimal.MustParse("-1.25"), decimal.MustParse("1e30"), nil},
+		"s":      {"", "a", "héllo", "1", "-5", "1.5", "true", "NaN", nil},
+		"b":      {true, false, nil},
+		"xs":     {[]any{}, []any{int64(1)}, []any{int64(0), int64(2)}, []any{nil}, nil},
+		"ss":     {[]any{}, []any{"a"}, []any{nil, "b"}, nil},
+		"total":  {map[string]any{"amount": int64(5), "cur": "EUR"}, map[string]any{"amount": nil}, map[string]any{}, nil},
+		"amount": {int64(0), int64(4), nil},
+		"cur":    {"EUR", "", nil},
 	}
 	out := map[string]any{}
-	for _, k := range sortedKeysOf(map[string]any{"q": 0, "n": 0, "s": 0, "b": 0, "xs": 0, "ss": 0, "total": 0}) {
+	for _, k := range sortedKeysOf(map[string]any{"q": 0, "n": 0, "s": 0, "b": 0, "xs": 0, "ss": 0, "total": 0, "amount": 0, "cur": 0}) {
 		if r.IntN(8) == 0 {
 			continue // absent
 		}

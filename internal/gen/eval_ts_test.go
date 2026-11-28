@@ -69,6 +69,7 @@ func TestEvalTS_RuntimeAgreesWithGo(t *testing.T) {
 	c.fixture("empty", projectFrom(t, "contexts:\n  - name: E\n"))
 	c.minimal(t)
 	c.fuzz(t)
+	c.absent(t)
 	c.edges(t)
 	c.fuzzDecTime(t)
 	c.edgesDecTime(t)
@@ -145,6 +146,16 @@ func TestEvalTS_RuntimeAgreesWithGo(t *testing.T) {
 
 	c.nodeTests(t, node)
 	c.tsc(t, node)
+}
+
+// absent: the evalRule table's states (eval_absent_test.go) through
+// checkObject, so the TypeScript runtime tells an absent-field error from
+// any other as the Go one does.
+func (c *tsCorpus) absent(t *testing.T) {
+	c.bundle("absent", projectFrom(t, evalAbsentObject))
+	for _, tc := range evalAbsentCases {
+		c.checkObject("absent", "Ab.Ticket", tc.state)
+	}
 }
 
 // fuzz: random typed expressions (the Go fuzz's generator) over random

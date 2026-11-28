@@ -1654,8 +1654,10 @@ or a deeper key is missing) whose root is a declared field's variable
 its first selection a declared field, and that field is absent from the
 bound variables, and cel-go's message names that field as missing ("no
 such attribute(s): f", or "no such key: f" for `self.f`; a fused
-conditional `c ? a : b`, labelled at the `?:`, holds several candidate
-roots, of which the message picks the one that erred): the root
+conditional `c ? a : b`, labelled at the `?:` whichever part erred,
+holds its condition's roots and the roots of the branch the condition
+took, read from a state-tracking run of the same program made only for
+such an error): the root
 decides, so `xs[0]` with `xs` absent is an absent-field error and with
 `xs: []` an index error. The runtimes reach
 the same by where the error is created: an index or a deeper selection
