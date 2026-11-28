@@ -32,6 +32,10 @@
 #     a database fails; a manifest changed meanwhile stops it; a failed
 #     manifest upload restores the base; a failed database upload stops
 #     before the manifest; any non-404 gh failure is not "missing".
+#   - tools-mirror.sh on a stub gh: a jar without the pin is refused before
+#     any gh call; a missing release fails unless FIRST=1, which creates it
+#     (not the latest) and uploads the cached jar as tla2tools.jar; an asset
+#     already there is never uploaded over; the pin is read from jar.go.
 # tla-check.sh's runner (its pool, scopes and self-test) is tools/tlarun,
 # tested by go test ./tools/tlarun. Needs jq and go.
 set -euo pipefail
@@ -576,6 +580,54 @@ if calls | grep -q "^dbbuild -out .* -model /m.gguf -base-manifest .*/base/manif
 	grep -q 'version 31.0' "$GHS/pulls"; then
 	ok "db-release: MODEL passes -base-manifest and uploads only the new file"
 else bad "db-release: MODEL calls [$(calls | paste -sd'|')]"; fi
+
+# --- tools-mirror.sh on a stub gh: the release tools-v1 of $TMS, its
+# assets files under $TMS/release, every call logged to $TMS/calls.
+TMS=$T/tms
+mkdir -p "$TMS/bin" "$TMS/cache" "$TMS/root"
+cat >"$TMS/bin/gh" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+echo "$*" >>"$TMS/calls"
+case "$1 $2" in
+"release view")
+	[[ -d $TMS/release ]] || { echo "release not found" >&2; exit 1; }
+	if [[ " $* " == *" --json assets "* ]]; then ls "$TMS/release"; else echo '{"tagName":"tools-v1"}'; fi ;;
+"release create")
+	[[ " $* " == *" --latest=false "* ]] || exit 97
+	mkdir -p "$TMS/release" ;;
+"release upload")
+	[[ ! -e $TMS/release/$(basename "$4") ]] || { echo "already exists" >&2; exit 1; }
+	cp "$4" "$TMS/release/" ;;
+*) echo "UNKNOWN gh $*" >&2; exit 99 ;;
+esac
+EOF
+chmod +x "$TMS/bin/gh"
+echo "the pinned jar" >"$TMS/pinned.jar"
+tmsha=$(sha256sum "$TMS/pinned.jar" | cut -d' ' -f1)
+printf 'const (\n\tjarSHA256   = "%s"\n)\n' "$tmsha" >"$TMS/pin.go"
+tm() { env TMS="$TMS" GH="$TMS/bin/gh" REPO=O/r PIN_FILE="$TMS/pin.go" CACHE_DIR="$TMS/cache" "$@" "$ROOT/scripts/tools-mirror.sh"; }
+expect_rc 1 "tools-mirror: no jar with the pin anywhere fails" tm
+has "tools-mirror: says where it looked" "no tla2tools.jar with the pinned SHA-256 $tmsha"
+echo "another build" >"$TMS/other.jar"
+expect_rc 1 "tools-mirror: a jar without the pin is refused" tm JAR="$TMS/other.jar"
+has "tools-mirror: names both SHAs" "not the pinned $tmsha .*refusing to mirror it"
+if [[ ! -e $TMS/calls ]]; then ok "tools-mirror: no gh call before the jar is checked"; else bad "tools-mirror: gh called: $(cat "$TMS/calls")"; fi
+expect_rc 1 "tools-mirror: a missing release fails without FIRST=1" tm JAR="$TMS/pinned.jar"
+has "tools-mirror: says to set FIRST=1" 'no release tools-v1: run with FIRST=1'
+mkdir -p "$TMS/cache/domainforge-tla/$tmsha"
+cp "$TMS/pinned.jar" "$TMS/cache/domainforge-tla/$tmsha/tla2tools.jar"
+expect_rc 0 "tools-mirror: FIRST=1 creates the release and uploads the cached jar" tm FIRST=1
+if [[ -f $TMS/release/tla2tools.jar ]] && cmp -s "$TMS/release/tla2tools.jar" "$TMS/pinned.jar" && grep -q '^release create tools-v1 --repo O/r --latest=false' "$TMS/calls"; then
+	ok "tools-mirror: the asset is the pinned jar, named tla2tools.jar, the release not the latest"
+else bad "tools-mirror: release [$(ls "$TMS/release" 2>&1)] calls [$(paste -sd'|' "$TMS/calls")]"; fi
+: >"$TMS/calls"
+expect_rc 0 "tools-mirror: an asset already there is left alone" tm JAR="$TMS/pinned.jar"
+has "tools-mirror: says nothing is to do" 'already has tla2tools.jar; nothing to do'
+if grep -q 'upload\|--clobber' "$TMS/calls"; then bad "tools-mirror: uploaded again: $(paste -sd'|' "$TMS/calls")"; else ok "tools-mirror: never uploads over an asset"; fi
+if [[ $(sed -n 's/^[[:space:]]*jarSHA256[[:space:]]*=[[:space:]]*"\([0-9a-f]\{64\}\)"$/\1/p' "$ROOT/tools/tlarun/jar.go") =~ ^[0-9a-f]{64}$ ]]; then
+	ok "tools-mirror: reads the pin from tools/tlarun/jar.go"
+else bad "tools-mirror: no pin in tools/tlarun/jar.go"; fi
 
 echo "scripts-test: $pass passed, $fail failed"
 [[ $fail == 0 ]]
