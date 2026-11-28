@@ -345,7 +345,7 @@ case "$1 ${2:-}" in
 esac
 EOF
 chmod +x "$T/ghbin/gh"
-printf '#!/bin/sh\necho "pull $* url=$DOMAINFORGE_DB_URL token=${GH_TOKEN:+set} cfg=$XDG_CONFIG_HOME" >>"$GHS/pulls"\n' >"$T/ghbin/domainforge"
+printf '#!/bin/sh\necho "pull $* url=$DOMAINFORGE_DB_URL token=${GH_TOKEN:+set} cfg=$XDG_CONFIG_HOME" >>"$GHS/pulls"\n[ -z "$STUB_PULL_FAIL" ]\n' >"$T/ghbin/domainforge"
 chmod +x "$T/ghbin/domainforge"
 # man DIR VERSION:PATH:SHA...: write DIR/manifest.json.
 man() {
@@ -374,7 +374,7 @@ rel() { # a fresh release with database A published, and FROM with A and B
 }
 dbr() { # run db-release.sh on the stub
 	env PATH="$T/ghbin:$PATH" GH="$T/ghbin/gh" DOMAINFORGE="$T/ghbin/domainforge" REPO=O/r OUT="$T/out-rel" \
-		GH_TOKEN= GITHUB_TOKEN= "$@" "$ROOT/scripts/db-release.sh"
+		KEEP_DIR="$T/keep" GH_TOKEN= GITHUB_TOKEN= "$@" "$ROOT/scripts/db-release.sh"
 }
 calls() { cat "$GHS/calls" 2>/dev/null || true; }
 uploads() { calls | grep '^release upload' | awk '{print $6 " " ($7 == "" ? "-" : $7)}' | sed "s|.*/||" | paste -sd' '; }
@@ -428,13 +428,44 @@ if [[ $(uploads) == "b.db.zst -" ]]; then ok "db-release: the manifest is not up
 
 rel
 cp "$GHS/assets/manifest.json" "$T/base-copy.json"
+rm -rf "$T/keep"
 expect_rc 1 "db-release: a failed manifest upload fails" dbr FROM="$T/from" STUB_FAIL_UPLOAD=manifest.json STUB_RESTORE_OK=1
 has "db-release: restoring the base" 'restoring the base manifest'
 if cmp -s "$GHS/assets/manifest.json" "$T/base-copy.json"; then ok "db-release: the base manifest is back"; else bad "db-release: the base manifest was not restored"; fi
 rel
+cp "$GHS/assets/manifest.json" "$T/base-copy.json"
 expect_rc 1 "db-release: a failed restore fails" dbr FROM="$T/from" STUB_FAIL_UPLOAD=manifest.json
-has "db-release: printing the line to run by hand" "release upload db-v1 --repo O/r .*/base/manifest.json --clobber"
-if [[ -f $T/out-rel/base/manifest.json ]]; then ok "db-release: keeping the saved base"; else bad "db-release: the saved base is gone"; fi
+has "db-release: printing the line to run by hand, with the kept base" "release upload db-v1 --repo O/r $T/keep/release-base-[0-9TZ]+-[0-9]+/manifest.json --clobber"
+kept=$(grep -Eo "$T/keep/release-base-[^ ]+/manifest.json" "$T/out" | tail -1)
+# The double failure left the release without a manifest (--clobber deleted it).
+expect_rc 1 "db-release: a rerun after a double failure fails" dbr FROM="$T/from"
+has "db-release: naming the kept base to restore" "restore the base it kept: .*release upload db-v1 --repo O/r $kept --clobber"
+if [[ -n $kept ]] && cmp -s "$kept" "$T/base-copy.json"; then ok "db-release: the kept base survives the rerun"; else bad "db-release: the kept base [$kept] is gone or changed"; fi
+rm -rf "$T/keep"
+
+rel
+expect_rc 1 "db-release: a failed check pull fails" dbr FROM="$T/from" STUB_PULL_FAIL=1
+has "db-release: printing the rollback line with the kept base" "roll back.*|release upload db-v1 --repo O/r $T/keep/release-base-[^ ]+/manifest.json --clobber"
+if grep -Eq "^  .*release upload db-v1 --repo O/r $T/keep/release-base-[^ ]+/manifest.json --clobber" "$T/out"; then ok "db-release: the rollback line is exact"; else bad "db-release: no exact rollback line"; fi
+
+# FIRST=1 creates the release only once the checks pass.
+rel
+rm -rf "$GHS/release" "$GHS/assets"
+echo tampered >"$T/from/v1/b.db.zst"
+expect_rc 1 "db-release: FIRST=1 with a bad file fails" dbr FROM="$T/from" FIRST=1
+if calls | grep -q '^release create'; then bad "db-release: created a release before the checks passed"; else ok "db-release: and creates no release"; fi
+
+# An entry the new manifest adds is checked even when its asset exists.
+rel
+cp "$T/from/v1/b.db.zst" "$GHS/assets/b.db.zst"
+echo tampered >"$T/from/v1/b.db.zst"
+expect_rc 1 "db-release: a new entry whose asset exists is still checked locally" dbr FROM="$T/from"
+has "db-release: by its SHA-256" 'b.db.zst has SHA-256'
+rel
+man "$T/from/v1" "29.0:a.db.zst:$shaA" "29.1:a.db.zst:$shaB"
+expect_rc 1 "db-release: a new entry reusing a published name with another SHA-256 fails" dbr FROM="$T/from"
+has "db-release: saying so" 'a.db.zst is published with SHA-256'
+if [[ -z $(uploads) ]]; then ok "db-release: before any upload"; else bad "db-release: uploaded [$(uploads)]"; fi
 
 rel
 expect_rc 1 "db-release: a failed database upload fails" dbr FROM="$T/from" STUB_FAIL_UPLOAD=b.db.zst

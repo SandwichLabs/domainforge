@@ -55,13 +55,17 @@ The rules (`internal/assets/github.go`):
 - **`--offline` first.** A `github://` source is a download: `--offline`
   refuses it before any API call (`isRemote` matches only `http(s)://`, so
   the GitHub path checks `Offline` itself).
-- **Resolution.** One API call reads the release:
+- **Resolution.** One API call reads the release's `id`:
   `GET {api}/repos/OWNER/REPO/releases/tags/db-v1` (`{api}` is
-  `https://api.github.com`; tests set it through `Options`), its body
-  capped at 4 MiB and its assets at 1000 (over either, or a body that does
-  not read, is `db.bad_manifest`). Of its assets only those with
-  `state: uploaded` count (a failed upload leaves a `starter` asset), and a
-  name over 255 bytes never matches. A release with no uploaded
+  `https://api.github.com`; tests set it through `Options`). Its embedded
+  `assets` list is not trusted to be complete: the assets are read from
+  `GET {api}/repos/OWNER/REPO/releases/<id>/assets?per_page=100&page=N`,
+  page by page until one has fewer than 100 (so at most 11 requests: a full
+  tenth page is followed by one more). Each body is capped at 4 MiB, a page
+  at 100 assets and the release at 1000 (over any of these, a release with
+  no `id`, or a body that does not read, is `db.bad_manifest`). Of its
+  assets only those with `state: uploaded` count (a failed upload leaves a
+  `starter` asset), and a name over 255 bytes never matches. A release with no uploaded
   `manifest.json` is `db.bad_manifest` (retry: a publish deletes it before
   uploading the new one). The manifest is the asset
   named `manifest.json`; each database's `path` in it must be a plain asset
@@ -121,35 +125,43 @@ holding `v1/manifest.json` and its `.db.zst` files, such as `./data`: it
 publishes those as they are). It:
 
 1. reads the release's `manifest.json` as the base manifest (`gh release
-   download`) and keeps a copy. A missing release fails unless `FIRST=1`,
-   which creates it (not marked latest, so binary releases keep that). A
-   missing manifest on an existing release fails, so a publish never drops
-   published databases (so a `FIRST=1` run that stops after creating the
-   release, before its manifest, leaves one to fix by hand: delete the
-   empty release, then run `FIRST=1` again). Only a 404 means missing: any
+   download`) and keeps a copy in `dist/release-base-<time>/manifest.json`,
+   outside the task's work directory (which each run clears); the task
+   never deletes it, and every recovery message names it. A missing
+   release fails unless `FIRST=1`, which creates it in step 3 (not marked
+   latest, so binary releases keep that). A missing manifest on an
+   existing release fails, naming the newest kept base to restore, so a
+   publish never drops published databases. Only a 404 means missing: any
    other `gh` failure stops the task;
 2. with `MODEL`, builds with `tools/dbbuild -base-manifest`, as `db:publish`
    does for the bucket. With `FROM`, the new manifest is FROM's, and it must
    list every database the base lists (same path and SHA-256), or the
    publish stops;
-3. lists the release's uploaded assets and uploads only the `.db.zst` files
-   the new manifest names that are missing, after checking each file's
-   SHA-256 against the manifest (`gh release upload` without
-   `--clobber` fails on an existing name; it never skips). The names are
-   content hashes, so an existing asset holds the same bytes. A published
-   file is never replaced or deleted; a rebuilt version's old files stay as
-   orphans;
+3. checks every entry before changing anything: one the new manifest adds
+   over the base must be a local file with the manifest's SHA-256 (even
+   when an asset of that name exists), and must not reuse a base entry's
+   name with another SHA-256; any other missing asset must be a local file
+   with its SHA-256 too. Only then does `FIRST=1` create the release (so a
+   failed build or check leaves no empty release; a run that stops between
+   creating it and uploading its manifest leaves one to delete by hand).
+   It then uploads only the `.db.zst` files the release lacks (`gh release
+   upload` without `--clobber` fails on an existing name; it never skips).
+   The names are content hashes, so an existing asset holds the same bytes.
+   A published file is never replaced or deleted; a rebuilt version's old
+   files stay as orphans;
 4. downloads `manifest.json` again and stops if it differs from the base
    (another publish ran meanwhile; run again), then uploads the new one
    with `--clobber`. `--clobber` deletes the old asset before uploading,
    so for that moment a pull fails with `db.bad_manifest` and should be
-   retried. If the upload fails, the task re-uploads the saved base
+   retried. If the upload fails, the task re-uploads the kept base
    manifest; if that fails too, it prints the `gh release upload` line to
-   run by hand;
-5. checks the result by pulling `--version` of the database it published
-   into a temporary data directory, with `db.url=github://…` (the token is
-   resolved first and passed as `GH_TOKEN`: under the scratch
-   `XDG_CONFIG_HOME`, `gh` would not find its login).
+   run by hand, naming the kept copy;
+5. checks the result by pulling `--version` of each database the new
+   manifest adds (else its latest) into a temporary data directory, with
+   `db.url=github://…` (the token is resolved first and passed as
+   `GH_TOKEN`: under the scratch `XDG_CONFIG_HOME`, `gh` would not find its
+   login). If that pull fails, the new manifest is live: the task prints
+   the `gh release upload` line that rolls back to the kept base.
 
 The release is published, not a draft, because clients cannot read a
 draft. Running the task is the review.

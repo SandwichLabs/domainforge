@@ -27,11 +27,14 @@ import (
 // database is published as assets of one release, tagged db-v1.
 const (
 	defaultGitHubAPI = "https://api.github.com"
-	// maxReleaseJSON caps the release description the API returns.
+	// maxReleaseJSON caps each JSON body the API returns (the release, a
+	// page of its assets).
 	maxReleaseJSON = 4 << 20
 	// maxReleaseAssets caps the assets one release may list (GitHub's own
 	// limit is 1000).
 	maxReleaseAssets = 1000
+	// assetsPerPage is the asset list's page size (GitHub's most).
+	assetsPerPage = 100
 	// maxAssetName: a longer name is never a database or the manifest.
 	maxAssetName = 255
 	// maxManifest caps the manifest, as for any source.
@@ -154,9 +157,11 @@ func (g gitHub) checkRedirect(req *http.Request, via []*http.Request) error {
 	return nil
 }
 
-// ghRelease is the part of GitHub's release object read here.
+// ghRelease is the part of GitHub's release object read here: its id. Its
+// embedded assets list is not trusted to be complete; ghAssets pages
+// through the release's assets instead.
 type ghRelease struct {
-	Assets []ghAsset `json:"assets"`
+	ID int64 `json:"id"`
 }
 
 type ghAsset struct {
@@ -175,7 +180,7 @@ func (s ghSource) String() string {
 }
 
 // gitHubRelease resolves a version from the db-v1 release: the form, then
-// --offline, then one API call for the release, then its manifest.
+// --offline, then the release, its assets page by page, then its manifest.
 func (m *Manager) gitHubRelease(ctx context.Context, version string) (schemadb.Release, source, error) {
 	owner, repo, err := config.ParseGitHub(m.cfg.DB.URL)
 	if err != nil {
@@ -188,29 +193,20 @@ func (m *Manager) gitHubRelease(ctx context.Context, version string) (schemadb.R
 	}
 	s.token = m.gh.token(ctx)
 
-	body, _, err := m.ghGet(ctx, s, "/repos/"+owner+"/"+repo+"/releases/tags/"+gitHubTag, "application/vnd.github+json", "the release")
+	var rel ghRelease
+	if err := m.ghJSON(ctx, s, "/repos/"+owner+"/"+repo+"/releases/tags/"+gitHubTag, "the release", &rel); err != nil {
+		return schemadb.Release{}, source{}, err
+	}
+	if rel.ID <= 0 {
+		return schemadb.Release{}, source{}, badRelease(s, "it has no numeric id")
+	}
+	assets, err := m.ghAssets(ctx, s, rel.ID)
 	if err != nil {
 		return schemadb.Release{}, source{}, err
 	}
-	raw, err := io.ReadAll(io.LimitReader(body, maxReleaseJSON+1))
-	_ = body.Close()
-	if err != nil {
-		return schemadb.Release{}, source{}, contract.Fail(contract.ExitUnavailable, "download.failed",
-			fmt.Sprintf("cannot read %s: %v", s, redactErr(err)), "check the network")
-	}
-	if len(raw) > maxReleaseJSON {
-		return schemadb.Release{}, source{}, badRelease(s, "its description is over 4 MiB")
-	}
-	var rel ghRelease
-	if err := json.Unmarshal(raw, &rel); err != nil {
-		return schemadb.Release{}, source{}, badRelease(s, "it does not read as a GitHub release: "+err.Error())
-	}
-	if len(rel.Assets) > maxReleaseAssets {
-		return schemadb.Release{}, source{}, badRelease(s, fmt.Sprintf("it lists %d assets, over %d", len(rel.Assets), maxReleaseAssets))
-	}
 	// Only uploaded assets count: a failed upload leaves a starter one.
 	uploaded := map[string]int64{}
-	for _, a := range rel.Assets {
+	for _, a := range assets {
 		if a.State != "uploaded" || a.ID <= 0 || a.Name == "" || len(a.Name) > maxAssetName {
 			continue
 		}
@@ -219,7 +215,7 @@ func (m *Manager) gitHubRelease(ctx context.Context, version string) (schemadb.R
 		}
 	}
 	m.log.Debug("read the database release", "source", "github://"+owner+"/"+repo, "tag", gitHubTag,
-		"assets", len(rel.Assets), "uploaded", len(uploaded))
+		"assets", len(assets), "uploaded", len(uploaded))
 
 	manID, ok := uploaded[schemadb.ManifestName]
 	if !ok {
@@ -265,6 +261,49 @@ func (m *Manager) gitHubRelease(ctx context.Context, version string) (schemadb.R
 	}, nil
 }
 
+// ghJSON reads an API path's JSON into dst, its body capped at
+// maxReleaseJSON.
+func (m *Manager) ghJSON(ctx context.Context, s ghSource, p, what string, dst any) error {
+	body, _, err := m.ghGet(ctx, s, p, "application/vnd.github+json", what)
+	if err != nil {
+		return err
+	}
+	raw, err := io.ReadAll(io.LimitReader(body, maxReleaseJSON+1))
+	_ = body.Close()
+	if err != nil {
+		return contract.Fail(contract.ExitUnavailable, "download.failed",
+			fmt.Sprintf("cannot read %s of %s: %v", what, s, redactErr(err)), "check the network")
+	}
+	if len(raw) > maxReleaseJSON {
+		return badRelease(s, what+" is over 4 MiB")
+	}
+	if err := json.Unmarshal(raw, dst); err != nil {
+		return badRelease(s, what+" does not read: "+err.Error())
+	}
+	return nil
+}
+
+// ghAssets lists a release's assets, assetsPerPage a page, at most
+// maxReleaseAssets in all: a full last page is followed by one more
+// request, and any asset on it is over the cap.
+func (m *Manager) ghAssets(ctx context.Context, s ghSource, id int64) ([]ghAsset, error) {
+	var all []ghAsset
+	for page := 1; ; page++ {
+		var got []ghAsset
+		p := fmt.Sprintf("/repos/%s/%s/releases/%d/assets?per_page=%d&page=%d", s.owner, s.repo, id, assetsPerPage, page)
+		if err := m.ghJSON(ctx, s, p, "the release's assets", &got); err != nil {
+			return nil, err
+		}
+		if len(all)+len(got) > maxReleaseAssets || len(got) > assetsPerPage {
+			return nil, badRelease(s, fmt.Sprintf("it lists over %d assets", maxReleaseAssets))
+		}
+		all = append(all, got...)
+		if len(got) < assetsPerPage {
+			return all, nil
+		}
+	}
+}
+
 func badRelease(s ghSource, why string) error {
 	return contract.Fail(contract.ExitUnavailable, "db.bad_manifest", fmt.Sprintf("cannot read %s: %s", s, why), "")
 }
@@ -280,6 +319,7 @@ func (m *Manager) ghAsset(ctx context.Context, s ghSource, id int64, name string
 // origin only, and returns the body of a 200.
 func (m *Manager) ghGet(ctx context.Context, s ghSource, p, accept, what string) (io.ReadCloser, int64, error) {
 	u := *m.gh.api
+	p, u.RawQuery, _ = strings.Cut(p, "?")
 	u.Path = strings.TrimSuffix(u.Path, "/") + p
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
 	if err != nil {

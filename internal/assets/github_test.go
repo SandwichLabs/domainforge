@@ -51,6 +51,7 @@ type fakeGitHub struct {
 	assets       []fakeAsset
 	release      func(w http.ResponseWriter) bool // a non-nil func that returns true answered the release call
 	asset        func(w http.ResponseWriter, id int64) bool
+	list         func(w http.ResponseWriter, page int) bool // a page of the release's assets
 	// apiHook and storageHook answer a request first when they return true.
 	apiHook, storageHook func(w http.ResponseWriter, r *http.Request) bool
 	down                 bool // the API is closed once started
@@ -75,7 +76,11 @@ func (f *fakeGitHub) start() {
 func (f *fakeGitHub) record(kind string, r *http.Request) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.calls = append(f.calls, kind+" "+r.URL.Path+" auth="+r.Header.Get("Authorization")+" accept="+r.Header.Get("Accept"))
+	q := ""
+	if r.URL.RawQuery != "" {
+		q = "?" + r.URL.RawQuery
+	}
+	f.calls = append(f.calls, kind+" "+r.URL.Path+q+" auth="+r.Header.Get("Authorization")+" accept="+r.Header.Get("Accept"))
 }
 
 func (f *fakeGitHub) Calls() []string {
@@ -116,11 +121,10 @@ func newFakeGitHub(t *testing.T) *fakeGitHub {
 			if f.release != nil && f.release(w) {
 				return
 			}
-			rel := ghRelease{}
-			for _, a := range f.assets {
-				rel.Assets = append(rel.Assets, ghAsset{ID: a.ID, Name: a.Name, State: a.State})
-			}
-			_ = json.NewEncoder(w).Encode(rel)
+			// The embedded assets list is ignored: a page of assets is read instead.
+			_, _ = w.Write([]byte(`{"id":7,"tag_name":"db-v1","assets":[{"id":666,"name":"manifest.json","state":"uploaded"}]}`))
+		case r.URL.Path == "/repos/Owner/repo/releases/7/assets":
+			f.serveList(w, r)
 		case strings.HasPrefix(r.URL.Path, "/repos/Owner/repo/releases/assets/"):
 			id, err := strconv.ParseInt(strings.TrimPrefix(r.URL.Path, "/repos/Owner/repo/releases/assets/"), 10, 64)
 			if err != nil {
@@ -137,6 +141,25 @@ func newFakeGitHub(t *testing.T) *fakeGitHub {
 	}))
 	t.Cleanup(f.api.Close)
 	return f
+}
+
+// serveList answers a page of the release's assets, 100 a page.
+func (f *fakeGitHub) serveList(w http.ResponseWriter, r *http.Request) {
+	page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+	if r.URL.Query().Get("per_page") != "100" || page < 1 {
+		http.Error(w, "bad paging", http.StatusBadRequest)
+		return
+	}
+	if f.list != nil && f.list(w, page) {
+		return
+	}
+	list := []ghAsset{}
+	for i, a := range f.assets {
+		if i/100 == page-1 {
+			list = append(list, ghAsset{ID: a.ID, Name: a.Name, State: a.State})
+		}
+	}
+	_ = json.NewEncoder(w).Encode(list)
 }
 
 // zstdDB builds a database for version and returns its zstd bytes and
@@ -235,10 +258,11 @@ func TestGitHubPull(t *testing.T) {
 	// token, each answered from storage without it.
 	assert.Equal(t, []string{
 		"api /repos/Owner/repo/releases/tags/db-v1 auth=Bearer " + testToken + " accept=application/vnd.github+json",
+		"api /repos/Owner/repo/releases/7/assets?per_page=100&page=1 auth=Bearer " + testToken + " accept=application/vnd.github+json",
 		"api /repos/Owner/repo/releases/assets/12 auth=Bearer " + testToken + " accept=application/octet-stream",
-		"storage /obj/12 auth= accept=application/octet-stream",
+		"storage /obj/12?sig=PRESIGNED auth= accept=application/octet-stream",
 		"api /repos/Owner/repo/releases/assets/11 auth=Bearer " + testToken + " accept=application/octet-stream",
-		"storage /obj/11 auth= accept=application/octet-stream",
+		"storage /obj/11?sig=PRESIGNED auth= accept=application/octet-stream",
 	}, f.Calls())
 }
 
@@ -355,6 +379,23 @@ func TestGitHubReleaseResolution(t *testing.T) {
 				return true
 			}
 		}, "db.bad_manifest"},
+		"a release without an id": {func(_ *testing.T, f *fakeGitHub, _ schemadb.Release) {
+			f.release = func(w http.ResponseWriter) bool { _, _ = w.Write([]byte(`{"assets":[]}`)); return true }
+		}, "db.bad_manifest"},
+		"a page of assets over 4 MiB": {func(_ *testing.T, f *fakeGitHub, _ schemadb.Release) {
+			f.list = func(w http.ResponseWriter, _ int) bool {
+				_, _ = w.Write([]byte(`[{"name":"`))
+				_, _ = w.Write(bytes.Repeat([]byte("a"), maxReleaseJSON))
+				_, _ = w.Write([]byte(`"}]`))
+				return true
+			}
+		}, "db.bad_manifest"},
+		"a page over 100 assets": {func(_ *testing.T, f *fakeGitHub, _ schemadb.Release) {
+			f.list = func(w http.ResponseWriter, _ int) bool {
+				_, _ = w.Write([]byte("[" + strings.Repeat(`{"id":1,"name":"x","state":"uploaded"},`, 100) + `{"id":1,"name":"x","state":"uploaded"}]`))
+				return true
+			}
+		}, "db.bad_manifest"},
 		"over 1000 assets": {func(_ *testing.T, f *fakeGitHub, _ schemadb.Release) {
 			for i := range maxReleaseAssets {
 				f.assets = append(f.assets, fakeAsset{ID: int64(100 + i), Name: "x" + strconv.Itoa(i), State: "uploaded"})
@@ -389,12 +430,48 @@ func TestGitHubReleaseResolution(t *testing.T) {
 	// Assets are downloaded by id: a URL in the release is never followed.
 	f := newFakeGitHub(t)
 	f.publish(t, "30.1")
-	f.release = func(w http.ResponseWriter) bool {
-		_, _ = fmt.Fprintf(w, `{"assets":[{"id":11,"name":%q,"state":"uploaded","url":"https://evil.invalid/a","browser_download_url":"https://evil.invalid/b"},{"id":12,"name":"manifest.json","state":"uploaded","url":"https://evil.invalid/c"}]}`, f.assets[0].Name)
+	f.list = func(w http.ResponseWriter, _ int) bool {
+		_, _ = fmt.Fprintf(w, `[{"id":11,"name":%q,"state":"uploaded","url":"https://evil.invalid/a","browser_download_url":"https://evil.invalid/b"},{"id":12,"name":"manifest.json","state":"uploaded","url":"https://evil.invalid/c"}]`, f.assets[0].Name)
 		return true
 	}
 	_, err := ghManager(t, f, ghOpts{}, nil).DBPull(context.Background(), core.DBPullQuery{})
 	require.NoError(t, err)
+}
+
+// The assets are read page by page (the release's embedded list is not
+// trusted): 150 take two pages; exactly 1000 take ten full pages and an
+// empty eleventh; 1001 are over the cap.
+func TestGitHubAssetPages(t *testing.T) {
+	for _, tc := range []struct {
+		total, pages int
+		code         string
+	}{{2, 1, ""}, {150, 2, ""}, {1000, 11, ""}, {1001, 11, "db.bad_manifest"}} {
+		t.Run(strconv.Itoa(tc.total), func(t *testing.T) {
+			f := newFakeGitHub(t)
+			f.publish(t, "30.1")
+			// The manifest and the database last, so a page past the first
+			// must be read to find them.
+			pad := []fakeAsset{}
+			for i := range tc.total - 2 {
+				pad = append(pad, fakeAsset{ID: int64(1000 + i), Name: "pad" + strconv.Itoa(i), State: "uploaded"})
+			}
+			f.assets = append(pad, f.assets...)
+			_, err := ghManager(t, f, ghOpts{}, nil).DBPull(context.Background(), core.DBPullQuery{})
+			if tc.code == "" {
+				require.NoError(t, err)
+			} else {
+				assert.Equal(t, tc.code, code(err))
+			}
+			n := 0
+			for _, c := range f.Calls() {
+				if strings.Contains(c, "/releases/7/assets?") {
+					n++
+					assert.Contains(t, c, "per_page=100&page="+strconv.Itoa(n))
+				}
+			}
+			assert.Equal(t, tc.pages, n, "pages read")
+		})
+	}
 }
 
 // The failures, in their documented order, from the release call and from
@@ -431,14 +508,17 @@ func TestGitHubFailures(t *testing.T) {
 		}
 		w.WriteHeader(status)
 	}
-	for _, at := range []string{"release", "asset"} {
+	for _, at := range []string{"release", "list", "asset"} {
 		for _, tc := range cases {
 			t.Run(at+"/"+tc.name, func(t *testing.T) {
 				f := newFakeGitHub(t)
 				f.publish(t, "30.1")
-				if at == "release" {
+				switch at {
+				case "release":
 					f.release = func(w http.ResponseWriter) bool { answer(w, tc.status, tc.headers); return true }
-				} else {
+				case "list":
+					f.list = func(w http.ResponseWriter, _ int) bool { answer(w, tc.status, tc.headers); return true }
+				default:
 					f.asset = func(w http.ResponseWriter, id int64) bool {
 						if id != 11 {
 							return false
@@ -523,12 +603,12 @@ func TestGitHubRedirects(t *testing.T) {
 		_, err := ghManager(t, f, ghOpts{token: testToken}, nil).DBPull(context.Background(), core.DBPullQuery{})
 		require.NoError(t, err)
 		calls := f.Calls()
-		require.Len(t, calls, 7)
-		assert.Equal(t, "api /repos/Owner/repo/releases/assets/11 auth=Bearer "+testToken+" accept=application/octet-stream", calls[3])
-		for _, c := range calls[4:] {
+		require.Len(t, calls, 8)
+		assert.Equal(t, "api /repos/Owner/repo/releases/assets/11 auth=Bearer "+testToken+" accept=application/octet-stream", calls[4])
+		for _, c := range calls[5:] {
 			assert.Contains(t, c, "auth= ", "no token after the first hop off the API: %s", c)
 		}
-		assert.Contains(t, calls[5], "api /back/11", "the chain came back to the API's origin")
+		assert.Contains(t, calls[6], "api /back/11", "the chain came back to the API's origin")
 	})
 	t.Run("http refused", func(t *testing.T) {
 		f := newFakeGitHub(t)
