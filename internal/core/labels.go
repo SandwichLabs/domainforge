@@ -33,10 +33,3 @@ func cleanList(vs []string) []string {
 
 // quote quotes a shell argument that needs it (model.QuoteArg).
 func quote(s string) string { return model.QuoteArg(s) }
-
-func plural(n int, one, many string) string {
-	if n == 1 {
-		return one
-	}
-	return many
-}

@@ -13,6 +13,7 @@ import (
 	"github.com/SandwichLabs/domainforge/internal/diff"
 	"github.com/SandwichLabs/domainforge/internal/gen"
 	"github.com/SandwichLabs/domainforge/internal/model"
+	"github.com/SandwichLabs/domainforge/internal/textsafe"
 )
 
 // The generators (docs/generation.md): gen openapi,
@@ -317,7 +318,7 @@ func runGen(ctx context.Context, d Deps, req genRequest) (Result[GenOut], error)
 			}
 		}
 		msg := fmt.Sprintf("replacing or removing %d %s edited by hand needs confirmation: confirm the overwrite to go ahead; the files are listed after this one",
-			n, plural(n, "file", "files"))
+			n, textsafe.Plural(n, "file", "files"))
 		return Result[GenOut]{}, &contract.Error{Exit: contract.ExitUsage, Problems: append([]contract.Problem{{
 			Code: CodeConfirmRequired, Severity: contract.SeverityError, Message: msg, Hint: req.again + " --yes",
 		}}, pl.Problems...)}
@@ -764,7 +765,7 @@ func genBlocked(valid []contract.Problem) (blocked *contract.Problem, byImport b
 	}); i >= 0 {
 		first, byImport = valid[i], true
 	}
-	msg := fmt.Sprintf("the model has %d %s, so nothing was generated; the first: %s", n, plural(n, "error", "errors"), first.Message)
+	msg := fmt.Sprintf("the model has %d %s, so nothing was generated; the first: %s", n, textsafe.Plural(n, "error", "errors"), first.Message)
 	return &contract.Problem{Code: CodeGenBlocked, Severity: contract.SeverityError, Message: msg,
 		Location: first.Location, URI: first.URI, Hint: "domainforge validate"}, byImport
 }

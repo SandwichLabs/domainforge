@@ -10,6 +10,7 @@ import (
 
 	"github.com/SandwichLabs/domainforge/internal/contract"
 	"github.com/SandwichLabs/domainforge/internal/model"
+	"github.com/SandwichLabs/domainforge/internal/textsafe"
 )
 
 // flow simulate (docs/project-behaviour.md, Analysis and simulation): run a
@@ -625,6 +626,6 @@ func (rp *runProblems) unchecked(fo model.FlowRunObject) {
 		}
 	}
 	rp.probs = append(rp.probs, contract.Problem{Code: CodeSimRuleUnchecked, Severity: contract.SeverityInfo,
-		Message: fmt.Sprintf("the instance %s: %d %s not checked (%s): the object leaves out %s; give them in its object", fo.Instance, len(ids), plural(len(ids), "rule", "rules"),
+		Message: fmt.Sprintf("the instance %s: %d %s not checked (%s): the object leaves out %s; give them in its object", fo.Instance, len(ids), textsafe.Plural(len(ids), "rule", "rules"),
 			strings.Join(ids, ", "), strings.Join(missing, ", ")), Location: rp.at})
 }

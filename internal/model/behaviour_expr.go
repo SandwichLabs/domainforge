@@ -16,6 +16,7 @@ import (
 
 	"github.com/SandwichLabs/domainforge/internal/contract"
 	"github.com/SandwichLabs/domainforge/internal/decimal"
+	"github.com/SandwichLabs/domainforge/internal/textsafe"
 )
 
 // checkExpressions type-checks every rule and guard and runs every rule's
@@ -67,7 +68,7 @@ func (v *validator) checkExpressions(ctx context.Context, opts Options) {
 			why = "the validation was cancelled" // by its caller, not the budget
 		}
 		v.add(CodeRuleUnchecked, contract.SeverityWarning, "", "domainforge rule test <rule-id>",
-			"%d rule %s not run: %s", rc.unrun, plural(rc.unrun, "case", "cases"), why)
+			"%d rule %s not run: %s", rc.unrun, textsafe.Plural(rc.unrun, "case", "cases"), why)
 	}
 }
 

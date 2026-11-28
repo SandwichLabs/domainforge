@@ -590,7 +590,7 @@ func (m *Model) clampGenRow() {
 // blockReason is why w is off: the model has errors.
 func (m *Model) blockReason() string {
 	if n := m.snap.errors; n > 0 {
-		return fmt.Sprintf("%d error%s %s press ! to view", n, plural(n), m.g.dash)
+		return fmt.Sprintf("%d error%s %s press ! to view", n, pluralS(n), m.g.dash)
 	}
 	return ""
 }
@@ -889,7 +889,7 @@ func (m *Model) genWrite() tea.Cmd {
 // confirmOverwrite asks before replacing or removing hand-edited files
 // (Cancel is the default).
 func (m *Model) confirmOverwrite(paths []string) tea.Cmd {
-	lines := []string{fmt.Sprintf("%d generated file%s changed by hand since the last run:", len(paths), plural(len(paths)))}
+	lines := []string{fmt.Sprintf("%d generated file%s changed by hand since the last run:", len(paths), pluralS(len(paths)))}
 	for i, p := range paths {
 		if i == 5 && len(paths) > 6 {
 			lines = append(lines, fmt.Sprintf("  %s and %d more", m.g.ellipsis, len(paths)-5))
@@ -921,7 +921,7 @@ func (m *Model) genWriteRun(yes bool) tea.Cmd {
 					n++
 				}
 			}
-			return m.say(fmt.Sprintf("%s Wrote %d file%s %s c commits them", m.g.check, n, plural(n), m.g.dot))
+			return m.say(fmt.Sprintf("%s Wrote %d file%s %s c commits them", m.g.check, n, pluralS(n), m.g.dot))
 		},
 		fail: func(m *Model, ps []contract.Problem) (bool, tea.Cmd) {
 			switch {

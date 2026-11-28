@@ -211,23 +211,15 @@ func rowMove(k string) (int, bool) {
 	return 0, false
 }
 
-func plural(n int) string {
+func pluralS(n int) string {
 	if n == 1 {
 		return ""
 	}
 	return "s"
 }
 
-// plurals is one or many by n.
-func plurals(n int, one, many string) string {
-	if n == 1 {
-		return one
-	}
-	return many
-}
-
 // plainCount is n things, for the panels' right-hand counts.
-func plainCount(n int, what string) string { return strconv.Itoa(n) + " " + what + plural(n) }
+func plainCount(n int, what string) string { return strconv.Itoa(n) + " " + what + pluralS(n) }
 
 // window keeps cursor in view of h rows: the offset to draw from.
 func window(cursor, off, n, h int) int {

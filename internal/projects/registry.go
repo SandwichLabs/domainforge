@@ -37,6 +37,7 @@ import (
 
 	"github.com/SandwichLabs/domainforge/internal/contract"
 	"github.com/SandwichLabs/domainforge/internal/core"
+	"github.com/SandwichLabs/domainforge/internal/textsafe"
 )
 
 const (
@@ -254,7 +255,7 @@ func (r *Registry) read() *state {
 		st.bad = true
 		st.warn = append(st.warn, contract.Problem{Code: core.CodeProjectsUnreadable, Severity: contract.SeverityWarning, Location: p,
 			Message: fmt.Sprintf("%d %s of the list of projects %s malformed or repeated, so %s left out; the file is kept aside as %s.unreadable-<time> when the list is next changed",
-				skipped, plural(skipped, "entry", "entries"), plural(skipped, "is", "are"), plural(skipped, "it is", "they are"), FileName)})
+				skipped, textsafe.Plural(skipped, "entry", "entries"), textsafe.Plural(skipped, "is", "are"), textsafe.Plural(skipped, "it is", "they are"), FileName)})
 	}
 	sortRecords(st.recs)
 	return st
@@ -267,13 +268,6 @@ func (st *state) unreadable(p, why string) *state {
 			FileName + ".unreadable-<time>",
 	})
 	return st
-}
-
-func plural(n int, one, many string) string {
-	if n == 1 {
-		return one
-	}
-	return many
 }
 
 func valid(e core.ProjectEntry) bool {

@@ -18,6 +18,7 @@ import (
 	"github.com/SandwichLabs/domainforge/internal/diff"
 	"github.com/SandwichLabs/domainforge/internal/gen"
 	"github.com/SandwichLabs/domainforge/internal/model"
+	"github.com/SandwichLabs/domainforge/internal/textsafe"
 )
 
 // Codes of the project commands.
@@ -107,7 +108,7 @@ func runProjectDelete(ctx context.Context, d Deps, in ProjectDeleteIn) (Result[P
 	if !in.DryRun && !in.Yes {
 		n := len(pl.changes)
 		return Result[ProjectDeleteOut]{}, usage(CodeConfirmRequired,
-			fmt.Sprintf("deleting project %s removes %d %s: confirm, and type the project's name", p.Name, n, plural(n, "file", "files")), confirm)
+			fmt.Sprintf("deleting project %s removes %d %s: confirm, and type the project's name", p.Name, n, textsafe.Plural(n, "file", "files")), confirm)
 	}
 	if !in.DryRun && in.ConfirmName != p.Name {
 		return Result[ProjectDeleteOut]{}, usage(CodeConfirmName,
@@ -117,7 +118,7 @@ func runProjectDelete(ctx context.Context, d Deps, in ProjectDeleteIn) (Result[P
 		n := len(pl.changes)
 		return Result[ProjectDeleteOut]{}, contract.Fail(contract.ExitConflict, CodeChangedSinceDryRun,
 			fmt.Sprintf("the files of project %s changed since the dry run: it would now remove %d %s, not the ones listed; nothing was removed",
-				p.Name, n, plural(n, "file", "files")),
+				p.Name, n, textsafe.Plural(n, "file", "files")),
 			"domainforge project delete "+quote(in.Dir)+" --dry-run")
 	}
 	dirs := slices.Sorted(slices.Values(pl.dirs))
@@ -555,13 +556,13 @@ func (r *deleteRun) result() []contract.Problem {
 	if len(r.probs) == 0 {
 		return nil
 	}
-	msg := fmt.Sprintf("%d %s could not be removed", len(r.probs), plural(len(r.probs), "file", "files"))
+	msg := fmt.Sprintf("%d %s could not be removed", len(r.probs), textsafe.Plural(len(r.probs), "file", "files"))
 	if r.stopped {
 		msg += "; they are outside gen/, so nothing else was removed (the whole model decides which are the project's)"
 	}
 	if len(r.kept) > 0 {
 		slices.Sort(r.kept)
-		msg += "; " + strings.Join(r.kept, ", ") + " " + plural(len(r.kept), "is", "are") + " kept so delete can find the rest"
+		msg += "; " + strings.Join(r.kept, ", ") + " " + textsafe.Plural(len(r.kept), "is", "are") + " kept so delete can find the rest"
 	}
 	return append(r.probs, contract.Problem{Code: CodeNotRemoved, Severity: contract.SeverityError,
 		Message: msg + ": fix the cause, then run delete again to finish", Hint: "domainforge project delete <dir> --yes --confirm-name <name>"})

@@ -11,6 +11,7 @@ import (
 
 	"github.com/SandwichLabs/domainforge/internal/contract"
 	"github.com/SandwichLabs/domainforge/internal/model"
+	"github.com/SandwichLabs/domainforge/internal/textsafe"
 )
 
 // MachineSimulateIn is a simulation to run.
@@ -208,7 +209,7 @@ func simProblems(el element, out model.SimOutput) []contract.Problem {
 			}
 		}
 		probs = append(probs, contract.Problem{Code: CodeSimRuleUnchecked, Severity: contract.SeverityInfo,
-			Message: fmt.Sprintf("%d %s not checked (%s): the object leaves out %s; give them in the object's payload", len(ids), plural(len(ids), "rule", "rules"),
+			Message: fmt.Sprintf("%d %s not checked (%s): the object leaves out %s; give them in the object's payload", len(ids), textsafe.Plural(len(ids), "rule", "rules"),
 				strings.Join(ids, ", "), strings.Join(missing, ", ")), Location: at})
 	}
 	return probs

@@ -162,5 +162,5 @@ func undoLine(e undoEntry, verb string) string {
 		paths = append(paths, f.path)
 	}
 	n := len(paths)
-	return fmt.Sprintf("(%s: restore %d file%s: %s)", verb, n, plural(n), strings.Join(paths, ", "))
+	return fmt.Sprintf("(%s: restore %d file%s: %s)", verb, n, pluralS(n), strings.Join(paths, ", "))
 }

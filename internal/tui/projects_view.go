@@ -10,6 +10,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/SandwichLabs/domainforge/internal/core"
+	"github.com/SandwichLabs/domainforge/internal/textsafe"
 )
 
 // projectsBody draws Projects: Recent projects and Templates on the left,
@@ -268,7 +269,7 @@ func (m *Model) pjOverview(e core.ProjectInfo, iw int) []string {
 	}
 	o := s.out
 	c := o.Counts
-	n := func(k int, one, many string) string { return strconv.Itoa(k) + " " + plurals(k, one, many) }
+	n := func(k int, one, many string) string { return strconv.Itoa(k) + " " + textsafe.Plural(k, one, many) }
 	lines = append(lines,
 		m.kv("Model", st.text.Render(n(c.Contexts, "context", "contexts")+" "+g.dot+" "+n(c.Objects, "object", "objects")+" "+g.dot+" "+
 			n(c.Flows, "flow", "flows")+" "+g.dot+" "+n(c.Rules, "rule", "rules"))),
@@ -284,7 +285,7 @@ func (m *Model) pjOverview(e core.ProjectInfo, iw int) []string {
 		if len(at) >= 16 {
 			at = strings.Replace(at[:16], "T", " ", 1)
 		}
-		lines = append(lines, m.kv("Generated", st.text.Render(fmt.Sprintf("%s (%d %s)", at, o.Generation.Files, plurals(o.Generation.Files, "file", "files")))))
+		lines = append(lines, m.kv("Generated", st.text.Render(fmt.Sprintf("%s (%d %s)", at, o.Generation.Files, textsafe.Plural(o.Generation.Files, "file", "files")))))
 	} else {
 		lines = append(lines, m.kv("Generated", st.muted.Render("never "+g.dash+" g o generates")))
 	}

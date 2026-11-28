@@ -11,6 +11,7 @@ import (
 
 	"github.com/SandwichLabs/domainforge/internal/contract"
 	"github.com/SandwichLabs/domainforge/internal/model"
+	"github.com/SandwichLabs/domainforge/internal/textsafe"
 )
 
 // Codes the edit commands add (docs/contract.md).
@@ -237,7 +238,7 @@ func edit(ctx context.Context, d Deps, opts editOpts, change func(p *model.Proje
 		}
 		msg := what + " needs confirmation: confirm the removal to go ahead"
 		if n := len(introduced); n > 0 {
-			msg += fmt.Sprintf("; it would leave %d %s, listed after this one", n, plural(n, "problem", "problems"))
+			msg += fmt.Sprintf("; it would leave %d %s, listed after this one", n, textsafe.Plural(n, "problem", "problems"))
 		} else {
 			msg += "; it leaves no problems behind"
 		}
@@ -287,14 +288,14 @@ func narrowPlan(files Files, ch *model.Changes, base *model.Project, onDisk []co
 		return out, []contract.Problem{{
 			Code: CodePendingFmt, Severity: contract.SeverityInfo,
 			Message: fmt.Sprintf("%d other %s would change on a full write (hand edits, missing identities or stale names); this edit leaves %s alone",
-				n, plural(n, "file", "files"), plural(n, "it", "them")),
+				n, textsafe.Plural(n, "file", "files"), textsafe.Plural(n, "it", "them")),
 			Hint: "domainforge fmt",
 		}}, nil
 	}
 	return out, []contract.Problem{{
 		Code: CodeNormalised, Severity: contract.SeverityInfo,
 		Message: fmt.Sprintf("the project had changes by hand that move files or identities (a rename, a copied or added file), so this edit also wrote them, as fmt would: %s %s",
-			plural(n, "file", "files"), strings.Join(incidental, ", ")),
+			textsafe.Plural(n, "file", "files"), strings.Join(incidental, ", ")),
 	}}, nil
 }
 

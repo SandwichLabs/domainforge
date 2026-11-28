@@ -214,7 +214,7 @@ func (r flowRows) transitions() []string {
 			right += st.on(st.muted, cur).Render(" " + plainCount(n, "effect"))
 		}
 		if n := len(t.Actions); n > 0 {
-			right += st.on(st.muted, cur).Render(" " + strconv.Itoa(n) + " action" + plural(n))
+			right += st.on(st.muted, cur).Render(" " + strconv.Itoa(n) + " action" + pluralS(n))
 		}
 		out = append(out, r.line(left, right, nil, cur))
 	}
@@ -791,7 +791,7 @@ func (m *Model) analysisView(e machEntry, iw, ih int) []string {
 		return out
 	}
 	o := an.out
-	sum := fmt.Sprintf("%s %s %d unreachable %s %d dead end%s", plainCount(len(o.States), "state"), g.dot, len(o.Unreachable), g.dot, len(o.DeadEnds), plural(len(o.DeadEnds)))
+	sum := fmt.Sprintf("%s %s %d unreachable %s %d dead end%s", plainCount(len(o.States), "state"), g.dot, len(o.Unreachable), g.dot, len(o.DeadEnds), pluralS(len(o.DeadEnds)))
 	if an.busy || an.snap != m.snap.gen {
 		sum += "  " + m.spinGlyph()
 	}

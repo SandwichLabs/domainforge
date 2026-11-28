@@ -8,6 +8,7 @@ import (
 
 	"github.com/SandwichLabs/domainforge/internal/contract"
 	"github.com/SandwichLabs/domainforge/internal/model"
+	"github.com/SandwichLabs/domainforge/internal/textsafe"
 )
 
 // project restore puts model files back to recorded bytes: the TUI's undo
@@ -71,7 +72,7 @@ func runRestore(ctx context.Context, d Deps, in RestoreIn) (Result[EditOut], err
 	n := len(ch.Files)
 	if n > 0 && !in.Yes && !in.DryRun {
 		return Result[EditOut]{}, usage(CodeConfirmRequired,
-			fmt.Sprintf("restoring %d %s needs confirmation: confirm to replace or remove %s", n, plural(n, "file", "files"), plural(n, "it", "them")),
+			fmt.Sprintf("restoring %d %s needs confirmation: confirm to replace or remove %s", n, textsafe.Plural(n, "file", "files"), textsafe.Plural(n, "it", "them")),
 			"domainforge project restore --file - --yes")
 	}
 	var out []FileChange

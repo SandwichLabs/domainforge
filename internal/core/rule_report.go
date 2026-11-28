@@ -7,6 +7,7 @@ import (
 
 	"github.com/SandwichLabs/domainforge/internal/contract"
 	"github.com/SandwichLabs/domainforge/internal/model"
+	"github.com/SandwichLabs/domainforge/internal/textsafe"
 )
 
 // rule report runs rules' test cases and reports every result as data
@@ -132,7 +133,7 @@ func runRules(ctx context.Context, d Deps, p *model.Project, only *model.Rule, k
 			why = "the run was cancelled"
 		}
 		probs = append(probs, contract.Problem{Code: model.CodeRuleUnchecked, Severity: contract.SeverityWarning,
-			Message: fmt.Sprintf("%d rule %s not run: %s", out.Unchecked, plural(out.Unchecked, "case", "cases"), why)})
+			Message: fmt.Sprintf("%d rule %s not run: %s", out.Unchecked, textsafe.Plural(out.Unchecked, "case", "cases"), why)})
 	}
 	return out, probs, nil
 }

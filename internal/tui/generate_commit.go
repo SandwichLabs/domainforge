@@ -135,7 +135,7 @@ func (m *Model) openCommitForm(changes []gitChange) tea.Cmd {
 	}
 	n := len(changes)
 	m.form = &form{title: "Commit the generated files", fields: []*formField{textField("Message", msg)},
-		hint: fmt.Sprintf("git add and commit %d file%s, nothing else; git gets the terminal %s enter commit %s esc cancel", n, plural(n), m.g.dot, m.g.dot),
+		hint: fmt.Sprintf("git add and commit %d file%s, nothing else; git gets the terminal %s enter commit %s esc cancel", n, pluralS(n), m.g.dot, m.g.dot),
 		submit: func(m *Model, v []string) tea.Cmd {
 			if strings.TrimSpace(v[0]) == "" {
 				m.form.busy, m.form.err = false, "a commit needs a message"

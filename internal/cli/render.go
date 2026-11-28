@@ -20,6 +20,7 @@ import (
 	"github.com/SandwichLabs/domainforge/internal/core"
 	"github.com/SandwichLabs/domainforge/internal/gen"
 	"github.com/SandwichLabs/domainforge/internal/model"
+	"github.com/SandwichLabs/domainforge/internal/textsafe"
 )
 
 // render writes a result in the configured format. In json and yaml modes
@@ -206,9 +207,9 @@ func renderText(w io.Writer, data any, verbose bool) error {
 			wouldBe(d.DryRun, "Copied", "Would copy"), printable(d.Source), printable(d.Name), printable(d.Path), printable(d.Namespace)), nil, d.Files, d.DryRun)
 	case core.ProjectDeleteOut:
 		head := fmt.Sprintf("%s the project %s: %d %s", wouldBe(d.DryRun, "Deleted", "Would delete"), printable(d.Name),
-			len(d.Files), plural(len(d.Files), "file", "files"))
+			len(d.Files), textsafe.Plural(len(d.Files), "file", "files"))
 		if len(d.Dirs) > 0 {
-			head += fmt.Sprintf(" and %d empty %s", len(d.Dirs), plural(len(d.Dirs), "directory", "directories"))
+			head += fmt.Sprintf(" and %d empty %s", len(d.Dirs), textsafe.Plural(len(d.Dirs), "directory", "directories"))
 		}
 		return renderChanges(w, head+".\n", nil, d.Files, d.DryRun)
 	case core.ApplyOut:
@@ -219,15 +220,15 @@ func renderText(w io.Writer, data any, verbose bool) error {
 		for _, e := range d.Updated {
 			fmt.Fprintf(&b, "  ~ %s\n", printable(e))
 		}
-		head := fmt.Sprintf("Created %d %s, updated %d.\n", len(d.Created), plural(len(d.Created), "element", "elements"), len(d.Updated))
+		head := fmt.Sprintf("Created %d %s, updated %d.\n", len(d.Created), textsafe.Plural(len(d.Created), "element", "elements"), len(d.Updated))
 		if d.DryRun {
-			head = fmt.Sprintf("Would create %d %s and update %d.\n", len(d.Created), plural(len(d.Created), "element", "elements"), len(d.Updated))
+			head = fmt.Sprintf("Would create %d %s and update %d.\n", len(d.Created), textsafe.Plural(len(d.Created), "element", "elements"), len(d.Updated))
 		}
 		return renderChanges(w, head, []string{b.String()}, d.Files, d.DryRun)
 	case core.FmtOut:
 		head := ""
 		if d.Renamed > 0 {
-			head = fmt.Sprintf("%s %d stale %s.\n", wouldBe(d.DryRun, "Rewrote", "Would rewrite"), d.Renamed, plural(d.Renamed, "name", "names"))
+			head = fmt.Sprintf("%s %d stale %s.\n", wouldBe(d.DryRun, "Rewrote", "Would rewrite"), d.Renamed, textsafe.Plural(d.Renamed, "name", "names"))
 		}
 		return renderChanges(w, head, nil, d.Files, d.DryRun)
 	case core.GenOut:
@@ -343,13 +344,6 @@ func wouldBe(dryRun bool, done, would string) string {
 	return done
 }
 
-func plural(n int, one, many string) string {
-	if n == 1 {
-		return one
-	}
-	return many
-}
-
 // renderChanges writes a summary line, any extra sections, the files a
 // write touched and, for a dry run, their diffs.
 func renderChanges(w io.Writer, head string, sections []string, files []core.FileChange, dryRun bool) error {
@@ -361,7 +355,7 @@ func renderChanges(w io.Writer, head string, sections []string, files []core.Fil
 	if len(files) == 0 {
 		b.WriteString("No files to change.\n")
 	} else {
-		fmt.Fprintf(&b, "%s %d %s:\n", wouldBe(dryRun, "Wrote", "Would write"), len(files), plural(len(files), "file", "files"))
+		fmt.Fprintf(&b, "%s %d %s:\n", wouldBe(dryRun, "Wrote", "Would write"), len(files), textsafe.Plural(len(files), "file", "files"))
 		tw := tabwriter.NewWriter(&b, 0, 4, 2, ' ', 0)
 		for _, f := range files {
 			path := printable(f.Path)
@@ -467,14 +461,14 @@ func renderEdit(w io.Writer, d core.EditOut, problems int) error {
 		// in no fixed order with stdout): say so, so an error line is not
 		// read as a failure.
 		head = fmt.Sprintf("%s %s; %d %s to resolve.\n", wouldBe(d.DryRun, v[0], v[1]), printable(d.Element),
-			problems, plural(problems, "error", "errors"))
+			problems, textsafe.Plural(problems, "error", "errors"))
 	}
 	if normalisedOnly(d) {
 		// gen enable|disable|set|unset that left domainforge.yaml as it
 		// was but wrote the project's pending normalisation (a hand
 		// rename moves a file).
 		n := len(d.Files)
-		head = fmt.Sprintf("%s %d %s; %s unchanged.\n", wouldBe(d.DryRun, "Normalised", "Would normalise"), n, plural(n, "file", "files"),
+		head = fmt.Sprintf("%s %d %s; %s unchanged.\n", wouldBe(d.DryRun, "Normalised", "Would normalise"), n, textsafe.Plural(n, "file", "files"),
 			printable(d.Element))
 	}
 	var b strings.Builder
@@ -531,10 +525,10 @@ func projectPathLine(d core.ConfigPathOut) string {
 func renderValidate(w io.Writer, d core.ValidateOut) error {
 	if d.Errors > 0 {
 		_, err := fmt.Fprintf(w, "Failed: %d files checked, %d %s, %d %s, %d info.\n",
-			d.Files, d.Errors, plural(d.Errors, "error", "errors"), d.Warnings, plural(d.Warnings, "warning", "warnings"), d.Info)
+			d.Files, d.Errors, textsafe.Plural(d.Errors, "error", "errors"), d.Warnings, textsafe.Plural(d.Warnings, "warning", "warnings"), d.Info)
 		return err
 	}
 	_, err := fmt.Fprintf(w, "OK: %d files checked, %d %s, %d info.\n",
-		d.Files, d.Warnings, plural(d.Warnings, "warning", "warnings"), d.Info)
+		d.Files, d.Warnings, textsafe.Plural(d.Warnings, "warning", "warnings"), d.Info)
 	return err
 }

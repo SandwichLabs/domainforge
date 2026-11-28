@@ -9,6 +9,7 @@ import (
 
 	"github.com/SandwichLabs/domainforge/internal/core"
 	"github.com/SandwichLabs/domainforge/internal/model"
+	"github.com/SandwichLabs/domainforge/internal/textsafe"
 )
 
 // renderBehaviour renders the machine, flow and rule outputs that have a
@@ -193,7 +194,7 @@ func renderRuleRuns(w io.Writer, runs []core.RuleRun, passed, failed int) error 
 			_, _ = fmt.Fprintf(w, "  %d not run\n", run.Unchecked)
 		}
 	}
-	_, err := fmt.Fprintf(w, "%d %s: %d passed, %d failed.\n", len(runs), plural(len(runs), "rule", "rules"), passed, failed)
+	_, err := fmt.Fprintf(w, "%d %s: %d passed, %d failed.\n", len(runs), textsafe.Plural(len(runs), "rule", "rules"), passed, failed)
 	return err
 }
 

@@ -12,6 +12,7 @@ import (
 
 	"github.com/SandwichLabs/domainforge/internal/contract"
 	"github.com/SandwichLabs/domainforge/internal/decimal"
+	"github.com/SandwichLabs/domainforge/internal/textsafe"
 )
 
 // Problem codes for machines, rules and flows (docs/project-format.md,
@@ -437,7 +438,7 @@ func (v *validator) checkEnumValues(c *Context, o *Object, f *Field, t FieldType
 	v.add(CodeBadConstraint, contract.SeverityWarning, fieldLoc(c, o, f),
 		"domainforge object field edit "+QuoteArg(c.Name+"."+o.Name+"."+f.Name)+" --enum <values>",
 		"%s.%s is %s, but its enum has %s, which %s not %s",
-		o.Name, f.Name, aType(f.Type), strings.Join(bad, ", "), plural(n, "is", "are"), aType(t.Primitive+" value"))
+		o.Name, f.Name, aType(f.Type), strings.Join(bad, ", "), textsafe.Plural(n, "is", "are"), aType(t.Primitive+" value"))
 }
 
 // checkScale reports a scale on anything but a decimal, past MaxScale, or
@@ -588,17 +589,10 @@ func (v *validator) checkMachine(c *Context, o *Object, m *Machine) {
 				"%s/%s has no way out but is not terminal: mark it terminal, or add a transition from it", MachineRef(o, m), s.Name)
 		case s.Terminal && outgoing[s.Name] > 0:
 			v.add(CodeTerminalExit, contract.SeverityWarning, sloc, "domainforge machine state edit "+sref+" --terminal=false",
-				"%s/%s is terminal but has %d %s out of it", MachineRef(o, m), s.Name, outgoing[s.Name], plural(outgoing[s.Name], "transition", "transitions"))
+				"%s/%s is terminal but has %d %s out of it", MachineRef(o, m), s.Name, outgoing[s.Name], textsafe.Plural(outgoing[s.Name], "transition", "transitions"))
 		}
 	}
 	v.checkOverlaps(c, o, m, mref)
-}
-
-func plural(n int, one, many string) string {
-	if n == 1 {
-		return one
-	}
-	return many
 }
 
 func (v *validator) checkMachineField(c *Context, o *Object, m *Machine, loc, mref string) {

@@ -7,6 +7,7 @@ import (
 	"github.com/SandwichLabs/domainforge/internal/contract"
 	"github.com/SandwichLabs/domainforge/internal/gen"
 	"github.com/SandwichLabs/domainforge/internal/model"
+	"github.com/SandwichLabs/domainforge/internal/textsafe"
 )
 
 // CodeSourcesLeftOut is the one note of a run that left sources out of
@@ -146,7 +147,7 @@ func leftOutMessage(n int, ts []sourceTarget, hit map[string]bool) string {
 		keys = append(keys, t.name+": "+strings.Join(ks, ", "))
 		set = set || t.set
 	}
-	what := fmt.Sprintf("%d %s left out of %s", n, plural(n, "source is", "sources are"), andList(names))
+	what := fmt.Sprintf("%d %s left out of %s", n, textsafe.Plural(n, "source is", "sources are"), andList(names))
 	if set {
 		return what + ": they have none of the keys source_keys chooses (" + strings.Join(keys, "; ") + ")"
 	}

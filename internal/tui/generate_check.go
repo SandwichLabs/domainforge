@@ -228,7 +228,7 @@ func (m *Model) checkSummary(iw int) []string {
 	// Witnesses in their own words (docs/tla-checking.md): reached and
 	// unreached, never violated.
 	sum := fmt.Sprintf("%d check%s %s %d hold %s %d violated %s %d reached %s %d unreached %s %d error%s",
-		t.Checks, plural(t.Checks), g.dot, t.Holds, g.dot, t.Violated, g.dot, t.Reached, g.dot, t.Unreached, g.dot, t.Errors, plural(t.Errors))
+		t.Checks, pluralS(t.Checks), g.dot, t.Holds, g.dot, t.Violated, g.dot, t.Reached, g.dot, t.Unreached, g.dot, t.Errors, pluralS(t.Errors))
 	if t.Unchecked > 0 {
 		sum += fmt.Sprintf(" %s %d unchecked", g.dot, t.Unchecked)
 	}
@@ -277,9 +277,9 @@ func (m *Model) checkBody(out []string, rows []checkRow, iw, ih int) []string {
 	}
 	c.off = min(c.off, len(tr)-room+1)
 	shown := tr[c.off:min(c.off+room-1, len(tr))]
-	more := fmt.Sprintf("%d more line%s %s J/K scroll the trace", len(tr)-c.off-len(shown), plural(len(tr)-c.off-len(shown)), g.dot)
+	more := fmt.Sprintf("%d more line%s %s J/K scroll the trace", len(tr)-c.off-len(shown), pluralS(len(tr)-c.off-len(shown)), g.dot)
 	if c.off > 0 {
-		more = fmt.Sprintf("%d line%s above %s ", c.off, plural(c.off), g.dot) + more
+		more = fmt.Sprintf("%d line%s above %s ", c.off, pluralS(c.off), g.dot) + more
 	}
 	out = append(out, shown...)
 	return append(out, " "+st.muted.Render(fitStyled(g.text(g.ellipsis+" "+more), iw-2, g.ellipsis)))
