@@ -2,7 +2,7 @@
 
 How to install and search the schema.org database, run the embedding server
 semantic search needs, and configure DomainForge; then the rules for
-`internal/schemadb`, `internal/schemaorg`, `internal/embed` (with `embed/openai`), `internal/assets`,
+`internal/schemadb`, `internal/schemaorg`, `internal/embedding` (with `embedding/openai`), `internal/assets`,
 `internal/config` and `tools/dbbuild`: what the database and the embedding server must agree on, and what is
 easy to get wrong. The configuration commands are in [contract.md](contract.md#configuration-commands).
 
@@ -275,14 +275,14 @@ are read as imports). `tools/dbbuild` (and the `task db:*` builds) read the
 
 ## The database
 
-- The prompt formats in `internal/embed` (`QueryFormat`, `DocumentFormat`) are part of the database contract
+- The prompt formats in `internal/embedding` (`QueryFormat`, `DocumentFormat`) are part of the database contract
   and are stored in its meta table. Workers AI must use the same ones.
 - The model a database needs (ID, SHA-256, URL, dims) lives in the database's meta table, not the manifest.
-- Tests never need the real model: `embed.Fake` plus `internal/schemaorg/testdata/mini.jsonld` build a fixture
+- Tests never need the real model: `embedding.Fake` plus `internal/schemaorg/testdata/mini.jsonld` build a fixture
   database. `internal/schemadb/schemadbtest/testdata/checkout-30.1.jsonld` (embedded;
   `schemadbtest.BuildCheckout` builds it) is a subset of the real 30.1 vocabulary (the terms the checkout
   example touches, comments cut to 160 characters), extracted from a built database, for tests that need real
-  domains and labels (suggest, `schema.out_of_domain`). Use `embed.Fake{Dims: 1024}` with it: at 64 dimensions
+  domains and labels (suggest, `schema.out_of_domain`). Use `embedding.Fake{Dims: 1024}` with it: at 64 dimensions
   word collisions rank noise.
 - Schema checks go through `SchemaDB.Lookup`, one batch per validation, which never pulls a database. Never
   use `Show` or `Search` for a check: on the lazy native DB they may auto-pull.
@@ -294,7 +294,7 @@ are read as imports). `tools/dbbuild` (and the `task db:*` builds) read the
   `CGO_ENABLED=0` and the binary static.
 - A server must pass the parity check (`schemadb.ParityMin`: its vectors for three stored terms against the
   stored ones) before its query vectors are used. A failed check is reused for 30 s; an embedder that fails
-  mid-session is dropped and checked again. Tests serve `embed.Fake` over `httptest` so the check passes.
+  mid-session is dropped and checked again. Tests serve `embedding.Fake` over `httptest` so the check passes.
 - A new `Config` field must be added to `config.Keys` (and to the table in `TestLoad_EveryKeyFromEachSource`),
   or its `DOMAINFORGE_*` variable is silently ignored; `TestKeysCoverEveryField` fails until it is.
 - `tools/dbbuild` resolves `embed.*` through `config.Load` too, so one `DOMAINFORGE_EMBED_URL` serves builds

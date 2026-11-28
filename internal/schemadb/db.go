@@ -19,13 +19,13 @@ import (
 
 	"github.com/SandwichLabs/domainforge/internal/contract"
 	"github.com/SandwichLabs/domainforge/internal/core"
-	"github.com/SandwichLabs/domainforge/internal/embed"
+	"github.com/SandwichLabs/domainforge/internal/embedding"
 )
 
 // EmbedderFunc builds the query embedder for a database's model. It is
 // called on the first semantic search, and again after the embedder fails.
 // Return a *contract.Error (exit 4) when no embedder is available.
-type EmbedderFunc func(ctx context.Context, want embed.Model) (embed.Embedder, error)
+type EmbedderFunc func(ctx context.Context, want embedding.Model) (embedding.Embedder, error)
 
 // Options configure Open.
 type Options struct {
@@ -43,7 +43,7 @@ type DB struct {
 	vecs  []idVec // nil until loaded
 
 	embMu    sync.Mutex
-	emb      embed.Embedder
+	emb      embedding.Embedder
 	parity   float32
 	embErr   error     // the last failure to load the embedder
 	embErrAt time.Time // when; reused for failureTTL
@@ -94,9 +94,9 @@ func (db *DB) Meta(key string) string { return db.meta[key] }
 
 // Model is the embedding model the database's vectors were built with; Dims
 // is 0 for a keyword-only database.
-func (db *DB) Model() embed.Model {
+func (db *DB) Model() embedding.Model {
 	dims, _ := strconv.Atoi(db.meta[MetaDims])
-	return embed.Model{ID: db.meta[MetaModelID], SHA256: db.meta[MetaModelSHA256], Dims: dims}
+	return embedding.Model{ID: db.meta[MetaModelID], SHA256: db.meta[MetaModelSHA256], Dims: dims}
 }
 
 // Close closes the database and unloads the query embedder, if loaded.
@@ -317,7 +317,7 @@ var stopwords = func() map[string]bool {
 // queryVec is a semantic search's query vector and the embedder that made
 // it, for scoring description sentences against the query.
 type queryVec struct {
-	emb embed.Embedder
+	emb embedding.Embedder
 	vec []float32
 }
 
@@ -337,7 +337,7 @@ func (db *DB) semantic(ctx context.Context, text string, limit int, f filter) ([
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	qv, err := emb.Embed(ctx, []string{embed.Query(text)})
+	qv, err := emb.Embed(ctx, []string{embedding.Query(text)})
 	if err != nil {
 		// The server may have restarted with another model: drop it, so the
 		// next search runs the parity check again.
@@ -347,7 +347,7 @@ func (db *DB) semantic(ctx context.Context, text string, limit int, f filter) ([
 	if len(qv) != 1 || len(qv[0]) != want.Dims {
 		return nil, nil, nil, fmt.Errorf("embed query: got a vector of the wrong size")
 	}
-	embed.Normalize(qv[0])
+	embedding.Normalize(qv[0])
 	type scored struct {
 		id    string
 		score float32
@@ -358,7 +358,7 @@ func (db *DB) semantic(ctx context.Context, text string, limit int, f filter) ([
 	pending := map[string]bool{}
 	for _, v := range vecs {
 		if wf.allows(v) {
-			all = append(all, scored{v.id, embed.Dot(qv[0], v.vec)})
+			all = append(all, scored{v.id, embedding.Dot(qv[0], v.vec)})
 			pending[v.id] = v.section == "pending"
 		}
 	}
@@ -385,7 +385,7 @@ func (db *DB) semantic(ctx context.Context, text string, limit int, f filter) ([
 const failureTTL = 30 * time.Second
 
 // dropEmbedder forgets emb if it is still the cached embedder.
-func (db *DB) dropEmbedder(emb embed.Embedder) {
+func (db *DB) dropEmbedder(emb embedding.Embedder) {
 	db.embMu.Lock()
 	defer db.embMu.Unlock()
 	if db.emb == emb {
@@ -403,7 +403,7 @@ const ParityMin = 0.95
 // database: same prompts, same model ID and dimensions, and vectors that
 // agree with a stored one. Only success is cached, so a server started or a
 // model pulled mid-session is picked up on the next search.
-func (db *DB) embedder(ctx context.Context, want embed.Model) (embed.Embedder, error) {
+func (db *DB) embedder(ctx context.Context, want embedding.Model) (embedding.Embedder, error) {
 	db.embMu.Lock()
 	defer db.embMu.Unlock()
 	if db.emb != nil {
@@ -420,15 +420,15 @@ func (db *DB) embedder(ctx context.Context, want embed.Model) (embed.Embedder, e
 	return emb, nil
 }
 
-func (db *DB) loadEmbedder(ctx context.Context, want embed.Model) (embed.Embedder, error) {
+func (db *DB) loadEmbedder(ctx context.Context, want embedding.Model) (embedding.Embedder, error) {
 	if db.opts.Embedder == nil {
 		return nil, contract.Fail(contract.ExitUnavailable, "embed.unavailable",
 			"no embedding provider is configured (embed.provider is none)", "")
 	}
-	if q, d := db.meta[MetaQueryFormat], db.meta[MetaDocumentFormat]; q != embed.QueryFormat || d != embed.DocumentFormat {
+	if q, d := db.meta[MetaQueryFormat], db.meta[MetaDocumentFormat]; q != embedding.QueryFormat || d != embedding.DocumentFormat {
 		return nil, contract.Fail(contract.ExitUnavailable, "embed.model_mismatch",
 			fmt.Sprintf("the database was embedded with prompts %q / %q, this build uses %q / %q",
-				q, d, embed.QueryFormat, embed.DocumentFormat),
+				q, d, embedding.QueryFormat, embedding.DocumentFormat),
 			"domainforge db pull")
 	}
 	emb, err := db.opts.Embedder(ctx, want)
@@ -462,7 +462,7 @@ func (db *DB) loadEmbedder(ctx context.Context, want embed.Model) (embed.Embedde
 // the stored vectors. A server running another model, pooling or truncation
 // fails here instead of returning plausible but wrong rankings. It returns
 // the lowest similarity.
-func (db *DB) checkParity(ctx context.Context, emb embed.Embedder) (float32, error) {
+func (db *DB) checkParity(ctx context.Context, emb embedding.Embedder) (float32, error) {
 	rows, err := db.sql.QueryContext(ctx, `
 		SELECT id, label, comment, vector FROM terms WHERE id IN (
 			SELECT id FROM (SELECT id FROM terms WHERE vector IS NOT NULL ORDER BY id LIMIT 1)
@@ -499,8 +499,8 @@ func (db *DB) checkParity(ctx context.Context, emb embed.Embedder) (float32, err
 	}
 	low, lowID := float32(2), ""
 	for i, v := range vecs {
-		embed.Normalize(v)
-		if sim := embed.Dot(v, stored[i]); sim < low {
+		embedding.Normalize(v)
+		if sim := embedding.Dot(v, stored[i]); sim < low {
 			low, lowID = sim, ids[i]
 		}
 	}

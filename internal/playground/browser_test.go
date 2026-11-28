@@ -36,7 +36,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/SandwichLabs/domainforge/internal/cliform"
-	"github.com/SandwichLabs/domainforge/internal/embed"
+	"github.com/SandwichLabs/domainforge/internal/embedding"
 	"github.com/SandwichLabs/domainforge/internal/schemadb/schemadbtest"
 )
 
@@ -138,7 +138,7 @@ func isolated(t *testing.T, home string) []string {
 	data := filepath.Join(home, "data")
 	dbDir := filepath.Join(data, "domainforge", "db", "v1")
 	require.NoError(t, os.MkdirAll(dbDir, 0o755))
-	require.NoError(t, schemadbtest.BuildCheckout(filepath.Join(dbDir, "schemaorg-30.1.db"), embed.Fake{Dims: 1024}))
+	require.NoError(t, schemadbtest.BuildCheckout(filepath.Join(dbDir, "schemaorg-30.1.db"), embedding.Fake{Dims: 1024}))
 	return []string{
 		"HOME=" + home,
 		"XDG_CONFIG_HOME=" + filepath.Join(home, "config"),

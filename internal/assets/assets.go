@@ -27,8 +27,8 @@ import (
 	"github.com/SandwichLabs/domainforge/internal/config"
 	"github.com/SandwichLabs/domainforge/internal/contract"
 	"github.com/SandwichLabs/domainforge/internal/core"
-	"github.com/SandwichLabs/domainforge/internal/embed"
-	"github.com/SandwichLabs/domainforge/internal/embed/openai"
+	"github.com/SandwichLabs/domainforge/internal/embedding"
+	"github.com/SandwichLabs/domainforge/internal/embedding/openai"
 	"github.com/SandwichLabs/domainforge/internal/schemadb"
 )
 
@@ -232,7 +232,7 @@ func find(man schemadb.Manifest, version string) (schemadb.Release, error) {
 // modelFile is the model the active database needs and where embed pull
 // puts it.
 type modelFile struct {
-	embed.Model
+	embedding.Model
 	URL   string
 	Bytes int64
 	Path  string
@@ -359,7 +359,7 @@ const queryTimeout = 15 * time.Second
 
 // embedder is the schemadb.EmbedderFunc for the configured server. It does
 // not contact the server; schemadb's parity check does.
-func (m *Manager) embedder(_ context.Context, want embed.Model) (embed.Embedder, error) {
+func (m *Manager) embedder(_ context.Context, want embedding.Model) (embedding.Embedder, error) {
 	if m.cfg.Embed.URL == "" {
 		return nil, contract.Fail(contract.ExitUnavailable, "embed.unavailable",
 			"no embedding server is configured (embed.url)",

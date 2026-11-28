@@ -16,7 +16,7 @@ import (
 
 	"github.com/SandwichLabs/domainforge/internal/contract"
 	"github.com/SandwichLabs/domainforge/internal/core"
-	"github.com/SandwichLabs/domainforge/internal/embed"
+	"github.com/SandwichLabs/domainforge/internal/embedding"
 	"github.com/SandwichLabs/domainforge/internal/schemaorg"
 )
 
@@ -31,7 +31,7 @@ func miniVocab(t *testing.T) *schemaorg.Vocab {
 }
 
 // buildMini builds the fixture database with the fake embedder (or none).
-func buildMini(t *testing.T, emb embed.Embedder) string {
+func buildMini(t *testing.T, emb embedding.Embedder) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "mini.db")
 	require.NoError(t, Build(context.Background(), path, miniVocab(t), emb, BuildInfo{
@@ -42,14 +42,14 @@ func buildMini(t *testing.T, emb embed.Embedder) string {
 
 func openMini(t *testing.T, opts Options) *DB {
 	t.Helper()
-	db, err := Open(buildMini(t, embed.Fake{}), opts)
+	db, err := Open(buildMini(t, embedding.Fake{}), opts)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = db.Close() })
 	return db
 }
 
-func fakeEmbedder(f embed.Fake) EmbedderFunc {
-	return func(context.Context, embed.Model) (embed.Embedder, error) { return f, nil }
+func fakeEmbedder(f embedding.Fake) EmbedderFunc {
+	return func(context.Context, embedding.Model) (embedding.Embedder, error) { return f, nil }
 }
 
 func ids(hits []core.SchemaHit) []string {
@@ -65,7 +65,7 @@ func TestBuildMeta(t *testing.T) {
 	assert.Equal(t, "0.test", db.Meta(MetaSchemaOrg))
 	assert.Equal(t, "fake", db.Model().ID)
 	assert.Equal(t, 64, db.Model().Dims)
-	assert.Equal(t, embed.DocumentFormat, db.Meta(MetaDocumentFormat))
+	assert.Equal(t, embedding.DocumentFormat, db.Meta(MetaDocumentFormat))
 	assert.Equal(t, schemaorg.Licence, db.Meta(MetaLicence))
 	assert.Equal(t, "21", db.Meta(MetaTerms))
 }
@@ -98,7 +98,7 @@ func TestKeywordSearchIgnoresFTSSyntaxAndSuperseded(t *testing.T) {
 // Pending terms are left out unless asked for; an exact label that is
 // pending says so.
 func TestSearchLeavesOutPendingTerms(t *testing.T) {
-	db := openMini(t, Options{Embedder: fakeEmbedder(embed.Fake{})})
+	db := openMini(t, Options{Embedder: fakeEmbedder(embedding.Fake{})})
 	for _, mode := range []string{core.ModeKeyword, core.ModeHybrid, core.ModeSemantic} {
 		res, err := db.Search(context.Background(), core.SearchQuery{Text: "payment due date", Limit: 20, Mode: mode})
 		require.NoError(t, err, mode)
@@ -118,7 +118,7 @@ func TestSearchLeavesOutPendingTerms(t *testing.T) {
 
 // Scope and branch filter before the limit, in both searches.
 func TestSearchScopeAndBranch(t *testing.T) {
-	db := openMini(t, Options{Embedder: fakeEmbedder(embed.Fake{})})
+	db := openMini(t, Options{Embedder: fakeEmbedder(embedding.Fake{})})
 	for _, mode := range []string{core.ModeKeyword, core.ModeHybrid, core.ModeSemantic} {
 		res, err := db.Search(context.Background(), core.SearchQuery{Text: "order", Limit: 20, Mode: mode, Scope: core.ScopeProperty})
 		require.NoError(t, err, mode)
@@ -145,7 +145,7 @@ func TestSearchScopeAndBranch(t *testing.T) {
 // Each hit carries both searches' ranks, its parent and section, the words
 // the keyword query matched and its closest sentence.
 func TestSearchExplainsHits(t *testing.T) {
-	db := openMini(t, Options{Embedder: fakeEmbedder(embed.Fake{})})
+	db := openMini(t, Options{Embedder: fakeEmbedder(embedding.Fake{})})
 	res, err := db.Search(context.Background(), core.SearchQuery{Text: "orders placed by a customer", Limit: 5, Mode: core.ModeHybrid})
 	require.NoError(t, err)
 	require.NotEmpty(t, res.Hits)
@@ -187,7 +187,7 @@ func TestSentences(t *testing.T) {
 }
 
 func TestHybridFusesBothSignals(t *testing.T) {
-	db := openMini(t, Options{Embedder: fakeEmbedder(embed.Fake{})})
+	db := openMini(t, Options{Embedder: fakeEmbedder(embedding.Fake{})})
 	res, err := db.Search(context.Background(), core.SearchQuery{Text: "orders placed by a customer", Limit: 5, Mode: core.ModeHybrid})
 	require.NoError(t, err)
 	assert.Equal(t, core.ModeHybrid, res.Mode)
@@ -209,8 +209,8 @@ func TestHybridFallsBackToKeyword(t *testing.T) {
 		code string
 	}{
 		"no provider":    {Options{}, "search.semantic_disabled"},
-		"model mismatch": {Options{Embedder: fakeEmbedder(embed.Fake{ModelID: "other"})}, "search.semantic_disabled"},
-		"not installed": {Options{Embedder: func(context.Context, embed.Model) (embed.Embedder, error) {
+		"model mismatch": {Options{Embedder: fakeEmbedder(embedding.Fake{ModelID: "other"})}, "search.semantic_disabled"},
+		"not installed": {Options{Embedder: func(context.Context, embedding.Model) (embedding.Embedder, error) {
 			return nil, contract.Fail(contract.ExitUnavailable, "embed.unavailable", "model not installed", "domainforge embed pull")
 		}}, "search.semantic_disabled"},
 	}
@@ -229,7 +229,7 @@ func TestHybridFallsBackToKeyword(t *testing.T) {
 }
 
 func TestSemanticModeFailsWithoutModel(t *testing.T) {
-	db := openMini(t, Options{Embedder: fakeEmbedder(embed.Fake{ModelID: "other"})})
+	db := openMini(t, Options{Embedder: fakeEmbedder(embedding.Fake{ModelID: "other"})})
 	_, err := db.Search(context.Background(), core.SearchQuery{Text: "order", Limit: 5, Mode: core.ModeSemantic})
 	require.Error(t, err)
 	assert.Equal(t, contract.ExitUnavailable, contract.ExitCode(err))
@@ -237,7 +237,7 @@ func TestSemanticModeFailsWithoutModel(t *testing.T) {
 }
 
 func TestKeywordOnlyDatabase(t *testing.T) {
-	db, err := Open(buildMini(t, nil), Options{Embedder: fakeEmbedder(embed.Fake{})})
+	db, err := Open(buildMini(t, nil), Options{Embedder: fakeEmbedder(embedding.Fake{})})
 	require.NoError(t, err)
 	defer func() { _ = db.Close() }()
 	assert.Equal(t, 0, db.Model().Dims)
@@ -324,12 +324,12 @@ func TestSplitWords(t *testing.T) {
 // A model pulled mid-session is used by the next search.
 func TestEmbedderRetriedAfterFailure(t *testing.T) {
 	calls := 0
-	db := openMini(t, Options{Embedder: func(context.Context, embed.Model) (embed.Embedder, error) {
+	db := openMini(t, Options{Embedder: func(context.Context, embedding.Model) (embedding.Embedder, error) {
 		calls++
 		if calls == 1 {
 			return nil, contract.Fail(contract.ExitUnavailable, "embed.unavailable", "not installed", "domainforge embed pull")
 		}
-		return embed.Fake{}, nil
+		return embedding.Fake{}, nil
 	}})
 	q := core.SearchQuery{Text: "order", Limit: 3, Mode: core.ModeHybrid}
 	res, err := db.Search(context.Background(), q)
@@ -344,7 +344,7 @@ func TestEmbedderRetriedAfterFailure(t *testing.T) {
 }
 
 func TestPromptFormatMismatchDisablesSemantic(t *testing.T) {
-	db := openMini(t, Options{Embedder: fakeEmbedder(embed.Fake{})})
+	db := openMini(t, Options{Embedder: fakeEmbedder(embedding.Fake{})})
 	db.meta[MetaQueryFormat] = "query: {query}"
 	_, err := db.Search(context.Background(), core.SearchQuery{Text: "order", Limit: 3, Mode: core.ModeSemantic})
 	require.Error(t, err)
@@ -352,7 +352,7 @@ func TestPromptFormatMismatchDisablesSemantic(t *testing.T) {
 }
 
 func TestExactLabelIsPinnedFirst(t *testing.T) {
-	db := openMini(t, Options{Embedder: fakeEmbedder(embed.Fake{})})
+	db := openMini(t, Options{Embedder: fakeEmbedder(embedding.Fake{})})
 	for _, mode := range []string{core.ModeHybrid, core.ModeKeyword, core.ModeSemantic} {
 		res, err := db.Search(context.Background(), core.SearchQuery{Text: "postal  ADDRESS", Limit: 3, Mode: mode})
 		require.NoError(t, err)
@@ -375,10 +375,10 @@ func countID(hits []core.SchemaHit, id string) int {
 	return n
 }
 
-// flaky is embed.Fake that fails on demand, or answers with another model's
+// flaky is embedding.Fake that fails on demand, or answers with another model's
 // vectors (each reversed).
 type flaky struct {
-	embed.Fake
+	embedding.Fake
 	fail, other bool
 }
 
@@ -402,7 +402,7 @@ func (f *flaky) Close() error { return nil }
 func TestEmbedderRecheckedAfterFailure(t *testing.T) {
 	f := &flaky{}
 	calls := 0
-	db := openMini(t, Options{Embedder: func(context.Context, embed.Model) (embed.Embedder, error) {
+	db := openMini(t, Options{Embedder: func(context.Context, embedding.Model) (embedding.Embedder, error) {
 		calls++
 		return f, nil
 	}})
@@ -426,7 +426,7 @@ func TestEmbedderRecheckedAfterFailure(t *testing.T) {
 // on every search.
 func TestFailedServerCheckIsReused(t *testing.T) {
 	calls := 0
-	db := openMini(t, Options{Embedder: func(context.Context, embed.Model) (embed.Embedder, error) {
+	db := openMini(t, Options{Embedder: func(context.Context, embedding.Model) (embedding.Embedder, error) {
 		calls++
 		return &flaky{other: true}, nil
 	}})
@@ -443,7 +443,7 @@ func TestFailedServerCheckIsReused(t *testing.T) {
 // working embedder, scores texts against their stored vectors.
 func TestMatchProperties(t *testing.T) {
 	ctx := context.Background()
-	db := openMini(t, Options{Embedder: fakeEmbedder(embed.Fake{})})
+	db := openMini(t, Options{Embedder: fakeEmbedder(embedding.Fake{})})
 	m, err := db.MatchProperties(ctx, core.PropertyQuery{Type: "schema:Order", Texts: []string{"status of the order", "billing address"}})
 	require.NoError(t, err)
 	assert.Equal(t, "Order", m.Type.Label)
@@ -469,7 +469,7 @@ func TestMatchProperties(t *testing.T) {
 	assert.Equal(t, "schema:billingAddress", best(m.Similarity[1]))
 
 	// Without vectors the properties still come back, with a warning.
-	kw, err := Open(buildMini(t, nil), Options{Embedder: fakeEmbedder(embed.Fake{})})
+	kw, err := Open(buildMini(t, nil), Options{Embedder: fakeEmbedder(embedding.Fake{})})
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = kw.Close() })
 	m, err = kw.MatchProperties(ctx, core.PropertyQuery{Type: "schema:Order", Texts: []string{"status"}})
@@ -490,7 +490,7 @@ func TestMatchProperties(t *testing.T) {
 // A pending term that would rank in the top results but is left out is
 // counted, also when the query is not its exact label.
 func TestSearchCountsHiddenPendingTerms(t *testing.T) {
-	db := openMini(t, Options{Embedder: fakeEmbedder(embed.Fake{})})
+	db := openMini(t, Options{Embedder: fakeEmbedder(embedding.Fake{})})
 	res, err := db.Search(context.Background(), core.SearchQuery{Text: "when payment is due", Limit: 10, Mode: core.ModeHybrid})
 	require.NoError(t, err)
 	require.Len(t, res.Problems, 1)

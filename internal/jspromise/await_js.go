@@ -1,7 +1,7 @@
 //go:build js
 
-// Package jsbridge holds the browser build's glue to JavaScript promises.
-package jsbridge
+// Package jspromise holds the browser build's glue to JavaScript promises.
+package jspromise
 
 import (
 	"errors"

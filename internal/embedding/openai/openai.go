@@ -24,7 +24,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/SandwichLabs/domainforge/internal/embed"
+	"github.com/SandwichLabs/domainforge/internal/embedding"
 )
 
 // DefaultBatch is how many texts go in one request.
@@ -42,7 +42,7 @@ type Options struct {
 	// APIKey, when set, is sent as a bearer token.
 	APIKey string
 	// Model is the model the vectors must come from; its Dims is enforced.
-	Model embed.Model
+	Model embedding.Model
 	// Batch caps texts per request; zero means DefaultBatch.
 	Batch int
 	// HTTP is the client to use; nil means one with Timeout.
@@ -53,14 +53,14 @@ type Options struct {
 	UserAgent string
 }
 
-// Client is an embed.Embedder over HTTP. It is safe for concurrent use.
+// Client is an embedding.Embedder over HTTP. It is safe for concurrent use.
 type Client struct {
 	o        Options
 	endpoint string
 	display  string // endpoint safe to print: no credentials, no path
 }
 
-var _ embed.Embedder = (*Client)(nil)
+var _ embedding.Embedder = (*Client)(nil)
 
 // ErrUnreachable wraps transport failures: no server listening, DNS, TLS,
 // timeouts. Anything else is the server answering badly.
@@ -119,14 +119,14 @@ func Loopback(host string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
-// Model implements embed.Embedder.
-func (c *Client) Model() embed.Model { return c.o.Model }
+// Model implements embedding.Embedder.
+func (c *Client) Model() embedding.Model { return c.o.Model }
 
-// Close implements embed.Embedder; there is nothing to release.
+// Close implements embedding.Embedder; there is nothing to release.
 func (c *Client) Close() error { return nil }
 
-// Embed implements embed.Embedder. Texts must already carry the prompt
-// format (embed.Query, embed.Document). Vectors come back unit length.
+// Embed implements embedding.Embedder. Texts must already carry the prompt
+// format (embedding.Query, embedding.Document). Vectors come back unit length.
 func (c *Client) Embed(ctx context.Context, texts []string) ([][]float32, error) {
 	out := make([][]float32, 0, len(texts))
 	for chunk := range slices.Chunk(texts, c.o.Batch) {
@@ -202,7 +202,7 @@ func (c *Client) post(ctx context.Context, texts []string) ([][]float32, error) 
 			return nil, fmt.Errorf("embedding server %s returned %d dimensions, want %d (is it serving %s?)",
 				c.display, len(d.Embedding), c.o.Model.Dims, c.o.Model.ID)
 		}
-		embed.Normalize(d.Embedding)
+		embedding.Normalize(d.Embedding)
 		vecs[d.Index] = d.Embedding
 	}
 	return vecs, nil

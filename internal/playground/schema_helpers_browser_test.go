@@ -14,7 +14,7 @@ import (
 	"github.com/chromedp/chromedp/kb"
 	"github.com/stretchr/testify/require"
 
-	"github.com/SandwichLabs/domainforge/internal/embed"
+	"github.com/SandwichLabs/domainforge/internal/embedding"
 )
 
 // schRow is one row of the Properties table.
@@ -139,12 +139,12 @@ func resultIDs(t *testing.T, stdout string) []string {
 	return ids
 }
 
-// fakeEmbeddings serves embed.Fake{Dims: 1024} as an OpenAI-compatible
+// fakeEmbeddings serves embedding.Fake{Dims: 1024} as an OpenAI-compatible
 // /embeddings endpoint: the vectors the fixture database was built with,
 // so the server's parity check passes and hybrid and semantic search run.
 func fakeEmbeddings(t *testing.T) string {
 	t.Helper()
-	f := embed.Fake{Dims: 1024}
+	f := embedding.Fake{Dims: 1024}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost || !strings.HasSuffix(r.URL.Path, "/embeddings") {
 			http.NotFound(w, r)

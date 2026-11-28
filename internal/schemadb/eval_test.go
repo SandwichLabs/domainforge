@@ -13,8 +13,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/SandwichLabs/domainforge/internal/core"
-	"github.com/SandwichLabs/domainforge/internal/embed"
-	"github.com/SandwichLabs/domainforge/internal/embed/openai"
+	"github.com/SandwichLabs/domainforge/internal/embedding"
+	"github.com/SandwichLabs/domainforge/internal/embedding/openai"
 )
 
 // evalQueries are the queries of the retired phase 0 embedding spike, with
@@ -50,7 +50,7 @@ func TestEvalModes(t *testing.T) {
 	if dbPath == "" || url == "" {
 		t.Skip("EVAL_DB and EVAL_EMBED_URL not set")
 	}
-	db, err := Open(dbPath, Options{Embedder: func(_ context.Context, want embed.Model) (embed.Embedder, error) {
+	db, err := Open(dbPath, Options{Embedder: func(_ context.Context, want embedding.Model) (embedding.Embedder, error) {
 		return openai.New(openai.Options{BaseURL: url, Model: want, RequestModel: os.Getenv("EVAL_EMBED_MODEL")})
 	}})
 	require.NoError(t, err)

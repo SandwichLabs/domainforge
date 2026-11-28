@@ -1,11 +1,11 @@
-// Package embed is the text-embedding seam: tools/dbbuild embeds schema.org
+// Package embedding is the text-embedding seam: tools/dbbuild embeds schema.org
 // terms with it, and schema search embeds queries with the same model.
 //
 // The prompt formats here are part of the database contract. The database
 // stores them in its meta table, and every embedder (an OpenAI-compatible
-// server through internal/embed/openai) must use them, or rankings will not
+// server through internal/embedding/openai) must use them, or rankings will not
 // match.
-package embed
+package embedding
 
 import (
 	"context"
