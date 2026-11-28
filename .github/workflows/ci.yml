@@ -135,6 +135,7 @@ jobs:
       - run: task build
 
       - name: version --json returns ok
+        shell: bash
         run: |
           ./dist/domainforge version --json | tee version.json
           jq -e '.ok == true and (.data.platform | length > 0)' version.json
@@ -334,9 +335,25 @@ jobs:
           echo "sha256=$sha" >> "$GITHUB_OUTPUT"
 
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: jarcache
         with:
           path: ~/.cache/domainforge-tla/${{ steps.jar.outputs.sha256 }}
           key: tla2tools-${{ steps.jar.outputs.sha256 }}
+
+      # On a cache miss the jar is downloaded from the tools-v1 release: say
+      # so plainly when the mirror is not there yet, instead of a TLC failure.
+      - name: the tools-v1 release holds tla2tools.jar
+        if: steps.jarcache.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          if ! names=$(gh release view tools-v1 --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' 2>&1); then
+            echo "::error title=no tla2tools.jar mirror::the release tools-v1 of $GITHUB_REPOSITORY cannot be read (${names//$'\n'/ }). A maintainer runs task tools:mirror FIRST=1 once (gh signed in with write access) to create it with the pinned jar (docs/tla-checking.md)"
+            exit 1
+          fi
+          if ! grep -qx tla2tools.jar <<<"$names"; then
+            echo "::error title=no tla2tools.jar mirror::the release tools-v1 of $GITHUB_REPOSITORY has no asset tla2tools.jar. A maintainer runs task tools:mirror (FIRST=1 if the release is new) to upload the pinned jar (docs/tla-checking.md)"
+            exit 1
+          fi
 
       - name: TLC and the Go checker on the generated TLA+ (G)
         run: TLA_SCOPE=G task tla:check:both
@@ -370,9 +387,25 @@ jobs:
           echo "sha256=$sha" >> "$GITHUB_OUTPUT"
 
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: jarcache
         with:
           path: ~/.cache/domainforge-tla/${{ steps.jar.outputs.sha256 }}
           key: tla2tools-${{ steps.jar.outputs.sha256 }}
+
+      # On a cache miss the jar is downloaded from the tools-v1 release: say
+      # so plainly when the mirror is not there yet, instead of a TLC failure.
+      - name: the tools-v1 release holds tla2tools.jar
+        if: steps.jarcache.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          if ! names=$(gh release view tools-v1 --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' 2>&1); then
+            echo "::error title=no tla2tools.jar mirror::the release tools-v1 of $GITHUB_REPOSITORY cannot be read (${names//$'\n'/ }). A maintainer runs task tools:mirror FIRST=1 once (gh signed in with write access) to create it with the pinned jar (docs/tla-checking.md)"
+            exit 1
+          fi
+          if ! grep -qx tla2tools.jar <<<"$names"; then
+            echo "::error title=no tla2tools.jar mirror::the release tools-v1 of $GITHUB_REPOSITORY has no asset tla2tools.jar. A maintainer runs task tools:mirror (FIRST=1 if the release is new) to upload the pinned jar (docs/tla-checking.md)"
+            exit 1
+          fi
 
       - name: TLC and the Go checker on the hand-written specifications (H)
         run: TLA_SCOPE=H task tla:check:both
@@ -444,6 +477,7 @@ jobs:
       - uses: go-task/setup-task@a00fbb05ce67b35648be3c78cbc9fd85354c757e # v2.2.0
 
       - name: build and run version --json with a browser-style runtime
+        shell: bash # pipefail: tee must not hide the smoke run's exit
         run: task wasm:smoke | tee wasm.log
 
       - name: record size

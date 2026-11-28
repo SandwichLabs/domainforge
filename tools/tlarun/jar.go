@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -12,12 +11,10 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"strconv"
-	"strings"
 	"time"
-	"unicode"
+
+	"github.com/SandwichLabs/domainforge/internal/ghrelease"
 )
 
 // The pinned tla2tools.jar: TLC2 2026.11.19 (rev bc1b506), first published
@@ -32,20 +29,18 @@ const (
 	mirrorRepo  = "domainforge"
 	mirrorTag   = "tools-v1"
 	mirrorAsset = "tla2tools.jar"
-	gitHubAPI   = "https://api.github.com"
 	// maxJar caps the download: the jar is about 6 MiB.
 	maxJar = 64 << 20
 	// maxReleaseJSON caps the release object.
 	maxReleaseJSON = 4 << 20
-	// maxRedirects is how many redirects one request may follow.
-	maxRedirects = 5
 )
 
 // jarHint is what every jar error ends with: the two ways on without one.
 const jarHint = "set TLA2TOOLS_JAR to a copy with the pinned SHA-256, or run task tla:check:go (the Go checker, no Java)"
 
 // jarSource is where a missing jar comes from: the mirror release, through
-// the GitHub API at api (the token sent to that origin only).
+// the GitHub API at api (internal/ghrelease: the token sent to that origin
+// only, an answer that is not 200 read as the db's github:// source reads it).
 type jarSource struct {
 	api    string
 	client *http.Client
@@ -55,14 +50,9 @@ type jarSource struct {
 // defaultJarSource is the mirror on github.com, its token GH_TOKEN, then
 // GITHUB_TOKEN, then gh auth token (as the db's github:// source).
 func defaultJarSource(getenv func(string) string) jarSource {
-	s := jarSource{api: gitHubAPI, token: func(ctx context.Context) string {
-		for _, v := range []string{"GH_TOKEN", "GITHUB_TOKEN"} {
-			if t := cleanToken(getenv(v)); t != "" {
-				return t
-			}
-		}
-		return ghAuthToken(ctx)
-	}}
+	s := jarSource{api: ghrelease.DefaultAPI, token: ghrelease.EnvOrGH(getenv, func(ctx context.Context) string {
+		return ghrelease.GHAuthToken(ctx, "gh", ghrelease.GHTimeout)
+	})}
 	s.client = &http.Client{Timeout: 5 * time.Minute, CheckRedirect: s.checkRedirect}
 	return s
 }
@@ -102,7 +92,8 @@ func resolveJar(ctx context.Context, want, explicit, cache, root string, src jar
 	}
 	legacy := filepath.Join(root, "data", "tla", "tla2tools.jar")
 	if sum, err := fileSHA256(legacy); err == nil && sum == want {
-		if err := installJar(cache, func(f *os.File) error {
+		// Hashed again as copied: the copy used is the one checked.
+		if err := installJar(cache, want, "the copy", func(f *os.File) error {
 			in, err := os.Open(legacy)
 			if err != nil {
 				return err
@@ -119,10 +110,12 @@ func resolveJar(ctx context.Context, want, explicit, cache, root string, src jar
 }
 
 // fetchJar downloads the mirrored jar to dst through a temporary file
-// beside it, checks its SHA-256, then renames it into place.
+// beside it, checks its SHA-256, then renames it into place. Its message
+// has no "tla:check: " prefix: gate.sh's note is the first such line,
+// which must be the failure, not this.
 func fetchJar(ctx context.Context, src jarSource, want, dst string, stdout io.Writer) error {
-	fmt.Fprintf(stdout, "tla:check: downloading %s from the release %s of github.com/%s/%s into %s\n", mirrorAsset, mirrorTag, mirrorOwner, mirrorRepo, dst)
-	err := installJar(dst, func(f *os.File) error {
+	fmt.Fprintf(stdout, "downloading %s from the release %s of github.com/%s/%s into %s\n", mirrorAsset, mirrorTag, mirrorOwner, mirrorRepo, dst)
+	err := installJar(dst, want, "the downloaded jar", func(f *os.File) error {
 		var err error
 		for attempt := range 3 {
 			if attempt > 0 {
@@ -138,20 +131,7 @@ func fetchJar(ctx context.Context, src jarSource, want, dst string, stdout io.Wr
 				break
 			}
 		}
-		if err != nil {
-			return err
-		}
-		if _, err := f.Seek(0, io.SeekStart); err != nil {
-			return err
-		}
-		h := sha256.New()
-		if _, err := io.Copy(h, f); err != nil {
-			return err
-		}
-		if sum := hex.EncodeToString(h.Sum(nil)); sum != want {
-			return fmt.Errorf("the downloaded jar has SHA-256 %s, not the pinned %s", sum, want)
-		}
-		return nil
+		return err
 	})
 	if err != nil {
 		return fmt.Errorf("cannot download tla2tools.jar: %w; %s", err, jarHint)
@@ -160,8 +140,9 @@ func fetchJar(ctx context.Context, src jarSource, want, dst string, stdout io.Wr
 }
 
 // installJar writes dst through fill on a temporary file in dst's
-// directory (made if missing), renamed over dst only when fill succeeded.
-func installJar(dst string, fill func(*os.File) error) error {
+// directory (made if missing), hashes what the temporary file holds (what
+// names it in the error), and renames it over dst only when fill succeeded and its SHA-256 is want.
+func installJar(dst, want, what string, fill func(*os.File) error) error {
 	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
 		return err
 	}
@@ -171,6 +152,17 @@ func installJar(dst string, fill func(*os.File) error) error {
 	}
 	defer os.Remove(tmp.Name())
 	err = fill(tmp)
+	if err == nil {
+		_, err = tmp.Seek(0, io.SeekStart)
+	}
+	if err == nil {
+		h := sha256.New()
+		if _, err = io.Copy(h, tmp); err == nil {
+			if sum := hex.EncodeToString(h.Sum(nil)); sum != want {
+				err = fmt.Errorf("%s has SHA-256 %s, not the pinned %s", what, sum, want)
+			}
+		}
+	}
 	if cerr := tmp.Close(); err == nil {
 		err = cerr
 	}
@@ -191,7 +183,7 @@ func (s jarSource) download(ctx context.Context, f *os.File) (retry bool, err er
 			Name string `json:"name"`
 		} `json:"assets"`
 	}
-	body, retry, err := s.get(ctx, "/repos/"+mirrorOwner+"/"+mirrorRepo+"/releases/tags/"+mirrorTag, "application/vnd.github+json", token, "the release "+mirrorTag)
+	body, retry, err := s.get(ctx, ghrelease.ReleaseByTag(mirrorOwner, mirrorRepo, mirrorTag), "application/vnd.github+json", token, "the release "+mirrorTag)
 	if err != nil {
 		return retry, err
 	}
@@ -215,7 +207,7 @@ func (s jarSource) download(ctx context.Context, f *os.File) (retry bool, err er
 	if id == 0 {
 		return false, fmt.Errorf("the release %s of %s/%s has no asset %s (task tools:mirror uploads it)", mirrorTag, mirrorOwner, mirrorRepo, mirrorAsset)
 	}
-	body, retry, err = s.get(ctx, "/repos/"+mirrorOwner+"/"+mirrorRepo+"/releases/assets/"+strconv.FormatInt(id, 10), "application/octet-stream", token, mirrorAsset)
+	body, retry, err = s.get(ctx, ghrelease.Asset(mirrorOwner, mirrorRepo, id), "application/octet-stream", token, mirrorAsset)
 	if err != nil {
 		return retry, err
 	}
@@ -232,20 +224,28 @@ func (s jarSource) download(ctx context.Context, f *os.File) (retry bool, err er
 
 // get requests an API path with the token as a bearer (on the API's origin
 // only) and returns the body of a 200. Errors name the status and what to
-// do, never the token.
+// do, never the token, and a URL without its query (a storage redirect's
+// is presigned).
 func (s jarSource) get(ctx context.Context, path, accept, token, what string) (io.ReadCloser, bool, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimSuffix(s.api, "/")+path, nil)
+	api, err := url.Parse(s.api)
 	if err != nil {
 		return nil, false, fmt.Errorf("request %s: %w", what, err)
 	}
-	req.Header.Set("Accept", accept)
-	req.Header.Set("User-Agent", "domainforge-tlarun")
-	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
-	if token != "" {
-		req.Header.Set("Authorization", "Bearer "+token)
+	req, err := ghrelease.NewRequest(ctx, api, path, accept, "domainforge-tlarun", token)
+	if err != nil {
+		return nil, false, fmt.Errorf("request %s: %w", what, err)
 	}
 	resp, err := s.client.Do(req)
 	if err != nil {
+		var ue *url.Error
+		if errors.As(err, &ue) {
+			if u, perr := url.Parse(ue.URL); perr == nil {
+				u.RawQuery, u.User = "", nil
+				c := *ue
+				c.URL = u.String()
+				err = &c
+			}
+		}
 		return nil, true, fmt.Errorf("get %s: %w", what, err)
 	}
 	if resp.StatusCode == http.StatusOK {
@@ -253,72 +253,29 @@ func (s jarSource) get(ctx context.Context, path, accept, token, what string) (i
 	}
 	resp.Body.Close()
 	where := mirrorOwner + "/" + mirrorRepo
-	switch st := resp.StatusCode; {
-	case st == http.StatusUnauthorized && token != "":
-		return nil, false, fmt.Errorf("get %s of %s: HTTP %d: the token is invalid or expired", what, where, st)
-	case (st == http.StatusUnauthorized || st == http.StatusForbidden || st == http.StatusNotFound) && token == "":
-		return nil, false, fmt.Errorf("get %s of %s: HTTP %d: set GH_TOKEN, or sign in with gh auth login (the repository is private)", what, where, st)
-	case st == http.StatusForbidden || st == http.StatusNotFound:
-		return nil, false, fmt.Errorf("get %s of %s: HTTP %d: the token cannot read %s, or there is no release %s (task tools:mirror creates it)", what, where, st, where, mirrorTag)
-	case st >= 500:
-		return nil, true, fmt.Errorf("get %s of %s: HTTP %d", what, where, st)
-	default:
-		return nil, false, fmt.Errorf("get %s of %s: HTTP %d", what, where, st)
+	f := ghrelease.Classify(resp, api, token != "", time.Now())
+	switch f.Kind {
+	case ghrelease.RateLimited:
+		return nil, false, fmt.Errorf("get %s of %s: HTTP %d: the GitHub API rate limit is reached; %s (set GH_TOKEN, or sign in with gh auth login: a token has a higher limit)", what, where, f.Status, f.Reset)
+	case ghrelease.BadToken:
+		return nil, false, fmt.Errorf("get %s of %s: HTTP %d: the token is invalid or expired", what, where, f.Status)
+	case ghrelease.NeedToken:
+		return nil, false, fmt.Errorf("get %s of %s: HTTP %d: set GH_TOKEN, or sign in with gh auth login (the repository is private)", what, where, f.Status)
+	case ghrelease.CannotRead:
+		return nil, false, fmt.Errorf("get %s of %s: HTTP %d: the token cannot read %s, or there is no release %s (task tools:mirror FIRST=1 creates it)", what, where, f.Status, where, mirrorTag)
 	}
+	return nil, f.Status >= 500, fmt.Errorf("get %s of %s: HTTP %d", what, where, f.Status)
 }
 
-// checkRedirect follows https redirects only, at most maxRedirects, and
-// drops Authorization once any hop has left the API's origin (the asset
-// redirects to a storage host that must never see the token).
+// checkRedirect is ghrelease's redirect policy for s.api: https only, at
+// most ghrelease.MaxRedirects hops, Authorization dropped once any hop has
+// left the API's origin.
 func (s jarSource) checkRedirect(req *http.Request, via []*http.Request) error {
-	if len(via) > maxRedirects {
-		return fmt.Errorf("refused a redirect past %d hops", maxRedirects)
-	}
-	if req.URL.Scheme != "https" {
-		return errors.New("refused a redirect that is not https")
-	}
 	api, err := url.Parse(s.api)
 	if err != nil {
 		return err
 	}
-	origin := func(u *url.URL) string { return strings.ToLower(u.Scheme + "://" + u.Host) }
-	off := origin(req.URL) != origin(api)
-	for _, v := range via {
-		off = off || origin(v.URL) != origin(api)
-	}
-	if off {
-		req.Header.Del("Authorization")
-	}
-	return nil
-}
-
-// ghAuthToken is gh auth token's output, or "" when gh is missing, fails,
-// or prints something that is not a token.
-func ghAuthToken(ctx context.Context) string {
-	path, err := exec.LookPath("gh")
-	if err != nil {
-		return ""
-	}
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, path, "auth", "token", "--hostname", "github.com")
-	var out bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &out, io.Discard
-	cmd.WaitDelay = time.Second
-	if err := cmd.Run(); err != nil || out.Len() > 4<<10 {
-		return ""
-	}
-	return cleanToken(out.String())
-}
-
-// cleanToken trims a token; one with a control character or a space
-// inside it is no token.
-func cleanToken(s string) string {
-	s = strings.TrimSpace(s)
-	if strings.IndexFunc(s, func(r rune) bool { return unicode.IsControl(r) || unicode.IsSpace(r) }) >= 0 {
-		return ""
-	}
-	return s
+	return ghrelease.CheckRedirect(api)(req, via)
 }
 
 func fileSHA256(path string) (string, error) {

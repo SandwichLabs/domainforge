@@ -210,9 +210,17 @@ and worktree uses the one copy), seeded from `data/tla/tla2tools.jar` when
 that copy has the SHA-256, else downloaded once from this repository's
 release `tools-v1` (issue #117: upstream's v1.8.0 is a prerelease whose
 asset is replaced in place) through the GitHub API with `GH_TOKEN`,
-`GITHUB_TOKEN` or `gh`'s login. Every failure names its cause and the two
-ways on: `TLA2TOOLS_JAR`, or `task tla:check:go`, which needs no Java.
-`task tools:mirror` uploads the pinned jar to that release.
+`GITHUB_TOKEN` or `gh`'s login (the client, `internal/ghrelease`, is the
+database's `github://` source's: the token stays on the API's origin, and
+a rate limit, a bad token, a missing one and one that cannot read the
+repository read as in [schema-db.md, From a GitHub
+release](schema-db.md#from-a-github-release)). The copy is hashed as it is
+written, a seed from `data/tla` too, and renamed into place only with the
+pinned SHA-256. Every failure names its cause and the two ways on:
+`TLA2TOOLS_JAR`, or `task tla:check:go`, which needs no Java. `task
+tools:mirror` uploads the pinned jar to that release (`FIRST=1` creates
+the release); until it has, CI's tla-g and tla-h jobs fail on a cache miss
+at a step that says so and names that command.
 
 ### Updating the expect file
 

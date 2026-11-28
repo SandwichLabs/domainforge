@@ -20,7 +20,7 @@ Read the area's doc before changing it: it holds the rules that area's reviews k
 | `docs/tutorials/`, or any change to a command's output, flags or exit codes (the tutorials run them) | [docs/tutorials/README.md](docs/tutorials/README.md): `task tutorials` reruns them and compares each `text` block with the output of the `sh` block before it; `TUTORIALS_DUMP=DIR task tutorials` writes the new output to paste |
 | `scripts/` (the gates, smoke runs, the checkout build) | `scripts/gate.sh`'s header, [CONTRIBUTING.md, The gates](CONTRIBUTING.md#the-gates) (each gate), and [Working in this repo](#working-in-this-repo-agents) below |
 | `internal/contract`, problem codes, MCP, config, the worker protocol, the schema API | [docs/contract.md](docs/contract.md) |
-| `internal/schemadb`, `internal/schemaorg`, `internal/embed`, `internal/embed/openai`, `internal/assets`, `internal/config`, `tools/dbbuild` | [docs/schema-db.md](docs/schema-db.md) |
+| `internal/schemadb`, `internal/schemaorg`, `internal/embed`, `internal/embed/openai`, `internal/assets`, `internal/ghrelease`, `internal/config`, `tools/dbbuild` | [docs/schema-db.md](docs/schema-db.md) |
 | `docs/specs/` (TLA+), and any change to the OPFS project protocol (`web/worker.js`, `web/worker-lock.js`, `web/opfs.js`, `web/session.js`'s load), the TUI's session switch (`switchTo`, epochs, held input, the executor) or the disk projects' `/api/files` protocol (`internal/filesapi`, `store.HTTPBackend`) | [docs/specs/README.md](docs/specs/README.md): change the protocol's spec with it |
 
 ## Build commands
@@ -108,6 +108,8 @@ internal/
   embed/openai/       OpenAI-compatible /embeddings client (llama-server, Ollama, Workers AI); plain Go
   assets/             native core.Assets: download, verify, install db/model; lazy SchemaDB; github.go, the
                       github://OWNER/REPO source (the db-v1 release, the token, the redirect policy) (!js)
+  ghrelease/          the GitHub release-asset client internal/assets and tools/tlarun share: the token lookup,
+                      the redirect policy, the request, a status (rate limit first) read as a Failure; plain Go
   model/              project model: types, ULIDs, meta URIs, load/save (save.go, render.go, plan.go, apply.go, narrow.go),
                       resolve, validate, the apply/export document (document*.go), machines, rules, flows (behaviour*.go),
                       the expression seam (expr.go), payloads; plain Go
