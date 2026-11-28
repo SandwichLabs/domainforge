@@ -7,14 +7,14 @@
 #     FLAKY and passes, a second flake of the same test within 20 runs
 #     fails, one outside them does not, a test that always fails fails after
 #     two reruns, and a build error fails with no rerun;
-#   - gate.sh fresh, test-touched's filter: only the packages a passing
+#   - gate.sh internal fresh, test-touched's filter: only the packages a passing
 #     test or test-tui gate ran or found in the test cache; nothing for a
 #     failed, missing or logless one;
-#   - gate.sh deal, test-tui's shards: the longest names first, each to the
+#   - gate.sh internal deal, test-tui's shards: the longest names first, each to the
 #     least loaded shard, unknown names as the mean.
-#   - gate.sh orphans, test-tui's orphan check: a golden no shard's output
+#   - gate.sh internal orphans, test-tui's orphan check: a golden no shard's output
 #     names is listed, one some shard read is not.
-#   - gate.sh node, the node gates' check: .node-version's node runs
+#   - gate.sh internal node, the node gates' check: .node-version's node runs
 #     quietly, any other at the gate's minimum or later runs with a warning,
 #     an older one or none refuses, saying why.
 #   - tutorials.sh on a stub binary: sh blocks share one shell, sh norun and
@@ -32,6 +32,14 @@
 #     a database fails; a manifest changed meanwhile stops it; a failed
 #     manifest upload restores the base; a failed database upload stops
 #     before the manifest; any non-404 gh failure is not "missing".
+#   - gate.sh in a scratch repository: the key writes no object and is
+#     git write-tree's as before; status picks the tier run (fast unless a
+#     full-only gate has a result); a `skip (no TOOL)` fails the table
+#     unless GATE_ALLOW_SKIP=1, a nothing-to-do skip passes; a failed
+#     check's note names the failing task and its last line; only the
+#     public commands are in the usage;
+#   - doctor.sh: --gnu tests what the commands do and says how on macOS;
+#     a missing required tool exits 1;
 #   - tools-mirror.sh on a stub gh: a jar without the pin is refused before
 #     any gh call; a missing release fails unless FIRST=1, which creates it
 #     (not the latest) and uploads the cached jar as tla2tools.jar; an asset
@@ -187,14 +195,14 @@ hasnt "web-smoke: with no rerun" 'rerun 1'
 has "web-smoke: and says so" 'no failing test named|did not build'
 rm "$m/broken.go"
 
-# --- gate.sh fresh: what test-touched may leave to test and test-tui.
+# --- gate.sh internal fresh: what test-touched may leave to test and test-tui.
 g=$T/gates
 mkdir "$g"
 mod=$(cd "$ROOT" && go list -m)
 printf '%s\n' "ok  	$mod/internal/gen	59.968s" "ok  	$mod/internal/diff	(cached)" \
 	"ok  	$mod/internal/core	12.1s	coverage: 80.0% of statements" "ok  	$mod	1s" \
 	"FAIL	$mod/internal/tui	3.2s" "ok  	example.com/other	2.0s" "--- FAIL: TestX (0.00s)" >"$g/test.log"
-fresh() { "$ROOT/scripts/gate.sh" fresh "$g" >"$T/out" 2>&1; }
+fresh() { "$ROOT/scripts/gate.sh" internal fresh "$g" >"$T/out" 2>&1; }
 printf 'test\tpass\t1\tlog\t\n' >"$g/test.result"
 fresh
 if [[ $(paste -sd' ' "$T/out") == ". ./internal/core ./internal/diff ./internal/gen" ]]; then
@@ -236,28 +244,28 @@ printf 'check\tpass\t1\tlog\t\n' >"$g/check.result"
 fresh
 if [[ $(paste -sd' ' "$T/out") == "./internal/tui" ]]; then ok "gate fresh: nothing from check's log"; else bad "gate fresh: check's log left $(paste -sd' ' "$T/out")"; fi
 
-# --- gate.sh deal: test-tui's shards by the names' last seconds.
+# --- gate.sh internal deal: test-tui's shards by the names' last seconds.
 printf 'A\t10\nB\t6\nC\t5\nD\t1\n' >"$T/times"
-printf '%s\n' A B C D E | "$ROOT/scripts/gate.sh" deal 2 "$T/times" >"$T/out" 2>&1
+printf '%s\n' A B C D E | "$ROOT/scripts/gate.sh" internal deal 2 "$T/times" >"$T/out" 2>&1
 s0=$(awk -F'\t' '$1 == 0 { print $2 }' "$T/out" | sort | paste -sd' ')
 s1=$(awk -F'\t' '$1 == 1 { print $2 }' "$T/out" | sort | paste -sd' ')
 # A 10 to 0; B 6 to 1; E (unknown: the mean, 5.5) to 1; C 5 to 0; D 1 to 1.
 if [[ $s0 == "A C" && $s1 == "B D E" ]]; then ok "gate deal: longest first, to the least loaded shard"; else bad "gate deal: got [$s0] [$s1]"; fi
-printf '%s\n' A B C D E F G H | "$ROOT/scripts/gate.sh" deal 3 /nonexistent >"$T/out" 2>&1
+printf '%s\n' A B C D E F G H | "$ROOT/scripts/gate.sh" internal deal 3 /nonexistent >"$T/out" 2>&1
 if [[ $(cut -f1 "$T/out" | sort | uniq -c | awk '{print $1}' | paste -sd' ') == "3 3 2" && $(wc -l <"$T/out") -eq 8 ]]; then
 	ok "gate deal: without times, every name once, evenly"
 else bad "gate deal: without times got $(paste -sd' ' "$T/out")"; fi
 
-# --- gate.sh orphans: the goldens no shard read (goldentest.Main's lines).
+# --- gate.sh internal orphans: the goldens no shard read (goldentest.Main's lines).
 mkdir -p "$T/pkg/testdata/golden/sub"
 touch "$T/pkg/testdata/golden/a.txt" "$T/pkg/testdata/golden/sub/b.txt" "$T/pkg/testdata/golden/orphan.txt"
 printf '%s\n' '{"Action":"output","Package":"p","Output":"goldentest reads: testdata/golden/a.txt\n"}' \
 	'{"Action":"output","Package":"p","Test":"TestX","Output":"goldentest reads: testdata/golden/orphan.txt\n"}' >"$T/s0.json"
 printf '%s\n' 'not json' '{"Action":"output","Package":"p","Output":"goldentest reads: testdata/golden/sub/b.txt\n"}' >"$T/s1.json"
-"$ROOT/scripts/gate.sh" orphans "$T/pkg" "$T/s0.json" "$T/s1.json" >"$T/out" 2>&1
+"$ROOT/scripts/gate.sh" internal orphans "$T/pkg" "$T/s0.json" "$T/s1.json" >"$T/out" 2>&1
 if [[ $(paste -sd' ' "$T/out") == "testdata/golden/orphan.txt" ]]; then ok "gate orphans: the golden no shard read, only it"; else bad "gate orphans: got $(paste -sd' ' "$T/out")"; fi
 
-# --- gate.sh node: the pele and eval-ts gates' node check, a stub node.
+# --- gate.sh internal node: the node gates' check, a stub node.
 mkdir -p "$T/nodebin"
 want=$(tr -d '[:space:]v' <"$ROOT/.node-version")
 for c in "v$want:22.6:0:quiet" "v22.99.0:22.6:0:warn" "v24.1.0:22.6:0:warn" "v22.6.0:22.6:0:warn" \
@@ -271,7 +279,7 @@ for c in "v$want:22.6:0:quiet" "v22.99.0:22.6:0:warn" "v24.1.0:22.6:0:warn" "v22
 	# PATH holds only the stub (and what bash, sed, sort and tr need): no
 	# other node.
 	rc=0
-	PATH="$T/nodebin:/usr/bin:/bin" "$ROOT/scripts/gate.sh" node "$min" >"$T/out" 2>&1 || rc=$?
+	PATH="$T/nodebin:/usr/bin:/bin" "$ROOT/scripts/gate.sh" internal node "$min" >"$T/out" 2>&1 || rc=$?
 	if [[ $v == none ]] && { [[ -x /usr/bin/node ]] || [[ -x /bin/node ]]; }; then
 		continue # a system node would answer: the case cannot be set up here
 	fi
@@ -580,6 +588,88 @@ if calls | grep -q "^dbbuild -out .* -model /m.gguf -base-manifest .*/base/manif
 	grep -q 'version 31.0' "$GHS/pulls"; then
 	ok "db-release: MODEL passes -base-manifest and uploads only the new file"
 else bad "db-release: MODEL calls [$(calls | paste -sd'|')]"; fi
+
+# --- gate.sh in a scratch repository (a copy of the scripts): the key,
+# the table's rules and the notes, with a stub task and node.
+G=$T/gr
+mkdir -p "$G/scripts" "$G/stub"
+cp "$ROOT/scripts/gate.sh" "$ROOT/scripts/doctor.sh" "$G/scripts/"
+cp "$ROOT/.node-version" "$G/"
+printf 'dist/\n' >"$G/.gitignore"
+echo one >"$G/a.txt"
+(cd "$G" && git init -q && git add -A && git -c user.name=t -c user.email=t@t commit -qm init)
+gkey() { (cd "$G" && scripts/gate.sh internal key); }
+objs() { (cd "$G" && git count-objects -v | sed -n 's/^count: //p'); }
+k0=$(gkey)
+if [[ $k0 == "$(cd "$G" && git rev-parse --short=12 HEAD)" ]]; then ok "gate key: a clean tree is HEAD's short SHA"; else bad "gate key: clean tree $k0"; fi
+echo two >"$G/b.txt"
+echo changed >"$G/a.txt"
+before=$(objs)
+k1=$(gkey)
+if [[ $before == "$(objs)" ]]; then ok "gate key: computing it writes no object"; else bad "gate key: objects $before then $(objs)"; fi
+# The old computation (git add -A on a copy of the index, writing objects).
+oldtree=$(cd "$G" && idx=$(mktemp) && cp .git/index "$idx" && GIT_INDEX_FILE=$idx git add -A . && GIT_INDEX_FILE=$idx git write-tree && rm -f "$idx")
+if [[ $k1 == "${k0}-tree-${oldtree:0:12}" ]]; then ok "gate key: a changed tree's hash is git write-tree's, as before"; else bad "gate key: $k1, want ${k0}-tree-${oldtree:0:12}"; fi
+(cd "$G" && rm b.txt && git checkout -q a.txt)
+
+# The table, from result files: tab-separated gate, result, seconds, log, note.
+res() { # GATE RESULT [NOTE]
+	printf '%s\t%s\t1\tdist/gates/x/%s.log\t%s\n' "$1" "$2" "$1" "${3:-}" >"$GD/$1.result"
+}
+GD=$G/dist/gates/$(gkey)
+mkdir -p "$GD"
+for g in check test test-tui tla-g-go test-touched scripts; do res "$g" pass; done
+res test-touched skip "no Go package changed against origin/main"
+expect_rc 0 "gate status: with only fast results, the fast tier, a nothing-to-do skip passing" env -C "$G" scripts/gate.sh status
+has "gate status: says the tier" '^gates \(fast\)'
+for g in check test-noprop test-tui tla-g tla-h-opfs tla-h-rest property tui-smoke web-smoke wasm-smoke example tutorials docs-diagrams eval-ts scripts; do res "$g" pass; done
+res tla-h-opfs skip "TLA_SCOPE=auto: nothing H models changed"
+expect_rc 0 "gate status: a full-only result picks the full tier" env -C "$G" scripts/gate.sh status
+has "gate status: says the full tier" '^gates \(full\)'
+res eval-ts "skip (no node)" "node 22.6 or later is not installed"
+expect_rc 1 "gate status: a gate skipped for want of a tool fails the table" env -C "$G" scripts/gate.sh status full
+has "gate status: shows the tool" 'eval-ts +skip \(no node\)'
+has "gate status: says how to pass" 'GATE_ALLOW_SKIP=1'
+expect_rc 0 "gate status: GATE_ALLOW_SKIP=1 counts it as passed" env -C "$G" GATE_ALLOW_SKIP=1 scripts/gate.sh status full
+expect_rc 0 "gate status: the fast tier still on request" env -C "$G" scripts/gate.sh status fast
+expect_rc 2 "gate: the seams are not commands" env -C "$G" scripts/gate.sh key
+has "gate: the usage names only the public commands" '^usage: scripts/gate.sh fast\|full \[--only GATE\[,GATE\]\] \| status \[fast\|full\]$'
+
+# A run, through a stub task (build passes; check:static fails as task
+# fails a dependency) and a node too old for docs-diagrams.
+cat >"$G/stub/task" <<'EOF'
+#!/bin/sh
+case $1 in
+build) exit 0 ;;
+check:static)
+	echo 'task: [blobs] scripts/check-blobs.sh'
+	echo 'binary file in the working tree: tla2tools.jar'
+	echo 'task: Failed to run task "check:static": task: Failed to run task "blobs": exit status 1'
+	exit 201 ;;
+esac
+exit 3
+EOF
+printf '#!/bin/sh\necho v18.0.0\n' >"$G/stub/node"
+chmod +x "$G/stub/task" "$G/stub/node"
+expect_rc 1 "gate run: a failed check and a node skip fail" env -C "$G" PATH="$G/stub:$PATH" scripts/gate.sh full --only check,docs-diagrams
+has "gate run: the check note names the task and its reason" 'check +fail .*blobs: binary file in the working tree: tla2tools.jar'
+has "gate run: the tool skip" 'docs-diagrams +skip \(no node\) .*node 22.0 or later is not installed'
+expect_rc 0 "gate run: GATE_ALLOW_SKIP=1 passes a tool skip alone" env -C "$G" PATH="$G/stub:$PATH" GATE_ALLOW_SKIP=1 scripts/gate.sh full --only docs-diagrams
+
+# doctor.sh: --gnu by what the commands do, a missing required tool fails.
+D=$T/doc
+mkdir -p "$D/bin"
+for c in bash sh awk sed head cat tr cut paste uname sort dirname find sha256sum grep env; do
+	p=$(command -v "$c") && ln -sf "$p" "$D/bin/$c"
+done
+expect_rc 1 "doctor --gnu: no timeout fails" env PATH="$D/bin" "$ROOT/scripts/doctor.sh" --gnu
+has "doctor --gnu: names it" 'not found or not GNU: timeout -k \(coreutils\)'
+has "doctor --gnu: says how on macOS" 'brew install coreutils findutils'
+expect_rc 1 "doctor: a missing required tool exits 1" env PATH="$D/bin" "$ROOT/scripts/doctor.sh"
+has "doctor: lists go as missing" '^go +[0-9.]+\+ +- +missing'
+has "doctor: says why it fails" 'a required tool, or one the fast tier needs, is missing'
+expect_rc 0 "doctor --gnu: passes quietly here" "$ROOT/scripts/doctor.sh" --gnu
+if [[ ! -s $T/out ]]; then ok "doctor --gnu: prints nothing when it passes"; else bad "doctor --gnu: printed $(cat "$T/out")"; fi
 
 # --- tools-mirror.sh on a stub gh: the release tools-v1 of $TMS, its
 # assets files under $TMS/release, every call logged to $TMS/calls.

@@ -90,7 +90,7 @@ tasks:
     cmds:
       - |
         raw=$(wc -c < {{.WASM}})
-        key=$(scripts/gate.sh key 2>/dev/null || echo none)
+        key=$(scripts/gate.sh internal key 2>/dev/null || echo none)
         memo=dist/wasm-size/$key-$raw
         if [ "$key" != none ] && [ -f "$memo" ]; then
           cat "$memo"
