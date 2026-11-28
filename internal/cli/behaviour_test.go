@@ -279,6 +279,7 @@ func TestParity_BehaviourTools(t *testing.T) {
 // model_apply, and get only rule_test and machine_simulate besides; phase 5
 // adds generate and trace (22: the plan's two, which no other tool does).
 func TestMCP_ToolCount(t *testing.T) {
+	t.Parallel()
 	var tools []string
 	for _, d := range core.Operations() {
 		if m := d.Describe(); m.Tool != "" {

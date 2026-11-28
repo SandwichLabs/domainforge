@@ -247,10 +247,11 @@ type simulator struct {
 	guards map[*Transition]*Check
 	issues map[*Transition]string
 	// effects are each transition's compiled effects (or why they do not
-	// compile); rules the object's compiled rules.
+	// compile). Rules compile through the scope's memo (Scope.Compile).
 	effects      map[*Transition][]*Effect
 	effectIssues map[*Transition]string
-	rules        map[*Rule]*Check
+	ruleVars     []ExprVar // the object's rules' variables (RuleVars), built once
+	ruleKey      string    // their typesKey
 	// states are every machine's current state.
 	states map[*Machine]string
 	// ruleWas is each rule's last result (pass, fail, error); unchecked
@@ -276,7 +277,7 @@ type simBudget struct {
 
 func newSimulator(ctx context.Context, r *Resolution, sc *Scope, c *Context, o *Object, m *Machine, budget *simBudget) *simulator {
 	return &simulator{ctx: ctx, r: r, sc: sc, c: c, o: o, m: m, guards: map[*Transition]*Check{}, issues: map[*Transition]string{},
-		effects: map[*Transition][]*Effect{}, effectIssues: map[*Transition]string{}, rules: map[*Rule]*Check{},
+		effects: map[*Transition][]*Effect{}, effectIssues: map[*Transition]string{},
 		states: map[*Machine]string{}, ruleWas: map[*Rule]string{}, unchecked: map[*Rule][]string{}, budget: budget}
 }
 
@@ -829,13 +830,13 @@ func (s *simulator) compensateStep(ev SimEvent, obj map[string]any) SimStep {
 	return step
 }
 
-// rule compiles rl once (nil when it does not type-check).
+// rule is rl compiled (nil when it does not type-check), once per scope.
 func (s *simulator) rule(rl *Rule) *Check {
-	e, ok := s.rules[rl]
-	if !ok {
-		e, _ = s.sc.Compile(RuleVars(s.r, s.c, s.o), rl.Expression)
-		s.rules[rl] = e
+	if s.ruleVars == nil {
+		s.ruleVars = RuleVars(s.r, s.c, s.o)
+		s.ruleKey = s.sc.typesKey(s.ruleVars)
 	}
+	e, _ := s.sc.compileKeyed(s.ruleKey, s.ruleVars, rl.Expression)
 	return e
 }
 

@@ -44,6 +44,7 @@ func (x slowExpr) Eval(ctx context.Context, _ map[string]any) (bool, error) {
 // cases "before" did not reach, within its own budget. No rule problem is
 // new: the cases neither reached are one rule.unchecked warning.
 func TestEdit_RuleBudgetIsPaidOnceAndAgrees(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	files := modeltest.OpenRoot(t, dir)
 	o := &model.Object{Name: "Item", Kind: model.KindAggregate, Fields: []*model.Field{{Name: "n", Type: "integer"}}}
@@ -103,6 +104,7 @@ func (x cancellingExpr) Eval(context.Context, map[string]any) (bool, error) {
 // project show cancelled after one case runs no more, so a write never
 // waits behind the rule budget.
 func TestProjectShow_StopsRunningCasesWhenCancelled(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	files := modeltest.OpenRoot(t, dir)
 	o := &model.Object{Name: "Item", Kind: model.KindAggregate, Fields: []*model.Field{{Name: "n", Type: "integer"}}}
@@ -130,6 +132,7 @@ func TestProjectShow_StopsRunningCasesWhenCancelled(t *testing.T) {
 // one key whatever the count, but a with: value the budget did not check
 // is a flow.with_value error of its own, so an edit reports a new one.
 func TestNewProblems_WithUncheckedIsNew(t *testing.T) {
+	t.Parallel()
 	cases := func(n int) contract.Problem {
 		return contract.Problem{Code: model.CodeRuleUnchecked, Severity: contract.SeverityWarning,
 			Message: fmt.Sprintf("%d rule cases not run: %s", n, model.BudgetRanOut)}

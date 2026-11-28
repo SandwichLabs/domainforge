@@ -216,6 +216,7 @@ func badCommand(s string) string {
 }
 
 func TestProperty_DocExitsParsed(t *testing.T) {
+	t.Parallel()
 	// The table parse must find the codes this suite leans on, or it checks
 	// nothing.
 	for code, want := range map[string]int{
@@ -228,6 +229,7 @@ func TestProperty_DocExitsParsed(t *testing.T) {
 }
 
 func TestProperty_BadCommandDetectsUnknownCommands(t *testing.T) {
+	t.Parallel()
 	assert.Empty(t, badCommand("domainforge fmt"))
 	assert.Empty(t, badCommand("domainforge object add Ordering.X --kind entity"))
 	assert.Empty(t, badCommand("domainforge --help"))
@@ -240,6 +242,7 @@ func TestProperty_BadCommandDetectsUnknownCommands(t *testing.T) {
 // every operation has a fixture or an exemption, and neither names an
 // operation that is gone.
 func TestProperty_EveryOperationHasAFixture(t *testing.T) {
+	t.Parallel()
 	names := map[string]bool{}
 	for _, d := range core.Operations() {
 		name := d.Describe().Name
@@ -259,6 +262,7 @@ func TestProperty_EveryOperationHasAFixture(t *testing.T) {
 
 // TestProperty_EveryKindHasASample keeps kindSamples complete.
 func TestProperty_EveryKindHasASample(t *testing.T) {
+	t.Parallel()
 	for _, k := range core.ElementKinds() {
 		_, ok := kindSamples[k]
 		assert.True(t, ok, "kind %s has no sample in kindSamples", k)

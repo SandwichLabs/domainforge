@@ -38,6 +38,7 @@ contexts:
 // The payload limits are model.CheckPayload's, to the byte: a payload at
 // 64 KiB binds, one byte more is too_large, in both.
 func TestEval_PayloadLimitIsCheckPayloads(t *testing.T) {
+	t.Parallel()
 	p := projectFrom(t, evalLimitsObject)
 	ev, _ := evalBundle(t, p)
 	for _, n := range []int{model.MaxPayloadBytes - 9, model.MaxPayloadBytes - 8, model.MaxPayloadBytes} {
@@ -80,6 +81,7 @@ func nest(levels int) any {
 // past the step budget and errs too_costly, rather than running for as
 // long as the maps make it.
 func TestEval_LargeEqualityIsTooCostly(t *testing.T) {
+	t.Parallel()
 	p := projectFrom(t, evalLimitsObject)
 	src := strings.TrimSuffix(strings.Repeat("ms==ms&&", 4096/8), "&&")
 	require.Len(t, src, 4094)
@@ -117,6 +119,7 @@ func TestEval_LargeEqualityIsTooCostly(t *testing.T) {
 // rule with no ID, which validate refuses but generation still meets)
 // gets none, with gen.eval_unloadable.
 func TestEval_WrittenBundlesLoad(t *testing.T) {
+	t.Parallel()
 	var cases, rules, fields, enum strings.Builder
 	for i := range 1025 {
 		cases.WriteString("{expect: pass, payload: {q: 1}},")
@@ -160,6 +163,7 @@ func TestEval_WrittenBundlesLoad(t *testing.T) {
 
 // The embedded runtime is every non-test Go file of evalrt, and no test.
 func TestEval_EmbedsEveryRuntimeFile(t *testing.T) {
+	t.Parallel()
 	entries, err := os.ReadDir("evalrt")
 	require.NoError(t, err)
 	var want []string
@@ -187,6 +191,7 @@ func TestEval_EmbedsEveryRuntimeFile(t *testing.T) {
 // same results through CEL and the evaluator, each invalid byte one code
 // point for size.
 func TestEval_InvalidUTF8AgreesWithBind(t *testing.T) {
+	t.Parallel()
 	p := projectFrom(t, evalLimitsObject)
 	c, o := p.Contexts[0], p.Contexts[0].Objects[1]
 	exprs := []string{"size(s) == 1", "size(s) == 2", "size(s) == 3", "s < 'a'", "s > 'z'", "s == s", "s == '\\uFFFD'",

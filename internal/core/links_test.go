@@ -50,6 +50,7 @@ func linkShapes(t *testing.T, f func(t *testing.T, files Files, m *modeltest.Mem
 // Before model.Lstat, an FS without fs.ReadLinkFS was checked with
 // fs.Stat, which follows the link: gen/ -> elsewhere passed.
 func TestOutputOnDisk_LinkOnEveryFS(t *testing.T) {
+	t.Parallel()
 	linkShapes(t, func(t *testing.T, files Files, m *modeltest.MemFS) {
 		m.Files["elsewhere/x.yaml"] = []byte("x")
 		m.Dirs["elsewhere"] = true
@@ -67,6 +68,7 @@ func TestOutputOnDisk_LinkOnEveryFS(t *testing.T) {
 // project delete refuses a listed generated file that is a link, or under
 // one, on both FS shapes, and removes nothing.
 func TestProjectDelete_LinkedGeneratedFileOnEveryFS(t *testing.T) {
+	t.Parallel()
 	for _, at := range []string{"gen/openapi.yaml", "gen/schemas"} {
 		linkShapes(t, func(t *testing.T, files Files, m *modeltest.MemFS) {
 			p, err := model.Load(files)
@@ -91,6 +93,7 @@ func TestProjectDelete_LinkedGeneratedFileOnEveryFS(t *testing.T) {
 // reports are those it removed, and a context directory swapped for a
 // link to an empty directory after the plan is left (and not reported).
 func TestProjectDelete_PruneNeverRemovesALink(t *testing.T) {
+	t.Parallel()
 	linkShapes(t, func(t *testing.T, files Files, m *modeltest.MemFS) {
 		p, err := model.Load(files)
 		require.NoError(t, err)
@@ -145,6 +148,7 @@ func (f failLstat) Lstat(name string) (fs.FileInfo, error) {
 // A listed generated file whose way cannot be checked for links refuses
 // the delete (model.unreadable), never counts as "no link".
 func TestProjectDelete_RefusesAnUncheckedWay(t *testing.T) {
+	t.Parallel()
 	m := checkoutMem(t)
 	files := failLstat{LinkFS: modeltest.LinkFS{MemFS: m}, at: "gen/schemas"}
 	p, err := model.Load(files)

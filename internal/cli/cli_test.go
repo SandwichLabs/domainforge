@@ -165,6 +165,7 @@ func TestRun_EnvSelectsJSON(t *testing.T) {
 
 // Every operation in the table must be reachable at its declared path.
 func TestRun_EveryOperationHasACommand(t *testing.T) {
+	t.Parallel()
 	a := newApp(Options{}, io.Discard, io.Discard)
 	root := newRootCmd(a)
 	for _, d := range core.Operations() {
@@ -181,6 +182,7 @@ func TestRun_EveryOperationHasACommand(t *testing.T) {
 // wording: --yes, or --yes --confirm-name NAME where the name must be
 // typed too (project delete).
 func TestWriteProblems_ConfirmRequiredNamesTheFlags(t *testing.T) {
+	t.Parallel()
 	for _, msg := range []string{
 		"removing object Sales.Order needs confirmation: confirm the removal to go ahead; it leaves no problems behind",
 		"replacing or removing 1 file edited by hand needs confirmation: confirm the overwrite to go ahead; the files are listed after this one",
@@ -202,6 +204,7 @@ func TestWriteProblems_ConfirmRequiredNamesTheFlags(t *testing.T) {
 // The terminal prompt says what needs confirming in a few words (core's
 // message up to its first : or ;), then lists what would break, then asks.
 func TestConfirm_ShortFormThenTheListThenAsks(t *testing.T) {
+	t.Parallel()
 	var b bytes.Buffer
 	a := &app{stderr: &b}
 	cmd := &cobra.Command{}
@@ -217,6 +220,7 @@ func TestConfirm_ShortFormThenTheListThenAsks(t *testing.T) {
 // project delete needs the name typed as well: the CLI never offers a y/N
 // it would then refuse (project.confirm_name); it says which flags to give.
 func TestConfirm_ProjectDeleteNeverPrompts(t *testing.T) {
+	t.Parallel()
 	a := &app{opts: Options{Interactive: true, StderrTerminal: true}}
 	a.cfg.Output = config.OutputText
 	err := &contract.Error{Exit: contract.ExitUsage, Problems: []contract.Problem{{Code: core.CodeConfirmRequired, Severity: contract.SeverityError, Message: "x"}}}

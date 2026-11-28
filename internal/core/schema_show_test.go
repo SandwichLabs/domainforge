@@ -11,6 +11,7 @@ import (
 )
 
 func TestTermID(t *testing.T) {
+	t.Parallel()
 	for in, want := range map[string]string{
 		"Order":                     "schema:Order",
 		"schema:Order":              "schema:Order",
@@ -38,6 +39,7 @@ func (r *treeRecorder) Tree(_ context.Context, q TreeQuery) (SchemaTreeOut, erro
 }
 
 func TestSchemaTreeDepth(t *testing.T) {
+	t.Parallel()
 	r := &treeRecorder{}
 	res, err := SchemaTree().Run(context.Background(), Deps{Schema: r}, SchemaTreeIn{ID: "Order"})
 	require.NoError(t, err)
@@ -58,6 +60,7 @@ type showStub struct {
 func (s showStub) Show(context.Context, string) (SchemaTerm, error) { return s.term, nil }
 
 func TestSchemaShowSuggestsReplacement(t *testing.T) {
+	t.Parallel()
 	stub := showStub{term: SchemaTerm{TermRef: TermRef{ID: "schema:paymentDue"}, SupersededBy: "schema:paymentDueDate"}}
 	res, err := SchemaShow().Run(context.Background(), Deps{Schema: stub}, SchemaShowIn{ID: "paymentDue"})
 	require.NoError(t, err)
@@ -65,6 +68,7 @@ func TestSchemaShowSuggestsReplacement(t *testing.T) {
 }
 
 func TestAssetOpsWithoutAssetsAreUnavailable(t *testing.T) {
+	t.Parallel()
 	_, err := DBStatus().Run(context.Background(), Deps{}, EmptyIn{})
 	assert.Equal(t, contract.ExitUnavailable, contract.ExitCode(err))
 	assert.Equal(t, "assets.unavailable", contract.ProblemsOf(err)[0].Code)

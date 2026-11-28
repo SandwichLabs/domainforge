@@ -86,6 +86,7 @@ func runBoth(t *testing.T, d Deps, in RuleTestIn) (Result[RuleTestOut], error) {
 // failing), a field's constraints, a guard, an ad-hoc expression, and
 // every rule's gate.
 func TestRuleTest_TraceChangesNoVerdict(t *testing.T) {
+	t.Parallel()
 	d := dirDeps(t, copyTree(t))
 	failing := dirDeps(t, failingCaseDir(t))
 	guard := "Ordering.Order#lifecycle/Placed:PaymentReceived:Paid"
@@ -135,6 +136,7 @@ func allResults(out RuleTestOut) []model.TestResult {
 // the why naming them; a field's constraints are traced as rule test
 // evaluates them (source is the checked text).
 func TestRuleTest_TraceShowsWhy(t *testing.T) {
+	t.Parallel()
 	d := dirDeps(t, copyTree(t))
 	res, err := RuleTest().Run(context.Background(), d, RuleTestIn{Rule: "R-002", Payload: usdLine, Trace: true})
 	require.NoError(t, err)
@@ -158,6 +160,7 @@ func TestRuleTest_TraceShowsWhy(t *testing.T) {
 // A failing gate: data is null, the message ends with the why, the
 // report (for text mode) carries the traces; an error's why names it.
 func TestRuleTest_TraceGate(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	_, err := RuleTest().Run(ctx, dirDeps(t, failingCaseDir(t)), RuleTestIn{Rule: "R-001", Trace: true})
 	require.Error(t, err)
@@ -184,6 +187,7 @@ func TestRuleTest_TraceGate(t *testing.T) {
 // rule report traces every result, and its failed cases' problems carry
 // the why; without trace it is as it was.
 func TestRuleReport_Trace(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	d := dirDeps(t, failingCaseDir(t))
 	plain, err := RuleReport().Run(ctx, d, RuleReportIn{})
@@ -220,6 +224,7 @@ func TestRuleReport_Trace(t *testing.T) {
 // that comes last in model order is traced though passing cases before
 // it fill the budget; those it does not reach say so.
 func TestRuleReport_TraceOutputBudget(t *testing.T) {
+	t.Parallel()
 	dir := copyTree(t)
 	var b strings.Builder
 	b.WriteString("name: Note\nkind: value_object\nfields:\n  - name: text\n    type: string\nrules:\n  - id: R-091\n    expression: >-\n      ")
@@ -286,6 +291,7 @@ func (x slowTraceExpr) Trace(ctx context.Context, _ map[string]any) (*model.Trac
 // A trace budget that runs out leaves the traces out and every verdict,
 // unchecked count and exit code as without trace.
 func TestRuleReport_TraceBudgetIsNoVerdict(t *testing.T) {
+	t.Parallel()
 	d := dirDeps(t, failingCaseDir(t))
 	d.Expressions = slowTraces{expr.New()}
 	d.TraceBudget = time.Nanosecond // spent before the first trace; the verdicts keep theirs
@@ -314,6 +320,7 @@ func TestRuleReport_TraceBudgetIsNoVerdict(t *testing.T) {
 // messages repeat stay within the budget, and past it each result is the
 // fixed stub.
 func TestRuleReport_TraceOutputBudgetThousands(t *testing.T) {
+	t.Parallel()
 	dir := copyTree(t)
 	var b strings.Builder
 	b.WriteString("name: Note\nkind: value_object\nfields:\n  - name: text\n    type: string\nrules:\n  - id: R-091\n    expression: size(text) > 500 && text != 'x'\n    tests:\n")
@@ -353,6 +360,7 @@ func untracedReport(t *testing.T, out RuleReportOut) RuleReportOut {
 
 // Tracing twice gives the same output.
 func TestRuleTest_TraceIsDeterministic(t *testing.T) {
+	t.Parallel()
 	d := dirDeps(t, failingCaseDir(t))
 	ctx := context.Background()
 	first, err := RuleReport().Run(ctx, d, RuleReportIn{Trace: true})

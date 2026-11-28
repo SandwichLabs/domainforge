@@ -8,8 +8,10 @@
 #     fails, one outside them does not, a test that always fails fails after
 #     two reruns, and a build error fails with no rerun;
 #   - gate.sh fresh, test-touched's filter: only the packages a passing
-#     test or test-tui gate ran rather than took from the cache; nothing for a
-#     failed, missing or logless one.
+#     test or test-tui gate ran or found in the test cache; nothing for a
+#     failed, missing or logless one;
+#   - gate.sh deal, test-tui's shards: the longest names first, each to the
+#     least loaded shard, unknown names as the mean.
 # tla-check.sh's runner (its pool, scopes and self-test) is tools/tlarun,
 # tested by go test ./tools/tlarun. Needs jq and go.
 set -euo pipefail
@@ -124,21 +126,27 @@ func TestPanics(t *testing.T) {
 EOF
 ws() {
 	WEB_SMOKE_DIR=$m WEB_SMOKE_PKG=. WEB_SMOKE_RUN='^Test' WEB_SMOKE_FLAGS='-count=1' \
-		FLAKES_LOG=$T/flakes.log FLAKES_SHA=abc123 FLAKE_MARK=$T/mark "$@" "$ROOT/scripts/web-smoke.sh"
+		FLAKES_LOG=$T/flakes.log FLAKES_SHA=abc123 FLAKES_BRANCH=b1 FLAKE_MARK=$T/mark "$@" "$ROOT/scripts/web-smoke.sh"
 }
 expect_rc 0 "web-smoke: a fail-then-pass passes" ws
 has "web-smoke: with a FLAKY line" '^FLAKY: TestFlaky \(failed, then passed on rerun 1\)'
 hasnt "web-smoke: reruns only the failed test" 'rerun 1 of 2: .*TestStable'
-if grep -q ' abc123 flaky TestFlaky$' "$T/flakes.log" && grep -q ' abc123 run pass$' "$T/flakes.log"; then
+if grep -q ' abc123 flaky TestFlaky branch=b1$' "$T/flakes.log" && grep -q ' abc123 run pass branch=b1$' "$T/flakes.log"; then
 	ok "web-smoke: the log has the flake and the run"
 else bad "web-smoke: the log lacks the flake or the run"; fi
 rm "$T/mark"
 expect_rc 1 "web-smoke: a second flake within 20 runs fails" ws
 has "web-smoke: investigate a race" 'investigate a race: TestFlaky \(2 flakes'
 # Twenty clean runs push the first two flakes out of the window.
-for _ in $(seq 20); do echo "2026-01-01T00:00:00Z abc123 run pass" >>"$T/flakes.log"; done
+for _ in $(seq 20); do echo "2026-01-01T00:00:00Z abc123 run pass branch=b1" >>"$T/flakes.log"; done
 rm "$T/mark"
 expect_rc 0 "web-smoke: a flake with the others outside the last 20 runs passes" ws
+# Another branch's flakes (the log is shared by every worktree) never strike.
+rm -f "$T/mark" "$T/flakes.log"
+printf '2026-01-01T00:00:00Z def456 %s branch=b2\n' "flaky TestFlaky" "run pass" "flaky TestFlaky" "run pass" >"$T/flakes.log"
+expect_rc 0 "web-smoke: another branch's flakes do not count" ws
+rm -f "$T/mark"
+expect_rc 1 "web-smoke: this branch's second flake still does" ws
 rm -f "$T/mark" "$T/flakes.log"
 touch "$T/mark"
 expect_rc 1 "web-smoke: a test that always fails fails" ws env BROKEN=1
@@ -165,8 +173,8 @@ printf '%s\n' "ok  	$mod/internal/gen	59.968s" "ok  	$mod/internal/diff	(cached)
 fresh() { "$ROOT/scripts/gate.sh" fresh "$g" >"$T/out" 2>&1; }
 printf 'test\tpass\t1\tlog\t\n' >"$g/test.result"
 fresh
-if [[ $(paste -sd' ' "$T/out") == ". ./internal/core ./internal/gen" ]]; then
-	ok "gate fresh: the packages a passing test ran, not cached, failed or foreign ones"
+if [[ $(paste -sd' ' "$T/out") == ". ./internal/core ./internal/diff ./internal/gen" ]]; then
+	ok "gate fresh: the packages a passing test ran or found cached, not failed or foreign ones"
 else bad "gate fresh: got $(paste -sd' ' "$T/out")"; fi
 printf 'test\tfail\t1\tlog\t\n' >"$g/test.result"
 fresh
@@ -183,7 +191,7 @@ mv "$g/test.log.keep" "$g/test.log"
 printf '%s\n' "ok  	$mod/internal/tui	351.2s" >"$g/test-tui.log"
 printf 'test-tui\tpass\t1\tlog\t\n' >"$g/test-tui.result"
 fresh
-if [[ $(paste -sd' ' "$T/out") == ". ./internal/core ./internal/gen ./internal/tui" ]]; then
+if [[ $(paste -sd' ' "$T/out") == ". ./internal/core ./internal/diff ./internal/gen ./internal/tui" ]]; then
 	ok "gate fresh: a passing test-tui adds the packages it ran"
 else bad "gate fresh: with test-tui got $(paste -sd' ' "$T/out")"; fi
 printf 'test\tfail\t1\tlog\t\n' >"$g/test.result"
@@ -197,12 +205,24 @@ if [[ ! -s $T/out ]]; then ok "gate fresh: nothing after a failed test-tui"; els
 printf 'test-tui\tpass\t1\tlog\t\n' >"$g/test-tui.result"
 printf '%s\n' "ok  	$mod/internal/tui	(cached)" >"$g/test-tui.log"
 fresh
-if [[ ! -s $T/out ]]; then ok "gate fresh: nothing for a cached test-tui"; else bad "gate fresh: a cached test-tui left $(paste -sd' ' "$T/out")"; fi
+if [[ $(paste -sd' ' "$T/out") == "./internal/tui" ]]; then ok "gate fresh: a cached test-tui counts"; else bad "gate fresh: a cached test-tui got $(paste -sd' ' "$T/out")"; fi
 # check's log (gen:check's go test, not -race) never counts.
 printf '%s\n' "ok  	$mod/tools/opgen	3.1s" >"$g/check.log"
 printf 'check\tpass\t1\tlog\t\n' >"$g/check.result"
 fresh
-if [[ ! -s $T/out ]]; then ok "gate fresh: nothing from check's log"; else bad "gate fresh: check's log left $(paste -sd' ' "$T/out")"; fi
+if [[ $(paste -sd' ' "$T/out") == "./internal/tui" ]]; then ok "gate fresh: nothing from check's log"; else bad "gate fresh: check's log left $(paste -sd' ' "$T/out")"; fi
+
+# --- gate.sh deal: test-tui's shards by the names' last seconds.
+printf 'A\t10\nB\t6\nC\t5\nD\t1\n' >"$T/times"
+printf '%s\n' A B C D E | "$ROOT/scripts/gate.sh" deal 2 "$T/times" >"$T/out" 2>&1
+s0=$(awk -F'\t' '$1 == 0 { print $2 }' "$T/out" | sort | paste -sd' ')
+s1=$(awk -F'\t' '$1 == 1 { print $2 }' "$T/out" | sort | paste -sd' ')
+# A 10 to 0; B 6 to 1; E (unknown: the mean, 5.5) to 1; C 5 to 0; D 1 to 1.
+if [[ $s0 == "A C" && $s1 == "B D E" ]]; then ok "gate deal: longest first, to the least loaded shard"; else bad "gate deal: got [$s0] [$s1]"; fi
+printf '%s\n' A B C D E F G H | "$ROOT/scripts/gate.sh" deal 3 /nonexistent >"$T/out" 2>&1
+if [[ $(cut -f1 "$T/out" | sort | uniq -c | awk '{print $1}' | paste -sd' ') == "3 3 2" && $(wc -l <"$T/out") -eq 8 ]]; then
+	ok "gate deal: without times, every name once, evenly"
+else bad "gate deal: without times got $(paste -sd' ' "$T/out")"; fi
 
 echo "scripts-test: $pass passed, $fail failed"
 [[ $fail == 0 ]]

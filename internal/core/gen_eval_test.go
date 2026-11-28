@@ -21,6 +21,7 @@ import (
 // unsupported rules, removes the files it wrote and fails (exit 1), every
 // run and check after it too, until strict is off.
 func TestGenEval_EnableRoundTrip(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir := copyTree(t)
 	// A rule the evaluator refuses (map over a mapping): the checkout's

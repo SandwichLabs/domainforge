@@ -38,6 +38,7 @@ func copyTree(t *testing.T) string {
 // The safety net refuses a plan that would lose an element the change
 // kept, or keep one it removed, whatever produced the plan.
 func TestCheckWrite_SafetyNet(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	setup := func(t *testing.T, handRename bool) (Files, *model.Project, map[string]string, map[string]string, map[string]bool) {
 		dir := copyTree(t)

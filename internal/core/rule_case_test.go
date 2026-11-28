@@ -16,6 +16,7 @@ import (
 )
 
 func TestFindCase(t *testing.T) {
+	t.Parallel()
 	ts := []*model.RuleTest{{Name: "foo "}, {Name: "foo"}, {Name: " bar"}, {}, {Name: "7"}, {Name: "\u00852"}}
 	for ref, want := range map[string]int{
 		"foo ": 0, // exact: never trimmed into its sibling
@@ -73,6 +74,7 @@ func caseNames(t *testing.T, dir, id string) []string {
 // A case named "foo " is the one rule case rm "foo " removes, never its
 // sibling "foo"; validate warns about the name with space around it.
 func TestRuleCase_SpaceAroundANameNeverHitsASibling(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir, d := casesDeps(t)
 	res, err := Validate().Run(ctx, d, ValidateIn{})
@@ -94,6 +96,7 @@ func TestRuleCase_SpaceAroundANameNeverHitsASibling(t *testing.T) {
 // rule case edit --name refuses a name another case of the rule has (or
 // has with space around it), as rule case add does.
 func TestRuleCaseEdit_RefusesASiblingsName(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir, d := casesDeps(t)
 	for _, name := range []string{"mixed currencies", "foo", " foo "} {

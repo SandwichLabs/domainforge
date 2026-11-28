@@ -131,6 +131,7 @@ func evalRegexRules(t *testing.T, o *model.Object, pats []string) (ids []string,
 // when regexp refuses it (the rule errs bad_value), and each pattern
 // refused is past a cap.
 func TestEval_RegexVMIsRegexp(t *testing.T) {
+	t.Parallel()
 	r := rand.New(rand.NewPCG(7, 2026))
 	inputs := evalRegexInputs(r, true)
 	p := projectFrom(t, evalFuzzObject)
@@ -164,6 +165,7 @@ func TestEval_RegexVMIsRegexp(t *testing.T) {
 // The caps refuse a pattern past 4096 instructions or 16384 rune ranges
 // by name, and load refuses a program past them.
 func TestEval_RegexCaps(t *testing.T) {
+	t.Parallel()
 	_, why := evalRegexText(`[ab]{1000}[cd]{1000}[ef]{1000}[gh]{1000}[ij]{200}`)
 	assert.Contains(t, why, "more than 4096 instructions")
 	_, why = evalRegexText(strings.Repeat(`\pL`, 200))
@@ -275,6 +277,7 @@ func (c *tsCorpus) sorts() {
 // counted repetitions (each thread the VM adds charged) were under the
 // budget before their charges were.
 func TestEval_ComprehensionAndStringBombsAreCostly(t *testing.T) {
+	t.Parallel()
 	p := projectFrom(t, evalFuzzObject)
 	o := p.Contexts[0].Objects[1]
 	xs := make([]any, 1000)
@@ -323,6 +326,7 @@ func TestEval_ComprehensionAndStringBombsAreCostly(t *testing.T) {
 // evaluator's field issues are CheckInstance's, kind for kind, but for the
 // refused one (unsupported, never no issue).
 func TestEval_PatternsNotRE2OrPastTheCaps(t *testing.T) {
+	t.Parallel()
 	p := projectFrom(t, `
 contexts:
   - name: Pt

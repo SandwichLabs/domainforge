@@ -36,6 +36,7 @@ func generate(t *testing.T, p *model.Project, ov map[string]Override) *Output {
 // examples/checkout/gen: generating again changes nothing, byte for byte
 // (go test ./internal/gen -update rewrites them).
 func TestExample_GeneratedFilesAreCurrent(t *testing.T) {
+	// Not parallel: with -update it rewrites a directory other tests read.
 	p := loadExample(t)
 	out := generate(t, p, nil)
 	fsys := modeltest.NewDirFS(exampleDir)
@@ -71,6 +72,7 @@ func TestExample_GeneratedFilesAreCurrent(t *testing.T) {
 // list is someone else's, an unreadable manifest lists nothing, and a
 // listed file that is gone just leaves the manifest.
 func TestPlan_Ownership(t *testing.T) {
+	t.Parallel()
 	p := loadExample(t)
 	out := generate(t, p, nil)
 	dir := t.TempDir()
@@ -136,6 +138,7 @@ func TestPlan_Ownership(t *testing.T) {
 // so nothing is removed on its say-so; and a run removes a stale file only
 // where its target writes now.
 func TestPlan_DistrustsTheManifest(t *testing.T) {
+	t.Parallel()
 	p := loadExample(t)
 	out := generate(t, p, nil)
 	dir := t.TempDir()

@@ -21,6 +21,7 @@ import (
 // The lowering takes an effect's want type: the value is checked as
 // CompileValue checks it, and its node lowered from CheckValue's AST.
 func TestEval_LowerTakesAWantType(t *testing.T) {
+	t.Parallel()
 	p := projectFrom(t, evalFuzzObject)
 	g := newGenerator(p)
 	objects := model.ExprObjects(p, g.r)
@@ -54,6 +55,7 @@ func TestEval_LowerTakesAWantType(t *testing.T) {
 
 // A null state is refused, as object check refuses --payload null.
 func TestEval_NullStateIsRefused(t *testing.T) {
+	t.Parallel()
 	ev, _ := evalBundle(t, evalFixtureProject(t))
 	_, err := ev.CheckObject("Ev.Thing", nil)
 	var e *evalrt.Error
@@ -67,6 +69,7 @@ func TestEval_NullStateIsRefused(t *testing.T) {
 // Go doubles (plain json.Unmarshal gives nothing else) into integer,
 // number and decimal fields, the same Go values to both sides.
 func TestEval_FloatInputsAgree(t *testing.T) {
+	t.Parallel()
 	p := evalFixtureProject(t)
 	ev, _ := evalBundle(t, p)
 	or := newEvalOracle(t, p)
@@ -122,6 +125,7 @@ func ruleNamed(o *model.Object, id string) *model.Rule {
 
 // Past the cap the bundle is not written, with gen.eval_too_large.
 func TestEval_TooLargeWritesNothing(t *testing.T) {
+	t.Parallel()
 	p := evalFixtureProject(t)
 	evalOn(p, nil)
 	cfgs, err := Resolve(p, nil)
@@ -145,6 +149,7 @@ func TestEval_TooLargeWritesNothing(t *testing.T) {
 // names the runtime already has: bundle.go still parses, every constant
 // distinct.
 func TestEval_HostileNamesMakeValidGo(t *testing.T) {
+	t.Parallel()
 	p := projectFrom(t, `
 contexts:
   - name: Ev
@@ -202,6 +207,7 @@ contexts:
 // one file past it (bundle.ts is larger than bundle.json, a runtime file
 // may be larger than both) and nothing is written.
 func TestEval_EveryFileIsCapped(t *testing.T) {
+	t.Parallel()
 	p := evalFixtureProject(t)
 	evalOn(p, nil)
 	cfgs, err := Resolve(p, nil)

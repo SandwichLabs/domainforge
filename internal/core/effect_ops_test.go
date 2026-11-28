@@ -25,6 +25,7 @@ func paidOf(t *testing.T, d Deps) *model.Transition {
 }
 
 func TestEffects_Ops(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	_, d := checkoutDepsG2(t)
 	const tr = "Ordering.Order#lifecycle/Placed:Paid"
@@ -106,6 +107,7 @@ func hasProblemCode(ps []contract.Problem, code string) bool {
 }
 
 func TestWith_Ops(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	_, d := checkoutDepsG2(t)
 	_, err := FlowInstanceAdd().Run(ctx, d, FlowInstanceAddIn{Flow: "Ordering.PlaceOrder", Name: "second", Aggregate: "Order", Start: "Placed",
@@ -168,6 +170,7 @@ func keys(m map[string]any) []string {
 // changes their result; a rule the object cannot be checked on (it leaves
 // out a field the rule reads) is one summary, never a failure per step.
 func TestSimulate_RuleChangesOnly(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	_, d := checkoutDepsG2(t)
 	_, err := MachineTransitionAdd().Run(ctx, d, MachineTransitionAddIn{Machine: "Ordering.Order#lifecycle", From: "Draft", To: "Draft", Event: "OrderShipped"})
@@ -223,6 +226,7 @@ func TestSimulate_RuleChangesOnly(t *testing.T) {
 // A change's values are cut at 256 bytes, and a run's changes stop at
 // 64 KiB, with a note.
 func TestSimulate_ChangesAreBounded(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	_, d := checkoutDepsG2(t)
 	_, err := MachineTransitionAdd().Run(ctx, d, MachineTransitionAddIn{Machine: "Ordering.Order#lifecycle", From: "Draft", To: "Draft", Event: "OrderShipped",
@@ -256,6 +260,7 @@ func TestSimulate_ChangesAreBounded(t *testing.T) {
 // A refused target names its cell; changing an instance's aggregate drops
 // the with: values that are not fields of the new one, and says so.
 func TestEffects_RefusalsAndForeignWith(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	_, d := checkoutDepsG2(t)
 	_, err := MachineTransitionEdit().Run(ctx, d, MachineTransitionEditIn{Transition: "Ordering.Order#lifecycle/Placed:Paid", Effect: []string{"status='x'"}})

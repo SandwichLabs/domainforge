@@ -21,6 +21,7 @@ func (r *recordingSearcher) Search(_ context.Context, q SearchQuery) (SearchResu
 }
 
 func TestSchemaSearch_AppliesDefaults(t *testing.T) {
+	t.Parallel()
 	s := &recordingSearcher{}
 	res, err := SchemaSearch().Run(context.Background(), Deps{Schema: s}, SchemaSearchIn{Query: "  order  "})
 	require.NoError(t, err)
@@ -29,6 +30,7 @@ func TestSchemaSearch_AppliesDefaults(t *testing.T) {
 }
 
 func TestSchemaSearch_RejectsBadInput(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name string
 		in   SchemaSearchIn
@@ -54,6 +56,7 @@ func TestSchemaSearch_RejectsBadInput(t *testing.T) {
 }
 
 func TestSchemaSearch_KeepsTheSeamsExitCode(t *testing.T) {
+	t.Parallel()
 	_, err := SchemaSearch().Run(context.Background(), Deps{Schema: failingSearcher{}}, SchemaSearchIn{Query: "x"})
 	assert.Equal(t, contract.ExitUnavailable, contract.ExitCode(err))
 }
@@ -65,6 +68,7 @@ func (failingSearcher) Search(context.Context, SearchQuery) (SearchResult, error
 }
 
 func TestOperations_HaveUniqueNames(t *testing.T) {
+	t.Parallel()
 	seen := map[string]bool{}
 	for _, d := range Operations() {
 		name := d.Describe().Name
@@ -74,6 +78,7 @@ func TestOperations_HaveUniqueNames(t *testing.T) {
 }
 
 func TestParseSearchQuery(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		line string
 		want SchemaSearchIn
@@ -98,6 +103,7 @@ func TestParseSearchQuery(t *testing.T) {
 }
 
 func TestSchemaSearch_PrefixesAndFlagsReachTheSeam(t *testing.T) {
+	t.Parallel()
 	s := &recordingSearcher{}
 	_, err := SchemaSearch().Run(context.Background(), Deps{Schema: s}, SchemaSearchIn{Query: "k: sub:Order prop:date", Pending: true, Why: true})
 	require.NoError(t, err)

@@ -65,7 +65,7 @@ func CheckInstance(ctx context.Context, p *Project, sc *Scope, o *Object, payloa
 	if err := CheckPayload(PayloadOrEmpty(payload), "the payload"); err != nil {
 		return InstanceFields{}, &LimitError{err.Error()}
 	}
-	ic := &instanceChecker{ctx: ctx, r: Resolve(p), sc: sc, checks: map[*Field][]compiledPart{}, bad: map[string]bool{}}
+	ic := &instanceChecker{ctx: ctx, r: Resolve(p), sc: sc, bad: map[string]bool{}}
 	ic.object(o, PayloadOrEmpty(payload), "", "")
 	out := InstanceFields{Issues: ic.issues, Truncated: ic.truncated, Unconverted: []string{}}
 	if out.Issues == nil {
@@ -88,7 +88,7 @@ type instanceChecker struct {
 	ctx       context.Context
 	r         *Resolution
 	sc        *Scope
-	checks    map[*Field][]compiledPart
+	vars      map[*Object]objectVars // instanceVars and their key, by object, built once a check
 	issues    []InstanceIssue
 	truncated bool
 	// bad are the top-level fields with a value that does not convert;
@@ -297,28 +297,43 @@ func constraintBroken(f *Field, kind string) string {
 
 func formatBound(v float64) string { return strconv.FormatFloat(v, 'g', -1, 64) }
 
-// compiled compiles f's constraints once, each over o's fields. Not as
-// ConstraintCheck: its !has(self.f) holds for an absent field, which is
-// never evaluated here, and a field named self would break it.
+// compiled is f's constraints compiled, each over o's fields (once per
+// scope: Scope.Compile). Not as ConstraintCheck: its !has(self.f) holds
+// for an absent field, which is never evaluated here, and a field named
+// self would break it.
 func (ic *instanceChecker) compiled(o *Object, f *Field) []compiledPart {
-	if parts, ok := ic.checks[f]; ok {
-		return parts
+	cps := ConstraintParts(f)
+	if len(cps) == 0 {
+		return nil
 	}
 	var parts []compiledPart
-	vars := instanceVars(ic.r, o)
-	for _, part := range ConstraintParts(f) {
+	ov, ok := ic.vars[o]
+	if !ok && ic.sc.canCompile() {
+		ov.vars = instanceVars(ic.r, o)
+		ov.key = ic.sc.typesKey(ov.vars)
+		if ic.vars == nil {
+			ic.vars = map[*Object]objectVars{}
+		}
+		ic.vars[o] = ov
+	}
+	for _, part := range cps {
 		cp := compiledPart{kind: part.Kind}
 		if !ic.sc.canCompile() {
 			cp.why = "constraints cannot be evaluated here"
-		} else if e, iss := ic.sc.Compile(vars, part.Expr); len(iss) > 0 {
+		} else if e, iss := ic.sc.compileKeyed(ov.key, ov.vars, part.Expr); len(iss) > 0 {
 			cp.why = iss[0].Message
 		} else {
 			cp.check = e
 		}
 		parts = append(parts, cp)
 	}
-	ic.checks[f] = parts
 	return parts
+}
+
+// objectVars are an object's instanceVars with their typesKey.
+type objectVars struct {
+	vars []ExprVar
+	key  string
 }
 
 // instanceVars are the variables a constraint of o's fields sees: the

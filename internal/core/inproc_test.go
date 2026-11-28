@@ -9,6 +9,7 @@ import (
 )
 
 func TestInProcessJSON(t *testing.T) {
+	t.Parallel()
 	type inner struct {
 		Name string `json:"name"`
 		Raw  []byte `json:"-" inproc:"raw"`

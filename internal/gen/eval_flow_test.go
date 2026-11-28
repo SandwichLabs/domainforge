@@ -28,6 +28,7 @@ func evalFlowsFixture(t *testing.T) *model.Project {
 // The flow fixture is a valid model (no errors), so a bundle is written
 // for it.
 func TestEval_FlowsFixtureIsValid(t *testing.T) {
+	t.Parallel()
 	for _, pr := range model.Validate(context.Background(), evalFlowsFixture(t), model.Options{Expressions: expr.New()}) {
 		assert.NotEqual(t, "error", string(pr.Severity), "%s %s", pr.Code, pr.Message)
 	}
@@ -604,12 +605,13 @@ func evalCompareDeliveries(t *testing.T, want []model.FlowRunDelivery, got []eva
 	}
 }
 
-// evalFlowRuns is how many random runs each flow gets.
+// evalFlowRuns is how many random runs each flow gets: many more under
+// DF_PROPERTY=full (task test:eval:full).
 func evalFlowRuns() int {
 	if os.Getenv("DF_PROPERTY") == "full" {
 		return 1500
 	}
-	return 10 // task check stays lean; the directed runs come on top
+	return 10 // task test stays lean; the directed runs come on top
 }
 
 // evalModelKind is the evaluator's kind for a DomainForge run's error: a
@@ -694,6 +696,7 @@ func evalDirected(f *model.Flow) []evalFlowOpt {
 // projection. Each fixture fails under 20% of its calls whole, and
 // reaches the ends and outcomes its flows allow.
 func TestEval_RunFlowAgreesWithModel(t *testing.T) {
+	t.Parallel()
 	for _, fx := range evalFlowFixtures(t) {
 		t.Run(fx.name, func(t *testing.T) {
 			ev, _ := evalBundle(t, fx.p)

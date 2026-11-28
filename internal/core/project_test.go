@@ -53,6 +53,7 @@ func codesOf(ps []contract.Problem) []string {
 }
 
 func TestValidateProject_SchemaChecks(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	calls := 0
 	known := map[string]bool{"schema:Order": true}
@@ -77,11 +78,13 @@ func TestValidateProject_SchemaChecks(t *testing.T) {
 }
 
 func TestInit_NeedsProjectStorage(t *testing.T) {
+	t.Parallel()
 	_, err := Init().Run(context.Background(), Deps{}, InitIn{Name: "Shop"})
 	assert.Equal(t, contract.ExitUnavailable, contract.ExitCode(err))
 }
 
 func TestApply_RefusesHugeDocuments(t *testing.T) {
+	t.Parallel()
 	big := make([]byte, MaxDocumentBytes+1)
 	_, err := Apply().Run(context.Background(), Deps{}, ApplyIn{Document: string(big)})
 	require.Error(t, err)
@@ -90,12 +93,14 @@ func TestApply_RefusesHugeDocuments(t *testing.T) {
 }
 
 func TestIsVersion(t *testing.T) {
+	t.Parallel()
 	for v, want := range map[string]bool{"30.1": true, "29": true, "30.": false, "v30": false, "": false, "30.1-rc": false} {
 		assert.Equal(t, want, isVersion(v), v)
 	}
 }
 
 func TestQuote(t *testing.T) {
+	t.Parallel()
 	assert.Equal(t, "Checkout", quote("Checkout"))
 	assert.Equal(t, "'My Shop'", quote("My Shop"))
 	assert.Equal(t, `'it'\''s'`, quote("it's"))
@@ -104,6 +109,7 @@ func TestQuote(t *testing.T) {
 // init checks a project's identity like project edit and duplicate do, with
 // the same codes: a name over model.MaxNameLen bytes is refused at once.
 func TestInit_ChecksIdentityLikeProjectEdit(t *testing.T) {
+	t.Parallel()
 	long := strings.Repeat("n", model.MaxNameLen+1)
 	for _, tc := range []struct {
 		in   InitIn

@@ -114,6 +114,7 @@ func targets(out SchemaSuggestOut) []string {
 // one Search per unmapped object; rows in model order, each field's
 // candidates scored from its own row of similarities.
 func TestSuggestBatch_OneCallPerType(t *testing.T) {
+	t.Parallel()
 	db, searches, matches, texts := newCounting()
 	res, err := suggestBatch(context.Background(), Deps{Schema: db}, batchProject(), SchemaSuggestIn{All: true})
 	require.NoError(t, err)
@@ -147,6 +148,7 @@ func TestSuggestBatch_OneCallPerType(t *testing.T) {
 
 // A batch over the cap fails before any database call.
 func TestSuggestBatch_CapFailsFast(t *testing.T) {
+	t.Parallel()
 	p := &model.Project{Name: "Big", Namespace: "com.example.big", SchemaorgVersion: "30.1", Contexts: []*model.Context{{Name: "A"}}}
 	o := &model.Object{Name: "Wide", Kind: model.KindEntity, Schema: "schema:Thing"}
 	for i := range MaxSuggestTargets {
@@ -172,6 +174,7 @@ func TestSuggestBatch_CapFailsFast(t *testing.T) {
 // A spent budget stops the calls: the rows reached come back, and one
 // warning counts the rest.
 func TestSuggestBatch_TimeBudget(t *testing.T) {
+	t.Parallel()
 	db, searches, matches, _ := newCounting()
 	start := time.Now()
 	ticks := 0
@@ -196,6 +199,7 @@ func TestSuggestBatch_TimeBudget(t *testing.T) {
 // A mapping the database does not have is a warning on its objects, not
 // a failed batch; the other rows still come.
 func TestSuggestBatch_MissingTypeIsAWarning(t *testing.T) {
+	t.Parallel()
 	db, _, _, _ := newCounting()
 	db.missing = "schema:Organization"
 	res, err := suggestBatch(context.Background(), Deps{Schema: db}, batchProject(), SchemaSuggestIn{All: true})
@@ -212,6 +216,7 @@ func TestSuggestBatch_MissingTypeIsAWarning(t *testing.T) {
 // auto-pull, the hosted API refusing a request) fails the batch at the
 // first call, with single suggest's exit, and is not retried per type.
 func TestSuggestBatch_OtherErrorsFailTheBatch(t *testing.T) {
+	t.Parallel()
 	for _, fail := range []error{
 		contract.Fail(contract.ExitNotFound, "db.not_found", "no database at the url", ""),
 		contract.Fail(contract.ExitUsage, "api.too_large", "texts (2000) over 1024", ""),
@@ -233,6 +238,7 @@ func TestSuggestBatch_OtherErrorsFailTheBatch(t *testing.T) {
 // past it ends there, and the batch returns what it has, with the
 // warning. The caller's own cancel still fails the batch.
 func TestSuggestBatch_DeadlineStopsASlowCall(t *testing.T) {
+	t.Parallel()
 	db, searches, matches, _ := newCounting()
 	db.block = true
 	start := time.Now()
@@ -254,6 +260,7 @@ func TestSuggestBatch_DeadlineStopsASlowCall(t *testing.T) {
 
 // Batch and single forms are exclusive, and a type is for one object.
 func TestSchemaSuggest_BatchInputs(t *testing.T) {
+	t.Parallel()
 	for _, in := range []SchemaSuggestIn{
 		{},
 		{All: true, Context: "A"},

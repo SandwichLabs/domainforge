@@ -26,6 +26,7 @@ func writeObject(t *testing.T, dir, file, yaml string) {
 // quantity's 1..99), the invalid one breaks one constraint the rule reads,
 // and each carries the rule's outcome. Two runs give the same bytes.
 func TestRuleScaffold_ValidAndInvalid(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	d := dirDeps(t, copyTree(t))
 	res, err := RuleScaffold().Run(ctx, d, RuleScaffoldIn{Rule: "R-001"})
@@ -60,6 +61,7 @@ func TestRuleScaffold_ValidAndInvalid(t *testing.T) {
 // a sample holds, a pattern no candidate matches and one that a candidate
 // does: the run ends at once with notes, within the payload limits.
 func TestRuleScaffold_HostileShapes(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir := copyTree(t)
 	writeObject(t, dir, "node.yaml", `name: Node
@@ -104,6 +106,7 @@ rules:
 // Nothing required or constrained: no invalid sample, and a note says why;
 // a rule in prose only and one that does not type-check are refused.
 func TestRuleScaffold_NothingToBreakAndRefusals(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir := copyTree(t)
 	writeObject(t, dir, "note.yaml", `name: Note
@@ -134,6 +137,7 @@ rules:
 
 // Taken names get a number.
 func TestRuleScaffold_NamesAreUnused(t *testing.T) {
+	t.Parallel()
 	taken := map[string]bool{"valid sample": true, "valid sample 2": true}
 	assert.Equal(t, "valid sample 3", unusedName("valid sample", taken))
 	assert.Equal(t, "x", unusedName("x", taken))
@@ -142,6 +146,7 @@ func TestRuleScaffold_NamesAreUnused(t *testing.T) {
 // rule report runs each rule's cases as data; a budget that has run out
 // reports the cases not run as unchecked, never as failed.
 func TestRuleReport_BudgetIsNoVerdict(t *testing.T) {
+	t.Parallel()
 	d := dirDeps(t, copyTree(t))
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
@@ -169,6 +174,7 @@ func toJSON(t *testing.T, v any) string {
 // An object whose sample would hold more values than a payload may is
 // refused at once, not built.
 func TestRuleScaffold_TooManyValues(t *testing.T) {
+	t.Parallel()
 	dir := copyTree(t)
 	var b strings.Builder
 	b.WriteString("name: Wide\nkind: value_object\nfields:\n")

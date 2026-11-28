@@ -24,6 +24,7 @@ import (
 // global, so each zone runs in a child process of this test binary, and
 // the child first proves time.Local is the zone asked for.
 func TestEval_HostZoneIsNeverUsed(t *testing.T) {
+	t.Parallel()
 	if tz := os.Getenv("DF_EVAL_TZ_CHILD"); tz != "" {
 		want := map[string]int{"UTC": 0, "America/Chicago": -6 * 3600}
 		off, ok := want[tz]

@@ -16,6 +16,7 @@ import (
 // A make that fails part way leaves none of the directories it made; one
 // that was there stays.
 func TestMakeDir_PartialFailureCleansUp(t *testing.T) {
+	t.Parallel()
 	base := t.TempDir()
 	require.NoError(t, os.Mkdir(filepath.Join(base, "kept"), 0o755))
 	dir := filepath.Join(base, "kept", "a", "b", "c")
@@ -46,6 +47,7 @@ func TestMakeDir_PartialFailureCleansUp(t *testing.T) {
 // fallback. Before, it fell back to fs.Stat and reported the link's
 // target (a directory) instead of the link.
 func TestMadeFiles_LstatNeverFollows(t *testing.T) {
+	t.Parallel()
 	m := modeltest.NewMemFS(map[string]string{"elsewhere/x": "x"})
 	m.Link("gen", "elsewhere")
 	info, err := madeFiles{Files: m}.Lstat("gen")

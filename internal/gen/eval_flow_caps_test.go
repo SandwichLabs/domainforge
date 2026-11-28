@@ -40,6 +40,7 @@ func evalNamedLocks() string {
 // and releases, each capped at 64 by validate): the bundle is written,
 // loads, and the flow runs.
 func TestEval_FlowNamedLocksPast64Load(t *testing.T) {
+	t.Parallel()
 	p := projectFrom(t, evalNamedLocks())
 	for _, pr := range model.Validate(context.Background(), p, model.Options{Expressions: expr.New()}) {
 		require.NotEqual(t, "error", string(pr.Severity), "%s %s", pr.Code, pr.Message)
@@ -63,6 +64,7 @@ func TestEval_FlowNamedLocksPast64Load(t *testing.T) {
 // loader's limits is refused alone: the bundle is written and loads, that
 // flow is unsupported with its reason, and the model's other flow runs.
 func TestEval_FlowPastALoadLimitIsRefusedAlone(t *testing.T) {
+	t.Parallel()
 	head := `contexts:
   - name: Fl
     objects:
@@ -123,6 +125,7 @@ func TestEval_FlowPastALoadLimitIsRefusedAlone(t *testing.T) {
 // A flow whose own name the loader refuses is left out (a finding), and
 // the bundle still loads.
 func TestEval_FlowWithABadNameIsLeftOut(t *testing.T) {
+	t.Parallel()
 	p := projectFrom(t, `contexts:
   - name: Fl
     objects:
@@ -149,6 +152,7 @@ func TestEval_FlowWithABadNameIsLeftOut(t *testing.T) {
 // The run counts declared instances against 1000, as model.RunFlow does:
 // 1000 declared and an implicit one run.
 func TestEval_FlowCountsDeclaredInstances(t *testing.T) {
+	t.Parallel()
 	var sb strings.Builder
 	sb.WriteString("contexts:\n  - name: B\n    objects:\n      - {name: Go, kind: event}\n")
 	sb.WriteString("      - name: Lamp\n        kind: aggregate\n        fields: [{name: id, type: uuid, identity: true}, {name: status, type: string}]\n")

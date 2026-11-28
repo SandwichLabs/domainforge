@@ -7,6 +7,7 @@ import (
 	"math"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/SandwichLabs/domainforge/internal/decimal"
@@ -19,6 +20,82 @@ import (
 type Scope struct {
 	engine  ExprScope
 	objects map[string][]ExprField
+	// compiled memoises Compile: an expression compiles once per scope,
+	// whichever rule, constraint, guard or caller asks for it.
+	compiled compileCache
+}
+
+// The compile cache's bounds: its entries, and an estimate of their bytes
+// (each entry's key and source, plus compileEntryBytes for its program).
+// Past either the cache is emptied and refills, so a scope held across
+// many expressions never grows without end.
+const (
+	maxCompileEntries = 4096
+	maxCompileBytes   = 32 << 20
+	compileEntryBytes = 4 << 10
+)
+
+// compileCache maps (typesKey, source) to what the engine made of it, in
+// two levels, so one object's typesKey is stored and charged once for all
+// its expressions. It is safe for concurrent use. A *Check is read-only
+// once made (its program, its types, its scope), so callers share one.
+type compileCache struct {
+	mu      sync.Mutex
+	byTypes map[string]map[string]compileEntry
+	entries int
+	bytes   int
+}
+
+// compileEntry is one Compile's outcome: a Check, or its issues.
+type compileEntry struct {
+	check  *Check
+	issues []ExprIssue
+}
+
+func (cc *compileCache) get(types, src string) (compileEntry, bool) {
+	cc.mu.Lock()
+	defer cc.mu.Unlock()
+	e, ok := cc.byTypes[types][src]
+	return e, ok
+}
+
+func (cc *compileCache) put(types, src string, e compileEntry) {
+	cc.mu.Lock()
+	defer cc.mu.Unlock()
+	cost := len(src) + compileEntryBytes
+	inner, known := cc.byTypes[types]
+	if !known {
+		cost += len(types)
+	}
+	if cc.entries+1 > maxCompileEntries || cc.bytes+cost > maxCompileBytes {
+		if known {
+			cost += len(types)
+		}
+		cc.byTypes, cc.entries, cc.bytes, inner, known = nil, 0, 0, nil, false
+		if cost > maxCompileBytes {
+			return // an entry over the bound alone is never kept
+		}
+	}
+	if _, dup := inner[src]; dup {
+		return // a concurrent Compile of the same text stored it first
+	}
+	if cc.byTypes == nil {
+		cc.byTypes = map[string]map[string]compileEntry{}
+	}
+	if !known {
+		inner = map[string]compileEntry{}
+		cc.byTypes[types] = inner
+	}
+	inner[src] = e
+	cc.entries++
+	cc.bytes += cost
+}
+
+// len is the cache's entries and charged bytes (tests).
+func (cc *compileCache) len() (int, int) {
+	cc.mu.Lock()
+	defer cc.mu.Unlock()
+	return cc.entries, cc.bytes
 }
 
 // canCompile reports whether the scope has an engine to compile
@@ -41,7 +118,10 @@ func NewScopeFor(exprs Expressions, objects map[string][]ExprField) (*Scope, err
 
 // typesKey describes the types an expression over vars sees: each
 // variable's type and, for every object type it can reach, its fields.
-// Two expressions with one source and one typesKey compile alike.
+// Two expressions with one source and one typesKey compile alike and
+// convert their values alike: Compile's memo and the case memo key on it,
+// so a decimal's scale and a date's mark are part of it (Bind and Coerce
+// read both).
 func (s *Scope) typesKey(vars []ExprVar) string {
 	var b strings.Builder
 	seen := map[string]bool{}
@@ -49,6 +129,12 @@ func (s *Scope) typesKey(vars []ExprVar) string {
 	var walk func(t ExprType)
 	walk = func(t ExprType) {
 		b.WriteString(t.Kind)
+		if t.Scale != nil {
+			fmt.Fprintf(&b, "/%d", *t.Scale)
+		}
+		if t.Date {
+			b.WriteString("/date")
+		}
 		switch {
 		case t.Elem != nil:
 			b.WriteByte('(')
@@ -89,17 +175,33 @@ type Check struct {
 	sc    *Scope
 }
 
-// Compile type-checks src as a boolean expression over vars.
+// Compile type-checks src as a boolean expression over vars. It is
+// memoised in the scope by (typesKey(vars), src): the same text over the
+// same types gives the same *Check, or the same issues, however often and
+// from whichever goroutine it is asked. What the engine builds depends on
+// those two alone (the scope's object types are fixed), so the memo never
+// changes a result or an evaluation's cost (compile_cache_test.go).
 func (s *Scope) Compile(vars []ExprVar, src string) (*Check, []ExprIssue) {
+	return s.compileKeyed(s.typesKey(vars), vars, src)
+}
+
+// compileKeyed is Compile with typesKey(vars) already known (key): a caller
+// compiling many expressions over one set of variables builds it once.
+func (s *Scope) compileKeyed(key string, vars []ExprVar, src string) (*Check, []ExprIssue) {
+	if e, ok := s.compiled.get(key, src); ok {
+		return e.check, slices.Clone(e.issues)
+	}
 	e, issues := s.engine.Compile(vars, src)
-	if len(issues) > 0 {
-		return nil, issues
+	var c *Check
+	if len(issues) == 0 {
+		types := make(map[string]ExprType, len(vars))
+		for _, v := range vars {
+			types[v.Name] = v.Type
+		}
+		c = &Check{e: e, types: types, sc: s}
 	}
-	types := make(map[string]ExprType, len(vars))
-	for _, v := range vars {
-		types[v.Name] = v.Type
-	}
-	return &Check{e: e, types: types, sc: s}, nil
+	s.compiled.put(key, src, compileEntry{check: c, issues: slices.Clone(issues)})
+	return c, issues
 }
 
 // DoubleEquality reports whether the expression compares doubles with ==

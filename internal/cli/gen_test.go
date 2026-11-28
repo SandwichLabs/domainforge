@@ -346,6 +346,7 @@ func TestGen_NoOpThatNormalisesListsTheMove(t *testing.T) {
 
 // Text output shows format characters escaped.
 func TestPrintable_EscapesFormatCharacters(t *testing.T) {
+	t.Parallel()
 	assert.Equal(t, `a\u202eb\u200bc`, printable("a\u202eb\u200bc"))
 	assert.Equal(t, "ünïcode", printable("ünïcode"))
 }
@@ -354,6 +355,7 @@ func TestPrintable_EscapesFormatCharacters(t *testing.T) {
 // dom.js do, past the BMP too (\ue0001, never \U000e0001): the shared
 // vectors' printable cases.
 func TestPrintable_Vectors(t *testing.T) {
+	t.Parallel()
 	raw, err := os.ReadFile(filepath.Join("..", "textsafe", "testdata", "vectors.json"))
 	require.NoError(t, err)
 	var v struct {

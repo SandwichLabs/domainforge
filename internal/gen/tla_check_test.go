@@ -79,6 +79,7 @@ func reader(files map[string][]byte) tlacheck.Reader {
 // the Go checker's subset: it loads, resolves and has its checks accepted,
 // with no construct refused (a refusal is tla.unsupported, by name).
 func TestTLA_GeneratedModulesStayInTheGoCheckersSubset(t *testing.T) {
+	t.Parallel()
 	n := 0
 	for proj, files := range tlaProjects(t) {
 		for name := range files {
@@ -147,6 +148,7 @@ func oneCheck(cfg, kind, name string) string {
 // with the same result. tla-check.sh with TLA_CHECKER=both runs the same
 // against TLC itself.
 func TestTLA_GoCheckerAgreesWithTLC(t *testing.T) {
+	t.Parallel()
 	expect := readExpect(t)
 	type job struct {
 		key, proj, cfgName, kind, name string

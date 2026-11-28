@@ -80,14 +80,31 @@ tasks:
       - task: wasm:size
         vars: {WASM: dist/domainforge.wasm}
 
+  # The size line, measured once per tree: brotli -q 11 on the bundle takes
+  # about 80 s, and check (task wasm), wasm:smoke and web:build each build
+  # it. The line is kept in dist/wasm-size by the tree's key (gate.sh key)
+  # and raw size, so a rebuild of the same tree prints it again at once;
+  # the newest 30 are kept.
   wasm:size:
     internal: true
     cmds:
       - |
         raw=$(wc -c < {{.WASM}})
+        key=$(scripts/gate.sh key 2>/dev/null || echo none)
+        memo=dist/wasm-size/$key-$raw
+        if [ "$key" != none ] && [ -f "$memo" ]; then
+          cat "$memo"
+          exit 0
+        fi
         gz=$(gzip -9 -c {{.WASM}} | wc -c)
         br=$(command -v brotli >/dev/null && brotli -c -q 11 {{.WASM}} | wc -c || echo n/a)
-        printf 'wasm: raw %s bytes, gzip %s, brotli %s\n' "$raw" "$gz" "$br"
+        line=$(printf 'wasm: raw %s bytes, gzip %s, brotli %s' "$raw" "$gz" "$br")
+        echo "$line"
+        if [ "$key" != none ]; then
+          mkdir -p dist/wasm-size
+          echo "$line" >"$memo.$$" && mv -f "$memo.$$" "$memo"
+          ls -t dist/wasm-size | tail -n +31 | while read -r f; do rm -f "dist/wasm-size/$f"; done
+        fi
 
   web:build:
     desc: Build the playground's wasm bundle and copy Go's wasm_exec.js into dist/web (domainforge serve --assets)
@@ -193,7 +210,7 @@ tasks:
       - go test -tags browser -run '^TestBrowser' -count=1 -parallel 4 -timeout 10m ./internal/playground/ {{.CLI_ARGS}}
 
   web:smoke:gate:
-    desc: "web:smoke once with the flake rule (scripts/web-smoke.sh): failed tests rerun up to twice, a fail-then-pass recorded in dist/gates/flakes.log; two flakes of one test in the last 20 runs fail (gate.sh full's web-smoke)"
+    desc: "web:smoke once with the flake rule (scripts/web-smoke.sh): failed tests rerun up to twice, a fail-then-pass recorded in the main checkout's dist/gates/flakes.log (one for every worktree); two flakes of one test in the last 20 runs fail (gate.sh full's web-smoke)"
     deps: [web:chrome]
     preconditions:
       - sh: '[ "$(uname -s)" = Linux ] || [ -n "$DOMAINFORGE_CHROME" ]'
@@ -225,7 +242,14 @@ tasks:
       GOMEMLIMIT:
         sh: if [ -n "${PROPERTY_GOMEMLIMIT:-}" ]; then echo "$PROPERTY_GOMEMLIMIT"; elif [ -n "${PROPERTY_PARALLEL:-}" ]; then echo "$((PROPERTY_PARALLEL * 1536))MiB"; else echo 3GiB; fi
     cmds:
-      - go test -race -timeout 40m -parallel ${PROPERTY_PARALLEL:-2} -run 'TestProperty_' ./internal/cli
+      - go test -race -timeout 40m -parallel ${PROPERTY_PARALLEL:-2} -run 'TestProperty_' {{.CLI_ARGS}} ./internal/cli
+
+  test:eval:full:
+    desc: "The eval target's random differential tests in their full modes (DF_PROPERTY=full: 1500 simulations a machine, 1500 runs a flow, 12 rounds of decimal and time expressions; task test runs a few of each); in no gate, minutes without -race"
+    env:
+      DF_PROPERTY: full
+    cmds:
+      - go test -count=1 -timeout 40m -run '^TestEval_(SimulateAgreesWithModel|RunFlowAgreesWithModel|DecimalTimeFuzzAgreesWithCEL)$' {{.CLI_ARGS}} ./internal/gen
 
   tui:smoke:
     desc: "The TUI's exit test: the real binary in a pseudo-terminal, driven keyboard-only through the TUI journey at 120x36 and 80x24"
@@ -296,7 +320,7 @@ tasks:
       - scripts/tla-check.sh dist/domainforge
 
   gate:fast:
-    desc: "The builder's gate, every round (scripts/gate.sh fast): check (check:static), test and test-tui (task test, split at internal/tui), the Go checker on G, go test -race of the touched packages those did not run fresh, the gate scripts' tests; one table in dist/gates/<tree>/"
+    desc: "The builder's gate, every round (scripts/gate.sh fast): check (check:static), test and test-tui (task test, split at internal/tui), the Go checker on G, go test -race of the touched packages those did not cover (a cached pass counts), the gate scripts' tests; one table in dist/gates/<tree>/"
     cmds:
       - scripts/gate.sh fast {{.CLI_ARGS}}
 

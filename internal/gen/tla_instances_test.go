@@ -70,6 +70,7 @@ func check(t *testing.T, files map[string]string, module, cfgName, name string) 
 // runs: 1 is the module a flow had before, byte for byte, shared or not;
 // the setting given or left out alike.
 func TestTLA_OneRunIsTheModuleBefore(t *testing.T) {
+	t.Parallel()
 	p := checkoutProject(t)
 	before := tlaOf(t, p, map[string]string{"decimal_scale": "2"})
 	assert.Equal(t, before, tlaOf(t, p, map[string]string{"decimal_scale": "2", "runs": "1"}))
@@ -86,6 +87,7 @@ func TestTLA_OneRunIsTheModuleBefore(t *testing.T) {
 // instance is one set of variables; NeverStuck covers both runs; the
 // witnesses are run 1's plus Reachable_all_done.
 func TestTLA_TwoRuns(t *testing.T) {
+	t.Parallel()
 	p := checkoutProject(t)
 	f := model.FlowNamed(model.ContextNamed(p, "Ordering"), "PlaceOrder")
 	unshared := tlaOf(t, p, map[string]string{"decimal_scale": "2", "runs": "2"})
@@ -131,6 +133,7 @@ func TestTLA_TwoRuns(t *testing.T) {
 // runs past its bounds is a setting error; a flow whose runs × parts ×
 // instances passes the cap is refused before anything is built.
 func TestTLA_RunsBounded(t *testing.T) {
+	t.Parallel()
 	p := checkoutProject(t)
 	p.Gen = []*model.GenTarget{{Name: TargetTLA, Enabled: new(true), Settings: map[string]string{"runs": "4"}}}
 	_, err := Resolve(p, nil)
@@ -162,6 +165,7 @@ func TestTLA_RunsBounded(t *testing.T) {
 // FALSE at the start (TRUE with with:), set by the effect; a guard that
 // reads it is exact under the flag and errs only without it.
 func TestTLA_Presence(t *testing.T) {
+	t.Parallel()
 	data, err := os.ReadFile(filepath.Join("testdata", "tla", "effects.yaml"))
 	require.NoError(t, err)
 	p := projectFrom(t, string(data))
@@ -194,6 +198,7 @@ func TestTLA_Presence(t *testing.T) {
 // starts its field as any value, so its presence flag starts FALSE (the
 // read stays an unknown); only a value written exactly starts it TRUE.
 func TestTLA_PresenceOnlyForWithWrittenExactly(t *testing.T) {
+	t.Parallel()
 	p := projectFrom(t, `
 contexts:
   - name: R
@@ -247,6 +252,7 @@ contexts:
 // flow.failure_unreachable: another run may move the instance first, as
 // two runs show (its failure path is reached).
 func TestTLA_SharedTargetsSettleNothing(t *testing.T) {
+	t.Parallel()
 	doc := func(shared bool) string {
 		return `
 contexts:
@@ -287,6 +293,7 @@ contexts:
 // text it never writes (counting a step's unknowns across its instances,
 // a delivery or an expression past the cap replaced by fewer).
 func TestTLA_UnknownsCountedAreTheModules(t *testing.T) {
+	t.Parallel()
 	for _, fx := range []struct{ name, scale string }{{"hostile", "1"}, {"effects", ""}} {
 		data, err := os.ReadFile(filepath.Join("testdata", "tla", fx.name+".yaml"))
 		require.NoError(t, err)
@@ -317,6 +324,7 @@ func TestTLA_UnknownsCountedAreTheModules(t *testing.T) {
 // REQ-044, locks in several runs (docs/tla.md, Locks in several
 // runs): the fixtures tla:check runs, checked here with the Go checker.
 func TestTLA_LocksFixture(t *testing.T) {
+	t.Parallel()
 	load := func(name string) string {
 		data, err := os.ReadFile(filepath.Join("testdata", "tla", name+".yaml"))
 		require.NoError(t, err)
@@ -368,6 +376,7 @@ func TestTLA_LocksFixture(t *testing.T) {
 // runs: 1 is the module before, byte for byte, holds and releases or not:
 // no lock variable, no header line, no (holds x) in a trace comment.
 func TestTLA_OneRunIgnoresLocks(t *testing.T) {
+	t.Parallel()
 	data, err := os.ReadFile(filepath.Join("testdata", "tla", "locks.yaml"))
 	require.NoError(t, err)
 	src := string(data)
@@ -387,6 +396,7 @@ func TestTLA_OneRunIgnoresLocks(t *testing.T) {
 // another run's lock, takes its failure path, whose event goes to the
 // step's instance by default, as flow simulate delivers it.
 func TestTLA_LockedStepWithNoEventCompensatesItsInstance(t *testing.T) {
+	t.Parallel()
 	p := projectFrom(t, `
 contexts:
   - name: Lk
@@ -428,6 +438,7 @@ contexts:
 // instance, an object or a field named after one, held by a step and
 // written by an effect, never defines it twice, at runs 1 and 2.
 func TestTLA_ReservedNamesAsModelNames(t *testing.T) {
+	t.Parallel()
 	var objs, flows strings.Builder
 	var names []string
 	// tlaFixed, and the literal names it once missed (listed here too, so
@@ -491,6 +502,7 @@ func TestTLA_ReservedNamesAsModelNames(t *testing.T) {
 // A step's trace comment names only its real locks: a hold of an
 // unshared instance (flow.lock_unshared) has none.
 func TestTLA_TraceLabelNamesRealLocks(t *testing.T) {
+	t.Parallel()
 	data, err := os.ReadFile(filepath.Join("testdata", "tla", "locks.yaml"))
 	require.NoError(t, err)
 	src := strings.Replace(string(data), "          - {command: Log, instance: j, event: Note}",

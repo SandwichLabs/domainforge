@@ -78,6 +78,7 @@ func schemaFiles(t *testing.T, out *Output) (*jsonschema.Compiler, map[string]st
 // valid JSON Schema 2020-12 document, and the files compile together (their
 // references resolve).
 func TestSchemas_AreValidJSONSchema(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name string
 		ov   map[string]Override
@@ -119,6 +120,7 @@ func TestSchemas_AreValidJSONSchema(t *testing.T) {
 // test runs) agree on values at and around each bound. The example gets
 // more constraints first, so every keyword is exercised.
 func TestNativeConstraints_AgreeWithTheModel(t *testing.T) {
+	t.Parallel()
 	p := loadExample(t)
 	edit := func(ctx, obj, field string, f func(*model.Field)) {
 		c := model.Resolve(p).ContextNamed(ctx)
@@ -194,6 +196,7 @@ func mustJSON(t *testing.T, v any) string {
 // The OpenAPI document reads back, as YAML, as exactly the tree its JSON
 // form writes: every plain scalar is what it says.
 func TestOpenAPI_YAMLReadsBackAsJSON(t *testing.T) {
+	t.Parallel()
 	p := loadExample(t)
 	y := generate(t, p, nil)
 	j := generate(t, p, map[string]Override{TargetOpenAPI: {Output: "gen/openapi.json"}})
@@ -217,6 +220,7 @@ func TestOpenAPI_YAMLReadsBackAsJSON(t *testing.T) {
 
 // Strings a YAML reader could take for something else are quoted.
 func TestYAMLScalars(t *testing.T) {
+	t.Parallel()
 	cases := []string{"yes", "No", "on", "OFF", "y", "n", "null", "~", "true", "1", "1.0", "3.1.0", "0x1F", ".inf",
 		"a: b", "a #b", "-x", "- x", "@x", "`x", "x'y", "{a}", "[a]", "/p/{id}", "$ref", "a,b", "a b", " a", "a ",
 		"", "#x", "!x", "&x", "*x", "|", ">", "%x", "?x", "line\nbreak", "tab\there", "é", " ", "a:b", "a\"b"}
@@ -238,6 +242,7 @@ func TestYAMLScalars(t *testing.T) {
 // header lines to the project, a property to its field, an operation of a
 // transition to the transitions it fires.
 func TestTrace_EveryLineResolves(t *testing.T) {
+	t.Parallel()
 	p := loadExample(t)
 	out := generate(t, p, nil)
 	for _, f := range out.Files {
@@ -325,6 +330,7 @@ func kinds(ss []*Source) []string {
 
 // Findings say what the schemas cannot enforce natively.
 func TestFindings(t *testing.T) {
+	t.Parallel()
 	out := generate(t, loadExample(t), nil)
 	var got []string
 	for _, f := range out.Findings {
@@ -344,6 +350,7 @@ func TestFindings(t *testing.T) {
 // vocabulary, and outputs that would leave the project, touch the model or
 // overlap.
 func TestResolve_RefusesBadSettings(t *testing.T) {
+	t.Parallel()
 	p := loadExample(t)
 	for _, tc := range []struct {
 		name string
@@ -379,6 +386,7 @@ func TestResolve_RefusesBadSettings(t *testing.T) {
 // with a finding for each, valid schemas, and unique names, paths and
 // operation IDs (two contexts share an aggregate's name).
 func TestGenerate_AwkwardModel(t *testing.T) {
+	t.Parallel()
 	doc := `
 project: {name: Awkward, namespace: com.example.awkward}
 contexts:
@@ -524,6 +532,7 @@ func operationIDs(t *testing.T, doc map[string]any) []string {
 // an object already has, each get another name, and a second run gives the
 // same bytes.
 func TestNames_CollisionsGetOtherNames(t *testing.T) {
+	t.Parallel()
 	p := projectFrom(t, `
 contexts:
   - name: Ordering
@@ -595,6 +604,7 @@ contexts:
 // required one) and a partial embedded object; the read schema requires the
 // identity and status.
 func TestOpenAPI_ReadWriteAndPatchSchemas(t *testing.T) {
+	t.Parallel()
 	out := generate(t, loadExample(t), nil)
 	doc := openAPIDoc(t, out)
 	c := jsonschema.NewCompiler()
@@ -631,6 +641,7 @@ func TestOpenAPI_ReadWriteAndPatchSchemas(t *testing.T) {
 
 // transitions: patch warns about what a PATCH of the status cannot carry.
 func TestOpenAPI_PatchModeWarns(t *testing.T) {
+	t.Parallel()
 	out := generate(t, loadExample(t), map[string]Override{TargetOpenAPI: {Set: map[string]string{"transitions": "patch"}}})
 	n := 0
 	for _, f := range out.Findings {
@@ -643,6 +654,7 @@ func TestOpenAPI_PatchModeWarns(t *testing.T) {
 
 // Output paths are compared with the model's files ignoring case.
 func TestResolve_CaseVariantPaths(t *testing.T) {
+	t.Parallel()
 	p := loadExample(t)
 	for _, out := range []string{"Domainforge.yaml", "Contexts/ordering/api.yaml", "GEN/.MANIFEST", "Glossary.YAML"} {
 		_, err := Resolve(p, map[string]Override{TargetOpenAPI: {Output: out}})
@@ -655,6 +667,7 @@ func TestResolve_CaseVariantPaths(t *testing.T) {
 // Embedded read schemas are open too unless strict_responses; decimals as
 // strings carry no format (code generators would read it as a float).
 func TestOpenAPI_OpenEmbeddedReadSchemasAndStringDecimals(t *testing.T) {
+	t.Parallel()
 	for _, strict := range []string{"false", "true"} {
 		doc := openAPIDoc(t, generate(t, loadExample(t), map[string]Override{TargetOpenAPI: {Set: map[string]string{"strict_responses": strict}}}))
 		c := jsonschema.NewCompiler()
@@ -681,6 +694,7 @@ func TestOpenAPI_OpenEmbeddedReadSchemasAndStringDecimals(t *testing.T) {
 // Effects are carried with their transition in x-domainforge-lifecycle and
 // x-domainforge-transitions, keys sorted, each line traced to it.
 func TestLifecycle_CarriesEffects(t *testing.T) {
+	t.Parallel()
 	p := loadExample(t)
 	order := p.Contexts[0].Objects[0]
 	for _, o := range p.Contexts[0].Objects {

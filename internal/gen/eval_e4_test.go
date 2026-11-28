@@ -310,8 +310,10 @@ func evalE4Compare(t *testing.T, p *model.Project, payloads func() []map[string]
 	return compared, results
 }
 
+// evalE4Rounds is how many rounds of random expressions run: a few in task
+// test, more under DF_PROPERTY=full (task test:eval:full).
 func evalE4Rounds() int {
-	if os.Getenv("DOMAINFORGE_EVAL_TS") == "1" || os.Getenv("DF_PROPERTY") == "full" {
+	if os.Getenv("DF_PROPERTY") == "full" {
 		return 12
 	}
 	return 3
@@ -321,6 +323,7 @@ func evalE4Rounds() int {
 // (nulls, absent fields, values past the limits and the strict shapes):
 // every one that type-checks lowers, and gives DomainForge's result.
 func TestEval_DecimalTimeFuzzAgreesWithCEL(t *testing.T) {
+	t.Parallel()
 	rnd := rand.New(rand.NewPCG(54, 2028))
 	g := evalE4Gen{evalExprGen{r: rnd}}
 	total, typeErrors, valued := 0, 0, 0
@@ -443,6 +446,7 @@ func evalE4EdgePayloads() []map[string]any {
 // Each edge through the evaluator and CEL on several payloads: every one
 // lowers and agrees.
 func TestEval_DecimalTimeEdgesAgreeWithCEL(t *testing.T) {
+	t.Parallel()
 	p := projectFrom(t, evalE4Object)
 	o := p.Contexts[0].Objects[1]
 	or := newEvalOracle(t, p)
@@ -465,6 +469,7 @@ func TestEval_DecimalTimeEdgesAgreeWithCEL(t *testing.T) {
 // timestamp is read by the next event's guard through string(), and an
 // overflow blocks.
 func TestEval_SimulateDecimalTime(t *testing.T) {
+	t.Parallel()
 	p := evalMachinesFixture(t)
 	ev, _ := evalBundle(t, p)
 	or := newEvalOracle(t, p)
@@ -512,6 +517,7 @@ func TestEval_SimulateDecimalTime(t *testing.T) {
 // lists) over E4's random payloads and mutations of them: the same issues
 // (path and kind).
 func TestEval_CheckObjectDecimalTimeAgrees(t *testing.T) {
+	t.Parallel()
 	p := projectFrom(t, evalE4Object)
 	c, o := p.Contexts[0], p.Contexts[0].Objects[1]
 	ev, _ := evalBundle(t, p)
@@ -566,6 +572,7 @@ func evalE4BombPayload(k int) map[string]any {
 
 // The E4 bombs are stopped by the step budget (too_costly).
 func TestEval_DecimalTimeBombsAreCostly(t *testing.T) {
+	t.Parallel()
 	p := projectFrom(t, evalE4Object)
 	o := p.Contexts[0].Objects[1]
 	for _, b := range evalE4Bombs {
@@ -641,6 +648,7 @@ func evalClockCases() []evalSimCase {
 // every rule case gives its expected result, and a case's order is a valid
 // instance (checkObject's ok) where its rules hold.
 func TestEval_CheckoutLowersWhole(t *testing.T) {
+	t.Parallel()
 	p := loadExample(t)
 	ev, out := evalBundle(t, p)
 	for _, f := range out.Findings {

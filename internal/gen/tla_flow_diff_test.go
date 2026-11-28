@@ -94,6 +94,7 @@ OnePayload == (pc = "interrupted") => (o1_lifecycle = o2_lifecycle)
 `
 
 func TestTLA_FlowDifferentialGolden(t *testing.T) {
+	// Not parallel: with -update it rewrites a directory other tests read.
 	p := projectFrom(t, flowDiffDoc())
 	p.Gen = []*model.GenTarget{{Name: TargetTLA, Enabled: new(true)}}
 	out := generate(t, p, nil)
@@ -161,6 +162,7 @@ func TestTLA_FlowDifferentialGolden(t *testing.T) {
 // A flow with interruptions but no steps is done at once: no interrupted
 // end, no Reachable_interrupted, no interruption action.
 func TestTLA_NoStepsNoInterruptedEnd(t *testing.T) {
+	t.Parallel()
 	doc := strings.Replace(flowDiffDoc(), "        steps:\n          - {command: go, instance: p, event: E, failures: [{when: refused, event: E}]}\n", "", 1)
 	p := projectFrom(t, doc)
 	p.Gen = []*model.GenTarget{{Name: TargetTLA, Enabled: new(true)}}
