@@ -146,7 +146,7 @@ The playground page is `web/` (package web embeds it), one module a concern:
 - sources.js (every element's sources)
 - dom.js (windowed), forms.js, palette.js, undo.js, lifecycle.js, picker.js, expr.js
 - flows.js (the Flows workspace) with flows-edit.js (its verbs), flows-view.js (Diagram, Table, Swimlane), flows-sim.js (Simulate), flows-run.js (Run flow)
-- rules.js (the Rules workspace) with rules-view.js, rules-edit.js (its verbs) and rules-trace.js (x: a case's trace)
+- rules.js (the Rules workspace) with rules-index.js (its index, pure over the snapshot), rules-reads.js (its reads: x, S, Output, the lexer), rules-view.js, rules-edit.js (its verbs) and rules-trace.js (x: a case's trace)
 - Simplified Schema, Generate, Flows, Rules and Log: schema-simple.js, generate-simple.js, flows-simple.js, rules-simple.js, log-simple.js
 
 ## Worker protocol and the engine
@@ -870,7 +870,7 @@ Outside text fields and dialogs: `1`/`2`/`3` the panels, `j`/`k`/arrows, `<`/`>`
 
 ## Rules
 
-Rules workspace (`web/rules.js` the workspace, `web/rules-view.js` its main pane, `web/rules-edit.js` the shared rule editor, on the session and the frame; `g r`): the TUI's Rules workspace (`internal/tui/rules*.go`) in HTML. There is no web Rules board: it is the WebDomain board's frame and look (brutalist panels, 2 px borders, hard shadows, mono data) with the TUI's structure: three panels on the left, the rule's main pane on the right.
+Rules workspace (`web/rules.js` the workspace, `web/rules-index.js` its index, `web/rules-reads.js` its reads, `web/rules-view.js` its main pane, `web/rules-edit.js` the shared rule editor, on the session and the frame; `g r`): the TUI's Rules workspace (`internal/tui/rules*.go`) in HTML. There is no web Rules board: it is the WebDomain board's frame and look (brutalist panels, 2 px borders, hard shadows, mono data) with the TUI's structure: three panels on the left, the rule's main pane on the right.
 
 ### Rules panels
 
@@ -880,7 +880,7 @@ Moving `[3]`'s cursor (or focusing `[3]`) selects its problem's rule in `[1]`/`[
 
 ### Rules index
 
-The sets, their entries, `[3]`'s problems and every problem by fragment and by location are built once per snapshot (`index()`), so a render or a key never scans the model or the problems again; lists are windowed (`dom.js`'s `windowed`, 100 rows).
+The sets, their entries, `[3]`'s problems and every problem by fragment and by location are built once per snapshot (`index()`, memoizing `rules-index.js`'s `ruleIndex`), so a render or a key never scans the model or the problems again; lists are windowed (`dom.js`'s `windowed`, 100 rows).
 
 ### Rules main pane
 
