@@ -300,7 +300,7 @@ renamed away), the imported one when only it does, and is ambiguous
   matched by name: absent or null keeps the project's; a present entry
   adds an import (it needs `path` and `namespace`) or updates that entry
   (a changed path or namespace drops what was loaded); an import the list
-  leaves out is kept, with an `apply.not_in_document` warning (removing
+  leaves out is kept, with an `apply.not_in_document` info problem (removing
   one is `import rm`, which confirms). A structural fault refuses the
   apply. So export → init → apply reproduces the imports, and a second
   apply changes nothing.

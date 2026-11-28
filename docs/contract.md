@@ -232,7 +232,7 @@ command that succeeds hides its error problems too*):
 | `severity` | `error`, `warning` or `info` |
 | `message` | Human-readable; may change between releases |
 | `location` | Optional: a project file path, with `:line` when known, then the element in parentheses: `contexts/ordering/objects/order.yaml:10 (Order.customer)` |
-| `hint` | Optional: the exact command that fixes the problem; never one that undoes what the command just did, or removes what was written on purpose (the rules for the hints that need them: [project-format.md, Hints](project-format.md#hints)) |
+| `hint` | Optional: the exact command that fixes the problem; never one that undoes what the command just did, and never only a removal of what a write may have meant (a removal is offered after the fix that keeps it: `object field edit … --type <type>, or … object field rm …`; the rules for the hints that need them: [project-format.md, Hints](project-format.md#hints)) |
 | `uri` | Optional: the meta URI of the model element the problem is about (`df://com.example.checkout/ordering/Order#01JD…`); its fragment finds the element whatever its file and line are now |
 | `field` | Optional: which part of the element the problem is about, as a `/`-separated path within it, where one element can have the problem in more than one place. Flows set it, and sources: `sources/<i>`, `sources/<i>/url`, `sources/<i>/path`, `sources/<i>/line` on any element that carries them. On a step: `aggregate`, `event`, or `failures/<i>/event` (the failure's 0-based position in the step) on `flow.unknown_object` and `flow.wrong_kind`, `failures/<i>/when` on `flow.failure_space` and `flow.duplicate_failure` (the later one), `instance` or `instances/<j>` (the name's 0-based position) on `flow.unknown_instance`, `instance` or `instances` on `flow.bad_step` (`instances/<j>` for a name repeated; `aggregate` on a `flow.bad_step` warning), `failures/<i>/instance`, `failures/<i>/instances/<j>` on `flow.unknown_instance` and `failures/<i>/instances[/<j>]` on `flow.bad_target`, `failures` on `flow.failure_unreachable`, and `holds/<j>` or `releases/<j>` on `flow.unknown_instance`, `flow.bad_lock`, `flow.lock_unshared`, `flow.lock_not_held` and `flow.lock_redundant` (REQ-044). On a flow (its declared instances and interruptions are values with no URI of their own): `instances/<i>/aggregate` on `flow.unknown_object` and `flow.wrong_kind`, `instances/<i>/start` on `flow.unknown_state`, `interruptions/<i>/event` on `flow.unknown_object` and `flow.wrong_kind`, `interruptions/<i>/instance` and `interruptions/<i>/instances/<j>` on `flow.unknown_instance`, `interruptions/<i>/instances[/<j>]` on `flow.bad_target`, and `interruptions/<i>/when` on `flow.failure_space` |
 
@@ -251,8 +251,9 @@ Codes in use (the registry is `contract.Codes` in `internal/contract/codes.go`, 
 
 - `usage`, `internal`, `config.invalid` (exit 2; hint `domainforge config path`)
 - `project.not_found`, `project.unavailable` (no project storage on this platform). Without
-  `--project`, the CLI rewrites `project.not_found`'s message and hint to say where it looked and
-  what it found nearby ([Finding the project](project-format.md#finding-the-project)); MCP keeps core's (slice P)
+  `--project`, core's `project.not_found` message says where it looked, why it stopped and what is
+  nearby, and its hint is the command that ran with `--project` (from `Meta.Path`), the same over the
+  CLI and MCP ([Finding the project](project-format.md#finding-the-project); slice P)
 - `offline`, `file.not_found` (exit 3)
 - `file.unreadable` (exit 4): a file named by `-f` that does not read, or is not a regular file
 
@@ -377,6 +378,9 @@ Codes in use (the registry is `contract.Codes` in `internal/contract/codes.go`, 
 - `init.inside_project` (warning: the new project is below another one, which the message names
   relative to it; commands run inside the new one use it, as the nearest
   ([Finding the project](project-format.md#finding-the-project)). Slice P)
+- `project.nested` (exit 2, nothing made, dry run too: init into, or below, another project's
+  `contexts/`, `gen/`, a target's output or a directory holding a file its `gen/.manifest` lists;
+  [Finding the project](project-format.md#finding-the-project), Nesting. Slice P)
 - `projects.unreadable` (warning: the project was written but not added to the list of projects)
 - `project.linked_dir` (exit 5: making or opening the project directory would go through a symbolic link: the nearest existing part of a missing path is one, the directory is a dangling one, or a `..` leaves one; init, `project duplicate` and their dry runs refuse, nothing is made)
 
@@ -395,7 +399,7 @@ Codes in use (the registry is `contract.Codes` in `internal/contract/codes.go`, 
 - `project.changed_files` (exit 5: `delete` found a generated file edited since)
 - `project.changed_since_dry_run` (exit 5: `delete --expect` with files that changed since the dry run)
 - `project.not_removed` (exit 4: `delete` could not remove a file; run it again)
-- `project.nested` (exit 2: `duplicate` into or around its source)
+- `project.nested` (exit 2: `duplicate` into or around its source; `init` inside another project's model or output, above)
 - `projects.newer_version` (warning on `list`; exit 5 on a change: the list was written by a newer DomainForge)
 - `projects.locked` (exit 4: another process held the list's lock)
 
@@ -431,7 +435,7 @@ Codes in use (the registry is `contract.Codes` in `internal/contract/codes.go`, 
 ### apply
 
 - `apply.no_document`, `apply.too_large` (exit 2)
-- `apply.not_in_document` and `apply.id_in_use` (warnings)
+- `apply.not_in_document` (info since slice P: an element the document leaves out, kept; no hint) and `apply.id_in_use` (warning)
 - `apply.would_change` (exit 1 from `apply --check`: one per element the document would create or update, then one per file it would write, located at the file; see [Checks](#checks))
 
 ### project restore's codes
@@ -602,7 +606,7 @@ a flag of the operation and hides the old one); the operation treats the two ali
   real run would write, or remove nothing) with or without `--check`, so
   an agent reads the verdict from a plain dry run at exit 0.
 - `apply --check` is one-directional: elements the document
-  leaves out are `apply.not_in_document` warnings, as for any partial
+  leaves out are `apply.not_in_document` info, as for any partial
   document, and never fail it. Semantic errors the model already has do
   not fail it either (`validate` is that gate); structural ones refuse the
   document as they do for `apply` (exit 1). Export, then apply with the
@@ -677,9 +681,7 @@ checkout example's). Run them from the project directory, or add `--project DIR`
 
 `domainforge mcp` serves the same operations over stdio, on the project
 `--project` names, else the one [found](project-format.md#finding-the-project)
-from the directory it starts in (once, at start; slice P). Its envelopes
-are the CLI's but for one hint: a `project.not_found` with no
-`--project`, which the CLI fills with its own command line. Each tool's structured
+from the directory it starts in (once, at start; slice P). Each tool's structured
 content is the same envelope the CLI prints with `--json`, and the tool result
 has `isError: true` exactly when `ok` is false. A parity test
 (`internal/cli/parity_test.go`) runs every case through both and compares the
@@ -777,10 +779,14 @@ Where it writes (*designed, slice P; today it writes into the project
 directory*):
 
 - **The root.** The nearest directory, the project's (real) directory
-  included, that has a `.git` entry (a directory, or a file: a linked
-  worktree, a submodule), at most 64 levels up: the walk `sources.base`
-  already makes (`checkBaseInTree`), one shared helper. With none, the
-  root is the project directory, as today. In the browser (no
+  included, that has a trusted `.git` entry (a directory, or a file: a
+  linked worktree, a submodule; trusted as the project search defines it,
+  [project-format.md](project-format.md#finding-the-project)), at most 64
+  levels up: the walk `sources.base` already makes (`checkBaseInTree`),
+  one shared helper, `workTreeRoot`. With none, the root is the project
+  directory, as today. The root is never the home directory (compared as
+  real paths): a dotfiles `~/.git` makes the project directory the root,
+  so `agent init` never writes `~/AGENTS.md`. In the browser (no
   `OpenFiles`) it is the project directory. The root's files are opened
   through `Deps.OpenFiles(root, false)`, so they are written as the
   project's are: never through a symbolic link, temporary files by
@@ -807,15 +813,16 @@ directory*):
   run is `action: unchanged`.
 - **Paths in the result** (`files[].path`, the diffs' `a/` and `b/`) are
   relative to the root; `data.root` (new) is the root relative to the
-  project directory (`..`, or `.`).
+  project directory (`.`, `..`, `../..`, …).
 - **No project in the directory** (`agent init` at a repository root
   before `--project` or any project: tutorial 4 runs it so today) is
   unchanged: the root is the work tree's, `REL` is the path from it to
   the current directory (`.` at the root), and the guidance names no
   `--project`.
-- **One section per file.** A second project at the same root replaces
-  the section (its `REL` wins); a repository with several projects
-  keeps its own lines outside the markers.
+- **One section per file; the last run wins.** A repository with
+  several projects has one marked section: `agent init` for a second
+  project at the same root replaces it (its `REL` wins), and a line of
+  the user's own outside the markers can name the others.
 - **An earlier run's files in the project directory** (`domain/AGENTS.md`
   or its skill file holding the markers) are left alone, with an
   `agent.old_section` info problem naming each.

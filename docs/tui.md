@@ -115,8 +115,11 @@ DomainForge started (*slice P*): `Options.Dir` is that directory, and
 it). The command log logs no `--project` for the found project
 (`ProjectFlag` is `--project`'s value only), since commands run from the
 same directory find it again. With nothing found the session's directory
-is the current one, which `n` inits by default, as today. No note is
-drawn: the header names the project.
+is the current one, which `n` inits by default, as today. The found
+project's stderr note is never shown: the TUI's `Env.Progress` is a
+no-op (`openTUI`), and the header names the project. When the project
+found is the start, `Options.Dir` keeps `os.Getwd`'s form, so
+`flagFor`'s lexical comparison logs no spurious `--project`.
 
 The Projects workspace lists the list of projects (`project list`) with a
 problem badge per visible row (`project show DIR`, one at a time, never
