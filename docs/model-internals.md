@@ -164,18 +164,19 @@ This is the complete list; anything else that writes a project goes through `edi
 
 ## Links, pruning and names
 
-- **Every link check goes through `model.Lstat` and `model.LinkAlong`** (`links.go`): `writeAtomic` (a model file that is a link is written through, so it stays one), gen's `linkedDir` and `outputOnDisk`, `project delete`'s scan, and the CLI's `madeFiles` wrapper. `Lstat` is the FS's own where it is an `fs.ReadLinkFS` (the native store, `store.Browser`, whose `Lstat` is `Stat`: OPFS has no links), else the entry in its directory's listing (whose type is the entry's own), scanned whole (the order is not relied on): the exact name first; else the one entry matching ignoring case when the FS opens the name (a dangling link included); two such entries are `model.ErrAmbiguousName`. It never falls back to `fs.Stat`, which follows a link. `LinkAlong` walks top down: a missing path ends it with no link; any other failure refuses (gen's write, `project delete` as `model.unreadable`) or is reported (`outputOnDisk`), never taken for "no link".
+- **Every link check goes through `model.Lstat` and `model.LinkAlong`** (`links.go`): `model.writeModelFile` (a model file that is a link is written through, so it stays one; `gen.writeGenerated` replaces one), gen's `linkedDir` and `outputOnDisk`, `project delete`'s scan, and the CLI's `madeFiles` wrapper. `Lstat` is the FS's own where it is an `fs.ReadLinkFS` (the native store, `store.Browser`, whose `Lstat` is `Stat`: OPFS has no links), else the entry in its directory's listing (whose type is the entry's own), scanned whole (the order is not relied on): the exact name first; else the one entry matching ignoring case when the FS opens the name (a dangling link included); two such entries are `model.ErrAmbiguousName`. It never falls back to `fs.Stat`, which follows a link. `LinkAlong` walks top down: a missing path ends it with no link; any other failure refuses (gen's write, `project delete` as `model.unreadable`) or is reported (`outputOnDisk`), never taken for "no link".
 - **Pruning empty directories is `model.RemoveEmptyDirs`** (with `ParentDirs`): `model.Apply`, `gen.Apply` (the directories `PlanRun` listed in `Plan.Dirs`, below a target's output), `project delete` and a failed import's cleanup (`bundle.removeDirs`). Deepest first; only an empty real directory goes (never a link, even one to an empty directory, nor one with a link on its way (`LinkAlong`: a parent swapped for a link since the plan), nor one it cannot list); it goes on past a failure and returns what it removed (delete's `dirs`) and the first failure (`*PruneError`), which `model.Apply` reports, `gen.Apply` turns into a `gen.dir_kept` warning per directory kept (after the manifest, never failing the run), and the others ignore.
 - **Rune classes are model's** (`text.go`): `ControlRune` (C0, DEL, C1), `LineBreakRune` (`\n \v \f \r`, NEL, U+2028, U+2029) and `HiddenRune` (controls, U+2028/2029, format characters Cf). gen's values and outputs, `gen.checkText`, core's `shownName` and the CLI's text escaping use `HiddenRune`; a project name refuses `ControlRune` and `LineBreakRune` (format characters stay allowed: ZWJ and ZWNJ are part of real names); the YAML encoder double-quotes C0 and DEL but newline, line breaks and the BOM (`quotedRune`, the set it always had: other runes read back in any style).
 - **`model.CleanRelPath` is the rules every project-relative path shares** (empty, over `model.MaxPath`, not UTF-8, a backslash, absolute, a control character; an empty, `.`, `..` or drive letter segment), as `PathFaults`: every whole-path fault and the first bad segment's, so each caller reports in its own order and keeps its messages. `bundle.badName` (import entries; a directory's trailing `/` allowed) and `bundle.ProjectName` (export and import, so every export imports) report the first; `gen.checkOutput` takes the backslash and leading `/` from it and keeps its own clean-path and drive rules, so its accepted set is unchanged (refusing more there would drop the whole manifest of a project that generated before). Each package's `names_test.go` keeps the checks as they were before the merge and compares them over `modeltest.HostileNames()`: a difference must be one listed there.
 
 ## Core seams in detail
 
-Platform differences come in through seams in `core.Deps`:
+Platform differences come in through seams in `core.Deps`. Its fields come in four groups, in this order: the
+build and the log; the platform seams below; the project search's result and checks ([The project
+search](#the-project-search)); and, unexported, the running operation and the tests' hooks.
 
 - `Schema`: the local SQLite database natively, the hosted API in the browser. Opened lazily.
-- `Assets`: installs the database and model natively; nil in the browser. Schema and Assets come from one
-  `cli.Options.Seams` factory, built only through `(*app).seams(env)`.
+- `Assets`: installs the database and model natively; nil in the browser (more below).
 - `Files`: `os.Root` natively, OPFS in the browser. Opened lazily, on first use.
 - `Config`: the resolved settings with their sources, and the user config file (`config get|set|list|path`);
   nil in the browser. The config commands run even when the configuration does not load, to repair it.
@@ -190,16 +191,125 @@ Platform differences come in through seams in `core.Deps`:
 - `RealPath` (a directory's canonical name), `ProjectDir` (the directory `Files` opens), `OpenFiles`
   (another directory's files; nil in the browser) and `Projects` (the user's list of projects, user data,
   never a config key; nil in the browser and in tests that do not set `cli.Options.Projects`).
+- `CheckCaps`: the most `gen check` may take whatever its options say; nil is `core.DefaultCheckCaps`
+  (native); the playground's bridge sets a browser's.
 
 More on some of them:
 
 - `RealPath`: a directory's canonical name (natively `projects.Canon` from `cli.Options.RealPath`; nil is a lexical clean). Duplicate's nesting check and the TUI's `absDir` use it, so an alias of a project is that project.
 - `ProjectDir`: the directory `Files` opens, as given (cwd or `--project`), or as found by the project search; `init` registers it, and the project commands without a directory act on it.
-- **The project search** (the rules: [project-format.md, Finding the project](project-format.md#finding-the-project); `internal/core/project_find.go`) is not a seam of `Deps`: it decides `ProjectDir` before `Deps` (and the config, which reads that directory's `domainforge.yaml`) exist, so it runs in `cli.app.setup`, before `config.Load`. That is the PersistentPreRunE that CLAUDE.md says must not open project files: the search does not load the project, it looks at one file per directory (an `Lstat`, and a read of at most 1 MiB only to see `project:`), never fails, and skips `version`, so `version` still works outside any project and with a broken file above it. `core.FindProject(FindIn) ProjectSearch` is plain Go and touches the filesystem only through what `FindIn` hands it, explicitly (tests never reach `os.Getwd` or `$HOME`): `Start`, `Home`, `Open` (natively `store.Open`), `RealPath`, `Trusted func(path string) bool` (natively `store.Trust(start)`: the entry's `Lstat` owner is the current user, root or the start directory's `Stat` owner; nil where files have no owners, everything trusted), `Read func(path string) ([]byte, error)` (natively `store.ReadTrusted(start)`: one `O_NOFOLLOW|O_NONBLOCK` open, owner and regular file by `fstat` on that handle, 1 MiB; refusals are `core.ErrUntrusted` and `core.ErrNotRegular`; nil reads through `Open`'s `Files`) and `SameDir` (natively `store.SameDir`, `os.SameFile`; nil compares names), for the home stop. `ProjectSearch` is the start, the directory found (the start as given, or a parent's real path), whether it is above, the work tree's root, why the search stopped, and (`Data`) the found parent's `domainforge.yaml` as it was judged: `cli.app.readProject` hands those bytes to config and `cli.app.pin` to the model's first load (`store.OSFiles.Pin`, an optional interface the CLI asserts, so the native `Files` keeps its `ReadLinkFS`), and every later read of that file goes through `Options.ReadTrusted`, never a path open. The walk to a work tree's root is `workTreeRoot` (a trusted `.git` by `model.Lstat`, 64 levels, home and volume roots never looked at), shared with `agent init` and `sources.base`'s `checkBaseInTree` (`treeOf(d)`: both pass `Deps.Trusted`, `Deps.Home` and `Deps.SameDir`, so an untrusted `/tmp/.git` widens neither). `cli.Options.FindProject` switches the search on (native main builds it; nil in the browser, where `WorkDir` is the open project, and in every test that does not set it, so no golden moves); `--project` and an operation's `Meta.NoDiscover` (`init`, `version`: the `no_discover` annotation opgen writes; `serve` sets it by hand) switch it off. What it found reaches core as data: `Deps.Search` (nil when no search ran), which only `loadProject`'s `project.not_found` reads (`notFoundHere`: where it stopped, the projects one level down from `nearbyProjects` (256 entries, no links, no dot directories, 16 files and 4 MiB read at most, and `Deps.Projects`' entries inside the start), and the command that ran: `Op.Envelope` puts the operation's path, name and input in the unexported `Deps.opPath`, `opName` and `opIn`, and `commandThatRan` renders the input through `Deps.CommandLine` (`cliform.Args`, set by the CLI, whose `Deps` the MCP server uses too; nil: the path alone)), so the CLI and MCP get one envelope; `atDir` clears it for another directory, as the TUI's `sessionDeps` does for another project. `Deps.FindProject`, `Deps.Home`, `Deps.Trusted`, `Deps.SameDir` and `Deps.ReadTrusted` (the look one level down: a nearby subdirectory's file is read through the same checked open, and the bytes it read count toward 4 MiB) carry the same seam to `init` (its outer project: `initInside`), `agent init` (its root: `agentRoot`) and the not-found message; init and agent init do nothing where `Deps.FindProject` is nil. `config.Sources.ReadProject` (`cli.app.readProject`, set on every `Sources`) reads `domainforge.yaml` through the project's `Files` (`config.ReadProjectFS`: a regular file, 1 MiB). The CLI's stderr note is `app.noteFound`, on the first open of `Deps.Files`, through `Env.Progress`.
 - `OpenFiles(dir, create)`: the files of another directory (project show, duplicate, delete), made first with `create` (`cli.Options.MakeDir`; nil makes none, so a test never makes a directory where it runs: the property harness jails it in the sandbox). Close what it returns (`atDir` does). Nil in the browser.
 - `Assets`: installs the database and model natively; nil in the browser. Both come from one `cli.Options.Seams` factory (natively one `assets.Manager` per environment, so a pull through Assets reaches the open Schema seam: an MCP session's `db_pull` is seen by its next search), built only through `(*app).seams(env)` (setup, the TUI, a TUI session, serve), which also returns their close.
 - `Imports`: `Open(projectDir, path)` of an import, natively `store.Imports` over the canonical `import_roots` (the check order is the spec's: shape, lexical join on the canonical project directory, whole-segment containment, `LinkAlong` from the root, `OpenRoot`, files through a no-link FS; `store.OSFiles` opens only regular files and directories, so a FIFO never blocks a load). Nil in the browser and in tests that do not set `cli.Options.Imports`.
-- `Projects`: the user's list of projects (List, Find, Touch, Update, Forget);
-  natively `internal/projects` (`projects.json` in `config.DataDir()`: absolute clean canonical paths (`projects.Canon`: links resolved, a missing tail kept), `last_opened` with nanoseconds and sorted as a time, at most 200 (non-archived go first), every change a read-modify-write under `projects.json.lock` (flock, `LOCK_NB` retried for 5 s or until ctx is done, then `projects.locked`, with `Registry.mu` taken only once the file lock is held; any other lock error goes ahead unlocked with a `projects.unlocked` warning on list; where there is no flock, `exclusiveLock`: pid and time inside, taken over past 30 s); entries match by stored path or `Canon(stored)` (`state.find`), so a project moved and linked back keeps its entry; Touch, Update and Forget take a ctx, temp file created exclusively + rename, mode 0600, never through a link; a list that does not read is a `projects.unreadable` warning and empty, a bad entry is skipped with one, and the next write first copies the file aside to a new `.unreadable-<time>` name (never over an earlier one); a newer `version` reads with `projects.newer_version` and is never written; unknown fields are kept (`record.extra`)).
-  Nil in the browser and in tests that do not set `cli.Options.Projects` (the ops then fail `projects.unavailable`; `init` just skips registering).
-  It is user data, never a config key.
+- `Projects`: the user's list of projects (List, Find, Touch, Update, Forget). It is user data, never a config
+  key. Nil in the browser and in tests that do not set `cli.Options.Projects` (the ops then fail
+  `projects.unavailable`; `init` just skips registering). Natively it is `internal/projects`, `projects.json`
+  in `config.DataDir()`:
+  - *Entries*: absolute clean canonical paths (`projects.Canon`: links resolved, a missing tail kept),
+    `last_opened` with nanoseconds and sorted as a time, at most 200 (non-archived go first). Entries match by
+    stored path or `Canon(stored)` (`state.find`), so a project moved and linked back keeps its entry.
+  - *Locking*: every change is a read-modify-write under `projects.json.lock` (flock, `LOCK_NB` retried for
+    5 s or until ctx is done, then `projects.locked`, with `Registry.mu` taken only once the file lock is
+    held). Any other lock error goes ahead unlocked with a `projects.unlocked` warning on list; where there is
+    no flock, `exclusiveLock`: pid and time inside, taken over past 30 s.
+  - *Writes*: Touch, Update and Forget take a ctx; the temp file is created exclusively, then renamed; mode
+    0600, never through a link.
+  - *Bad files*: a list that does not read is a `projects.unreadable` warning and empty, a bad entry is
+    skipped with one, and the next write first copies the file aside to a new `.unreadable-<time>` name
+    (never over an earlier one). A newer `version` reads with `projects.newer_version` and is never written;
+    unknown fields are kept (`record.extra`).
+
+### The project search
+
+The rules are [project-format.md, Finding the project](project-format.md#finding-the-project); the code is
+`internal/core/project_find.go`. The search decides `ProjectDir` before `Deps` exist (and before the config,
+which reads that directory's `domainforge.yaml`), so it is not a platform seam: it runs in `cli.app.setup`,
+before `config.Load`, and its result and its checks reach core afterwards through `Deps`' search fields.
+
+- **One `core.SearchFS` is its input**, wired once in `cmd/domainforge/main.go` by `cli.Options.SetSearch`:
+  `Home`, `Open` (`store.Open`), `RealPath` (`projects.Canon`), `SameDir` (`store.SameDir`, `os.SameFile`;
+  nil compares names, for the home stop on a disk that folds case) and two factories built per start
+  directory, `Trusted` (`store.Trust`) and `Read` (`store.ReadTrusted`). `SearchFS.In(start)` binds them into
+  a `FindIn`, field for field, and `core.FindProject(FindIn) ProjectSearch` is plain Go over what it is
+  handed, so tests never reach `os.Getwd` or `$HOME`. `cli.Options` keeps the same fields one by one
+  (`FindProject`, which is `SearchFS.Find`, then `Home`, `Trust`, `ReadTrusted` and `SameDir`), so a test can
+  set or wrap one.
+- **Trust.** `store.Trust(start)` accepts an entry whose `Lstat` owner is the current user, root or the
+  start directory's `Stat` owner. It is nil where files have no owners (Windows): everything is trusted.
+- **The checked read.** `store.ReadTrusted(start)` makes one `O_NOFOLLOW|O_NONBLOCK` open, checks the owner
+  and that it is a regular file by `fstat` on that handle, and reads at most 1 MiB (`config.MaxProjectFile`).
+  Its refusals are `core.ErrUntrusted` and `core.ErrNotRegular`. Where files have no owners, the handle is
+  checked against the `Lstat` before it (`os.SameFile`). A nil `FindIn.Read` reads through `Open`'s `Files`
+  after `Trusted` and an `Lstat` (tests, the browser).
+- **The parser** is model's decoder (`decoder` in `yaml.go`: a yaml.v3 node tree of one document, a list or
+  mapping alias refused by `scalarAliasesOnly`, never expanded). Only the top-level keys are looked at
+  (`model.TopKeys`), and the user-only key and value checks are `config.ProjectFault`. `plan.go`'s
+  `hasProjectKey` (`yaml.Unmarshal` into `any`, which expands aliases) must not be reused. A test reads a
+  1 MiB alias bomb in bounded time and memory.
+- **What it found** is a `ProjectSearch`: the start, the directory found, whether it is above, the work
+  tree's root, why the search stopped, and `Data`, the found parent's `domainforge.yaml` as it was judged.
+  A project found at the start keeps the start as `os.Getwd` gave it: the TUI's `flagFor` compares
+  lexically, and a real path there would log a spurious `--project`.
+- **The bytes judged are the bytes read.** `cli.app.readProject` hands `Data` to config, and `cli.app.pin`
+  hands it to the model's first load (`store.OSFiles.Pin`, an optional interface the CLI asserts, so the
+  native `Files` keeps its `ReadLinkFS`). Every later read of that file goes through `foundAbove`, that is
+  `Options.ReadTrusted` bound to the search's start, never a path open.
+- **Config's read.** `config.Sources.ReadProject` (`cli.app.readProject`, set on every `Sources` the CLI
+  builds: setup, the TUI's session factory, `configStore`) reads `domainforge.yaml` through the project's
+  `Files` (`config.ReadProjectFS`: a regular file, 1 MiB). It replaces `os.Stat` and viper's own read
+  (`mergeProjectFile` and `readLayer`), which follow a link, have no cap and block on a FIFO. A nil
+  `ReadProject` (library callers, tests) reads the path with the same checks through the OS.
+- **The walk to a work tree's root** is `workTreeRoot`: a trusted `.git` by `model.Lstat`, 64 levels, home
+  and volume roots never looked at. `agent init` and `sources.base`'s `checkBaseInTree` share it through
+  `treeOf(d)`, which passes `Deps.Trusted`, `Deps.Home` and `Deps.SameDir`, so an untrusted `/tmp/.git`
+  widens neither.
+- **On and off.** `cli.Options.FindProject` switches the search on. Native main sets it; it is nil in the
+  browser, where `WorkDir` is the open project, and in every test that does not set it, so no golden moves.
+  `--project` and an operation's `Meta.NoDiscover` (`init` and `version`: the `no_discover` annotation opgen
+  writes; `serve` sets it by hand) switch it off.
+- **In `PersistentPreRunE`.** Setup is the root command's `PersistentPreRunE`, and the search does not load
+  the project there: it looks at one file per directory (an `Lstat`, and the checked read of at most 1 MiB
+  only to see `project:`), never fails, and is skipped for `version`. So `version` still works outside any
+  project and with a broken file above it.
+
+`Deps`' search fields carry the result and the checks into core, each bound as the table says. They serve
+`init` (its outer project: `initInside`), `agent init` (its root: `agentRoot`) and the not-found message;
+init and agent init do nothing where `Deps.FindProject` is nil. `atDir` clears `Search` for another
+directory, as the TUI's `sessionDeps` does for another project.
+
+| Field | Set from | Bound to |
+|---|---|---|
+| `Search` | the `ProjectSearch` setup made (nil when no search ran) | |
+| `FindProject` | `Options.FindProject` | each call's start |
+| `Home`, `SameDir` | `Options.Home`, `Options.SameDir` | |
+| `Trusted` | `Options.Trust` | the project's directory (`ProjectDir`) |
+| `ReadTrusted` | `Options.ReadTrusted` | the search's start |
+| `CommandLine` | `cliform.Args` (cliform imports core, so the CLI sets it) | |
+
+- **The not-found message** is `notFoundHere`, and only `loadProject`'s `project.not_found` reads
+  `Deps.Search`. It says where the search stopped, lists the projects one level down from `nearbyProjects`
+  (256 entries, no links, no dot directories, 16 files and 4 MiB read at most, each file through
+  `Deps.ReadTrusted`, and `Deps.Projects`' entries inside the start), and repeats the command that ran.
+  `Op.Envelope` puts the operation's path, name and input in `Deps`' unexported `running` fields, and
+  `commandThatRan` renders the input through `Deps.CommandLine` (nil: the path alone). The CLI and MCP get
+  one envelope.
+- **The stderr note** is `app.noteFound`, on the first open of `Deps.Files`, through `Env.Progress` (a no-op
+  in the TUI: `openTUI`).
+- **Tests and runners are pinned.** `cli.Options.FindProject` is nil in every test but the search's own, so
+  a leftover `/tmp/domainforge.yaml` cannot reach a golden. The search's tests plant parents in
+  `t.TempDir()` and assert what is found (`internal/core/project_find_test.go`,
+  `internal/cli/discover_test.go`): a project two levels up; in a parent a link, a FIFO, an oversized file, a
+  user-only key, a config-only file, and an untrusted owner through a fake `FindIn.Trusted`; a planted `.git`
+  with a planted file above it; a dotfiles `.git` at the fake home; home spelled in another case through a
+  fake `SameDir`; a case-folded name; a nested project inside `contexts/` for init.
+- **Swaps are tested on both sides of the read.** The file swapped for new content, a link or a FIFO after
+  the search (`TestDiscover_SwapAfterTheSearch`) and after the checked open (`TestReadTrusted_OneOpen`), and a
+  start through a link owned by someone else through fake stats (`TestTrust_StartOwnerThroughALink`).
+  `TestOptions_SearchIsTheOldWiring` pins main's wiring.
+- **Runners pin the stop.** `scripts/tutorials.sh` and the TUI smoke (`task tui:smoke`) run the real binary
+  below one shared scratch parent that holds an empty `.git` directory: a trusted entry, so the search stops
+  there, and git ignores an empty one, so nothing becomes a work tree. The smoke's `HOME` and its per-run
+  directories are inside that parent (`smokeEnv.runDir`, not separate `t.TempDir()`s). `tutorials.sh` keeps
+  the real `HOME` (tutorial 3 runs `go`), and a tutorial's own `git init` below the parent is nearer and
+  wins. The other scripts that run the binary (`checkout.sh`, the gates) pass `--project` or run inside this
+  repository, whose `.git` is the stop.
