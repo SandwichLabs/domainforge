@@ -2,7 +2,7 @@ name: Flow
 kind: entity
 aggregate: Context
 description: 'A use case of a context: ordered steps, one file each under flows/.'
-requirements: [REQ-007]
+requirements: [REQ-007, REQ-039, REQ-043, REQ-044]
 fields:
   - name: id
     type: string
@@ -17,6 +17,12 @@ fields:
     type: list Step
   - name: requirements
     type: list ref Requirement
+  - name: sources
+    type: list Source
+  - name: instances
+    type: list Instance
+  - name: interruptions
+    type: list Interruption
 meta: # written by DomainForge; do not edit
   uri: df://dev.sandwichlabs.domainforge/modelling/Flow#01M7NQNZAQSWFNWDZY1A9WWB1F
   fields:
@@ -25,8 +31,17 @@ meta: # written by DomainForge; do not edit
     description: df://dev.sandwichlabs.domainforge/modelling/Flow/description#01M7NQNZCX26C3MCQCVN7K299K
     steps: df://dev.sandwichlabs.domainforge/modelling/Flow/steps#01M7NQNZDN9NP2ETF2ESWJXDXE
     requirements: df://dev.sandwichlabs.domainforge/modelling/Flow/requirements#01M7NQNZEC63EAQ73SSHQCGHE0
+    sources: df://dev.sandwichlabs.domainforge/modelling/Flow/sources#01M8FRV57D2A8Q0NBHRZ2PQJ3T
+    instances: df://dev.sandwichlabs.domainforge/modelling/Flow/instances#01M8FRV57D1JC7H4TK3VP7DTJ3
+    interruptions: df://dev.sandwichlabs.domainforge/modelling/Flow/interruptions#01M8FRV57D3MRB3V1GMGKXTF53
   refs:
     Context: df://dev.sandwichlabs.domainforge/modelling/Context#01M7NJCZBBB8BRGS3AP0YQ1KSQ
     Step: df://dev.sandwichlabs.domainforge/modelling/Step#01M7NQNZF4SM92AFM7YMEG3PZG
     Requirement: df://dev.sandwichlabs.domainforge/modelling/Requirement#01M7NJCZBBNM40XXC1Q9CGD3SD
+    Source: df://dev.sandwichlabs.domainforge/modelling/Source#01M8FRV57E9AEZ4WRMC5809P85
+    Instance: df://dev.sandwichlabs.domainforge/modelling/Instance#01M8FRV57ES58B5WNGERBP0CVN
+    Interruption: df://dev.sandwichlabs.domainforge/modelling/Interruption#01M8FRV57E5T7ED8PJPBJDTEVH
     REQ-007: df://dev.sandwichlabs.domainforge/requirements/REQ-007
+    REQ-039: df://dev.sandwichlabs.domainforge/requirements/REQ-039
+    REQ-043: df://dev.sandwichlabs.domainforge/requirements/REQ-043
+    REQ-044: df://dev.sandwichlabs.domainforge/requirements/REQ-044

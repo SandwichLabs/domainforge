@@ -319,7 +319,8 @@ requirements:
       - validate warns of a failure path no guard of its step can take (flow.failure_unreachable), at the step's URI.
       - The checkout example and spec/ regenerate with the expectations in scripts/tla-expect.txt updated on purpose.
   - id: REQ-040
-    title: 'Issue #47: simulate repeats and the no-trap check'
+    external_id: GH-47-B1
+    title: Simulate repeats and the no-trap check
     status: done
     body: 'Two findings of issue #47 (B1). machine simulate bound each event''s payload once per event name, so the same event given twice used the first payload both times (a short PaymentReceived then the full one reported both blocked); each delivery now binds its own payload, in order, in the CLI, MCP machine_simulate, the TUI''s and the browser''s simulators (one --event NAME=PAYLOAD per step) and an interruption''s event. The tla target''s NoDeadEnd (ENABLED Next) counts a self loop as a way on, so a state whose only enabled transition is a self loop passed it; every machine module now also checks NoTrap ((status \in Terminal) \/ ENABLED (Next /\ status'' /= status)), optimistic like NoDeadEnd in a module with unknowns.'
     acceptance:
@@ -328,8 +329,12 @@ requirements:
       - Every machine module's .cfg checks NoTrap beside NoDeadEnd; its comment is marked optimistic in a module with unknowns; flow modules keep NeverStuck.
       - 'The hostile fixture has a state whose only enabled transition is a self loop: NoDeadEnd holds and NoTrap is violated (scripts/tla-expect.txt).'
       - docs/tla.md says what NoDeadEnd and NoTrap each catch; the checkout example's and spec/'s results are in scripts/tla-expect.txt, updated on purpose.
+    sources:
+      - ref: 'issue #47, B1'
+        url: https://github.com/SandwichLabs/domainforge/issues/47
   - id: REQ-041
-    title: 'CI ergonomics (issue #47)'
+    external_id: GH-47-4
+    title: CI ergonomics
     status: done
     body: 'Item 4 of issue #47: CI gates with exit codes, no jq. gen diff --check fails (exit 1, gen.out_of_date per file) when a real run would create, replace or remove a generated file, the manifest included, or the model has errors; files under gen/ the manifest does not list are not looked at. apply --check-unchanged dry-runs a document and fails (exit 1, apply.would_change per element and file) if applying it would change anything; it is one-directional, like apply. rule test with no rule runs every rule''s cases and fails (exit 1) on a failing case, a rule that does not type-check or a case not run. A failed check is ok: false with data null like any failure; the CLI''s text output also prints the check''s report (the diff) unless --quiet. Over MCP the existing tools take the same inputs (generate check, model_apply check_unchanged, rule_test without rule); no new tool.'
     acceptance:
@@ -339,8 +344,12 @@ requirements:
       - rule test with no rule runs every rule's cases (rules[], totals) and exits 1 on a failing case, a type error or unrun cases; a payload, expect or expression without a rule is exit 2; rule test R-001 is unchanged.
       - A failed check's text output prints its report on stdout unless --quiet and its problems on stderr; its JSON is ok false, data null; CLI and MCP agree (parity cases, passing and failing); the envelope property fixtures include failing checks.
       - docs/contract.md documents exit 1 for a check that did not pass, the Checks table and Using DomainForge in CI with a GitHub Actions job; validate and machine simulate's exit codes are documented there.
+    sources:
+      - ref: 'issue #47, item 4'
+        url: https://github.com/SandwichLabs/domainforge/issues/47
   - id: REQ-042
-    title: 'Native TLA+ checker (issue #50)'
+    external_id: GH-50
+    title: Native TLA+ checker
     status: accepted
     body: 'Check the tla target''s modules and docs/specs/ with a pure Go checker (internal/tlacheck: plain Go, CGO_ENABLED=0, builds for js) that agrees with TLC, with an exact seen-set and results that do not depend on the workers, then retire TLC and Java from CI; the generator''s output stays plain TLA+ that TLC accepts (docs/tla-checking.md, The Go checker). scripts/tla-expect.txt records each run''s verdict, distinct-state count and each violated invariant''s depth; scripts/tla-check.sh takes TLA_CHECKER=tlc|go|both, and CI''s tla job runs both checkers on the generated modules (scope G) and docs/specs/ (scope H). domainforge gen check (CLI only) checks a project''s tla output with it, a gate (--report for the data) whose results carry each module''s trust, and the playground''s Generate workspace checks in the worker under browser caps. It stays accepted, not done, until exit criteria 2 (the agreed CI period with no disagreement) and 3 (tlaplus/Examples models as extra differential cases) are met.'
     acceptance:
@@ -349,8 +358,12 @@ requirements:
       - tlaplus/Examples models that fit the subset are added as extra differential cases and match TLC.
       - 'Hostile and bomb input fails fast with a problem code: parser fuzzing, and a state, memory and time cap on each run.'
       - Wall-clock time on docs/specs/ is no worse than TLC's.
+    sources:
+      - ref: 'issue #50'
+        url: https://github.com/SandwichLabs/domainforge/issues/50
   - id: REQ-043
-    title: 'flow simulate (issue #47)'
+    external_id: GH-47-5b
+    title: flow simulate
     status: done
     body: 'Item 5b of issue #47: domainforge flow simulate FLOW runs a flow end to end by What a flow means, with concrete payloads, through the simulator machine simulate uses (one per instance; no second copy of the semantics): steps in order, each step''s event to its instance''s machines together, a blocked step''s failure path (its event delivered to that instance as compensation) or stuck, an interruption in place of a chosen step delivered to every instance. Instances start from their start and with: values under --object INSTANCE=PAYLOAD; --payload STEP=PAYLOAD per step; --failure STEP=WHEN picks a failure path. Output per step: each machine''s transition with its guards, changes, rules; the failure path; the end (done, failed, stuck, interrupted) and the step it ended at; final objects. It reports at exit 0; --expect END[@STEP] makes it a check (exit 1, flow.unexpected_end). Over MCP it is machine_simulate with a flow and no machine (output in run), so the tool list stays at 22. The TUI''s and the playground''s Flows simulator gain a Run flow mode on the swimlane.'
     acceptance:
@@ -363,6 +376,9 @@ requirements:
       - 'The ends agree with the tla target: the checker''s Reachable_done and Reachable_failed traces for PlaceOrder take the steps flow simulate takes.'
       - The TUI's and the playground's Flows workspace run the whole flow in one read (latest wins), mark each step on the swimlane fired, completed, failed or stuck, and log the CLI form; the step-by-step simulator stays.
       - spec/'s RenameProject runs to done, to interrupted at the commit, and to failed at TakeLocks and AdoptCopy (core test).
+    sources:
+      - ref: 'issue #47, item 5b'
+        url: https://github.com/SandwichLabs/domainforge/issues/47
   - id: REQ-044
     title: Locks a tab holds, across interleaved runs
     status: done
@@ -371,6 +387,7 @@ requirements:
       - 'A flow can say that a run holds a shared instance (a lock: a step''s holds), so another run''s step on it is refused, and only the holding run releases it (its releases step or its end).'
       - spec/'s RenameProject with two runs sharing the old directory has NeverStuck holding, and scripts/tla-expect.txt says so.
   - id: REQ-045
+    external_id: GH-59-1
     title: Rules modules a wide aggregate can check
     status: done
     body: 'Issue #59 item 1, found by a pilot of Chicago''s condominium ordinances: a rules module ranged over the product of every field its rules read, over one module-wide pool of literals, so an aggregate with a few rules over many fields passed the checker''s set cap (13,045,760 records for CondominiumProject). A rules module now checks rules that share no field in separate parts of its state space (part, self; the sum of the parts'' sizes, not their product), each group of rules over common fields with its own witness, gen check deriving Satisfiable_All from them; and integers compared only with each other and with constants range over Narrow(Ints, C, k), the constants and the k lowest values of Ints in each gap between them, so every verdict is the one today''s product over Ints gives (docs/generation.md). A field read only under an unknown leaves the records. The rules-domain fuzzer checks it against CEL by brute force and against the module before. The pilot''s CondominiumProject checks in 10,262 states; RelocationClaim, whose money fields meet in arithmetic, stays past the cap (an over-cap fallback is future work, as are strings per class).'
@@ -378,7 +395,11 @@ requirements:
       - Rules that share no field are checked in separate parts, and every rule's, group's and all the rules' verdicts are those of the product over Ints.
       - Integers compared only with each other and with constants are narrowed without changing a verdict, checked by the fuzzer against CEL and the module before.
       - The pilot's CondominiumProject rules module checks, trustworthy, in tla:check.
+    sources:
+      - ref: 'issue #59, item 1'
+        url: https://github.com/SandwichLabs/domainforge/issues/59
   - id: REQ-046
+    external_id: GH-47-6b
     title: Batch schema suggest and init creates its directory
     status: done
     body: 'Issue #47 item 6b and issue #59 item 6. schema suggest --all (or --context C; MCP schema_suggest''s all and context) returns one flat row per target in one envelope: each unmapped object with its ranked types, each unmapped, non-custom field of a mapped object with its candidates against the object''s mapping, every row exactly what single suggest gives it. The rows are counted and capped (200) before the database is read; mapped objects of one type share one property match, and each unmapped object is one type search; a 30-second budget leaves the rows it does not reach out with one warning. init --project DIR makes DIR and its missing parents when it does not exist (not on --dry-run), checking everything first and removing what it made when the write fails; a missing project directory whose nearest existing name is a symbolic link is refused (project.linked_dir) by every open, dry runs included. The TUI and playground keep their per-object suggest; a batch view there is a later slice.'
@@ -387,9 +408,14 @@ requirements:
       - A batch over 200 rows fails with schema.suggest.too_large before any database call; a spent budget returns the rows reached and one schema.suggest.unfinished warning.
       - The CLI and MCP agree on batch suggest, its conflicts and no target.
       - init --project DIR on a missing directory writes the dry run's files, a second init is project.exists, a failed write leaves no directory it made, and a directory under a symbolic link is refused with nothing made.
+    sources:
+      - ref: 'issue #47, item 6b'
+        url: https://github.com/SandwichLabs/domainforge/issues/47
+      - ref: 'issue #59, item 6'
+        url: https://github.com/SandwichLabs/domainforge/issues/59
   - id: REQ-047
     external_id: GH-47-3
-    title: 'Sources, external IDs and sharded glossary and requirements (part A: model, commands, generation)'
+    title: 'Sources, external IDs and sharded glossary and requirements: model, commands, generation'
     status: done
     body: 'Elements carry structured sources (citations and code locations: ref, path, line, symbol, url, note) on requirements, terms, contexts, objects, fields, machines, transitions, rules, flows and steps; requirements may carry an external_id; domainforge.yaml may declare the glossary and requirements a directory of shards (layout:). Sources are emitted as x-domainforge-sources in OpenAPI and JSON Schema and as TLA+ comments; source add|set|clear|list change and find them (issues #47 item 3, #59 items 2 and 3).'
     acceptance:
@@ -397,34 +423,40 @@ requirements:
       - export then apply is a no-op with sources, external IDs and shards
       - 'apply and the commands refuse a source no command can write: an empty source, a URL of another scheme or with user information, a bad path or line'
     sources:
-      - ref: 'issue #47 item 3'
+      - ref: 'issue #47, item 3'
         url: https://github.com/SandwichLabs/domainforge/issues/47
-      - ref: 'issue #59 items 2 and 3'
+      - ref: 'issue #59, items 2 and 3'
         url: https://github.com/SandwichLabs/domainforge/issues/59
   - id: REQ-048
-    title: Sources and shards in the TUI and the playground (part B)
+    title: Sources and shards in the TUI and the playground
     status: done
     body: The TUI and the playground show each element's sources (a url as a link, the rest as text) and edit them, and their term and requirement forms carry the shard and the external ID; the TUI's data view and the playground's zip import know shard files.
     acceptance:
       - Every element's sources are shown and editable in both front ends, with the commands' checks
   - id: REQ-049
     external_id: GH-47
-    title: 'gen docs (issue #47)'
+    title: gen docs
     status: done
     body: 'A docs target (off unless enabled) writes the model as Markdown with Mermaid diagrams: an index, a page per context (objects with fields, constraints and schema.org mappings, machines as state diagrams, rules with their cases, flows as sequence diagrams), the glossary and the requirements with external IDs and sources (by source_keys). It carries what OpenAPI and JSON Schema do not (terms, requirements, external IDs, flows; issue #59).'
     acceptance:
       - gen enable docs, then gen all, writes gen/docs/ (README.md, a page per context, glossary.md, requirements.md) recorded in the manifest; a second run changes nothing; disabled, no project's outputs change
       - Every model string reaches a page through one escaper per position; a hostile-text model yields pages whose tables, fences and Mermaid lines keep their structure
       - Diagrams past Mermaid's default sizes are left out with a note and the tables kept; a page over 4 MiB is a stub; every line traces to its element
+    sources:
+      - ref: 'issue #47'
+        url: https://github.com/SandwichLabs/domainforge/issues/47
   - id: REQ-050
     external_id: GH-59-4-5
-    title: 'Exact decimals and time ticks (issue #59 items 4–5)'
+    title: Exact decimals and time ticks
     status: done
     body: 'Decimals are exact everywhere: CEL has a decimal type (exact + - *, decimals.round and decimals.divide with half_up or half_even, no implicit rounding), a decimal field may declare scale: (more places is refused, never rounded), fractional literals are decimals unless they meet a double, and payloads keep their digits; rule test, simulate and TLA+ agree. The tla target translates declared decimals exactly at one module scale, falls back rule by rule for a group past the record cap, and with time_ticks models timestamps and durations as integer ticks.'
     acceptance:
       - 0.1 + 0.2 == 0.3 in rule test, simulate and TLA+; a payload or effect past a field's scale errs; the differential module and the time ticks differential agree with CEL row by row
       - The checkout rules module is exact and trustworthy (Money.amount scale 2); RelocationClaim checks each rule alone and reports its group unchecked (tla.group_unchecked)
       - number fields keep their double meaning; validate suggests decimal where a number meets ==
+    sources:
+      - ref: 'issue #59, items 4 and 5'
+        url: https://github.com/SandwichLabs/domainforge/issues/59
   - id: REQ-051
     title: Simplified mobile-first playground
     status: done
@@ -436,7 +468,8 @@ requirements:
       - Domain's drill-down (and the list beside the detail from 744 px) reaches every object; a field's edit sheet is one write that undo restores and is refused when the field changed since it opened
       - The command sheet completes commands and flags from the catalog; its preview never writes, Run after it is one write, and a model changed since the preview refuses
   - id: REQ-052
-    title: 'Federation: imports (issue #59 item 2)'
+    external_id: GH-59-2
+    title: 'Federation: imports'
     status: done
     body: 'A project imports another, read-only (docs/project-federation.md): domainforge.yaml''s imports: (name, path, namespace, pin); only the user-only import_roots allow a read, never through a link, checked before anything at the path is touched; qualified names Import:Context.Object (embedded value objects and refs), Import:Term (glossary.missing_term) and Import:REQ-nnn (links); no transitive imports; the inlined closure must resolve (import.broken, import.transitive); pins are a fingerprint of the model files read (import.changed: a warning, an error under validate --strict, and real gen and gen diff --check refuse); generation inlines imported value objects with this project''s settings (JSON Schema $defs, OpenAPI components, x-domainforge-import) and records fingerprints in gen/.manifest; import list|add|rm|pin (CLI only; MCP through model_apply''s imports: and model_get''s import). The browser has no import seam (import.unavailable); showing imported elements in the TUI and the playground is part B.'
     acceptance:
@@ -445,6 +478,9 @@ requirements:
       - meta.refs entries of an unloaded import survive every write; a rename in the import resolves by fragment and warns meta.stale_name
       - export -> init -> apply reproduces imports:, a second apply changes nothing, and CLI and MCP agree
       - A project without imports generates exactly the bytes it did; with them, gen inlines the value objects and gen diff --check refuses a stale pin with gen.blocked alone
+    sources:
+      - ref: 'issue #59, item 2'
+        url: https://github.com/SandwichLabs/domainforge/issues/59
   - id: REQ-053
     title: Disk projects in the playground
     status: done
@@ -466,7 +502,7 @@ requirements:
       - object check reports a state's field issues and rules as the doc defines them
       - the emitted Go and TypeScript runtimes agree with DomainForge on every fixture
   - id: REQ-055
-    title: 'One check for a flow instance''s with: values (L3)'
+    title: 'One check for a flow instance''s with: values'
     status: done
     body: 'A flow instance''s with: values, and literal effects, are checked by CheckInstance''s per-field check (docs/project-behaviour.md, Instances and Checking an instance), less top-level required, so they agree with payload checks: exact bounds, enum by value, pattern, per-element enum and null, and every level of an embedded value or list element. A constraint validate reports as rule.bad_constraint is left to that problem; the constraints run under a budget of their own.'
     acceptance:
@@ -480,7 +516,7 @@ requirements:
   - id: REQ-057
     title: 'Why a rule failed: traces (rule test and rule report --trace)'
     status: done
-    body: 'rule test and rule report explain a result with --trace (rule_test''s trace): the sub-expressions'' values that decided it, as a flat list with parent and depth, a why of at most three clauses, caps on nodes, value bytes, trace bytes and the output, from a second evaluation that never changes a verdict (docs/project-behaviour.md, Why a rule failed: traces). L5A: core, CLI, MCP, docs.'
+    body: 'rule test and rule report explain a result with --trace (rule_test''s trace): the sub-expressions'' values that decided it, as a flat list with parent and depth, a why of at most three clauses, caps on nodes, value bytes, trace bytes and the output, from a second evaluation that never changes a verdict (docs/project-behaviour.md, Why a rule failed: traces).'
     acceptance:
       - with and without --trace the verdicts, data less the traces and exit codes are the same (TestRuleTest_TraceChangesNoVerdict, TestRuleReport_Trace, TestRuleReport_TraceBudgetIsNoVerdict)
       - the node table, spans and why are pinned (TestTrace_Nodes, TestTrace_Spans, TestTrace_Why) and the trace program costs and decides as the production one on the eval T1 corpus (TestTrace_CostAndResultMatchProduction)
@@ -488,7 +524,7 @@ requirements:
       - tracing twice gives the same JSON (TestTrace_IsDeterministic, TestRuleTest_TraceIsDeterministic)
       - 'CLI and MCP agree (TestParity_ProjectOperations: rule test trace) and the text and JSON goldens hold (behaviour_rule_test_trace*, behaviour_rule_report_trace*, TestRuleTest_TraceGateText)'
   - id: REQ-058
-    title: Traces in the TUI and the playground (L5B)
+    title: Traces in the TUI and the playground
     status: done
     body: 'The TUI''s Rules Tests tab (x) and the playground''s Rules workspace (x or Why? on the Tests tab, and the Simplified case card''s sheet) explain the selected case with its trace, from rule test R --payload P --trace: its result, the why first, then the deciding nodes by depth with their values, foldable to every node. The playground also marks the selected node''s span in the source; the TUI shows no span. A trace is drawn only under the case it was asked for and only if the files it ran on are the files shown; t and T drop it.'
     acceptance:
@@ -498,7 +534,7 @@ requirements:
       - hostile text and hostile traces fit or are escaped (TestRules_ExplainHostileTraceFits, TestBrowser_RulesWhyAstralAndHostile)
       - the TUI journey (task tui:smoke) and the playground's browser tests (TestBrowser_RulesWhy, TestBrowser_SimplifiedRulesWhy) explain a failing case
   - id: REQ-059
-    title: Standard Schema validators from the eval target (SS)
+    title: Standard Schema validators from the eval target
     status: done
     body: 'The eval target''s TypeScript module exports schemas: a Standard Schema (standardschema.dev, StandardSchemaV1) validator for each object over checkObject, so any Standard Schema consumer (tRPC, TanStack Form, Hono) or Zod through superRefine uses the model''s exact checks with no dependency added; json_schema: true also writes ts/schemas.json, the jsonschema target''s schemas with local references (docs/eval.md, Standard Schema). Go is unchanged.'
     acceptance:
@@ -511,3 +547,7 @@ requirements:
       - 'json_schema: off by default, the jsonschema target''s default schemas under $defs with #/$defs references, no added finding, ts only, removed when turned off, total, deterministic; past the 4 MiB cap only schemas.json is left out, with one gen.eval_too_large (TestEval_JSONSchemaSetting, TestEval_JSONSchemaTotal, TestEval_JSONSchemaCapped)'
       - 'a duration is a string with a pattern of time.ParseDuration syntax, not format: duration (ISO 8601), in the jsonschema and openapi targets (TestDurationPattern_IsParseDuration, TestDurationSchema_PatternNotFormat)'
       - the Zod recipe (z.fromJSONSchema with superRefine) checked by hand with zod 4.6.7 on the checkout example; its differences documented
+  - id: REQ-056
+    title: Unused ID
+    status: dropped
+    body: 'A numbering gap, never a requirement: the traces were first written as REQ-055 and REQ-056 and renumbered to REQ-057 and REQ-058; IDs are never reused.'

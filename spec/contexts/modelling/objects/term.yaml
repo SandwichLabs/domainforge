@@ -2,6 +2,7 @@ name: Term
 kind: aggregate
 description: 'A glossary entry: a word of the ubiquitous language and its definition.'
 schema: schema:DefinedTerm
+requirements: [REQ-047]
 fields:
   - name: id
     type: string
@@ -21,6 +22,11 @@ fields:
     type: list string
     description: words flagged when used as an object or field name
     custom: true
+  - name: shard
+    type: string
+    description: the shard of glossary/ it is in (dir layout)
+  - name: sources
+    type: list Source
 meta: # written by DomainForge; do not edit
   uri: df://dev.sandwichlabs.domainforge/modelling/Term#01M7NJCZBB7J8YYEQAY8JDJ1GZ
   fields:
@@ -29,3 +35,8 @@ meta: # written by DomainForge; do not edit
     definition: df://dev.sandwichlabs.domainforge/modelling/Term/definition#01M7NJCZBBAZK3KCBJ7W4R647Y
     synonyms: df://dev.sandwichlabs.domainforge/modelling/Term/synonyms#01M7NJCZBBFXQ973J31MYJKT2K
     forbidden: df://dev.sandwichlabs.domainforge/modelling/Term/forbidden#01M7NJCZBB9X9BWH8XQ66SADJ3
+    shard: df://dev.sandwichlabs.domainforge/modelling/Term/shard#01M8FRV57EABCASTN2WY21JZ1Z
+    sources: df://dev.sandwichlabs.domainforge/modelling/Term/sources#01M8FRV57E1V1F8D4YF04RYBDP
+  refs:
+    Source: df://dev.sandwichlabs.domainforge/modelling/Source#01M8FRV57E9AEZ4WRMC5809P85
+    REQ-047: df://dev.sandwichlabs.domainforge/requirements/REQ-047
