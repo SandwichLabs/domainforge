@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/stretchr/testify/assert"
+	tea "charm.land/bubbletea/v2"
 	"github.com/stretchr/testify/require"
 
 	"github.com/SandwichLabs/domainforge/internal/contract"
@@ -384,15 +384,16 @@ func (tc goldenCase) frame() frameCase {
 }
 
 // goldenFrames checks each case twice from one drive: the frame against
-// its golden file, and the same state drawn with ASCII glyphs, which must
-// be pure ASCII (nothing the TUI draws itself bypasses the glyph table).
-// A state that took a glyph in when it was made (a toast, a dialog, a
-// form's hint, said with the Unicode table) is not pure ASCII redrawn, so
-// that case alone is driven again in ASCII mode and its frame checked:
-// every case's ASCII check is the one it had when the two were driven
-// apart (asserted by count), and a glyph baked in never passes.
+// its golden file, and the same state with ASCII glyphs, which must be
+// pure ASCII (nothing the TUI draws itself bypasses the glyph table) and
+// exactly w×h after Update's layout pass has run again with them
+// (rectangles, scroll offsets, cuts at ASCII widths). A state that took a
+// glyph in when it was made (a toast, a dialog, a form's hint, said with
+// the Unicode table) is not pure ASCII redrawn, so that case alone is
+// driven again in ASCII mode and its frame checked, as before: a glyph
+// baked in never passes.
 func goldenFrames(t *testing.T, cases []frameCase) {
-	var goldens, asciis, again int
+	again := 0
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			h := tc.run(t)
@@ -404,21 +405,20 @@ func goldenFrames(t *testing.T, cases []frameCase) {
 					t.Errorf("non-ASCII %q at %d in:\n%s", []rune(f[i:])[0], i, f)
 				}
 			}
-			asciis++
 			golden(t, tc.name+".txt", got)
-			goldens++
 		})
 	}
-	assert.Equal(t, goldens, asciis, "every golden state's ASCII check ran")
 	t.Logf("%d cases, %d driven again in ASCII mode", len(cases), again)
 }
 
-// asciiRedraw draws h's state again with ASCII glyphs (and the keymap's
-// help text built from them).
+// asciiRedraw switches h to ASCII glyphs (and the keymap's help text
+// built from them), runs Update's layout pass again at the same size and
+// draws the frame, checked to be w×h (harness.frame).
 func asciiRedraw(h *harness) string {
 	h.m.g = asciiGlyphs
 	h.m.applyTheme()
 	h.m.keys = newKeymap(h.m.g)
+	h.send(tea.WindowSizeMsg{Width: h.m.w, Height: h.m.h})
 	return h.frame()
 }
 

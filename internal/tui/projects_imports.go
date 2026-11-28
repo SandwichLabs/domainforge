@@ -256,11 +256,14 @@ func (m *Model) markImported(names []string) string {
 // RLTO:…), and which: an imported element, read-only here. Syntactic,
 // from the snapshot: no import is loaded.
 func (m *Model) importedName(name string) (string, bool) {
+	imp, ok := "", false
 	if t, err := model.ParseType(name); err == nil && t.Import != "" {
-		name = t.Import + ":"
+		imp, ok = t.Import, true
+	} else {
+		// Core's rule: NAME:rest, rest never empty (RLTO: is no name).
+		imp, _, ok = model.SplitImport(name)
 	}
-	imp, _, ok := strings.Cut(name, ":")
-	if !ok || !model.IsIdentifier(imp) {
+	if !ok {
 		return "", false
 	}
 	for _, i := range m.snap.doc.Imports {

@@ -16,6 +16,7 @@ import (
 
 	"github.com/SandwichLabs/domainforge/internal/contract"
 	"github.com/SandwichLabs/domainforge/internal/core"
+	"github.com/SandwichLabs/domainforge/internal/model"
 	"github.com/SandwichLabs/domainforge/internal/store"
 )
 
@@ -266,6 +267,25 @@ func TestImports_TermsErrorAndCap(t *testing.T) {
 	require.Len(t, lines, 1+maxUsesShown+1, "the heading, the cap's terms, the count of the rest")
 	assert.Contains(t, lines[len(lines)-1], "7 more (domainforge import list lists them)")
 	assert.Len(t, h.m.importedTerms(78, "T1"), 1+111, "filtered first, then capped: T1, T10–T19, T100–T199")
+}
+
+// importedName follows core's SplitImport: NAME:rest with rest never
+// empty, NAME an import of the snapshot; types through ParseType.
+func TestImports_ImportedNameIsCoresRule(t *testing.T) {
+	h := importsHarness(t, 120, 36, withImportRoot)
+	for name, want := range map[string]string{
+		"RLTO:Leasing.Money": "RLTO", "RLTO:REQ-001": "RLTO", "ref RLTO:Leasing.Agreement": "RLTO",
+		"list RLTO:Leasing.Money": "RLTO", "RLTO:": "", "RLTO": "", ":REQ-001": "", "Nope:REQ-001": "",
+		"ref RLTO:": "", "list RLTO:": "", "Leasing.Money": "",
+	} {
+		imp, ok := h.m.importedName(name)
+		assert.Equal(t, want, imp, name)
+		assert.Equal(t, want != "", ok, name)
+		_, _, core := model.SplitImport(strings.TrimPrefix(strings.TrimPrefix(name, "ref "), "list "))
+		if !core {
+			assert.False(t, ok, "%q: core's SplitImport rejects it", name)
+		}
+	}
 }
 
 // Without Deps.Imports no read runs for the panel, and it shows none.
