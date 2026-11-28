@@ -38,6 +38,21 @@ func isIdentPart(r rune) bool  { return exprlex.IsIdentPart(r) }
 // exprRoles gives each rune of s its role.
 func exprRoles(s []rune) []uint8 { return exprlex.Roles(s) }
 
+// exprLineRoles is s on one line (oneLine) with each rune's role, lexed
+// from s as written: a line break still ends a // comment, and the \n
+// shown for it takes the break's role.
+func exprLineRoles(s string) ([]rune, []uint8) {
+	src := []rune(strings.ReplaceAll(s, "\r\n", "\n"))
+	roles := exprRoles(src)
+	out, outRoles := make([]rune, 0, len(src)), make([]uint8, 0, len(src))
+	for i, c := range src {
+		for _, x := range oneLine(string(c)) { // oneLine works rune by rune
+			out, outRoles = append(out, x), append(outRoles, roles[i])
+		}
+	}
+	return out, outRoles
+}
+
 // inString reports whether the end of r (the cursor) is inside a string
 // literal.
 func inString(r []rune) bool { return exprlex.InString(r) }

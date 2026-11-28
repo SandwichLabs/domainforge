@@ -220,6 +220,20 @@ func TestExprRoles(t *testing.T) {
 	assert.Equal(t, []uint8{hlString, hlString}, exprRoles([]rune(`"a`)), "an open string runs to the end")
 }
 
+// A multi-line expression is lexed as written, then put on one line: the
+// line break ends a // comment (the \n shown for it is plain), and the
+// exact rules hold (a raw string's backslash escapes nothing).
+func TestExprLineRoles(t *testing.T) {
+	r, roles := exprLineRoles("x // c\r\n&& r\"\\\" == y")
+	assert.Equal(t, `x // c\n&& r"\" == y`, string(r))
+	assert.Equal(t, oneLine("x // c\r\n&& r\"\\\" == y"), string(r))
+	var b strings.Builder
+	for _, x := range roles {
+		b.WriteByte('0' + x)
+	}
+	assert.Equal(t, "10000000330444403301", b.String())
+}
+
 // The Tests tab: n adds a case, e edits it, d removes it (after the
 // confirm); t runs the rule's cases with each result, T every rule's.
 func TestRules_CasesAndRuns(t *testing.T) {
