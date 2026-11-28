@@ -73,6 +73,11 @@ domainforge term add Book --definition "A work the library holds, such as a nove
 domainforge term add Copy --definition "One physical item of a book that a member can borrow." --synonym Item
 domainforge term add Member --definition "A person registered with the library who may borrow copies." --forbidden User
 domainforge term add Loan --definition "One copy lent to one member, from the day it is borrowed until it comes back." --synonym Borrowing
+```
+
+Each command says what it wrote. List the glossary:
+
+```sh
 domainforge term list
 ```
 
@@ -98,6 +103,9 @@ link to:
 ```sh
 domainforge req add --title "Lend a copy" --status accepted --body "When a member borrows a copy, the system shall record a loan with a due date." --acceptance "A loan's due date is after the day it was borrowed."
 domainforge req add --title "Return a copy" --body "When a copy comes back, the system shall close its loan."
+```
+
+```sh
 domainforge req list
 ```
 
@@ -130,6 +138,11 @@ customer).
 
 ```sh
 domainforge context relate Lending Catalogue --kind customer_supplier --role downstream --note "Lending reads which copies exist from Catalogue."
+```
+
+The relation is written in Lending's context file:
+
+```sh
 cat contexts/lending/context.yaml
 ```
 
@@ -382,14 +395,11 @@ Commands change one element at a time. `export` prints the whole model as
 one YAML document, and `apply` merges a document back in. This is how you
 make many changes at once, and how agents edit the model.
 
-```sh
-domainforge export > model.yaml
-```
-
-You could open `model.yaml` in an editor, change it and apply it. A
-document can also be a patch: anything it leaves out is kept. Here you
-would write a small one by hand in an editor; the heredoc below does the
-same. It describes Member's email and adds the event for a returned copy:
+You could save what `export` prints, change it in an editor and apply it;
+the end of this section does that. A document can also be a patch:
+anything it leaves out is kept. Here you would write a small one by hand
+in an editor; the heredoc below does the same. It describes Member's email
+and adds the event for a returned copy:
 
 ```sh
 cat > patch.yaml <<'EOF'
@@ -470,7 +480,11 @@ A dry run shows every file it would write, as a diff, and writes nothing.
 The warnings are worth reading once. `apply` never deletes: the patch lists
 Lending's objects and Member's fields, so `apply` points out the ones it
 left out, keeps them, and shows how you would remove them if you meant to.
-Here you did not, so apply it:
+Here you did not, so apply it, twice. You have read the warnings, so
+`--quiet` (`-q`) leaves them out. It hides warnings and info, and every
+problem of a command that succeeds, errors included, so use it only when
+you know what it would hide. It never hides the result: what was written,
+or a diff. A command that fails still prints its errors.
 
 ```sh
 domainforge apply -f patch.yaml --quiet

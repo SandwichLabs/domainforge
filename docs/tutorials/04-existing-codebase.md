@@ -431,7 +431,7 @@ appends one:
 ```sh
 domainforge source add Support.Ticket --source '{path: src/ticket.ts, line: 4, symbol: Ticket}'
 domainforge source add 'Support.Ticket#lifecycle' --source '{path: src/ticket.ts, line: 2, symbol: TicketStatus}'
-domainforge source add 'Support.Ticket#lifecycle/Resolved:TicketReopened:Open' --source '{path: src/ticket.ts, line: 34, symbol: reopen, note: the limit of two is checked in the handler}'
+domainforge source add 'Support.Ticket#lifecycle/Resolved:TicketReopened:Open' --source '{path: src/ticket.ts, line: 34, symbol: reopen, note: the limit of two is checked in reopen()}'
 domainforge source add R-001 --source '{path: src/ticket.ts, line: 18, symbol: validate}'
 ```
 
@@ -484,7 +484,7 @@ sources:
     index: 1
     source:
       line: 34
-      note: the limit of two is checked in the handler
+      note: the limit of two is checked in reopen()
       path: src/ticket.ts
       symbol: reopen
 ```
@@ -796,21 +796,34 @@ Would generate: 0 new, 0 changed, 24 unchanged, 0 removed.
 …
 ```
 
-The fourth passes on `model.yaml` (with a warning for each event object
-it does not list, as in section 4), and fails on `lifecycle.yaml`:
+The fourth passes on `model.yaml`, with a warning for each event object
+it does not list (`apply` keeps what a document leaves out, as in section
+4), and fails on `lifecycle.yaml`:
 
 ```sh
-domainforge --project domain apply -f domain/model.yaml --check -q
+domainforge --project domain apply -f domain/model.yaml --check
 domainforge --project domain apply -f domain/lifecycle.yaml --check # exit 1
 ```
 
 ```text
+warning: object Support.TicketAssigned (df://com.example.helpdesk/support/TicketAssigned#01M8H8SR0FP4QSYAYQK192F0FR) is not in the document; apply keeps it
+  at:  contexts/support/objects/ticket-assigned.yaml:1 (TicketAssigned)
+  fix: domainforge object rm Support.TicketAssigned
+warning: object Support.TicketClosed (df://com.example.helpdesk/support/TicketClosed#01M8H8SR0FSC5QW3NSTMH4PHEP) is not in the document; apply keeps it
+  at:  contexts/support/objects/ticket-closed.yaml:1 (TicketClosed)
+  fix: domainforge object rm Support.TicketClosed
+warning: object Support.TicketReopened (df://com.example.helpdesk/support/TicketReopened#01M8H8SR0FFYW9A61A4CEWDG0D) is not in the document; apply keeps it
+  at:  contexts/support/objects/ticket-reopened.yaml:1 (TicketReopened)
+  fix: domainforge object rm Support.TicketReopened
+warning: object Support.TicketResolved (df://com.example.helpdesk/support/TicketResolved#01M8H8SR0F53N3W91X5ATTYRPA) is not in the document; apply keeps it
+  at:  contexts/support/objects/ticket-resolved.yaml:1 (TicketResolved)
+  fix: domainforge object rm Support.TicketResolved
 Would create 0 elements and update 0.
 No files to change.
 error: the document would update rule R-001
 error: contexts/support/objects/ticket.yaml would change (+0 -10)
   at:  contexts/support/objects/ticket.yaml
-warning: object Support.Customer (df://com.example.helpdesk/support/Customer#01M8H7BT4BNV05AKV1XMGV44DC) is not in the document; apply keeps it
+warning: object Support.Customer (df://com.example.helpdesk/support/Customer#01M8H8SR06DWXXEFFCC399E4ZH) is not in the document; apply keeps it
   at:  contexts/support/objects/customer.yaml:1 (Customer)
   fix: domainforge object rm Support.Customer
 Would create 0 elements and update 1.
@@ -1040,8 +1053,8 @@ the committed export, as in section 7, so that CI checks the new model.
 ## Next
 
 - [Tutorial 2](02-behaviour.md) goes further into machines, rules and
-  flows: traces of why a rule failed, and flows that drive several
-  aggregates.
+  flows: traces of why a rule failed, and a flow with failure paths,
+  simulated end to end.
 - [Tutorial 3](03-generate.md) covers the rest of the generated output:
   OpenAPI, tracing a generated line back to the model, TLA+ model checking
   and the docs target.

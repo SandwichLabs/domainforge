@@ -17,7 +17,20 @@ It checks the model, runs it, and generates from it:
   step lifecycles exactly as the model says.
 
 It is a single static Go binary with four front ends over one core: a CLI,
-a terminal UI, a browser playground and an MCP server for coding agents.
+a terminal UI, a browser playground and an MCP server (the Model Context
+Protocol coding agents use to call tools).
+
+**Who it is for:** teams that design or document a service's domain and
+want its API contract, its docs and its validation logic to come from one
+reviewed source, kept in git and checked in CI. It suits domains where
+lifecycles and business rules matter: orders, bookings, claims, loans,
+tickets.
+
+**What it does not do:** it generates no server or client code (use your
+OpenAPI tooling on its output), and it does not read your code to build the
+model. You, or an agent, write the model, and `sources:` links it to the
+code. If you only need an OpenAPI file for a CRUD API, writing it by hand
+is simpler.
 
 ## What it is for
 
@@ -30,11 +43,14 @@ a terminal UI, a browser playground and an MCP server for coding agents.
   `gen diff --check` fails CI when the committed output is stale, and
   `gen trace` maps any generated line back to the model element it came
   from.
-- **Writing business rules once.** Rules and guards are CEL expressions,
-  type-checked against the model. Each carries test cases that `validate`
+- **Writing business rules once.** Rules and guards are
+  [CEL](https://cel.dev) expressions (Google's small, side-effect-free
+  expression language), type-checked against the model. Each carries test cases that `validate`
   runs. The generated evaluator gives your TypeScript or Go service the
   same answers DomainForge gives, with no runtime dependency.
-- **Proving behaviour, not just shapes.** With the `tla` target on,
+- **Proving behaviour, not just shapes.** [TLA+](https://lamport.azurewebsites.net/tla/tla.html)
+  is a language for specifying systems that a model checker can explore
+  exhaustively. With the `tla` target on,
   `gen check` model-checks every lifecycle, flow and rule set with
   DomainForge's own checker. It finds flows that can get stuck and rules
   that can never hold.
@@ -154,8 +170,10 @@ endpoint that says what it does:
         it is a 409. The path's id names the loan."
 ```
 
-The `eval` target writes the evaluator. In TypeScript (node 22.6+ runs it
-as is):
+The `eval` target writes the evaluator: `domainforge gen enable eval`, then
+`domainforge gen all` again writes `gen/eval/ts` and `gen/eval/go`. In
+TypeScript (node 22.18+ runs `.ts` files as is; 22.6 to 22.17 need
+`--experimental-strip-types`):
 
 ```ts
 import { checkObject, schemas } from "./gen/eval/ts/index.ts";
@@ -165,9 +183,10 @@ checkObject("Lending.Loan", loan).ok;                // false: R-001 fails
 schemas["Lending.Loan"]["~standard"].validate(loan); // { issues: [{ message: "A loan is renewed at most three times." }] }
 ```
 
-`schemas` holds [Standard Schema](https://standardschema.dev) validators,
-so tRPC, TanStack Form, Hono or Zod (`.superRefine`) can use them
-directly.
+`schemas` holds [Standard Schema](https://standardschema.dev) validators.
+Standard Schema is the common validator interface that tRPC, TanStack Form,
+Hono and Zod (`.superRefine`) accept, so they can use them with no adapter
+and no new dependency.
 
 [`examples/checkout`](examples/checkout) is a fuller model with two
 contexts, a seven-state order lifecycle, decimal money, rules and a flow.
@@ -227,13 +246,14 @@ what each needs.
 ## Status and limits
 
 - **The schema.org database has no public download yet.** Everything
-  except schema search and mapping works without it. `validate` warns that
-  mappings were not checked, and the `fix: domainforge db pull` it
-  suggests needs a download location (`db.url`) that does not exist yet.
+  except schema search and mapping works without it. Once a model has
+  mappings, `validate` warns that they were not checked, and the `fix:
+  domainforge db pull` it suggests needs a download location (`db.url`) that does not exist yet.
   To build and install the database locally, see
   [docs/schema-db.md](docs/schema-db.md#installing-the-database).
 - There are no release builds yet. Build from source on Linux or macOS.
-- The playground runs on loopback only.
+- The playground is built from source too (`task web:serve`) and runs on
+  loopback only.
 
 ## Working on DomainForge
 

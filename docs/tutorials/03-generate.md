@@ -13,9 +13,11 @@ all of it into checks for CI.
 ## Prerequisites
 
 You need the `domainforge` binary on your `PATH`; see [the tutorials'
-index](README.md). Section 7 also uses Node.js 22.6 or later and Go;
-you can read it without them. The tutorial starts from where tutorial 2
-ended, so you can run it on its own.
+index](README.md). Section 7 also uses Node.js 22.18 or later (22.6 to
+22.17 with `--experimental-strip-types`) and Go; you can read it without
+them. Start in a new empty directory, not inside tutorial 2's `library`:
+section 1 recreates tutorial 2's end state there, so you can run this
+tutorial on its own.
 
 Output blocks are pasted from a real run. Identities (the codes after `#`)
 differ on every run; generated files never contain them, so yours match.
@@ -28,7 +30,7 @@ heredoc writes it.
 
 ```sh
 mkdir library && cd library
-domainforge init Library --namespace org.example.library --quiet
+domainforge init Library --namespace org.example.library
 cat > library.yaml <<'EOF'
 project: {name: Library, namespace: org.example.library, schemaorg_version: "30.1"}
 glossary:
@@ -172,7 +174,13 @@ contexts:
             failures:
               - {when: The return is dated before the loan began, compensation: Check the date stamp and record the return again}
 EOF
-domainforge apply -f library.yaml --quiet > /dev/null
+domainforge apply -f library.yaml > /dev/null
+```
+
+`> /dev/null` drops `apply`'s list of every element it created; any
+problem still shows, on stderr. Check the result:
+
+```sh
 domainforge validate
 ```
 
@@ -294,11 +302,14 @@ Generated files are committed, so a change to the model shows up as a
 change to `gen/` in review. Give members a library card number:
 
 ```sh
-domainforge object field add Lending.Member cardNumber string --required --pattern '^[0-9]{8}$' --description "The number on the member's library card." --quiet
+domainforge object field add Lending.Member cardNumber string --required --pattern '^[0-9]{8}$' --description "The number on the member's library card."
 domainforge gen diff --check --quiet   # exit 1
 ```
 
 ```text
+Created field Lending.Member.cardNumber.
+Wrote 1 file:
+  update  contexts/lending/objects/member.yaml  +6 -0
 error: gen/openapi.yaml is out of date: generating would replace it (+14 -0)
   at:  gen/openapi.yaml
   fix: domainforge gen all
@@ -321,8 +332,12 @@ info: the guard of Active:CopyReturned:Returned is a CEL expression: it is carri
 ```
 
 `gen diff --check` is the CI gate: it fails (exit 1) when the committed
-output is not what the model generates. `gen diff` without `--check` is a
-dry run that prints each file's diff; `--target` keeps it to one target:
+output is not what the model generates. A failed check prints its errors
+and then the report it checked, here every file's diff; `--quiet` leaves
+the report out (the errors and info still show, as the check failed).
+`gen diff` without `--check` is a dry run that prints each file's diff;
+`--target` keeps it to one target. This run succeeds, so `--quiet` hides
+the five info lines you have just read:
 
 ```sh
 domainforge gen diff --target jsonschema --quiet
@@ -406,13 +421,19 @@ Each target has settings. `gen settings` lists every one with its default
 collections with offsets instead of cursors, and version the API:
 
 ```sh
-domainforge gen set openapi pagination offset --quiet
-domainforge gen set openapi api_version 1.0.0 --quiet
+domainforge gen set openapi pagination offset
+domainforge gen set openapi api_version 1.0.0
 sed -n '/^gen:/,$p' domainforge.yaml
 domainforge gen all --quiet
 ```
 
 ```text
+Updated setting openapi.pagination.
+Wrote 1 file:
+  update  domainforge.yaml  +4 -0
+Updated setting openapi.api_version.
+Wrote 1 file:
+  update  domainforge.yaml  +1 -0
 gen:
   openapi:
     settings:
@@ -503,13 +524,19 @@ time. `json_schema` also writes every object's JSON Schema as one
 document for the TypeScript side.
 
 ```sh
-domainforge gen enable eval --quiet
-domainforge gen set eval json_schema true --quiet
+domainforge gen enable eval
+domainforge gen set eval json_schema true
 domainforge gen all --quiet | sed -n 1p
 ls gen/eval gen/eval/ts
 ```
 
 ```text
+Updated target eval.
+Wrote 1 file:
+  update  domainforge.yaml  +2 -0
+Updated setting eval.json_schema.
+Wrote 1 file:
+  update  domainforge.yaml  +2 -0
 Generated: 38 new, 1 changed, 9 unchanged, 0 removed.
 gen/eval:
 bundle.json
@@ -568,7 +595,9 @@ flow: failed at ReturnCopy
 ```
 
 `R-002 unchecked` is the evaluator agreeing with tutorial 2's simulation:
-the loan leaves out `returnedOn`, which R-002 reads. `schemas` holds a
+the loan leaves out `returnedOn`, which R-002 reads, so R-002 is not
+evaluated even though it asks `has()` first. That is current behaviour
+and a known issue ([#110](https://github.com/SandwichLabs/domainforge/issues/110)), as tutorial 2 says. `schemas` holds a
 [Standard Schema](https://standardschema.dev) validator per object, so any
 library that takes one can use the model's checks unchanged. The Go
 package has the same API (`CheckObject`, `TestRule`, `Simulate`,
@@ -638,12 +667,18 @@ are not modelled unless you say how; `time_ticks day` models them as
 whole days:
 
 ```sh
-domainforge gen enable tla --quiet
-domainforge gen set tla time_ticks day --quiet
+domainforge gen enable tla
+domainforge gen set tla time_ticks day
 domainforge gen tla
 ```
 
 ```text
+Updated target tla.
+Wrote 1 file:
+  update  domainforge.yaml  +2 -0
+Updated setting tla.time_ticks.
+Wrote 1 file:
+  update  domainforge.yaml  +2 -0
 warning: rule R-002 reads a field that is not required (or asks has() of one): a value may leave it out, and reading it then is an error, so the tla target checks that part as an unknown boolean
   at:  contexts/lending/objects/loan.yaml:77 (R-002)
 Generated: 9 new, 1 changed, 0 unchanged, 0 removed.
@@ -705,11 +740,14 @@ To see a finding, take away the failure path you added at the end of
 tutorial 2:
 
 ```sh
-domainforge flow failure rm Lending.BorrowCopy/ReturnCopy 1 --yes --quiet
+domainforge flow failure rm Lending.BorrowCopy/ReturnCopy 1 --yes
 domainforge gen check --module Lending_BorrowCopy   # exit 1
 ```
 
 ```text
+Updated step Lending.BorrowCopy/ReturnCopy.
+Wrote 1 file:
+  update  contexts/lending/flows/borrow-copy.yaml  +0 -3
 error: NeverStuck of Lending_BorrowCopy is violated at depth 3: Init -> Step_HandOut -> Step_ReturnCopy
   at:  gen/tla/Lending_BorrowCopy.cfg
   fix: domainforge gen check --module Lending_BorrowCopy --report
@@ -746,11 +784,14 @@ before the borrow date takes no transition. It exits 1, so it can gate
 CI. Put the failure path back:
 
 ```sh
-domainforge flow failure add Lending.BorrowCopy/ReturnCopy --when "The return is dated before the loan began" --compensation "Check the date stamp and record the return again" --quiet
+domainforge flow failure add Lending.BorrowCopy/ReturnCopy --when "The return is dated before the loan began" --compensation "Check the date stamp and record the return again"
 domainforge gen check --quiet | sed -n 1p
 ```
 
 ```text
+Updated step Lending.BorrowCopy/ReturnCopy.
+Wrote 1 file:
+  update  contexts/lending/flows/borrow-copy.yaml  +3 -0
 Passed: 18 checks in 3 modules: 7 hold, 11 witnesses reached, 0 violated, 0 unreached, 0 not finished.
 ```
 
@@ -765,13 +806,16 @@ object's fields, constraints, lifecycle diagram (Mermaid) and rules, and
 pages for the glossary and the requirements, all linked.
 
 ```sh
-domainforge gen enable docs --quiet
+domainforge gen enable docs
 domainforge gen all --quiet | sed -n 1p
 ls gen/docs
 sed -n '/^## Contexts/,$p' gen/docs/README.md
 ```
 
 ```text
+Updated target docs.
+Wrote 1 file:
+  update  domainforge.yaml  +2 -0
 Generated: 5 new, 1 changed, 56 unchanged, 0 removed.
 catalogue.md
 glossary.md
@@ -798,7 +842,8 @@ See [generation.md, The docs target](../generation.md#the-docs-target).
 
 Everything in these tutorials that can fail is a command with an exit
 code, and a CI job needs only those. For this project (the reports go to
-`/dev/null` here to keep the page short; in CI you would keep them):
+`/dev/null` and `--quiet` drops the info lines, to keep the page short;
+in CI you would keep both, and an error would still show):
 
 ```sh
 domainforge validate --check --offline > /dev/null
@@ -813,8 +858,11 @@ echo "every check passed"
 every check passed
 ```
 
-- `validate --check` fails on any error in the model (and on a stale import
-  pin);
+- `validate --check` fails on any error in the model, as plain `validate`
+  does. It also fails on a stale import pin: a project this one imports
+  that has changed since it was pinned, which plain `validate` only warns
+  about ([project-federation.md](../project-federation.md); this project
+  imports nothing);
 - `rule test` fails when a rule's case does not give its expected result;
 - `gen diff --check` fails when the committed `gen/` is not what the model
   generates, which catches both a model changed without regenerating and
@@ -823,10 +871,12 @@ every check passed
 - `flow simulate --expect` fails when a scenario ends another way: one
   line per path you care about.
 
-`--offline` keeps every step off the network. A complete GitHub Actions
-job is in [contract.md, Using DomainForge in
-CI](../contract.md#using-domainforge-in-ci), and how each check reports
-in [Checks](../contract.md#checks).
+`--offline` keeps every step off the network: DomainForge then never
+downloads anything, such as the schema.org database. None of these
+commands needs the network, and in CI `--offline` makes sure none tries.
+A complete GitHub Actions job is in [contract.md, Using DomainForge in
+CI](../contract.md#using-domainforge-in-ci), and how each check reports in
+[Checks](../contract.md#checks).
 
 ## What you learnt
 

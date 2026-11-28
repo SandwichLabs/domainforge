@@ -12,8 +12,9 @@ exists.
 ## Prerequisites
 
 You need the `domainforge` binary on your `PATH`; see [the tutorials'
-index](README.md). The tutorial starts from where tutorial 1 ended, so
-you can run it on its own.
+index](README.md). Start in a new empty directory, not inside tutorial
+1's `library`: section 1 recreates tutorial 1's end state there, so you
+can run this tutorial on its own.
 
 Output blocks are pasted from a real run. Identities (the codes after `#`)
 differ on every run.
@@ -27,7 +28,7 @@ heredoc writes it.
 
 ```sh
 mkdir library && cd library
-domainforge init Library --namespace org.example.library --quiet
+domainforge init Library --namespace org.example.library
 cat > library.yaml <<'EOF'
 project: {name: Library, namespace: org.example.library, schemaorg_version: "30.1"}
 glossary:
@@ -112,7 +113,13 @@ contexts:
           - {name: name, type: string, required: true}
           - {name: email, type: email, required: true, description: Where the library sends reminders.}
 EOF
-domainforge apply -f library.yaml --quiet > /dev/null
+domainforge apply -f library.yaml > /dev/null
+```
+
+`> /dev/null` drops `apply`'s list of every element it created; any
+problem still shows, on stderr. Check the result:
+
+```sh
 domainforge validate
 ```
 
@@ -134,11 +141,14 @@ machine belongs to an object, and its current state is the value of one of
 the object's text fields. Add the field and the machine:
 
 ```sh
-domainforge object field add Lending.Loan status string --quiet
+domainforge object field add Lending.Loan status string
 domainforge machine add Lending.Loan --field status --description "A loan from request to return."
 ```
 
 ```text
+Created field Lending.Loan.status.
+Wrote 1 file:
+  update  contexts/lending/objects/loan.yaml  +3 -0
 error: Loan#lifecycle has no initial state: mark the state a new Loan starts in
   at:  contexts/lending/objects/loan.yaml (Loan#lifecycle)
   fix: domainforge machine state edit 'Lending.Loan#lifecycle/<State>' --initial
@@ -160,15 +170,34 @@ domainforge machine state add Lending.Loan Returned --terminal --quiet
 A machine with no name is called `lifecycle`, so `Lending.Loan` here means
 `Lending.Loan#lifecycle`. Each of these commands warns while the machine
 is half built, since its states have no way in or out yet. `--quiet`
-hides them, and errors too, so use it only where you know what the
-command will say. `machine analyze` reports what is still wrong, and
-exits 0 whatever it finds: it is a report, not a check.
+leaves those warnings out here (tutorial 1, section 8, says what it
+hides), because `machine analyze` shows them all at once. It reports what
+is still wrong, and exits 0 whatever it finds: it is a report, not a
+check.
 
 ```sh
-domainforge machine analyze Lending.Loan --quiet
+domainforge machine analyze Lending.Loan
 ```
 
 ```text
+warning: Loan#lifecycle/Active cannot be reached from the initial state: no chain of transitions leads to it
+  at:  contexts/lending/objects/loan.yaml:33 (Loan#lifecycle/Active)
+  fix: domainforge machine transition add 'Lending.Loan#lifecycle' <From> Active --event <Event>
+warning: Loan#lifecycle/Overdue cannot be reached from the initial state: no chain of transitions leads to it
+  at:  contexts/lending/objects/loan.yaml:34 (Loan#lifecycle/Overdue)
+  fix: domainforge machine transition add 'Lending.Loan#lifecycle' <From> Overdue --event <Event>
+warning: Loan#lifecycle/Returned cannot be reached from the initial state: no chain of transitions leads to it
+  at:  contexts/lending/objects/loan.yaml:35 (Loan#lifecycle/Returned)
+  fix: domainforge machine transition add 'Lending.Loan#lifecycle' <From> Returned --event <Event>
+warning: Loan#lifecycle/Requested has no way out but is not terminal: mark it terminal, or add a transition from it
+  at:  contexts/lending/objects/loan.yaml:30 (Loan#lifecycle/Requested)
+  fix: domainforge machine state edit 'Lending.Loan#lifecycle/Requested' --terminal, or domainforge machine transition add 'Lending.Loan#lifecycle' Requested <To> --event <Event>
+warning: Loan#lifecycle/Active has no way out but is not terminal: mark it terminal, or add a transition from it
+  at:  contexts/lending/objects/loan.yaml:33 (Loan#lifecycle/Active)
+  fix: domainforge machine state edit 'Lending.Loan#lifecycle/Active' --terminal, or domainforge machine transition add 'Lending.Loan#lifecycle' Active <To> --event <Event>
+warning: Loan#lifecycle/Overdue has no way out but is not terminal: mark it terminal, or add a transition from it
+  at:  contexts/lending/objects/loan.yaml:34 (Loan#lifecycle/Overdue)
+  fix: domainforge machine state edit 'Lending.Loan#lifecycle/Overdue' --terminal, or domainforge machine transition add 'Lending.Loan#lifecycle' Overdue <To> --event <Event>
 dead_ends:
   - Requested
   - Active
@@ -181,25 +210,25 @@ states:
     name: Requested
     reachable: true
     terminal: false
-    uri: df://org.example.library/lending/Loan/machine:lifecycle/Requested#01M8H7HYH7EA3JHBNY1EM3QX9T
+    uri: df://org.example.library/lending/Loan/machine:lifecycle/Requested#01M8H8PK9WYM309K0VYCC5AJ5V
   - description: ""
     initial: false
     name: Active
     reachable: false
     terminal: false
-    uri: df://org.example.library/lending/Loan/machine:lifecycle/Active#01M8H7HYHG9YB5H7FPF26P7FPE
+    uri: df://org.example.library/lending/Loan/machine:lifecycle/Active#01M8H8PKA4S2X87XCXBR953ZF4
   - description: ""
     initial: false
     name: Overdue
     reachable: false
     terminal: false
-    uri: df://org.example.library/lending/Loan/machine:lifecycle/Overdue#01M8H7HYHRWF9HES8FYN9YDXQ3
+    uri: df://org.example.library/lending/Loan/machine:lifecycle/Overdue#01M8H8PKAEE63B4971GMN3FQJG
   - description: ""
     initial: false
     name: Returned
     reachable: false
     terminal: true
-    uri: df://org.example.library/lending/Loan/machine:lifecycle/Returned#01M8H7HYJ0KWEM8P0R7NZZCFET
+    uri: df://org.example.library/lending/Loan/machine:lifecycle/Returned#01M8H8PKAN95BVHATGB035WK5E
 unreachable:
   - Active
   - Overdue
@@ -218,7 +247,9 @@ have a *guard*, a condition in [CEL](https://cel.dev) (the Common
 Expression Language) that must hold for it to fire. A guard sees the
 object's fields by name and the event's payload as `event`. `--command`
 names the verb a client sends, which becomes an API operation in
-tutorial 3.
+tutorial 3. `--action` is prose for people: what the system does as the
+transition fires, such as stamping the due date in the book. DomainForge
+never runs it; the docs target writes it out.
 
 Add the first transition. Its event, `CopyHandedOut`, does not exist yet:
 
@@ -243,14 +274,19 @@ CEL are found when you write the expression, not when it runs. Give the
 event its fields and the error goes:
 
 ```sh
-domainforge object field add Lending.CopyHandedOut loan "ref Loan" --required --quiet
-domainforge object field add Lending.CopyHandedOut handedOutOn date --required --quiet
-domainforge object add Lending.DueDatePassed --kind event --description "The night run found the loan past its due date." --quiet
-domainforge object field add Lending.DueDatePassed loan "ref Loan" --required --quiet
-domainforge object field add Lending.DueDatePassed today date --required --quiet
-domainforge machine transition add Lending.Loan Active Overdue --event DueDatePassed --command markOverdue --guard "event.today > dueOn" --quiet
-domainforge machine transition add Lending.Loan Active Returned --event CopyReturned --command return --guard "event.returnedOn >= borrowedOn" --effect "returnedOn=event.returnedOn" --quiet
-domainforge machine transition add Lending.Loan Overdue Returned --event CopyReturned --command return --action "Charge the late fee" --effect "returnedOn=event.returnedOn" --quiet
+domainforge object field add Lending.CopyHandedOut loan "ref Loan" --required
+domainforge object field add Lending.CopyHandedOut handedOutOn date --required
+domainforge object add Lending.DueDatePassed --kind event --description "The night run found the loan past its due date."
+domainforge object field add Lending.DueDatePassed loan "ref Loan" --required
+domainforge object field add Lending.DueDatePassed today date --required
+domainforge machine transition add Lending.Loan Active Overdue --event DueDatePassed --command markOverdue --guard "event.today > dueOn"
+domainforge machine transition add Lending.Loan Active Returned --event CopyReturned --command return --guard "event.returnedOn >= borrowedOn" --effect "returnedOn=event.returnedOn"
+domainforge machine transition add Lending.Loan Overdue Returned --event CopyReturned --command return --action "Charge the late fee" --effect "returnedOn=event.returnedOn"
+```
+
+Each command prints what it wrote. Check the machine:
+
+```sh
 domainforge validate
 ```
 
@@ -259,7 +295,9 @@ OK: 13 files checked, 0 warnings, 0 info.
 ```
 
 `--effect` sets a field of the loan as the transition fires: here it
-records the day the copy came back. Two transitions may share a command
+records the day the copy came back. Unlike an action, an effect is CEL,
+and DomainForge runs it whenever it fires the transition: in simulations,
+in the evaluator and in TLA+. Two transitions may share a command
 (`return`) when they take the same event. `validate` reports no warnings
 now: every state is reachable, and no state but `Returned` is a dead end.
 
@@ -302,25 +340,56 @@ payloads and whether the rule should pass or fail on each.
 
 ```sh
 domainforge rule add Lending.Loan --expression "dueOn > borrowedOn" --message "A loan is due after the day it was borrowed." --requirement REQ-001
-domainforge rule case add R-001 --name "three weeks" --expect pass --payload '{"borrowedOn": "2026-03-02", "dueOn": "2026-03-23"}' --quiet
-domainforge rule case add R-001 --name "due the same day" --expect fail --payload '{"borrowedOn": "2026-03-02", "dueOn": "2026-03-02"}' --quiet
+domainforge rule case add R-001 --name "three weeks" --expect pass --payload '{"borrowedOn": "2026-03-02", "dueOn": "2026-03-23"}'
+domainforge rule case add R-001 --name "due the same day" --expect fail --payload '{"borrowedOn": "2026-03-02", "dueOn": "2026-03-02"}'
 ```
 
 ```text
 Created rule R-001.
 Wrote 1 file:
   update  contexts/lending/objects/loan.yaml  +7 -0
+Updated rule R-001.
+Wrote 1 file:
+  update  contexts/lending/objects/loan.yaml  +4 -0
+Updated rule R-001.
+Wrote 1 file:
+  update  contexts/lending/objects/loan.yaml  +3 -0
 ```
 
 Rules get project-wide IDs (`R-001`, `R-002`, …). A second rule: a copy
 cannot come back before it was borrowed. `returnedOn` is optional, and
 reading an absent field is an error in CEL, so the rule asks `has()` first.
-The second case below is written with the wrong expectation on purpose:
+`has()` takes a field selection (`x.f`), not a bare name, so the rule
+writes `self.returnedOn`: `self` is the whole loan. Everywhere else a
+bare `returnedOn` names the same field ([project-behaviour.md,
+CEL](../project-behaviour.md#cel)). The second case below is written with
+the wrong expectation on purpose:
 
 ```sh
-domainforge rule add Lending.Loan --expression "!has(self.returnedOn) || returnedOn >= borrowedOn" --message "A copy cannot come back before it was borrowed." --quiet
-domainforge rule case add R-002 --name "not back yet" --expect pass --payload '{"borrowedOn": "2026-03-02", "dueOn": "2026-03-23"}' --quiet
-domainforge rule case add R-002 --name "back before borrowed" --expect pass --payload '{"borrowedOn": "2026-03-02", "dueOn": "2026-03-23", "returnedOn": "2026-03-01"}' --quiet
+domainforge rule add Lending.Loan --expression "!has(self.returnedOn) || returnedOn >= borrowedOn" --message "A copy cannot come back before it was borrowed."
+domainforge rule case add R-002 --name "not back yet" --expect pass --payload '{"borrowedOn": "2026-03-02", "dueOn": "2026-03-23"}'
+domainforge rule case add R-002 --name "back before borrowed" --expect pass --payload '{"borrowedOn": "2026-03-02", "dueOn": "2026-03-23", "returnedOn": "2026-03-01"}'
+```
+
+```text
+Created rule R-002.
+Wrote 1 file:
+  update  contexts/lending/objects/loan.yaml  +4 -0
+Updated rule R-002.
+Wrote 1 file:
+  update  contexts/lending/objects/loan.yaml  +4 -0
+error: rule R-002: test 2 (back before borrowed) expects pass but the rule does not hold
+  at:  contexts/lending/objects/loan.yaml:77 (R-002)
+  fix: domainforge rule test R-002
+Updated rule R-002, with 1 error to resolve (shown above).
+Wrote 1 file:
+  update  contexts/lending/objects/loan.yaml  +3 -0
+```
+
+The last case add reports the error at once, but the write still goes
+ahead, so work in progress can be saved. `validate` reports it too:
+
+```sh
 domainforge validate   # exit 1
 ```
 
@@ -364,11 +433,14 @@ loan from 2 March should fail. Fix the case's expectation (cases are named
 by name or by number) and run every rule's cases:
 
 ```sh
-domainforge rule case edit R-002 2 --expect fail --quiet
+domainforge rule case edit R-002 2 --expect fail
 domainforge rule test
 ```
 
 ```text
+Updated rule R-002.
+Wrote 1 file:
+  update  contexts/lending/objects/loan.yaml  +1 -1
 R-001 (Lending.Loan): dueOn > borrowedOn
   1 three weeks: pass (expected pass)
   2 due the same day: fail (expected fail)
@@ -391,9 +463,9 @@ generators write them as plain JSON Schema keywords (`pattern`, `minimum`,
 carried as an extension only DomainForge-aware tools read.
 
 ```sh
-domainforge object field edit Catalogue.Book.isbn --pattern '^(97[89])?[0-9]{9}[0-9X]$' --quiet
-domainforge object field edit Catalogue.ShelfMark.position --min 1 --quiet
-domainforge object field edit Lending.Member.name --min-length 1 --max-length 200 --quiet
+domainforge object field edit Catalogue.Book.isbn --pattern '^(97[89])?[0-9]{9}[0-9X]$'
+domainforge object field edit Catalogue.ShelfMark.position --min 1
+domainforge object field edit Lending.Member.name --min-length 1 --max-length 200
 ```
 
 `object check` checks one sample state against an object: required
@@ -431,10 +503,15 @@ sent to an aggregate and the event that results, with what happens when a
 step goes wrong. Borrowing a copy is a flow over the loan:
 
 ```sh
-domainforge flow add Lending.BorrowCopy --description "A member borrows a copy at the desk and later brings it back." --requirement REQ-001 --requirement REQ-002 --quiet
-domainforge flow step add Lending.BorrowCopy HandOut --actor Librarian --aggregate Loan --event CopyHandedOut --policy "When the copy is handed out, the loan runs until its due date." --quiet
-domainforge flow failure add Lending.BorrowCopy/HandOut --when "The copy is handed out on another day than the loan says" --compensation "Correct the loan's borrow date and hand the copy out again" --quiet
-domainforge flow step add Lending.BorrowCopy ReturnCopy --actor Member --aggregate Loan --event CopyReturned --policy "When the copy comes back, close the loan." --quiet
+domainforge flow add Lending.BorrowCopy --description "A member borrows a copy at the desk and later brings it back." --requirement REQ-001 --requirement REQ-002
+domainforge flow step add Lending.BorrowCopy HandOut --actor Librarian --aggregate Loan --event CopyHandedOut --policy "When the copy is handed out, the loan runs until its due date."
+domainforge flow failure add Lending.BorrowCopy/HandOut --when "The copy is handed out on another day than the loan says" --compensation "Correct the loan's borrow date and hand the copy out again"
+domainforge flow step add Lending.BorrowCopy ReturnCopy --actor Member --aggregate Loan --event CopyReturned --policy "When the copy comes back, close the loan."
+```
+
+Here is the file the commands wrote:
+
+```sh
 cat contexts/lending/flows/borrow-copy.yaml
 ```
 
@@ -469,11 +546,14 @@ meta: # written by DomainForge; do not edit
     REQ-002: df://org.example.library/requirements/REQ-002
 ```
 
-Each step's event is delivered to the loan's lifecycle. A step succeeds
-when the machine takes the event (a transition from the current state on
-that event whose guard holds). Otherwise it is *blocked*: the flow then
-takes one of the step's failure paths and ends `failed`, or, with none,
-ends `stuck`. Flows have their own page: [project-behaviour.md,
+A step's command (`HandOut`, `ReturnCopy`) names the step. It need not
+match the `--command` of a transition (`handOut`, `return`): those name
+the API operations, and a flow does not look at them. What ties a step
+to the lifecycle is its event. Each step's event is delivered to the
+loan's lifecycle, and the step succeeds when the machine takes it (a
+transition from the current state on that event whose guard holds).
+Otherwise it is *blocked*: the flow then takes one of the step's failure
+paths and ends `failed`, or, with none, ends `stuck`. Flows have their own page: [project-behaviour.md,
 Flows](../project-behaviour.md#flows), and the exact semantics in [What a
 flow means](../project-behaviour.md#what-a-flow-means).
 
@@ -504,16 +584,21 @@ Ended done.
 The run ended `done`, and the effect set `returnedOn`. R-002 reads
 `returnedOn`, so it was not checked until the effect set the field; from
 then on it holds. A rule that reads a field the object leaves out is
-reported as not checked, even when it asks `has()` first. Now the failure
-path: the copy is handed out on another day, so the guard blocks
-`HandOut`. `--expect` turns a run into a check that exits 1 when the run
+reported as not checked, even when it asks `has()` first. That is how
+DomainForge behaves today, and it is a known issue ([#110](https://github.com/SandwichLabs/domainforge/issues/110)), not a mistake in your
+rule. Now the failure path: the copy is handed out on another day, so the
+guard blocks `HandOut`. `--expect` turns a run into a check that exits 1 when the run
 ends any other way, so each path can be a line in CI:
 
 ```sh
-domainforge flow simulate BorrowCopy --object 'Loan={"borrowedOn": "2026-03-02", "dueOn": "2026-03-23"}' --payload 'HandOut={"handedOutOn": "2026-03-03"}' --expect failed@HandOut --quiet
+domainforge flow simulate BorrowCopy --object 'Loan={"borrowedOn": "2026-03-02", "dueOn": "2026-03-23"}' --payload 'HandOut={"handedOutOn": "2026-03-03"}' --expect failed@HandOut
 ```
 
 ```text
+info: step 1 (HandOut) is blocked: lifecycle blocked in Requested: no guard passed; it takes the failure path 'The copy is handed out on another day than the loan says'
+  at:  contexts/lending/flows/borrow-copy.yaml
+info: the instance Lending.Loan: 1 rule not checked (R-002): the object leaves out returnedOn; give them in its object
+  at:  contexts/lending/flows/borrow-copy.yaml
 Lending.BorrowCopy:
   Lending.Loan (implicit) starts lifecycle Requested
   1 HandOut: CopyHandedOut to Lending.Loan: blocked (lifecycle blocked in Requested: no guard passed)
@@ -558,11 +643,18 @@ the loan active with no next step. Say what happens instead, with a failure
 path, and the same run ends `failed`:
 
 ```sh
-domainforge flow failure add Lending.BorrowCopy/ReturnCopy --when "The return is dated before the loan began" --compensation "Check the date stamp and record the return again" --quiet
-domainforge flow simulate BorrowCopy --object 'Loan={"borrowedOn": "2026-03-02", "dueOn": "2026-03-23"}' --payload 'HandOut={"handedOutOn": "2026-03-02"}' --payload 'ReturnCopy={"returnedOn": "2026-03-01"}' --expect failed@ReturnCopy --quiet
+domainforge flow failure add Lending.BorrowCopy/ReturnCopy --when "The return is dated before the loan began" --compensation "Check the date stamp and record the return again"
+domainforge flow simulate BorrowCopy --object 'Loan={"borrowedOn": "2026-03-02", "dueOn": "2026-03-23"}' --payload 'HandOut={"handedOutOn": "2026-03-02"}' --payload 'ReturnCopy={"returnedOn": "2026-03-01"}' --expect failed@ReturnCopy
 ```
 
 ```text
+Updated step Lending.BorrowCopy/ReturnCopy.
+Wrote 1 file:
+  update  contexts/lending/flows/borrow-copy.yaml  +3 -0
+info: step 2 (ReturnCopy) is blocked: lifecycle blocked in Active: no guard passed; it takes the failure path 'The return is dated before the loan began'
+  at:  contexts/lending/flows/borrow-copy.yaml
+info: the instance Lending.Loan: 1 rule not checked (R-002): the object leaves out returnedOn; give them in its object
+  at:  contexts/lending/flows/borrow-copy.yaml
 Lending.BorrowCopy:
   Lending.Loan (implicit) starts lifecycle Requested
   1 HandOut: CopyHandedOut to Lending.Loan: fired
@@ -613,7 +705,8 @@ Analysis and simulation](../project-behaviour.md#analysis-and-simulation).
   one initial state, terminal states, and transitions fired by events.
 - An event is an object; its fields are the payload a guard reads as
   `event`. A guard is CEL, type-checked when you write it.
-- Effects set the object's fields as a transition fires.
+- Effects, in CEL, set the object's fields as a transition fires;
+  actions are prose for people, and nothing runs them.
 - `machine analyze` finds unreachable states and dead ends;
   `machine simulate` steps through events and shows each guard's result.
 - Rules are CEL expressions every valid object satisfies, each with test
