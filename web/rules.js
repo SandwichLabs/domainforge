@@ -14,17 +14,17 @@
 //     captured by identity and re-resolved when the action fires. Rules
 //     and cases through the shared rule editor (rules-edit.js), guards
 //     through the shared lifecycle editor's guard form (lifecycle.js).
-import { h, fill, oneLine, cell, $, windowed, pageFrom } from "./dom.js";
+import { h, fill, oneLine, cell, $, windowed, pageFrom, clamp, matches, sevMark } from "./dom.js";
 import { openForm as openFormRaw, confirm, anyOpen } from "./forms.js";
 import { frag, cmd, cliOf, plural, summary, pick, AMBIG, done } from "./session.js";
 import { lifecycleEditor, resolveMachine, machineLabel, removalLines, trKey } from "./lifecycle.js";
 import { ruleEditor, ruleCap, caseRef } from "./rules-edit.js";
 import { cancelChecks } from "./expr.js";
-import { createFrame, act, undoActions, navActions, refused } from "./workspace.js";
+import { createFrame, act, undoActions, navActions } from "./workspace.js";
 import { viewsOf, enfGlyph, ENF } from "./rules-view.js";
 import { sourcesEditor } from "./sources.js";
 import { rulesSimpleOf } from "./rules-simple.js";
-import { spanU16, visibleNodes, defaultNode } from "./rules-trace.js";
+import { spanU16, visibleNodes, defaultNode, traceNodes } from "./rules-trace.js";
 import { simple } from "./layout.js";
 import { ruleIndex, probKey, locElement, constraintParts, enforcement, severity, kindName, entrySummary } from "./rules-index.js";
 import { readsOf } from "./rules-reads.js";
@@ -62,14 +62,15 @@ export function createRules(ctx, P) {
     entryKey: "", // the entry the main pane's cursors were set for
     runs: new Map(), // rule ID -> its last run, with the stamp it ran on
     scaf: null, // {id, stamp, busy, out, err}: S's proposal
-    scafRead: null, // {id}
+    scafRead: null, // {key, id, gen}: S's lazyRead
     // x's (Why?) case: the rule's capture and R-nnn, the case (its index and
     // name) and the stamp it was asked on; sel, fold, all: the tree's
     // selected node, folded nodes and (Simplified) show-all. The trace is
     // the rule's traced run (runs); shown only while all of it is current.
     why: null,
     out: new Map(), // entry ref -> {stamp, data, problems, error}: gen locate
-    outRead: null, // {key, id}
+    outRead: null, // {key, id, gen}: a lazyRead
+    whyRead: null, // {key, id, gen}: x's lazyRead
     outAsked: "", // the entry and stamp Output last asked for
     lex: new Map(), // expression text -> roles (the Go lexer's)
     lexing: 0,
@@ -78,7 +79,7 @@ export function createRules(ctx, P) {
     toast: "",
   };
   const visible = () => page.workspace === "rules";
-  const holding = () => P.S.writing || P.S.hold > 0 || P.S.chain > 0 || P.loading || page.switching > 0;
+  const holding = () => P.holding();
   const doc = () => P.doc();
   const stamp = () => (P.S.snap && P.S.snap.stamp) || "";
   const openForm = (o) => openFormRaw({ onDone: () => focusPanel(W.focus, true), ...o });
@@ -120,7 +121,6 @@ export function createRules(ctx, P) {
     return ps.some((p) => p.severity === "warning") ? "warning" : "";
   }
 
-  const matches = (s, q) => !q || s.toLowerCase().includes(q.toLowerCase());
   const sets = () => index().sets.filter((s) => matches(s.ref, W.filter.sets));
   const set = () => sets()[W.setCur] || null;
   const entries = () => {
@@ -533,14 +533,9 @@ export function createRules(ctx, P) {
     clickLink: (i) => { W.linkCur = i; W.linkKey = ((entry() || {}).r?.requirements || [])[i] || ""; W.focus = "main"; render(); V.focusEl()?.focus({ preventScroll: true }); },
   });
 
-  // verb runs one of the Simplified buttons' verbs, by name, under the
-  // write gate when it writes (the tests and the proposal are reads).
-  const VERBS = new Map([["newCase", [newCase, true]], ["editEntry", [editEntry, true]], ["newRule", [newRule, true]], ["scaffold", [scaffold, false]], ["test", [test, false]]]);
-  const verb = (name) => {
-    const [fn, writes] = VERBS.get(name);
-    if (writes && refused(P, toast)) return null;
-    return fn();
-  };
+  // verb runs one of the Simplified buttons' verbs: its action record, by
+  // id, under the record's own write gate (the frame's verb).
+  const verb = (id) => F.verb(id);
   const RS = rulesSimpleOf({
     W, entry, entries, verb, worst, shows, tabs: TABS, V, whyShown, whyClosed,
     focusPanel: (p) => focusPanel(p),
@@ -572,7 +567,6 @@ export function createRules(ctx, P) {
     F.chrome();
   }
 
-  const sevMark = (sev) => (sev ? h("span", { class: sev === "error" ? "err-t" : "warn-t", "aria-label": sev }, sev === "error" ? "✖" : "⚠") : null);
 
   function filterBox(p) {
     const fl = $(FILTER[p]);
@@ -781,7 +775,6 @@ export function createRules(ctx, P) {
     return null;
   }
 
-  const clamp = (v, n) => Math.min(Math.max(v, 0), Math.max(n - 1, 0));
   function selSet() {
     const s = sets()[W.setCur];
     W.setSel = s ? { id: s.id, name: s.ref } : { id: "", name: "" };
@@ -1068,7 +1061,7 @@ export function createRules(ctx, P) {
     if (!s) return W.why ? { asked: true, shown: false } : null;
     const res = s.w.res;
     const tr = res && res.trace;
-    const nodes = (tr && tr.nodes) || [];
+    const nodes = traceNodes(tr);
     const selId = s.w.sel || defaultNode(nodes);
     const sel = nodes.find((n) => n.id === selId);
     const [a, b] = sel ? spanU16(tr.source, sel.start, sel.end) : [0, 0];

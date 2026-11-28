@@ -11,7 +11,7 @@
 // refused with a notice, and the list reloads).
 // ctx: bridge, page, store, session, notice, run (the command bar's),
 // showStatus, refreshCounts, setLast, log, openExport (app.js).
-import { quote, cliOf, cmd } from "./session.js";
+import { quote, cliOf, cmd, isDiskKey } from "./session.js";
 import { $, h, oneLine } from "./dom.js";
 import { openForm } from "./forms.js";
 
@@ -23,7 +23,7 @@ export const isProjectName = (name) => NAME.test(String(name));
 const INCOMPLETE = (name) => name + " is an incomplete project directory (no domainforge.yaml, or an import, duplicate or rename that did not finish): delete it in Projects (d) first, or choose another name";
 const NAME_RULE = "A project name is lower case letters, digits and . _ -, up to 64 characters.";
 // Disk projects (serve --project): keyed disk:<id>; no OPFS name has a colon.
-export const isDiskKey = (key) => /^disk:[0-9a-f]{16}$/.test(String(key));
+export { isDiskKey } from "./session.js";
 // NO_TOKEN: the page has no files token (docs/playground.md, The token).
 export const NO_TOKEN = "No disk projects here: to model a project directory on disk, start domainforge serve --project DIR and open the URL it prints (it carries this launch's token after #t=).";
 // DISK_CLI: the verbs a disk project does not have in the page.

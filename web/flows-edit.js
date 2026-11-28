@@ -5,10 +5,12 @@ import { confirm, problemText } from "./forms.js";
 import { frag, cmd, pick, done } from "./session.js";
 import { removalLines, trKey } from "./lifecycle.js";
 import { picker } from "./picker.js";
+import { hostOf } from "./layout.js";
 
 const NONE = "(none)";
 
 export function editsOf(host) {
+  host = hostOf("flows-edit", host); // a missing name throws, naming the part
   const { ctx, P, W, doc, openForm, toast, machine, flow, inLane, machCap, flowCap, target, resolve, failureArg, label, gone, write, edit, LC, lcSel, render, focusPanel } = host;
   const machineT = () => {
     const e = machine();

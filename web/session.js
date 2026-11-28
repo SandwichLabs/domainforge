@@ -27,6 +27,9 @@ import { limits } from "./limits.js";
 export { WIN, windowStart } from "./dom.js";
 const BUSY = "Busy: a write is in flight";
 export const IGNORED = "Busy — input ignored";
+// NO_STAMP refuses a write aimed at what was shown when the snapshot has
+// no stamp to guard it with (write's shown).
+const NO_STAMP = "The snapshot has no stamp, so this cannot be named safely: reload the page, or run it from the command bar";
 const SWITCHING = "Busy: another project is opening, or a project verb is in flight (an import, an example, the picker, Projects)";
 
 // frag is the identity part of a meta URI (after #), or "".
@@ -107,6 +110,10 @@ export function envExact(res) {
 // cancelled: the envelope is a run cancelled before it finished
 // (run.cancelled), which shows nothing rather than a guess.
 export const cancelled = (env) => !!env && (env.problems || []).some((p) => p.code === "run.cancelled");
+
+// isDiskKey: a disk project's key (serve --project: disk:<16 hex>); no
+// OPFS name has a colon.
+export const isDiskKey = (key) => /^disk:[0-9a-f]{16}$/.test(String(key));
 
 // changedSinceShown: a write aimed at what was shown (its guard the
 // snapshot's stamp, guardShown) was refused because the project changed
@@ -282,7 +289,7 @@ export function createSession(ctx) {
   // command or a switch is in flight it waits for it (asked again after).
   let stampAsk = 0;
   let stampPending = false;
-  const diskOpen = () => /^disk:[0-9a-f]{16}$/.test(page.project);
+  const diskOpen = () => isDiskKey(page.project);
   const inFlight = () => !!loading || S.writing || S.chain > 0 || !!page.running || page.switching > 0;
   function checkDisk() {
     if (!diskOpen() || page.error) return;
@@ -483,9 +490,20 @@ export function createSession(ctx) {
   // reloads the snapshot before it returns. opts: label (shown after the
   // line), stdin, noUndo, dryRun (a removal's dry run: no reload, no log),
   // chained (the next write of a chain), guard (the stamp of the files the
-  // write must still find).
+  // write must still find: Generate's w after its dry run), shown (the
+  // shown-stamp rule, docs/playground.md, Writes aimed at what was shown).
+  //
+  // shown: a write aimed at an element without a stable identity (a case
+  // or a failure named by its number, a source by its position) carries
+  // the stamp of the snapshot its target was drawn from. The bridge
+  // refuses it with page.changed_since_shown (nothing written) once the
+  // project's files changed since, and the snapshot reloads here, so what
+  // is shown is what a retry names. A shown that is no stamp (a snapshot
+  // without one) is refused before anything is sent: such a write is never
+  // sent unguarded. A write aimed at an element with an identity (a
+  // fragment, a name) sends none: core re-resolves it.
   async function write(argv, opts = {}) {
-    const why = blocked(!!opts.chained);
+    const why = blocked(!!opts.chained) || ("shown" in opts && !(typeof opts.shown === "string" && opts.shown) ? NO_STAMP : "");
     if (why) {
       toast(why);
       return { ok: false, refused: why, problems: [] };
@@ -503,9 +521,12 @@ export function createSession(ctx) {
       // guard: the stamp the files must still have (Generate's w after its
       // dry run): the bridge refuses the write otherwise.
       if (typeof opts.guard === "string") req.guard = opts.guard;
-      // guardShown: the guard is the stamp of what was shown, not of a dry
-      // run (page.changed_since_shown).
-      if (opts.guardShown) req.guardShown = true;
+      // shown: the guard is the stamp of what was shown, not of a dry run
+      // (guardShown: page.changed_since_shown).
+      if (opts.shown) {
+        req.guard = opts.shown;
+        req.guardShown = true;
+      }
       const res = await bridge.send("run", req);
       if (res.ok === false) {
         toast("The engine failed: " + oneLine(res.error));
@@ -530,6 +551,9 @@ export function createSession(ctx) {
         }
       }
       if (res.wrote) await reload("own");
+      // Refused as changed since shown: the snapshot reloads (the shown
+      // rule), so the caller only says why.
+      else if (!ok && opts.shown && changedSinceShown(problems)) await reload("foreign");
       return { ok, env, data: env && env.data, problems, exit: res.exit, line: shown };
     } finally {
       S.writing = false;
@@ -588,6 +612,10 @@ export function createSession(ctx) {
   // A disk stamp's reload alone (quiet) is never busy: input acts on the
   // snapshot shown, and its writes carry their own staleness rules.
   const busy = () => S.writing || S.hold > 0 || (!!loading && !quiet) || !!page.running || S.chain > 0 || page.switching > 0;
+  // holding: a write, a reload, a chain or a switch is about to run or
+  // runs, so a workspace asks no read now (it would queue ahead of it in
+  // the worker); its reads are asked again after.
+  const holding = () => S.writing || S.hold > 0 || S.chain > 0 || !!loading || page.switching > 0;
   let ignoredN = 0;
   let idleTimer = 0;
 
@@ -645,44 +673,110 @@ export function createSession(ctx) {
 
   // lazyRead is one latest-wins read through the worker for the snapshot on
   // screen (a pane's details: Domain's Source and Trace, Flows' Analysis
-  // and Source). It is never busy for the write gate, but page.busy counts
-  // it (the exit test waits for it). holder[slot] is the read in flight
-  // ({key, id}): a read of the same key is not asked again (false); another
-  // cancels it. The reply goes in cache under key as {gen, data, problems,
-  // error} unless it was cancelled, the snapshot moved on (stale: ask again
-  // for the current one) or, with latestOnly, a newer read replaced it;
-  // settled(outcome) runs after page.busy counts it off: "installed",
-  // "stale", "cancelled" or "dropped". fail is the error text when the
-  // reply carries no envelope. true: the read was sent.
-  function lazyRead({ holder, slot, cache, key, argv, fail = "failed", latestOnly = false, settled = () => {} }) {
-    if (holder[slot] && holder[slot].key === key) return false;
+  // and Source, Projects' project show, the import list, Generate's Trace,
+  // Rules' x, S and Output). It is never busy for the write gate, but
+  // page.busy counts it (the exit test waits for it). holder[slot] is the
+  // read in flight ({key, id, gen}): a read of the same key is not asked
+  // again (false) unless again is set; another cancels it. The reply goes
+  // in cache (anything with set(key, v)) under key as {gen, data, problems,
+  // error, line, exit} unless it was cancelled, the snapshot moved on
+  // (stale: ask again for the current one) or, with latestOnly, it is no
+  // longer holder[slot] (a newer read, a cancel or a writing hook cleared
+  // it). Options:
+  //   - stamp: it asks for the stamp of the files it loaded and the entry
+  //     carries it (stamp, "" for none); such a result is current by that
+  //     stamp, so a snapshot that moved does not make it stale;
+  //   - project: a reply for another project than the one open when it
+  //     was asked installs nothing (stale);
+  //   - exact: the envelope is parsed with each number's source text
+  //     (envExact) and the entry carries lossy;
+  //   - inproc: it asks for the in-process fields, and the entry's data is
+  //     the operation's data with them (core.InProcessJSON).
+  // settled(outcome, entry) runs after page.busy counts it off: outcome
+  // "installed", "stale", "cancelled" or "dropped". fail is the error text
+  // when the reply carries no envelope. true: the read was sent.
+  function lazyRead({ holder, slot, cache, key, argv, fail = "failed", latestOnly = false, again = false, stamp = false, project = false, exact = false, inproc = false, settled = () => {} }) {
+    if (!again && holder[slot] && holder[slot].key === key) return false;
     if (holder[slot]) bridge.send("cancel", { target: holder[slot].id });
     const gen = S.gen;
-    const { id, done } = bridge.start("run", { argv: ["--json", ...argv], files: {} });
-    holder[slot] = { key, id };
+    const proj = page.project;
+    const req = { argv: ["--json", ...argv], files: {} };
+    if (stamp) req.stamp = true;
+    if (inproc) req.inproc = true;
+    const { id, done } = bridge.start("run", req);
+    holder[slot] = { key, id, gen };
     page.busy++;
     let outcome = "dropped";
+    let got = null;
     done.then((res) => {
       const latest = !!holder[slot] && holder[slot].id === id;
       if (latest) holder[slot] = null;
       if (latestOnly && !latest) return;
-      const env = envOf(res);
+      if (project && page.project !== proj) {
+        outcome = "stale";
+        return;
+      }
+      let { env, lossy } = exact ? envExact(res) : { env: envOf(res), lossy: null };
       if (cancelled(env)) {
         outcome = "cancelled";
         return;
       }
-      if (gen !== S.gen) {
+      if (!stamp && gen !== S.gen) {
         outcome = "stale";
         return;
       }
-      cache.set(key, { gen, data: env && env.ok ? env.data : null, problems: (env && env.problems) || [], error: env ? "" : res.error || res.stderr || fail });
+      let data = env && env.ok ? env.data : null;
+      if (data && inproc && typeof res.inproc === "string") {
+        // The in-process data, parsed as the envelope was (exact: each
+        // number's source text); else the envelope's data stays.
+        const x = exact ? envExact({ stdout: res.inproc }) : { env: (() => { try { return JSON.parse(res.inproc); } catch { return null; } })(), lossy: null };
+        if (x.env) {
+          data = x.env;
+          if (exact) lossy = x.lossy;
+        }
+      }
+      got = { gen, data, problems: (env && env.problems) || [], error: env ? "" : res.error || res.stderr || fail, line: String(res.line || ""), exit: res.exit };
+      if (stamp) got.stamp = (typeof res.stamp === "string" && res.stamp) || "";
+      if (exact) got.lossy = lossy;
+      cache.set(key, got);
       outcome = "installed";
     }).finally(() => {
       page.busy--;
-      settled(outcome);
+      settled(outcome, got);
     });
     return true;
   }
+
+  // imports is the open project's import list, one read per snapshot for
+  // every reader (Projects' Imports tab, Domain's imported terms;
+  // docs/playground.md, Imports): have is the last list installed for the
+  // open project ({gen, project, data, problems, error}: an older
+  // snapshot's while the current one is read), want() asks for the
+  // current snapshot's (a lazyRead: latest wins, a write's writing hook and
+  // a reset cancel it, a reply installs only for the project and snapshot
+  // it was asked for), and every view renders when it settles. A failed
+  // read installs its error for its snapshot, so it is asked again only
+  // for a new snapshot.
+  const IL = { have: null, read: null, reads: 0 };
+  const importsCache = { set: (_, v) => { IL.have = { ...v, project: page.project }; } };
+  const imports = {
+    get have() { return IL.have && IL.have.project === page.project ? IL.have : null; },
+    get read() { return IL.read; },
+    get reads() { return IL.reads; },
+    want() {
+      if (!S.snap || !page.project) return false;
+      const have = imports.have;
+      if (have && have.gen === S.gen) return false;
+      const sent = lazyRead({ holder: IL, slot: "read", cache: importsCache, key: page.project + "\u0000" + S.gen, argv: ["import", "list"], fail: "import list failed", latestOnly: true, project: true, settled: () => renderAll() });
+      if (sent) IL.reads++;
+      return sent;
+    },
+    cancel() {
+      if (IL.read) bridge.send("cancel", { target: IL.read.id });
+      IL.read = null;
+    },
+  };
+  views.push({ writing: () => imports.cancel(), reset: () => { imports.cancel(); IL.have = null; } });
 
   // reset forgets everything about the project: another one opened, or
   // none. The undo stack is the project's.
@@ -707,8 +801,10 @@ export function createSession(ctx) {
     write,
     chain,
     lazyRead,
+    imports,
     undoRedo,
     busy,
+    holding,
     ignoreOne,
     ignoreKey,
     guard,

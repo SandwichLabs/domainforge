@@ -14,10 +14,10 @@
 //   Advanced, which never reads S.stab, shows its own tab as before.
 // - Fields are cards; a tap opens the field's edit sheet: one
 //   object field edit with only what changed, refused when the field
-//   changed since the sheet opened (another tab, the command bar) and
-//   guarded by the snapshot's stamp as shown (page.changed_since_shown).
+//   changed since the sheet opened (another tab, the command bar); the
+//   field has an identity, so no shown stamp is sent.
 import { h, $, fill, oneLine, cell } from "./dom.js";
-import { frag, cmd, cliOf, WIN, windowStart, plural, changedSinceShown } from "./session.js";
+import { frag, cmd, cliOf, WIN, windowStart, plural } from "./session.js";
 import { openForm } from "./forms.js";
 import { via, gated } from "./workspace.js";
 import { cardOf } from "./domain-fields.js";
@@ -35,8 +35,7 @@ export function simpleOf(D) {
   // D's values; its functions are assigned later and bound through via.
   needs("domain-simple", D, ["S", "TABS", "P", "page", "ctx"]);
   const { S, TABS } = D;
-  const { selected, selKind, focusPanel, toast, render, target, resolve, gone, edit, nothing, doc, worst, clickField, findSchema, newItem, editField, renameItem, typeSuggestions, sourcesBlock, editSources } =
-    via(D, ["selected", "selKind", "focusPanel", "toast", "render", "target", "resolve", "gone", "edit", "nothing", "doc", "worst", "clickField", "findSchema", "newItem", "editField", "renameItem", "typeSuggestions", "sourcesBlock", "editSources"]);
+  const { selected, selKind, focusPanel, toast, render, target, resolve, gone, edit, nothing, doc, worst, clickField, findSchema, newItem, editField, renameItem, typeSuggestions, sourcesBlock, editSources, importedCount } = via(D);
   const wsEl = $("ws-domain");
   S.stab = ""; // Simplified's own object view (Rules, Sources), or none
   // Any choice of an Advanced view for the object (a jump to Lifecycle
@@ -67,7 +66,9 @@ export function simpleOf(D) {
     if (!simple()) return;
     crumbs();
     const d = doc();
-    $("d-to-terms").textContent = "Language · " + d.glossary.length;
+    // The imported terms (a disk project's imports, read-only) count too.
+    const imported = importedCount();
+    $("d-to-terms").textContent = "Language · " + d.glossary.length + (imported ? " + " + imported + " imported" : "");
     $("d-to-reqs").textContent = "Requirements · " + d.requirements.length;
     // The floating button adds to the list on screen (an object needs its
     // context).
@@ -284,7 +285,7 @@ export function simpleOf(D) {
     if (!r) return gone(t);
     const f = r.f;
     // What the sheet shows, captured: a change to it since is refused.
-    const cap = { shape: shape(f), stamp: (D.P.S.snap && D.P.S.snap.stamp) || "" };
+    const cap = { shape: shape(f) };
     const card = segmented(cardOf(f));
     // An identity field is required, fixed: only 1 and 1..* are offered.
     if (f.identity) for (const b of card.el.children) if (!b.dataset.v.startsWith("1")) b.disabled = true;
@@ -316,11 +317,10 @@ export function simpleOf(D) {
         }
         const flags = flagsOf(v, was, !!f.identity);
         if (!flags.length) return nothing();
-        cap.stamp = (D.P.S.snap && D.P.S.snap.stamp) || cap.stamp;
-        return edit(cmd(["object", "field", "edit"], [n.ref], flags), null, cap.stamp ? { guard: cap.stamp, guardShown: true } : {}).then((res) => {
-          if (changedSinceShown(res)) D.P.reload("foreign");
-          return res;
-        });
+        // The field has an identity (its fragment, re-resolved above), so
+        // the write sends no shown stamp (docs/playground.md, Writes aimed
+        // at what was shown): core resolves it by name.
+        return edit(cmd(["object", "field", "edit"], [n.ref], flags), null);
       },
     });
     // The mapping hint, the line it will run, and the rest of the field.

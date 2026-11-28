@@ -21,6 +21,7 @@ import { problemText } from "./forms.js";
 import { exprField } from "./expr.js";
 import { picker } from "./picker.js";
 import { limits } from "./limits.js";
+import { hostOf } from "./layout.js";
 
 // The severities (model.RuleSeverities), the expectations
 // (model.RuleExpectations) and core's payload cap (also the bridge's
@@ -160,6 +161,7 @@ export function runOf(stamp, rr) {
 }
 
 export function ruleEditor(host) {
+  host = hostOf("rules-edit", host); // a missing name throws, naming the part
   const { bridge, page, P } = host;
   let missed = "";
   const resolve = (t) => {
@@ -335,12 +337,10 @@ export function ruleEditor(host) {
           host.toast("The case is unchanged");
           return true;
         }
-        const opts = tc.name ? {} : { guard: shown, guardShown: true };
-        const res = await host.edit(cmd(["rule", "case", "edit"], [n.ref, ref], flags), () => sel({ id: n.r.id, objRef: n.objRef, caseName: name || "", caseAt: i }), opts);
-        // Renumbered since it was shown: the list reloads (as removeCase
-        // does), so what is shown is what a retry names.
-        if (changedSinceShown(res)) P.reload();
-        return res;
+        // Named by its number: the shown rule (renumbered since it was
+        // shown, the write's refusal reloads the list).
+        const opts = tc.name ? {} : { shown };
+        return host.edit(cmd(["rule", "case", "edit"], [n.ref, ref], flags), () => sel({ id: n.r.id, objRef: n.objRef, caseName: name || "", caseAt: i }), opts);
       } });
     return null;
   }
@@ -362,16 +362,18 @@ export function ruleEditor(host) {
     const res = await host.write(cmd(["rm"], [n.ref], [["--kind", "rule"], ["--yes"]]));
     if (res.ok) {
       host.toast(done("Deleted " + oneLine(what), res.problems));
-      if (host.removed) host.removed();
+      if ("removed" in host) host.removed();
     } else if (!res.refused) host.toast("Can't delete " + oneLine(what) + ": " + oneLine(problemText(res.problems)));
     host.render();
     return null;
   }
 
   // removeCase asks to remove case i of a rule. A case has no identity but
-  // its name (else its number), so the removal holds only while the
-  // project is as it was when the row was shown: the dry run and the write
-  // carry the snapshot's stamp as a guard (page.changed_since_shown).
+  // its name (else its number), so an unnamed case's removal holds only
+  // while the project is as it was when the row was shown: its dry run and
+  // its write carry the snapshot's stamp (the session write's shown:
+  // page.changed_since_shown, and the list reloads). A named case is
+  // named by its name, which core resolves: no shown stamp.
   async function removeCase(t, i) {
     const r = resolve(t);
     if (!r) return gone(t);
@@ -381,14 +383,13 @@ export function ruleEditor(host) {
     const c = caseRefOf(tests, i);
     if (!c.ok) return host.toast(c.why);
     const shown = stamp();
-    if (!shown) return host.toast("The snapshot has no stamp, so the case cannot be named safely: remove it from the command bar");
+    if (!tc.name && !shown) return host.toast("The snapshot has no stamp, so the case cannot be named safely: remove it from the command bar");
     const what = tc.name ? "case " + c.ref + " of " + r.ref : "case " + (i + 1) + " of " + r.ref + " (" + oneLine(payloadText(tc.payload, lossyOf()), 80) + ")";
-    const guard = { guard: shown, guardShown: true };
+    const guard = tc.name ? {} : { shown };
     const dry = await host.write(cmd(["rule", "case", "rm"], [r.ref, c.ref], [["--dry-run"]]), { dryRun: true, ...guard });
     if (dry.refused) return null;
     if (!dry.ok) {
       host.toast((changedSinceShown(dry) ? "Can't delete " + oneLine(what) + ": the project changed since it was shown; nothing was written: look again (the list reloads), then retry" : "Can't delete " + oneLine(what) + ": " + oneLine(problemText(dry.problems))));
-      if (changedSinceShown(dry)) P.reload();
       return null;
     }
     const { lines, list, after } = host.removalLines(dry.data, dry.problems);
@@ -400,7 +401,6 @@ export function ruleEditor(host) {
     if (res.ok) host.toast(done("Deleted " + oneLine(what), res.problems));
     else if (!res.refused) {
       host.toast(changedSinceShown(res) ? "Can't delete " + oneLine(what) + ": the project changed since it was shown; nothing was written: look again, then retry" : "Can't delete " + oneLine(what) + ": " + oneLine(problemText(res.problems)));
-      if (changedSinceShown(res)) P.reload();
     }
     host.render();
     return null;

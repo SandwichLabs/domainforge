@@ -15,7 +15,7 @@
 //     lifecycle editor's (lifecycle.js); flow verbs one core op each. Every
 //     write through the session's write and its blocked(); every target
 //     captured by identity and re-resolved when the action fires.
-import { h, put, fill, oneLine, cell, $, windowed, pageFrom } from "./dom.js";
+import { h, put, fill, oneLine, cell, $, windowed, pageFrom, clamp, sevMark } from "./dom.js";
 import { openForm as openFormRaw, confirm, anyOpen } from "./forms.js";
 import { frag, uriFrag, cmd, cliOf, plural, summary, pick, AMBIG, done } from "./session.js";
 import { lifecycleEditor, resolveMachine, machineLabel, removalLines, trKey, effectsCells, effectsOf, effectsLine } from "./lifecycle.js";
@@ -71,7 +71,7 @@ export function createFlows(ctx, P) {
     toast: "",
   };
   const visible = () => page.workspace === "flows";
-  const holding = () => P.S.writing || P.S.hold > 0 || P.S.chain > 0 || P.loading || page.switching > 0;
+  const holding = () => P.holding();
   const doc = () => P.doc();
   const openForm = (o) => openFormRaw({ onDone: () => focusPanel(W.focus, true), ...o });
 
@@ -352,7 +352,7 @@ export function createFlows(ctx, P) {
         missed = hits.length > 1 ? "ambiguous" : missed;
         return null;
       }
-      return { ...base, fl, num: t.i + 1, guard: { guard: t.shown, guardShown: true } };
+      return { ...base, fl, num: t.i + 1, guard: { shown: t.shown } };
     }
     if (!hits.length || !t.when) return null;
     return { ...base, fl: hits[0] };
@@ -526,15 +526,10 @@ export function createFlows(ctx, P) {
   const RUN = runOf(host);
   host.run = RUN;
   const V = viewsOf(host);
-  // verb runs one of the Simplified cards' verbs, by name: the verb
-  // itself (never the key map, whose meaning depends on the focus and the
-  // tab) under the write gate, or the flow run's "running" wait.
-  host.verb = (name) => {
-    const writes = { editStep, newItem };
-    if (writes[name]) return gated(P, toast, writes[name])();
-    if (RUN.busy()) return toast("The flow is running… (ignored)");
-    return name === "payloads" ? RUN.payloads() : RUN.start();
-  };
+  // verb runs one of the Simplified cards' verbs: its action record, by
+  // id (never the key map, whose meaning depends on the focus and the
+  // tab), under the record's own write gate and wait (the frame's verb).
+  host.verb = (id) => F.verb(id);
   const FS = flowsSimpleOf(host);
   $("f-back").addEventListener("click", () => focusPanel(W.last === "states" ? "machines" : W.last));
 
@@ -594,10 +589,7 @@ export function createFlows(ctx, P) {
     F.chrome();
   }
 
-  const sevMark = (meta) => {
-    const sev = worst(meta);
-    return sev ? h("span", { class: sev === "error" ? "err-t" : "warn-t", "aria-label": sev }, sev === "error" ? "✖" : "⚠") : null;
-  };
+  const sevOf = (meta) => sevMark(worst(meta));
 
   function renderMachines() {
     const ms = machines();
@@ -608,7 +600,7 @@ export function createFlows(ctx, P) {
         const e = ms[i];
         const on = i === W.mCur;
         const li = h("li", { role: "option", id: "fm-" + i, "data-index": i, "data-ref": e.ref, "aria-selected": on ? "true" : "false", class: "row" + (on ? (W.focus === "machines" ? " on" : " sel") : "") },
-          h("span", { class: "glyph", "aria-hidden": "true" }, "⟳"), cell(e.o.name + "#" + e.m.name, "grow strong"), h("span", { class: "dim" }, oneLine(e.c.name, 60)), sevMark(e.m.meta));
+          h("span", { class: "glyph", "aria-hidden": "true" }, "⟳"), cell(e.o.name + "#" + e.m.name, "grow strong"), h("span", { class: "dim" }, oneLine(e.c.name, 60)), sevOf(e.m.meta));
         li.setAttribute("aria-label", "machine " + oneLine(e.ref) + ", " + plural((e.m.states || []).length, "state"));
         li.onclick = () => clickRow("machines", i);
         return li;
@@ -634,11 +626,11 @@ export function createFlows(ctx, P) {
         if (r.kind === "state") {
           const st = r.s;
           put(li, h("span", { class: "glyph " + (st.initial ? "init" : ""), "aria-hidden": "true" }, st.initial ? "▶" : st.terminal ? "■" : ""), cell(st.name, "grow strong"),
-            st.initial ? h("span", { class: "dim" }, "initial") : null, st.terminal ? h("span", { class: "dim" }, "terminal") : null, sevMark(st.meta));
+            st.initial ? h("span", { class: "dim" }, "initial") : null, st.terminal ? h("span", { class: "dim" }, "terminal") : null, sevOf(st.meta));
           li.setAttribute("aria-label", "state " + oneLine(st.name) + (st.initial ? ", initial" : "") + (st.terminal ? ", terminal" : ""));
         } else if (r.kind === "transition") {
           const t = r.tr;
-          put(li, sevMark(t.meta) || h("span", { class: "glyph", "aria-hidden": "true" }), cell(t.from, "strong"), h("span", { class: "dim" }, "—"), cell(t.event || "", "ev"), h("span", { class: "dim" }, "→"), cell(t.to, "strong"),
+          put(li, sevOf(t.meta) || h("span", { class: "glyph", "aria-hidden": "true" }), cell(t.from, "strong"), h("span", { class: "dim" }, "—"), cell(t.event || "", "ev"), h("span", { class: "dim" }, "→"), cell(t.to, "strong"),
             t.guard ? h("span", { class: "grow dim mono" }, "λ ", cell(t.guard, "", 80)) : h("span", { class: "grow" }), effectsCells(t, problemsOf(t.meta), 40));
           const eff = effectsOf(t);
           li.setAttribute("aria-label", "transition " + oneLine(t.from) + " to " + oneLine(t.to) + " on " + oneLine(t.event || "") + (t.guard ? ", if " + oneLine(t.guard, 200) : "") + (eff.length ? ", sets " + oneLine(effectsLine(eff), 300) : ""));
@@ -801,7 +793,6 @@ export function createFlows(ctx, P) {
     return null;
   }
 
-  const clamp = (v, n) => Math.min(Math.max(v, 0), Math.max(n - 1, 0));
   function selMachine() {
     const e = machines()[W.mCur];
     W.mSel = e ? { id: frag(e.m.meta), name: e.ref } : { id: "", name: "" };

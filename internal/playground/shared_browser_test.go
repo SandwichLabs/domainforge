@@ -103,6 +103,31 @@ func TestBrowser_LazyReadsHeld(t *testing.T) {
 	assert.Equal(t, reads+2, one.fw().Reads, "the held Analysis read installed: not asked again")
 }
 
+// importOf (imports.js) names the import a written name points into as
+// the TUI's importedName does from model.ParseType: the part before the
+// first colon, an identifier naming one of the project's imports, after
+// list and ref; syntactic, nothing loaded.
+func TestBrowser_ImportOfVectors(t *testing.T) {
+	t.Parallel()
+	s := newSession(t)
+	one := s.tab(t, nil)
+	bad := eval[string](one, `(async () => {
+		const m = await import(new URL("imports.js", location.href).href);
+		const doc = { imports: [{ name: "RLTO" }, { name: "Far_2" }] };
+		const cases = [
+			["RLTO:Leasing.Money", "RLTO"], ["ref RLTO:Leasing.RentalAgreement", "RLTO"], ["list RLTO:Leasing.Money", "RLTO"],
+			["list ref RLTO:Leasing.Unit", "RLTO"], ["  RLTO:REQ-012 ", "RLTO"], ["Far_2:REQ-1", "Far_2"],
+			["REQ-001", ""], ["Leasing.Money", ""], ["string", ""], ["Other:REQ-1", ""], ["rlto:REQ-1", ""],
+			[":REQ-1", ""], ["1RLTO:REQ-1", ""], ["RL TO:REQ-1", ""], ["RLTO-x:REQ-1", ""], ["", ""],
+		];
+		const bad = [];
+		for (const [inp, want] of cases) if (m.importOf(doc, inp) !== want) bad.push(JSON.stringify(inp) + ": " + JSON.stringify(m.importOf(doc, inp)));
+		if (m.importOf({}, "RLTO:REQ-1") !== "") bad.push("a project without imports");
+		return bad.length + " of " + cases.length + (bad.length ? ": " + bad.join("; ") : "");
+	})()`)
+	assert.Equal(t, "0 of 16", bad)
+}
+
 // The page's name checks answer the shared name vectors as Go does
 // (internal/model/testdata/names.json, internal/bridge/testdata/
 // project-dirs.json; model's TestNameVectors, bridge's

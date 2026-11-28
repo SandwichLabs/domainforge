@@ -10,7 +10,8 @@ import { plural } from "./session.js";
 import { payloadText, offer } from "./rules-edit.js";
 import { sourcesBlock } from "./sources.js";
 import { importOf, importMark } from "./imports.js";
-import { whyBox, defaultNode } from "./rules-trace.js";
+import { whyBox, defaultNode, traceNodes } from "./rules-trace.js";
+import { hostOf } from "./layout.js";
 export { offer };
 
 // ENF is each enforcement's glyph and sentence (the TUI's glyphs:
@@ -36,6 +37,7 @@ function locWhat(l) {
 }
 
 export function viewsOf(host) {
+  host = hostOf("rules-view", host); // a missing name throws, naming the part
   const { W } = host;
 
   // highlighted draws an expression in the lexer's role colours (only a
@@ -182,7 +184,7 @@ export function viewsOf(host) {
       res ? (res.ok ? h("span", { class: "good", "aria-label": "passed" }, "✓") : h("span", { class: "err-t", "aria-label": "failed" }, "✖")) : null);
     if (w.read) return [head, h("p", { class: "accent-t" }, "tracing…")];
     if (w.failure || !res) return [head, h("p", { class: "err-t" }, "✖ ", cell(w.failure || "no result", "", 300))];
-    const nodes = (res.trace && res.trace.nodes) || [];
+    const nodes = traceNodes(res.trace);
     return [head, ...whyBox({
       trace: res.trace, lossy: w.lossy, sel: w.sel || defaultNode(nodes), fold: w.fold, decidedOnly: sheet && !w.all,
       idp: sheet ? "rs-why" : "rw-why", roles: host.rolesOf,

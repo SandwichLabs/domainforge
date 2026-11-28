@@ -22,34 +22,14 @@ import (
 )
 
 func busyCauses() []cause {
-	status := func(one tab, msg string) {
-		eval[bool](one, `(() => { dfPage.bridge.worker.onmessage({data: Object.assign({type: "status"}, `+msg+`)}); return true })()`)
-		poll[bool](one, `dfPage.domain.state.hold > 0`, wait)
-	}
-	key := func(k string) func(tab) {
-		return func(one tab) {
-			one.press(k)
-			poll[bool](one, `dfPage.domain.state.writing`, wait)
-		}
-	}
-	cmd := func(line string) func(tab) {
-		return func(one tab) {
-			one.do(chromedp.SetValue(chromedp.ID("cmd"), line), chromedp.Click(chromedp.ID("run")))
-			poll[bool](one, `!!dfPage.running`, wait)
-			one.rawClick(`#ws-tab-domain`)
-			one.do(chromedp.Focus(chromedp.ID("d-grid")))
-		}
-	}
+	w := busyOn{state: "domain", wsTab: "ws-tab-domain", focus: "d-grid"}
+	key := w.key
 	toggled := func(one tab) { one.keys("j", "j", " ", "<", "j") } // an undo entry; back on customer
-	return []cause{
+	return append([]cause{
 		{name: "own", writes: 1, prep: func(one tab) { one.keys("j") }, start: key(" ")},
 		{name: "undo", writes: 1, prep: toggled, start: key("u")},
 		{name: "redo", writes: 1, prep: func(one tab) { toggled(one); one.keys("u") }, start: key("U")},
-		{name: "ping", prep: func(one tab) { one.keys("j") }, start: func(one tab) { status(one, `{files: "changed"}`) }},
-		{name: "lock", prep: func(one tab) { one.keys("j") }, start: func(one tab) { status(one, `{project: dfPage.project, writable: true, changed: true}`) }},
-		{name: "cmdwrite", prep: func(one tab) { one.keys("j") }, start: cmd("term add Zed")},
-		{name: "cmdread", prep: func(one tab) { one.keys("j") }, start: cmd("validate")},
-	}
+	}, w.common(func(one tab) { one.keys("j") })...)
 }
 
 func busyTriggers() []trigger {
@@ -74,44 +54,42 @@ func busyTriggers() []trigger {
 func TestBrowser_DomainBusyMatrix(t *testing.T) {
 	t.Parallel()
 	s := newSession(t)
-	for _, c := range busyCauses() {
+	busyMatrix(t, busyCauses(), busyTriggers(), 56, func(c cause) tab {
 		one := s.tab(t, nil)
 		one.checkout("busy-" + c.name)
-		for _, tr := range busyTriggers() {
-			t.Run(c.name+"-"+tr.name, func(t *testing.T) {
-				one := tab{t: t, ctx: one.ctx}
-				one.click(`#l-contexts [data-name="Ordering"]`)
-				one.click(`#l-objects [data-name="Order"]`)
-				one.keys(kb.Enter, "<")
-				c.prep(one)
-				require.Equal(t, "Ordering.Order.customer", one.state().Ref)
-				before := one.actions()
-				one.hold()
-				c.start(one)
-				tr.input(one)
-				st := one.state()
-				if tr.counted {
-					assert.Greater(t, st.Ignored, 0)
-					assert.Contains(t, st.Toast, fmt.Sprintf("Busy — input ignored (%d)", st.Ignored))
-				}
-				assert.False(t, one.dialogOpen(), "nothing opened")
-				one.release()
-				one.idle()
-				st = one.state()
-				assert.Equal(t, before+c.writes, one.actions(), "no write from the busy input")
-				assert.NotContains(t, one.lastLine(), "field mv")
-				assert.Equal(t, "Ordering.Order.customer", st.Ref, "the selection did not move")
-				assert.Equal(t, "main", st.Focus)
-				assert.Equal(t, "domain", eval[string](one, `dfPage.workspace`))
-				assert.Equal(t, "", st.Filter["objects"])
-				assert.False(t, one.dialogOpen())
-				assert.NotContains(t, st.Toast, "input ignored", "the status clears when idle")
-				// Idle again: input works.
-				one.keys("j")
-				assert.Equal(t, "Ordering.Order.lines", one.state().Ref)
-			})
+		return one
+	}, func(one tab, c cause, tr trigger) {
+		t := one.t
+		one.click(`#l-contexts [data-name="Ordering"]`)
+		one.click(`#l-objects [data-name="Order"]`)
+		one.keys(kb.Enter, "<")
+		c.prep(one)
+		require.Equal(t, "Ordering.Order.customer", one.state().Ref)
+		before := one.actions()
+		one.hold()
+		c.start(one)
+		tr.input(one)
+		st := one.state()
+		if tr.counted {
+			assert.Greater(t, st.Ignored, 0)
+			assert.Contains(t, st.Toast, fmt.Sprintf("Busy — input ignored (%d)", st.Ignored))
 		}
-	}
+		assert.False(t, one.dialogOpen(), "nothing opened")
+		one.release()
+		one.idle()
+		st = one.state()
+		assert.Equal(t, before+c.writes, one.actions(), "no write from the busy input")
+		assert.NotContains(t, one.lastLine(), "field mv")
+		assert.Equal(t, "Ordering.Order.customer", st.Ref, "the selection did not move")
+		assert.Equal(t, "main", st.Focus)
+		assert.Equal(t, "domain", eval[string](one, `dfPage.workspace`))
+		assert.Equal(t, "", st.Filter["objects"])
+		assert.False(t, one.dialogOpen())
+		assert.NotContains(t, st.Toast, "input ignored", "the status clears when idle")
+		// Idle again: input works.
+		one.keys("j")
+		assert.Equal(t, "Ordering.Order.lines", one.state().Ref)
+	})
 }
 
 // / from the Fields grid shows the filtered list's actions; a toolbar

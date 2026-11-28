@@ -9,8 +9,43 @@ import { h, put, oneLine, clean, cell, windowStart, WIN } from "./dom.js";
 import { plural } from "./session.js";
 import { trKey, effectsCells } from "./lifecycle.js";
 import { sourcesBlock } from "./sources.js";
+import { hostOf } from "./layout.js";
+import { importOf, importMark } from "./imports.js";
+import { jsonText } from "./rules-edit.js";
 
 const LINE = 20; // px per diagram row (style.css .diagram's line-height)
+const WITH_SHOWN = 8; // an instance's with: pairs drawn before "and N more"
+const WITH_CHARS = 200; // and at most this many characters of them
+
+// withText is an instance's with: values (the field values it starts
+// with, read-only: set with the CLI) as field=value pairs, keys sorted,
+// each value one line of JSON (a number the page cannot hold exactly as
+// the export wrote it: the snapshot's lossy), the first WITH_SHOWN, then
+// how many more; "" for none. Callers draw it through cell or oneLine,
+// which escape it and cap it at WITH_CHARS.
+export function withText(w, lossy) {
+  if (!w || typeof w !== "object" || Array.isArray(w)) return "";
+  const keys = Object.keys(w).sort();
+  if (!keys.length) return "";
+  const m = lossy && lossy.get(w);
+  const pairs = keys.slice(0, WITH_SHOWN).map((k) => k + "=" + (typeof w[k] === "number" && m && m.has(k) ? m.get(k) : jsonText(w[k], lossy, "?")));
+  return pairs.join(", ") + (keys.length > WITH_SHOWN ? ", and " + (keys.length - WITH_SHOWN) + " more" : "");
+}
+
+// reqsLine is a flow's requirements as drawn over its steps (Advanced's
+// Swimlane, Simplified's summary): each ID, an imported one marked
+// (importOf: read-only), a local one the project does not have said so;
+// the first max, then how many more.
+export function reqsLine(doc, reqs, max = 50) {
+  const have = new Set(((doc && doc.requirements) || []).map((q) => q.id));
+  const out = [];
+  for (const r of (reqs || []).slice(0, max)) {
+    const imp = importOf(doc, r);
+    out.push(h("span", { class: "req", "data-req": String(r) }, cell(r, "", 80), imp ? [" ", importMark(imp)] : have.has(r) ? null : h("span", { class: "warn-t" }, " (missing)")));
+  }
+  if ((reqs || []).length > max) out.push(h("span", { class: "dim" }, "and " + (reqs.length - max) + " more"));
+  return out;
+}
 const TAIL = "\u0000"; // a wide rune's tail cell (the bridge's)
 const ROLE_FOCUS = 6;
 const ROLE_CLASS = ["", "d-box", "d-name", "d-edge", "d-label", "d-guard", "d-focus", "d-init", "d-term", "d-muted", "d-err"];
@@ -139,6 +174,7 @@ function rowEl(cells) {
 }
 
 export function viewsOf(host) {
+  host = hostOf("flows-view", host); // a missing name throws, naming the part
   const { W, P } = host;
 
   function body() {
@@ -361,14 +397,16 @@ export function viewsOf(host) {
       const lead = host.problemsOf(fe.f.meta).filter((p) => p.field && p.field.startsWith(at) && !REF_CODES.has(p.code));
       const am = refMark(fe.f.meta, at + "aggregate");
       const sm = refMark(fe.f.meta, at + "start");
+      const wt = withText(x.with, (P.S.snap && P.S.snap.lossy) || null);
       const li = h("li", { "data-instance": x.name, "data-index": i },
         lead.length ? h("span", { class: lead.some((p) => p.severity === "error") ? "err-t" : "warn-t", "aria-label": lead[0].severity }, lead.some((p) => p.severity === "error") ? "✖ " : "⚠ ") : null,
         h("span", { class: "glyph", "aria-hidden": "true" }, "◇ "), cell(x.name, "strong", 60), ": ", marked(x.aggregate || "", am, "map"), " (",
         sm.sev ? marked(startText(x), sm, "") : cell(startText(x), "dim", 80), ")",
-        x.shared ? [" ", h("span", { class: "chip shared", title: "one aggregate every run drives (the tla target's runs)" }, "shared")] : null);
+        x.shared ? [" ", h("span", { class: "chip shared", title: "one aggregate every run drives (the tla target's runs)" }, "shared")] : null,
+        wt ? [" ", h("span", { class: "dim" }, "with "), cell(wt, "with", WITH_CHARS)] : null);
       if (x.shared) li.dataset.shared = "true";
       li.setAttribute("aria-label", "instance " + oneLine(x.name) + " of " + (oneLine(x.aggregate || "") || "no aggregate") + ", " + oneLine(startText(x)) +
-        (x.shared ? ", shared by every run" : "") + (am.sev || sm.sev ? ", " + (am.sev === "error" || sm.sev === "error" ? "error" : "warning") : ""));
+        (x.shared ? ", shared by every run" : "") + (wt ? ", starts with " + oneLine(wt, WITH_CHARS) : "") + (am.sev || sm.sev ? ", " + (am.sev === "error" || sm.sev === "error" ? "error" : "warning") : ""));
       ul.append(li);
     });
     if (xs.length > SHOWN) ul.append(h("li", { class: "dim" }, "and " + (xs.length - SHOWN) + " more"));
@@ -443,6 +481,7 @@ export function viewsOf(host) {
     const ul = h("ul", { id: "fw-lane", class: "rows lc lane", role: "listbox", tabindex: "0", "aria-label": "Steps of " + oneLine(fe.ref) + ": n adds, enter edits the step or failure, F adds a failure, d deletes" });
     const out = [];
     if (fe.f.description) out.push(h("p", { class: "muted" }, clean(fe.f.description)));
+    if ((fe.f.requirements || []).length) out.push(h("p", { class: "flow-reqs mono small", id: "fw-reqs", "aria-label": "Requirements " + oneLine(fe.ref) + " satisfies" }, h("span", { class: "dim" }, "Requirements"), ...reqsLine(host.doc(), fe.f.requirements, SHOWN)));
     const ins = instancesBlock(fe);
     if (ins) out.push(...ins);
     out.push(h("div", { class: "lane-head mono small dim", "aria-hidden": "true" }, h("span", {}, "Actor"), h("span", {}, "Command"), h("span", {}, (fe.f.instances || []).length ? "Aggregate / instance" : "Aggregate"), h("span", {}, "Event"), h("span", {}, "Policy")));

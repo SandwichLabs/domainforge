@@ -118,6 +118,20 @@ func TestBrowser_DiskImports(t *testing.T) {
 	assert.Contains(t, xt, "⇲ RLTO")
 	assert.Contains(t, xt, "Tenant")
 	assert.Zero(t, eval[int](b, `document.querySelectorAll("#l-terms [data-term]").length`), "imported terms are not rows of the local list")
+	// One import list for the snapshot: the Imports tab's read is the
+	// Language panel's too (the session's).
+	assert.Equal(t, 1, eval[int](b, `dfPage.domain.state.imported.reads`), "one import list per snapshot")
+	// Simplified: the Language entry counts the imported terms too, and
+	// they are read-only cards, not a bulleted list.
+	b.size(390, 844, "simple")
+	poll[bool](b, `document.getElementById("d-to-terms").textContent.includes("imported")`, wait)
+	n := eval[int](b, `dfPage.domain.state.imported.count`)
+	require.Positive(t, n)
+	assert.Equal(t, fmt.Sprintf("Language · %d + %d imported", eval[int](b, `dfPage.session.S.snap.doc.glossary.length`), n), eval[string](b, `document.getElementById("d-to-terms").textContent`))
+	assert.Equal(t, "none", eval[string](b, `getComputedStyle(document.getElementById("x-terms")).listStyleType`))
+	assert.Equal(t, "56px", eval[string](b, `getComputedStyle(document.querySelector("#x-terms .imported-term")).minHeight`), "a card beside the terms' 56 px ones")
+	b.size(1360, 1000, "advanced")
+	assert.Equal(t, 1, eval[int](b, `dfPage.domain.state.imported.reads`), "a layout change asks nothing")
 	// The field's type into RLTO resolves: validate finds no unknown type.
 	out := b.run("validate --json").Stdout
 	assert.NotContains(t, out, "import.unavailable")

@@ -36,7 +36,7 @@ function rulesOf(f, machines) {
 
 export function fieldsOf(D) {
   const { S, fieldBy } = D;
-  const { selObject, objKey, shared, worst, toast, render, focusMain, target, resolve, gone, openForm, edit, write, doc, nothing, restore } = via(D, ["selObject", "objKey", "shared", "worst", "toast", "render", "focusMain", "target", "resolve", "gone", "openForm", "edit", "write", "doc", "nothing", "restore"]);
+  const { selObject, objKey, shared, worst, toast, render, focusMain, target, resolve, gone, openForm, edit, write, doc, nothing, restore } = via(D);
 
   // The Fields cursor is per object: leaving an object keeps its row (by
   // field identity) for when it is selected again.

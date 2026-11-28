@@ -226,33 +226,13 @@ func nativeCheckout(t *testing.T, s session, name string) string {
 }
 
 func flowsCauses() []cause {
-	status := func(one tab, msg string) {
-		eval[bool](one, `(() => { dfPage.bridge.worker.onmessage({data: Object.assign({type: "status"}, `+msg+`)}); return true })()`)
-		poll[bool](one, `dfPage.domain.state.hold > 0`, wait)
-	}
-	key := func(k string) func(tab) {
-		return func(one tab) {
-			one.press(k)
-			poll[bool](one, `dfPage.domain.state.writing`, wait)
-		}
-	}
-	cmd := func(line string) func(tab) {
-		return func(one tab) {
-			one.do(chromedp.SetValue(chromedp.ID("cmd"), line), chromedp.Click(chromedp.ID("run")))
-			poll[bool](one, `!!dfPage.running`, wait)
-			one.rawClick(`#ws-tab-flows`)
-			one.do(chromedp.Focus(chromedp.ID("l-fstates")))
-		}
-	}
+	w := busyOn{state: "domain", wsTab: "ws-tab-flows", focus: "l-fstates"}
+	key := w.key
 	marked := func(one tab) { one.keys("T") }
-	return []cause{
+	return append([]cause{
 		{name: "own", writes: 1, start: key("T")},
 		{name: "undo", writes: 1, prep: marked, start: key("u")},
-		{name: "ping", start: func(one tab) { status(one, `{files: "changed"}`) }},
-		{name: "lock", start: func(one tab) { status(one, `{project: dfPage.project, writable: true, changed: true}`) }},
-		{name: "cmdwrite", start: cmd("term add Zed")},
-		{name: "cmdread", start: cmd("validate")},
-	}
+	}, w.common(nil)...)
 }
 
 func flowsTriggers() []trigger {
@@ -284,44 +264,42 @@ func flowsTriggers() []trigger {
 func TestBrowser_FlowsBusyMatrix(t *testing.T) {
 	t.Parallel()
 	s := newSession(t)
-	for _, c := range flowsCauses() {
+	busyMatrix(t, flowsCauses(), flowsTriggers(), 78, func(c cause) tab {
 		one := s.tab(t, nil)
 		one.checkout("fw-busy-" + c.name)
 		one.flows()
-		for _, tr := range flowsTriggers() {
-			t.Run(c.name+"-"+tr.name, func(t *testing.T) {
-				one := tab{t: t, ctx: one.ctx}
-				one.fkeys("2")
-				one.fTo("s:Placed", false)
-				if c.prep != nil {
-					c.prep(one)
-					one.fsettled()
-				}
-				require.Equal(t, "s:Placed", one.fw().Row)
-				before := one.actions()
-				one.hold()
-				c.start(one)
-				tr.input(one)
-				st := one.fw()
-				if tr.counted {
-					assert.Greater(t, st.Ignored, 0)
-					assert.Contains(t, st.Toast, fmt.Sprintf("Busy — input ignored (%d)", st.Ignored))
-				}
-				assert.False(t, one.dialogOpen(), "nothing opened")
-				one.release()
-				one.fsettled()
-				assert.Equal(t, before+c.writes, one.actions(), "no write from the busy input")
-				st = one.fw()
-				assert.Equal(t, "s:Placed", st.Row, "the cursor did not move")
-				assert.Equal(t, "states", st.Focus)
-				assert.Equal(t, "flows", eval[string](one, `dfPage.workspace`))
-				assert.Nil(t, st.Sim, "no simulation started")
-				assert.NotContains(t, st.Toast, "input ignored", "the status clears when idle")
-				one.fkeys("j")
-				assert.Equal(t, "s:Paid", one.fw().Row, "idle again: keys work")
-			})
+		return one
+	}, func(one tab, c cause, tr trigger) {
+		t := one.t
+		one.fkeys("2")
+		one.fTo("s:Placed", false)
+		if c.prep != nil {
+			c.prep(one)
+			one.fsettled()
 		}
-	}
+		require.Equal(t, "s:Placed", one.fw().Row)
+		before := one.actions()
+		one.hold()
+		c.start(one)
+		tr.input(one)
+		st := one.fw()
+		if tr.counted {
+			assert.Greater(t, st.Ignored, 0)
+			assert.Contains(t, st.Toast, fmt.Sprintf("Busy — input ignored (%d)", st.Ignored))
+		}
+		assert.False(t, one.dialogOpen(), "nothing opened")
+		one.release()
+		one.fsettled()
+		assert.Equal(t, before+c.writes, one.actions(), "no write from the busy input")
+		st = one.fw()
+		assert.Equal(t, "s:Placed", st.Row, "the cursor did not move")
+		assert.Equal(t, "states", st.Focus)
+		assert.Equal(t, "flows", eval[string](one, `dfPage.workspace`))
+		assert.Nil(t, st.Sim, "no simulation started")
+		assert.NotContains(t, st.Toast, "input ignored", "the status clears when idle")
+		one.fkeys("j")
+		assert.Equal(t, "s:Paid", one.fw().Row, "idle again: keys work")
+	})
 }
 
 // o opens the machine, state or transition in Domain's Lifecycle tab and

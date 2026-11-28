@@ -139,8 +139,11 @@ func TestBrowser_SimplifiedSchema(t *testing.T) {
 	one.undo()
 	assert.Equal(t, before, one.files(), "undo restores")
 
-	// Stale: the files change behind the page (another tab, not reloaded
-	// yet): Map is refused by the bridge, nothing of it is written.
+	// The files change behind the page (another tab, not reloaded yet):
+	// the object and its fields have identities, so Map sends no shown
+	// stamp (docs/playground.md, Writes aimed at what was shown); core
+	// resolves them by name, the map lands on the files as they are and the
+	// change behind the page is kept; undo restores those files.
 	one.click(`#l-results [data-id="schema:Order"]`)
 	one.sheetReady("schema:Order")
 	one.checkField("orderNumber", true)
@@ -149,9 +152,19 @@ func TestBrowser_SimplifiedSchema(t *testing.T) {
 	acts = one.actions()
 	one.click("#ts-map")
 	one.idle()
-	assert.Equal(t, changed, one.files(), "refused: nothing written")
 	assert.Equal(t, acts+1, one.actions())
-	assert.Contains(t, eval[string](one, `[...document.querySelectorAll("#output .entry.action")].pop().textContent`), "changed since")
+	landed := one.files()
+	assert.NotEqual(t, changed, landed, "the map landed")
+	kept := 0
+	for p, c := range changed {
+		if strings.Contains(c, "name: extra") {
+			kept++
+			assert.Contains(t, landed[p], "name: extra", "the change behind the page is kept")
+		}
+	}
+	assert.Equal(t, 1, kept)
+	one.undo()
+	assert.Equal(t, changed, one.files(), "undo restores the files the map found")
 
 	// Held: Map is in flight; another tap is ignored and counted, never
 	// queued; released, exactly one write lands.

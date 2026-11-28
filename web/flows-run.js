@@ -11,6 +11,8 @@
 import { h, oneLine, cell } from "./dom.js";
 import { cmd, cliOf, envOf, cancelled, frag, bytes } from "./session.js";
 import { limits } from "./limits.js";
+import { hostOf } from "./layout.js";
+import { withText } from "./flows-view.js";
 
 // Core's payload cap (64 KiB) is checked on each payload as the form is
 // submitted; the bridge takes at most 64 KiB of arguments in all
@@ -43,6 +45,7 @@ const together = (step) => ((step && step.instances) || []).length > 1 ? step.in
 const deliveries = (step) => ((step && step.failure && step.failure.deliveries) || []).length > 1 ? step.failure.deliveries : [];
 
 export function runOf(host) {
+  host = hostOf("flows-run", host); // a missing name throws, naming the part
   const { P, ctx, bridge, page } = host;
   // run is the shown flow's run: the flow (identity and ref), its inputs
   // and the last result.
@@ -135,6 +138,15 @@ export function runOf(host) {
     return { ...path, step: steps[i], ref };
   }
 
+  // startsWith names the with: values a declared instance k starts with
+  // (read-only here: the CLI sets them), which its object's payload
+  // overrides field by field; "" for none.
+  function startsWith(fe, k) {
+    const x = (fe.f.instances || []).find((y) => y.name === k);
+    const wt = x ? withText(x.with, (P.S.snap && P.S.snap.lossy) || null) : "";
+    return wt ? oneLine("Starts with " + wt + " (with:, set with the CLI); a field given here replaces its value", 300) : "";
+  }
+
   // payloads is p on a flow: the run's inputs in one form, then a run.
   function payloads() {
     const fe = host.flow();
@@ -149,7 +161,7 @@ export function runOf(host) {
     const cmds = (fe.f.steps || []).map((s) => s.command);
     if (!ks.length && !steps.length && !multi.length && !(ints.length && cmds.length)) return host.toast("This flow has no instance or event to give a payload");
     const fields = [
-      ...ks.map((k, i) => ({ name: "o" + i, label: "Object of " + oneLine(k), type: "textarea", value: r.objects.get(k) || "{}" })),
+      ...ks.map((k, i) => ({ name: "o" + i, label: "Object of " + oneLine(k), type: "textarea", value: r.objects.get(k) || "{}", hint: startsWith(fe, k) })),
       ...steps.map((c, i) => ({ name: "p" + i, label: "Payload of " + oneLine(c), type: "textarea", value: r.payloads.get(c) || "{}" })),
       ...multi.map((s, i) => ({ name: "f" + i, label: "Failure path of " + oneLine(s.command), type: "select",
         options: [["", "(its first)"], ...s.failures.map((x) => [x.when, oneLine(x.when)])], value: r.failures.get(s.command) || "" })),

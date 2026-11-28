@@ -12,6 +12,7 @@ import { h, put, oneLine, cell } from "./dom.js";
 import { cmd, cliOf, envOf, cancelled, frag, plural, bytes } from "./session.js";
 import { picker } from "./picker.js";
 import { limits } from "./limits.js";
+import { hostOf } from "./layout.js";
 
 // The page's bounds before anything is sent (limits.js, Go's): core's
 // payload cap (limits.payload; the bridge's per-argument cap is the same
@@ -21,6 +22,7 @@ import { limits } from "./limits.js";
 // than send what the bridge refuses.
 
 export function simOf(host) {
+  host = hostOf("flows-sim", host); // a missing name throws, naming the part
   const { W, P, ctx, bridge, page } = host;
   // sim is the simulation: the machine it runs on (captured by identity,
   // and its CLI ref when it started), where it starts, the object's

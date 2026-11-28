@@ -58,7 +58,7 @@ function shardError(v, adding) {
 
 export function formsOf(D) {
   const { S } = D;
-  const { doc, inFields, target, resolve, gone, label, toast, render, restore, selKind, shared, openForm, edit, write, focusSelection, newField, editField } = via(D, ["doc", "inFields", "target", "resolve", "gone", "label", "toast", "render", "restore", "selKind", "shared", "openForm", "edit", "write", "focusSelection", "newField", "editField"]);
+  const { doc, inFields, target, resolve, gone, label, toast, render, restore, selKind, shared, openForm, edit, write, focusSelection, newField, editField } = via(D);
 
   // ---- forms: one per action, each one core op -------------------------
 

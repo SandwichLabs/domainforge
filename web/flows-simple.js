@@ -10,12 +10,13 @@
 import { h, oneLine, cell, clean } from "./dom.js";
 import { plural, frag } from "./session.js";
 import { simple, needs } from "./layout.js";
-import { importOf } from "./imports.js";
+import { reqsLine, withText } from "./flows-view.js";
 
 const MAX_LANES = 4; // lanes drawn side by side; more is one column
 
 // flowsSimpleOf: host is Flows' (flows.js): W, P, flow(), stepRows(),
-// run (flows-run.js), problemsOf, selectStep(i), verb(name), toast.
+// run (flows-run.js), problemsOf, selectStep(i), verb(id) (an action record,
+// by id: the frame's verb), toast.
 export function flowsSimpleOf(host) {
   needs("flows-simple", host, ["W", "doc", "flow", "stepRows", "run", "problemsOf", "selectStep", "verb", "toast"]);
   const { W } = host;
@@ -100,7 +101,7 @@ export function flowsSimpleOf(host) {
     b.setAttribute("aria-label", "step " + n + " " + oneLine(s.command) + (keys.length ? ", on " + oneLine(keys.join(", "), 120) : "") + (s.event ? ", raises " + oneLine(s.event) : "") + (rm ? ", " + rm.label : "") + ": tap to edit");
     b.onclick = () => {
       host.selectStep(i);
-      host.verb("editStep");
+      host.verb("edit-step");
     };
     const li = h("li", {}, b);
     place(li, lanes, keys);
@@ -120,7 +121,7 @@ export function flowsSimpleOf(host) {
     const edit = h("button", { type: "button", class: "btn plain small", id: "fs-fedit-" + i }, "Edit");
     edit.onclick = () => {
       host.selectStep(i);
-      host.verb("editStep");
+      host.verb("edit-step");
     };
     const tg = (fl.instances || []).length ? fl.instances.join(", ") : fl.instance || "";
     const li = h("li", {}, h("article", { class: "fail-card" + (i === W.stepCur ? " sel" : ""), id: "fs-fail-" + i, "data-key": r.key },
@@ -141,7 +142,7 @@ export function flowsSimpleOf(host) {
     const out = [];
     const nSteps = (fe.f.steps || []).length;
     const ins = instances(fe);
-    out.push(h("p", { class: "mono small muted", id: "fs-sum" }, plural(nSteps, "step") + " · " + plural(ins.length, "instance") + ((fe.f.requirements || []).length ? " · " + fe.f.requirements.map((r) => { const i = importOf(host.doc(), r); return i ? r + " ⇲ " + i : r; }).join(", ") : "")));
+    out.push(h("p", { class: "mono small muted flow-reqs", id: "fs-sum" }, plural(nSteps, "step") + " · " + plural(ins.length, "instance"), ...((fe.f.requirements || []).length ? [" · ", ...reqsLine(host.doc(), fe.f.requirements)] : [])));
     if (fe.f.description) out.push(h("p", { class: "muted" }, clean(fe.f.description)));
     const fin = finals(fe);
     // The instances are the lanes (up to MAX_LANES; more, or one, is one
@@ -163,7 +164,7 @@ export function flowsSimpleOf(host) {
     const add = h("button", { type: "button", class: "btn", id: "fs-add-step" }, "+ Add step");
     add.onclick = () => {
       host.selectStep(rows.length - 1); // the add row
-      host.verb("newItem");
+      host.verb("new");
     };
     // The end of the last run, and Run flow.
     const res = host.run.result(fe);
@@ -171,9 +172,9 @@ export function flowsSimpleOf(host) {
     const glyph = end ? (end.end === "done" ? "✓" : end.end === "interrupted" ? "⌁" : "✖") : "";
     const lines = host.run.lines(fe).filter((x) => x && x.classList && x.classList.contains("error-text"));
     const runB = h("button", { type: "button", class: "btn primary grow", id: "fs-run" }, host.run.busy() ? "Running…" : "Run flow");
-    runB.onclick = () => host.verb("start");
+    runB.onclick = () => host.verb("run-flow");
     const pay = h("button", { type: "button", class: "btn", id: "fs-payloads" }, "Inputs…");
-    pay.onclick = () => host.verb("payloads");
+    pay.onclick = () => host.verb("run-payloads");
     out.push(h("div", { class: "sfoot lane-foot", id: "fs-foot" },
       end ? h("div", { class: "mono small run-end", id: "fs-end" }, h("strong", { class: end.end === "done" ? "good" : "err-t" }, glyph + " " + oneLine(end.end, 20)),
         " " + ((end.steps || []).filter((x) => x.outcome === "fired" || x.outcome === "completed").length) + " of " + plural(nSteps, "step") + (end.at ? " · at step " + end.at : "") + (res.stale ? " · the model changed since" : "")) : null,

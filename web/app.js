@@ -13,7 +13,7 @@ import { createSchema } from "./schema.js";
 import { createGenerate } from "./generate.js";
 import { createFlows } from "./flows.js";
 import { createRules } from "./rules.js";
-import { createProjects } from "./projects.js";
+import { createProjects, isDiskKey } from "./projects.js";
 import { createProjectsWS } from "./projects-ws.js";
 import { createTransfer } from "./transfer.js";
 import { anyOpen } from "./forms.js";
@@ -64,7 +64,7 @@ bridge.expect = () => page.project;
 window.dfPage = page;
 // isDisk: a disk project's key; nameOf is what the page calls a project
 // (a disk project by its name, never its id or /disk/<id>).
-const isDisk = (key) => /^disk:[0-9a-f]{16}$/.test(String(key));
+const isDisk = (key) => isDiskKey(key);
 function nameOf(key) {
   if (!isDisk(key)) return key;
   if (key === page.project && page.label) return page.label;

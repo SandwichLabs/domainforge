@@ -1,8 +1,11 @@
-// A test case's trace (x, Why?: rule report --rule R-nnn --trace;
-// docs/project-behaviour.md, Why a rule failed: traces), drawn for the
-// Rules workspace: the why lines, the expression with the selected node's
-// span marked, and the nodes as a tree from their depth and parent, the
-// decided ones marked. Pure helpers and drawing only: rules.js keeps the
+// A test case's trace (x, Why?: rule test R-nnn --payload P --trace, read
+// with inproc; docs/project-behaviour.md, Why a rule failed: traces),
+// drawn for the Rules workspace as the TUI draws it: the why lines, the
+// expression with the selected node's span marked, and the nodes as a tree
+// from their depth and parent, the decided ones marked, each with core's
+// own text on one line (text_line) and value as people read it (shown),
+// literals left out (their text is their value) as the CLI's text output
+// does. Pure helpers and drawing only: rules.js keeps the
 // state, rules-view.js (Advanced) and rules-simple.js (the sheet) call
 // whyBox. Model text and values only through textContent (h, cell, clean).
 import { h, put, clean, cell, oneLine } from "./dom.js";
@@ -34,12 +37,14 @@ export function spanU16(s, start, end, offs = u16Offsets(s)) {
   return [offs[a], offs[b]];
 }
 
-// valueText is what a node had: its value as one line of JSON (numbers the
-// page cannot hold exactly as written, lossy: envExact's), an error, or
-// skipped. A cut or opaque value is text already, shown as it is.
+// valueText is what a node had: core's value as people read it (shown, in
+// process: a decimal as 7.5), else its value as one line of JSON (numbers
+// the page cannot hold exactly as written, lossy: envExact's), an error,
+// or skipped. A cut or opaque value is text already, shown as it is.
 export function valueText(n, lossy) {
   if (n.state === "error") return "error: " + String(n.error ?? "");
   if (n.state === "skipped") return "skipped";
+  if (typeof n.shown === "string" && n.shown !== "") return n.shown;
   if (!("value" in n)) return "";
   if ((n.truncated || n.opaque) && typeof n.value === "string") return n.value;
   const m = lossy && typeof n.value === "number" ? lossy.get(n) : null;
@@ -47,6 +52,14 @@ export function valueText(n, lossy) {
   if (typeof n.value === "number" && !Number.isSafeInteger(n.value) && Number.isInteger(n.value)) return "≈" + String(n.value);
   return jsonText(n.value, lossy, "?");
 }
+
+// traceNodes are the nodes drawn: every one but the literals (their text
+// is their value), as the TUI and the CLI's text output leave them out.
+export const traceNodes = (tr) => ((tr && tr.nodes) || []).filter((n) => n && n.op !== "literal");
+
+// nodeText is a node's text on one line: core's (text_line, in process),
+// else its text.
+const nodeText = (n) => (typeof n.text_line === "string" && n.text_line !== "" ? n.text_line : String(n.text ?? ""));
 
 // kidsOf counts each node's children (by parent id).
 function kidsOf(nodes) {
@@ -114,10 +127,10 @@ export function whyBox(o) {
     for (const w of tr.why || []) out.push(h("p", { class: "why-line" }, cell(w, "", 300)));
     return out;
   }
-  const nodes = tr.nodes || [];
+  const nodes = traceNodes(tr);
   const why = h("ul", { class: "why-lines", id: o.idp + "-lines", "aria-label": "why" }, (tr.why || []).map((w) => h("li", {}, cell(w, "", 300))));
   if ((tr.why || []).length) out.push(why);
-  if (tr.truncated) out.push(h("p", { class: "dim" }, "Cut at the " + (tr.truncated === "bytes" ? "32 KiB" : "256-node") + " cap: the decided nodes are kept first."));
+  if (tr.truncated) out.push(h("p", { class: "dim", id: o.idp + "-cut" }, "The trace is cut: ", cell(tr.truncated, "", 40), " (the decided nodes are kept first)"));
   const sel = nodes.find((n) => n.id === o.sel) || null;
   const offs = u16Offsets(tr.source);
   const [a, b] = sel ? spanU16(tr.source, sel.start, sel.end, offs) : [0, 0];
@@ -133,15 +146,15 @@ export function whyBox(o) {
     const li = h("li", { role: "treeitem", class: "tnode" + (on ? " on" : "") + (mark ? " t-" + mark : ""), "data-id": n.id, "aria-level": (Number(n.depth) || 0) + 1, "aria-selected": on ? "true" : "false", "aria-expanded": has ? String(!folded) : null });
     li.style.paddingLeft = Math.min(Number(n.depth) || 0, 24) * 14 + "px";
     if (has) {
-      const t = h("button", { type: "button", class: "btn plain small tfold", id: o.idp + "-f-" + n.id, "aria-label": (folded ? "expand " : "collapse ") + oneLine(n.text, 60) }, folded ? "▸" : "▾");
+      const t = h("button", { type: "button", class: "btn plain small tfold", id: o.idp + "-f-" + n.id, "aria-label": (folded ? "expand " : "collapse ") + oneLine(nodeText(n), 60) }, folded ? "▸" : "▾");
       t.onclick = () => o.onFold(n.id);
       put(li, t);
     } else put(li, h("span", { class: "tfold", "aria-hidden": "true" }, " "));
     const btn = h("button", { type: "button", class: "tsel", id: o.idp + "-n-" + n.id, "aria-pressed": on ? "true" : "false" },
       h("span", { class: "tglyph", "aria-hidden": "true" }, GLYPH.get(mark) || " "),
-      cell(n.text, "mono grow ttext", 120), n.op ? h("span", { class: "dim mono" }, oneLine(n.op, 20)) : null,
+      cell(nodeText(n), "mono grow ttext", 120), n.op ? h("span", { class: "dim mono" }, oneLine(n.op, 20)) : null,
       cell(valueText(n, o.lossy), "mono tval" + (n.state === "error" ? " err-t" : n.state === "skipped" ? " dim" : ""), 200));
-    btn.setAttribute("aria-label", oneLine(n.text, 120) + (mark ? ", " + mark : "") + (n.state === "value" ? ", " + oneLine(valueText(n, o.lossy), 120) : n.state === "error" ? ", " + oneLine(n.error, 120) : ""));
+    btn.setAttribute("aria-label", oneLine(nodeText(n), 120) + (mark ? ", " + mark : "") + (n.state === "value" ? ", " + oneLine(valueText(n, o.lossy), 120) : n.state === "error" ? ", " + oneLine(n.error, 120) : ""));
     btn.onclick = () => o.onSel(n.id);
     put(li, btn);
     ul.append(li);

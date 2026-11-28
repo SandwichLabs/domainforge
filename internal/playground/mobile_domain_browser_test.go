@@ -244,7 +244,10 @@ func TestBrowser_SimplifiedDomain(t *testing.T) {
 	assert.Equal(t, changed, now, "nothing written")
 	one.click("dialog[open] .actions .btn:not(.primary)")
 	one.closed()
-	// A change no reload has shown yet: the shown guard refuses it.
+	// A change no reload has shown yet: the field has an identity, so the
+	// sheet sends no shown stamp (docs/playground.md, Writes aimed at what
+	// was shown); core resolves it by name and the edit lands on the file
+	// as it is, the unseen change kept; undo restores that file.
 	one.click(`#d-body .fcard[data-field="basket"]`)
 	one.dialog("Edit field")
 	one.click(`dialog[open] .card-seg [data-v="1"]`)
@@ -252,12 +255,13 @@ func TestBrowser_SimplifiedDomain(t *testing.T) {
 	require.NotEqual(t, changed, unseen)
 	one.plant("mdom", path, []byte(unseen))
 	one.rawClick("dialog[open] button[type=submit]")
-	poll[bool](one, `(document.querySelector("dialog[open] [role=alert]") || {textContent: ""}).textContent.length > 0`, wait)
-	_, now = one.shopFile()
-	assert.Equal(t, unseen, now, "the guard refused: nothing written")
-	one.click("dialog[open] .actions .btn:not(.primary)")
 	one.closed()
 	one.idle()
+	_, now = one.shopFile()
+	assert.Regexp(t, `name: basket\s+type: boolean\s+required: true`, now, "the edit lands on what is there")
+	one.undo()
+	_, now = one.shopFile()
+	assert.Equal(t, unseen, now, "undo restores the file the edit found")
 
 	// Hold/release: a held write; a tap on Back is ignored and counted;
 	// the write lands and the detail is still Order's.

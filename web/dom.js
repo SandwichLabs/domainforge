@@ -82,6 +82,17 @@ export function cell(s, cls = "", max = 300) {
 
 export const $ = (id) => document.getElementById(id);
 
+// clamp keeps a cursor v inside a list of n rows (0 when it is empty).
+export const clamp = (v, n) => Math.min(Math.max(v, 0), Math.max(n - 1, 0));
+
+// matches is a list filter's test: s holds q, ignoring case (anything is
+// read as text); an empty q matches everything.
+export const matches = (s, q) => !q || String(s ?? "").toLowerCase().includes(String(q).toLowerCase());
+
+// sevMark is a row's worst problem as its mark: ✖ for an error, ⚠ for a
+// warning, nothing else.
+export const sevMark = (sev) => (sev ? h("span", { class: sev === "error" ? "err-t" : "warn-t", title: sev, "aria-label": sev }, sev === "error" ? "✖" : "⚠") : null);
+
 export const WIN = 100; // list rows rendered at once
 
 // windowStart is the first row of a window of size rows over n rows that
