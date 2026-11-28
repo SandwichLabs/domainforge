@@ -71,8 +71,8 @@ func identRole(s []rune, toks []Token, i int) uint8 {
 
 // InString reports whether the end of r (the cursor) is inside a string
 // literal, as CEL reads them (Scan): the last token is a string still
-// open at the end, so "it's", 'a\'b' and r"\" are closed, and ''' opens
-// a triple-quoted string that only ''' closes.
+// open at the end, so "it's", 'a\'b' and r"\" are closed, and a triple quote
+// opens a string that only the same triple closes.
 func InString(r []rune) bool {
 	toks := Scan(r)
 	if len(toks) == 0 {

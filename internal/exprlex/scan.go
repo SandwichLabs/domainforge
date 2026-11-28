@@ -114,7 +114,7 @@ func Scan(src []rune) []Token { //nolint:gocognit // one flat case per kind of t
 	return out
 }
 
-func isDigit(r rune) bool      { return r >= '0' && r <= '9' }
+func isDigit(r rune) bool { return r >= '0' && r <= '9' }
 
 func twoChar(a, b rune) bool {
 	switch string([]rune{a, b}) {
