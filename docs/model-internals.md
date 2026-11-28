@@ -46,6 +46,13 @@ the MCP tool from its tags.
 - Input pointers (`*string`, `*bool`, `*[]string`) mean "set only if given": opgen sets them when the flag
   `Changed`, so `--description ''` clears. `[]string` flags repeat without splitting (`StringArrayVar`); tag
   `split:","` for comma lists (`--enum a,b`).
+- `payload:"value"` or `payload:"keyed"` (a `string` or `[]string` with `flag`) marks a flag that takes a
+  payload: the generated command resolves `@PATH`, `@-` and `-` in the whole value (`value`) or in the part
+  after the first `=` (`keyed`: `STEP=@F`) into the text, through `readPayloadFlag` in `internal/cli/file.go`
+  (the opener `file:` uses, `Options.ReadFile` in the browser; one stdin read and 16 MiB in all per command;
+  a blank read refused), and appends "(@FILE or - reads it from a file or stdin)" to the flag's usage, never to
+  the `jsonschema` text (MCP sends the payload itself). opgen checks the tag's value and the field's type.
+  The rules: [contract.md, Payloads from a file](contract.md#payloads-from-a-file).
 - `deprecated:"NEW"` keeps an old flag (and its MCP argument name) working as an alias of `NEW`, hidden
   from help and the playground's completion (`--strict`, `--check-unchanged`, `--expr`); gates use
   `--check` ([contract.md, Checks](contract.md#checks)).

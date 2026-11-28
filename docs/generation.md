@@ -522,7 +522,9 @@ gen set T source_keys KEYS`, T the first of them in run order and KEYS
 its keys with `path`, `line` and `symbol` added, in the model's order: a person who wrote `path:` sources
 finds out why the API shows none. A source written with some of its keys
 left out (a `path` beside a `ref`) is the setting doing its job and is
-not counted, and a run that writes no source says nothing.
+not counted, and a model with no sources says nothing. The runs that
+generate report it (`gen all`, `gen TARGET`, `gen diff`, `generate`);
+`gen targets`, `gen trace`, `gen locate` and `gen check` do not.
 TLA+ comments write every key (they stay beside the model). Text goes through the same
 checks as all model text in generated files (hidden runes escaped).
 `path` is written as the model has it, relative to the source base (not

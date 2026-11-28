@@ -88,15 +88,20 @@ Text mode is short by default, and `--verbose` (`-v`) prints it in full
 things, both text mode only: the envelope (`--json`, `-o yaml`, MCP) is
 the same with or without `--verbose`, every file and every problem in it.
 
-- **Info problems that share a code fold.** When a command's problems
-  hold more than one info problem with one code, the first prints as
+- **Advisory info problems that share a code fold.** The advisory codes
+  are the notes a run repeats whatever was asked: `gen.rule_extension`,
+  `gen.rule_docs` and `glossary.missing_term` (a list in the CLI, beside
+  the renderer; a code joins it here first). When a command's problems
+  hold more than one info problem with one of those codes, the first prints as
   always (its message, `at:` and `fix:`), where it falls in the order,
   and the rest of that code print as one line after it:
   `  … and 4 more gen.rule_extension (--verbose lists them)`. Errors and
-  warnings never fold. One info of a code prints as today. So a run's
+  warnings never fold, nor does any other info: a simulation's
+  (`machine.event_rejected`, `flow.step_blocked`, `machine.rule_failed`,
+  …) are its findings, one per step. One info of a code prints as today. So a run's
   `gen.rule_extension` notes (a rule or guard per line today) and
-  `glossary.missing_term` (an aggregate per line) are one note each, a
-  count. The TUI and the playground's workspaces list problems from the
+  `glossary.missing_term` (an aggregate per line) are two lines each: the
+  first note and the count. The TUI and the playground's workspaces list problems from the
   envelope and do not fold; the playground's command bar runs the CLI, so
   its text output folds.
 - **A generation lists what it changes.** `gen all`, `gen TARGET` and `gen
@@ -129,7 +134,12 @@ core never reads a file or stdin (as for `apply -f`).
   values are not payloads, and stay inline): `source add|set --source`,
   `flow instance add|edit --with`, `--effect`, `gen --set`.
 - **What is a reference.** A value whose first byte is `@` is one (`@`
-  alone, with no path, is `model.bad_value`, exit 2); a value that is
+  alone, with no path, is `model.bad_value`, exit 2); a file or stdin
+  that reads blank (empty, or white space only) is `model.bad_value`
+  (exit 2, "--payload @F: the file is empty"), never an omitted
+  payload, so `rule test R --payload @empty.json` does not run the
+  rule's cases instead and `rule case add --payload -` with nothing on
+  stdin writes no `{}` case; a value that is
   exactly `-` or `@-` is stdin. Neither changes the meaning of a payload
   that works today: JSON cannot start with `@`, YAML reserves `@` (no
   plain scalar starts with it), and `-` alone is a YAML list, never a
@@ -166,6 +176,15 @@ core never reads a file or stdin (as for `apply -f`).
 - **The log line** (`cliform.Line`, the TUI's log, the playground's
   "Last:") shows the operation's input, the payload's text, not the
   reference.
+- **The playground's forms** (Rules, Flows) build a `run`'s argv, so the
+  CLI reads their values: a payload typed as `@x` or `-` is a reference
+  there too, and with no attached file or stdin is `file.not_found`
+  (exit 3) or the blank refusal above; nothing else changes for them.
+- **Where it is said.** The flag's usage line (`--help`) adds "(@FILE
+  or - reads it from a file or stdin)"; the input field's `jsonschema`
+  text, which is also the MCP tool's description, does not mention it
+  (an MCP client sends the payload): [model-internals.md, Input struct
+  tags](model-internals.md#input-struct-tags).
 
 ## Problems
 
@@ -272,7 +291,7 @@ Codes in use (the registry is `contract.Codes` in `internal/contract/codes.go`, 
 ### Machines, rules, flows: machine analyze
 
 - `machine analyze MACHINE` reports its findings (project-behaviour.md, Analysis and simulation) as problems and exits 0; `data.errors` and `data.warnings` count them
-- `machine analyze --check` (the gate, [Checks](#checks)): exit 1 when `data.errors` is not 0, with each error finding as `machine analyze` reports it (`machine.no_initial`, `machine.unknown_state`, `rule.type_error` of a guard, …), then its warnings; warnings alone pass
+- `machine analyze --check` (the gate, [Checks](#checks)): exit 1 when `data.errors` is not 0, with each error finding as `machine analyze` reports it (`machine.no_initial`, `machine.unknown_state`, a guard that does not type-check, …), then its warnings; warnings alone pass
 
 ### Machines, rules, flows: event names
 
@@ -304,7 +323,7 @@ Codes in use (the registry is `contract.Codes` in `internal/contract/codes.go`, 
 
 ### Objects: object check
 
-- `object check OBJECT --payload P` (CLI only, read-only; [project-behaviour.md, Checking an instance](project-behaviour.md#checking-an-instance)): exits 0 whatever it finds (`data.ok` false on a field issue or an error-severity rule that fails or errs)
+- `object check OBJECT --payload P` (CLI only, read-only; [project-behaviour.md, Checking an instance](project-behaviour.md#checking-an-instance)): without `--check` exits 0 whatever it finds (`data.ok` false on a field issue or an error-severity rule that fails or errs)
 - `data.fields` lists each issue (`path`, `kind`: `required`, `null`, `type`, `scale`, `enum`, `min`, `max`, `min_length`, `max_length`, `pattern`, `constraint` (does not type-check) or `constraint_error` (its evaluation erred: not authoritative); at most 1000, then `truncated`)
 - `data.rules` each of the object's rules (`pass`, `fail`, `error`, `unchecked` with `missing`, `prose`)
 - `model.unknown_payload_key` (warning), a blank payload `model.bad_value`, one that does not read or is not a mapping (`null` too) `model.bad_payload`, one over the payload limits `model.too_large` (all exit 2), an unknown object `model.not_found` (exit 3)
@@ -427,7 +446,7 @@ Codes in use (the registry is `contract.Codes` in `internal/contract/codes.go`, 
 - `gen.stale_output` (info: a file the manifest lists for a target that ran, outside where it writes now, as after its output moved: status `stale`, never written or removed; remove it by hand)
 - `gen.dir_kept` (warning: a directory the run's removals left empty that it could not remove, another writer's file in it, a read-only parent or a link on its way; the run still succeeds, the files and manifest written)
 - `gen.disabled` (info: `gen all` skipped a disabled target)
-- `gen.sources_left_out` (info, at most one per run, located at `domainforge.yaml`: sources that none of their target's `source_keys` reach are left out of the output: "3 sources are left out of openapi and jsonschema: they have none of source_keys' keys (ref, url)", each source counted once; hint `domainforge gen set openapi source_keys ref,path,line,symbol,url` for the first target in run order that left one out, its keys with `path`, `line` and `symbol` added; [generation.md, Which keys](generation.md#which-keys)). Not reported by a run that writes no source (a model without sources), nor for a source written with some of its keys left out. Distinct from `gen.tla_sources_dropped`
+- `gen.sources_left_out` (info, at most one per run, located at `domainforge.yaml`: sources that none of their target's `source_keys` reach are left out of the output: "3 sources are left out of openapi and jsonschema: they have none of source_keys' keys (ref, url)", each source counted once; hint `domainforge gen set openapi source_keys ref,path,line,symbol,url` for the first target in run order that left one out, its keys with `path`, `line` and `symbol` added; [generation.md, Which keys](generation.md#which-keys)). Reported by the runs that generate (`gen all`, `gen TARGET`, `gen diff`, `generate`), not by `gen targets`, `gen trace`, `gen locate` or `gen check`; not for a model with no sources, nor for a source written with some of its keys left out. Distinct from `gen.tla_sources_dropped`
 - `gen diff --stat` (`generate` with `stat`): the same run with no diffs in `data` (each file's `diff` empty and `truncated` false; `added` and `removed` stay) and none printed: the headline and the file lines only. A gate with it (`--check --stat`) is the same gate
 - `gen.out_of_date` (exit 1 from `gen diff --check`: one per file a real run would create, replace or remove, the manifest included, located at the file; see [Checks](#checks))
 - `gen.not_found` (exit 3: `gen trace` of a file no target generates)
