@@ -15,6 +15,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/SandwichLabs/domainforge/internal/model"
 )
 
 // Paths under the API's base (/api/files); {id} is a project's id.
@@ -66,11 +68,11 @@ const (
 // Caps (docs/playground.md, Guards). Over the entry, depth or tree cap is
 // project.too_large; a file over MaxFile is skipped, not a refusal.
 const (
-	MaxEntries = 10000    // files, directories, links and skipped names together
-	MaxDepth   = 32       // directories along a path
-	MaxFile    = 16 << 20 // bytes of one file read (bundle.MaxEntry)
-	MaxTree    = 64 << 20 // bytes of every file read, together
-	MaxBody    = 64 << 10 // bytes of any request body but a write's
+	MaxEntries = model.MaxTreeEntries // files, directories, links and skipped names together
+	MaxDepth   = model.MaxTreeDepth   // directories along a path
+	MaxFile    = 16 << 20             // bytes of one file read (bundle.MaxEntry)
+	MaxTree    = 64 << 20             // bytes of every file read, together: smaller than model.MaxTreeBytes on purpose
+	MaxBody    = 64 << 10             // bytes of any request body but a write's
 	// MaxWriteBody is a write's body: a file of MaxFile bytes as base64,
 	// with its envelope.
 	MaxWriteBody = 24 << 20

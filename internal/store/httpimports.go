@@ -122,7 +122,7 @@ func (h *HTTPImports) open(projectDir, path string) (*core.ImportDir, error) {
 		code, msg := model.CodeImportUnreadable, err.Error()
 		if ps := contract.ProblemsOf(err); len(ps) > 0 {
 			msg = ps[0].Message
-			if ps[0].Code == "project.too_large" {
+			if ps[0].Code == model.CodeProjectTooLarge {
 				code = model.CodeImportTooLarge
 			}
 		}

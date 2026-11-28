@@ -219,7 +219,7 @@ func importErr(path string, err error) error {
 	}
 	pr := probs[0]
 	switch pr.Code {
-	case "project.too_large":
+	case model.CodeProjectTooLarge:
 		return contract.Fail(contract.ExitUsage, model.CodeImportTooLarge,
 			"import path "+path+" is over the playground's caps for one tree: "+afterColon(pr.Message), pr.Hint)
 	case model.CodeUnreadable:
