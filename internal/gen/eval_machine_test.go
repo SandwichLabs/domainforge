@@ -306,10 +306,6 @@ func TestEval_SimulateAgreesWithModel(t *testing.T) {
 							evalOnly++
 							continue
 						}
-						if werr != nil && skipped(werr) {
-							unsure++
-							continue
-						}
 						runs++
 						require.Equal(t, werr != nil, gerr != nil, "%s %+v: %v / %v", o.Name, sc, werr, gerr)
 						if werr != nil {

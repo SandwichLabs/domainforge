@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -103,11 +102,6 @@ func newEvalOracle(t *testing.T, p *model.Project) *evalOracle {
 	require.NoError(t, err)
 	return &evalOracle{p: p, r: r, sc: sc}
 }
-
-// skipped reports an oracle error that is not authoritative: an
-// evaluation past DomainForge's cost or time limit (model.ErrEvalLimit;
-// the results carry it as Limit).
-func skipped(err error) bool { return errors.Is(err, model.ErrEvalLimit) }
 
 // Every rule case of every fixture, through TestRule and RunTest: the same
 // result, or the evaluator says unsupported.

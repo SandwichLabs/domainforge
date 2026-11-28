@@ -717,10 +717,6 @@ func TestEval_RunFlowAgreesWithModel(t *testing.T) {
 							n.unsure++
 							continue
 						}
-						if werr != nil && skipped(werr) {
-							n.unsure++
-							continue
-						}
 						n.runs++
 						require.Equal(t, werr != nil, gerr != nil, "%s %+v: %v / %v", f.Name, fc.in, werr, gerr)
 						if werr != nil {
