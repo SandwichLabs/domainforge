@@ -37,7 +37,7 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 		}
 		cmd.Flags().IntVarP(&in.Limit, "limit", "n", 0, "maximum number of results (default 10, max 100)")
 		cmd.Flags().StringVar(&in.Mode, "mode", "", "hybrid, keyword or semantic (default hybrid)")
-		cmd.Flags().StringVar(&in.For, "for", "", "the object (Context.Object) or field the search is for; recorded in the result, and the next step maps it")
+		cmd.Flags().StringVar(&in.For, "for", "", "an object (Context.Object) or field already in the model that the search is for; recorded in the result, and the next step maps it; leave it out for one not added yet")
 		cmd.Flags().StringVar(&in.Scope, "scope", "", "type or property: only types (with enumerations and data types) or only properties; the type: and prop: query prefixes")
 		cmd.Flags().StringVar(&in.Sub, "sub", "", "only this type, its subtypes and the properties defined on them: schema:Intangible; the sub: query prefix")
 		cmd.Flags().BoolVar(&in.Pending, "pending", false, "include pending terms (proposals not yet in schema.org's core), which are left out by default")
@@ -1254,8 +1254,8 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 				return runOp(cmd, a, core.SchemaMap(), in)
 			},
 		}
-		cmd.Flags().StringArrayVar(&in.Field, "field", nil, "also map a field of the object, in the same write (repeat the flag): FIELD=PROPERTY (lines=schema:orderedItem); only with an object target; all or none")
-		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the changes without writing")
+		cmd.Flags().StringArrayVar(&in.Field, "field", nil, "also map fields of the object in the same write, one FIELD=PROPERTY each (lines=schema:orderedItem); only with an object target; all or none")
+		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the changes without writing; without it the mapping is written")
 		group(root, "schema").AddCommand(cmd)
 	}
 	{ // schema.unmap
@@ -1271,7 +1271,7 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 			},
 		}
 		cmd.Flags().BoolVar(&in.Custom, "custom", false, "fields: also mark the field custom, deliberately unmapped")
-		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the changes without writing")
+		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the changes without writing; without it the change is written")
 		group(root, "schema").AddCommand(cmd)
 	}
 	{ // schema.suggest

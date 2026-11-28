@@ -367,10 +367,19 @@ const agentGuide = "## DomainForge\n\n" +
 	"### The loop\n\n" +
 	"1. `domainforge agent describe --json` once, to learn the commands.\n" +
 	"2. `domainforge export` to read the current model (or `domainforge init <Name> --namespace <reverse.dns>` in an empty directory).\n" +
-	"3. For each new noun, `domainforge schema search \"<noun>\"`; map it only where a term genuinely fits, else leave it custom.\n" +
+	"3. For each new object, find its schema.org type and its fields' properties (below); map only where a term genuinely fits, else mark the field custom.\n" +
 	"4. Write a document with the changes and run `domainforge apply -f <file> --dry-run --json`.\n" +
 	"5. Fix every problem it reports (each has a `code`, a `location` and usually a `hint` with the fixing command).\n" +
 	"6. `domainforge apply -f <file> --json`, then `domainforge validate --json` until it reports no errors.\n\n" +
+	"### Grounding in schema.org\n\n" +
+	"Mapping needs the schema.org database (`domainforge db status`); semantic ranking also needs an embedding server (`domainforge embed status`), else results are keyword only and weaker. One object at a time:\n\n" +
+	"1. `domainforge schema suggest Ctx.Object --json` (MCP: `schema_suggest` with `object`) ranks types for an unmapped object. The scores are a ranking, not an answer: read the candidates' labels, and `domainforge schema show <type>` (MCP: `schema_show`) for the one you pick. `schema suggest --all` (MCP: `all: true`) lists every unmapped object and field at once.\n" +
+	"2. `domainforge schema suggest Ctx.Object --type <type> --json` (MCP: add `type`) scores each field against that type's properties, its own and inherited. Map the type first: a field that holds another object scores better once that object is mapped.\n" +
+	"3. Write the type and the fields in one call: `domainforge schema map Ctx.Object <type> --field f=<property> --field g=<property> --dry-run --json` (MCP: `schema_map` with `field: [\"f=<property>\", ...]` and `dry_run: true`; a call without `dry_run: true` writes). Read the diff, then run it again without the dry run.\n" +
+	"4. A field nothing fits (an internal code, a count the type has no property for) is custom: `domainforge schema unmap Ctx.Object.field --custom` (MCP: `schema_unmap` with `custom: true`). An identity field is often an internal key: map it only to an identifier property that means the same thing.\n" +
+	"5. `domainforge validate --json`: `schema.out_of_domain` means a property is not defined on the object's type or its supertypes; `model.schema_unknown` a term the database does not have.\n\n" +
+	"Check each pick against what the field means, not only its score: a property's range should hold what the field holds, properties every Thing has (`subjectOf`, `disambiguatingDescription`) often score well without meaning the field, and `next` proposes the best score, not a reviewed choice. " +
+	"A new object can carry its mappings in the apply document that adds it (`schema:` on the object and on each field, `custom: true` on a field). `schema suggest` scores only objects already in the model (`model.not_found` otherwise): for a new one, find the type with `domainforge schema search \"<what it is>\" --scope type` (MCP: `schema_search` with `scope`) and its properties with `schema show`, or add it unmapped first and suggest after.\n\n" +
 	"### The apply document\n\n" +
 	"A partial document is a patch: elements are matched by identity (the `meta:` URIs `export` writes), else by name. " +
 	"`apply` adds and updates, and never deletes; elements the document leaves out are reported, not removed. " +
@@ -417,7 +426,7 @@ const agentGuide = "## DomainForge\n\n" +
 	"- Removals need `--yes`; without it nothing is removed and the error lists what would break.\n" +
 	"- Every write except the downloads (`db pull`, `embed pull`) takes `--dry-run`, which returns the same result (with unified diffs for model files) and writes nothing.\n" +
 	"- Adds take `--if-not-exists`, so retries are safe.\n" +
-	"- Over MCP (`domainforge mcp`) the model operations are tools: `model_get`, `model_apply`, `validate`, `schema_search`, `model_rm`, `model_rename`, `rule_test`, `machine_simulate`, `generate`, `trace` and more.\n"
+	"- Over MCP (`domainforge mcp`) the model operations are tools: `model_get`, `model_apply`, `validate`, `schema_search`, `schema_suggest`, `schema_map`, `schema_unmap`, `model_rm`, `model_rename`, `rule_test`, `machine_simulate`, `generate`, `trace` and more.\n"
 
 // AgentExample is the apply document the guidance shows. A test applies it
 // to a new project, so it stays valid.

@@ -8,13 +8,13 @@
       {
         "op": "create",
         "path": ".claude/skills/domainforge/SKILL.md",
-        "added": 120,
+        "added": 132,
         "removed": 0
       },
       {
         "op": "create",
         "path": "AGENTS.md",
-        "added": 117,
+        "added": 129,
         "removed": 0
       }
     ],

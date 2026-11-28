@@ -639,9 +639,11 @@ warning: schema.org mappings were not checked: no schema database is installed
   fix: domainforge db pull
 ```
 
-The warning is harmless: everything else is checked. See
-[project-format.md, schema suggest](../project-format.md#schema-suggest)
-and [schema-db.md](../schema-db.md).
+The warning is harmless: everything else is checked. [Tutorial
+5](05-schema-search-with-an-agent.md) installs the database and maps a
+model in full; see also [project-format.md, schema
+suggest](../project-format.md#schema-suggest) and
+[schema-db.md](../schema-db.md).
 
 ## 11. A first generation
 

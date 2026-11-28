@@ -219,6 +219,10 @@ Then follow the tutorials, which run every command they show:
 4. [Adding DomainForge to an existing codebase](docs/tutorials/04-existing-codebase.md):
    model a system that already exists, link the model to the code, keep
    the two in sync in CI, and work with a coding agent.
+5. [Grounding a model in schema.org](docs/tutorials/05-schema-search-with-an-agent.md):
+   install the schema.org database and semantic search, choose each
+   object's type and each field's property by hand, then have a coding
+   agent do it and review its choices.
 
 [docs/tutorials/README.md](docs/tutorials/README.md) lists them with
 what each needs.

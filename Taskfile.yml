@@ -272,7 +272,7 @@ tasks:
       - scripts/checkout.sh dist/domainforge
 
   tutorials:
-    desc: "Run every command in docs/tutorials in a fresh directory (scripts/tutorials.sh; node 22.6+ and go for the evaluator sections; gate checkout)"
+    desc: "Run every command in docs/tutorials in a fresh directory (scripts/tutorials.sh; node 22.6+ and go for the evaluator sections; gate checkout; `sh db` blocks only with DOMAINFORGE_TUTORIAL_DB set to a schema.org .db file)"
     deps: [build]
     cmds:
       - scripts/tutorials.sh dist/domainforge {{.CLI_ARGS}}

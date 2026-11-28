@@ -94,7 +94,9 @@
 #   wasm-smoke    task wasm:smoke
 #   checkout      scripts/checkout.sh dist/domainforge, then
 #                 scripts/tutorials.sh dist/domainforge (every docs/tutorials
-#                 command; the evaluator sections need node 22.6+ and go)
+#                 command; the evaluator sections need node 22.6+ and go;
+#                 the `sh db` blocks run with the main checkout's
+#                 data/v1/schemaorg-30.1.db when it exists, else are skipped)
 #   pele          task docs:diagrams: every Mermaid diagram the docs target
 #                 writes (checkout, spec/, the hostile fixture) through the
 #                 pinned Pele under node; skipped (a pass, the reason in
@@ -145,6 +147,22 @@ shared_dir() {
 	fi
 }
 SHARED=$(shared_dir)
+
+# tutorial_db prints the schema.org database the tutorials' `sh db` blocks
+# install (DOMAINFORGE_TUTORIAL_DB, scripts/tutorials.sh): the caller's if
+# set, else the main checkout's data/v1/schemaorg-30.1.db (found as
+# shared_dir finds dist/gates) when it exists, else nothing (they are
+# skipped, as in CI).
+tutorial_db() {
+	if [[ -n ${DOMAINFORGE_TUTORIAL_DB:-} ]]; then
+		echo "$DOMAINFORGE_TUTORIAL_DB"
+		return
+	fi
+	local db
+	db=$(dirname "$(dirname "$SHARED")")/data/v1/schemaorg-30.1.db
+	[[ -f $db ]] && echo "$db"
+	return 0
+}
 
 usage() {
 	echo "usage: scripts/gate.sh fast|full [--only GATE[,GATE]] | status [fast|full] | fresh DIR | key | deal K TIMES | node MIN | orphans PKG JSON..." >&2
@@ -495,7 +513,7 @@ run_gate() {
 		tui-smoke) timeout -k 10 "$lim" task tui:smoke || rc=$? ;;
 		web-smoke) timeout -k 10 "$lim" task web:smoke:gate || rc=$? ;;
 		wasm-smoke) timeout -k 10 "$lim" task wasm:smoke || rc=$? ;;
-		checkout) { timeout -k 10 "$lim" scripts/checkout.sh dist/domainforge && timeout -k 10 "$lim" scripts/tutorials.sh dist/domainforge; } || rc=$? ;;
+		checkout) { timeout -k 10 "$lim" scripts/checkout.sh dist/domainforge && DOMAINFORGE_TUTORIAL_DB=$(tutorial_db) timeout -k 10 "$lim" scripts/tutorials.sh dist/domainforge; } || rc=$? ;;
 		scripts) timeout -k 10 "$lim" scripts/scripts-test.sh || rc=$? ;;
 		pele)
 			if why=$(node_check 22.0); then

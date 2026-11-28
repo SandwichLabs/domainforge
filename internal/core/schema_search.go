@@ -35,7 +35,7 @@ type SchemaSearchIn struct {
 	Query string `json:"query" arg:"query" jsonschema:"free-text description of the concept to find"`
 	Limit int    `json:"limit,omitempty" flag:"limit" short:"n" jsonschema:"maximum number of results (default 10, max 100)"`
 	Mode  string `json:"mode,omitempty" flag:"mode" jsonschema:"hybrid, keyword or semantic (default hybrid)"`
-	For   string `json:"for,omitempty" flag:"for" jsonschema:"the object (Context.Object) or field the search is for; recorded in the result, and the next step maps it"`
+	For   string `json:"for,omitempty" flag:"for" jsonschema:"an object (Context.Object) or field already in the model that the search is for; recorded in the result, and the next step maps it; leave it out for one not added yet"`
 	// The query prefixes k: s: type: prop: sub:<Type> set these too.
 	Scope   string `json:"scope,omitempty" flag:"scope" jsonschema:"type or property: only types (with enumerations and data types) or only properties; the type: and prop: query prefixes"`
 	Sub     string `json:"sub,omitempty" flag:"sub" jsonschema:"only this type, its subtypes and the properties defined on them: schema:Intangible; the sub: query prefix"`

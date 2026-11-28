@@ -31,7 +31,8 @@ task build        # dist/domainforge, CGO_ENABLED=0
 task gen          # regenerate CLI commands, MCP tools, the catalog and cliform from core.Operations
 task test         # go test -race ./...
 task test:update  # rewrite the golden files (cli, tui, gen, gen/evalrt: internal/goldentest's -update); a full go test fails on an orphan golden
-task tutorials    # every sh block in docs/tutorials, in a fresh directory, no database (scripts/tutorials.sh; gate checkout)
+task tutorials    # every sh block in docs/tutorials, in a fresh directory (scripts/tutorials.sh; gate checkout); `sh db` blocks
+                  # only with DOMAINFORGE_TUTORIAL_DB=path/to/schemaorg-30.1.db (the gate sets it from the main checkout's data/v1)
 task wasm:smoke   # build GOOS=js and run `version --json` with no filesystem
 task tui:smoke    # the TUI journey in a pseudo-terminal (the TUI's exit test; CI job tui-smoke)
 task web:build    # the playground's wasm bundle and wasm_exec.js into dist/web (never committed)

@@ -935,8 +935,8 @@ domainforge agent init --skill --project domain
 
 ```text
 Wrote 2 files:
-  create  .claude/skills/domainforge/SKILL.md  +122 -0
-  create  AGENTS.md                            +119 -0
+  create  .claude/skills/domainforge/SKILL.md  +134 -0
+  create  AGENTS.md                            +131 -0
 
 Connect an MCP client:
   Claude Code:

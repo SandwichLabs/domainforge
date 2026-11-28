@@ -11,11 +11,12 @@ overview to read first.
 | [2. Behaviour](02-behaviour.md) | Give the model lifecycles, rules with test cases and traces, and flows, then analyse and simulate them | DomainForge |
 | [3. Generating and using the output](03-generate.md) | Generate OpenAPI and JSON Schema, trace output back to the model, use the evaluator from TypeScript and Go, model-check with TLA+, write docs, and gate CI | DomainForge; node 22.18+ (22.6 to 22.17 with `--experimental-strip-types`) and Go for the evaluator section |
 | [4. Adding DomainForge to an existing codebase](04-existing-codebase.md) | Model a system that already exists, link the model to its code, check the code against the model, keep both in sync in CI, and work with a coding agent | DomainForge; node 22.18+ (22.6 to 22.17 with `--experimental-strip-types`) or Go |
+| [5. Grounding a model in schema.org](05-schema-search-with-an-agent.md) | Install the schema.org database and an embedding server, search schema.org, map objects and fields with `schema suggest` and `schema map`, see what the mappings put into the generated schemas, and have a coding agent ground a model over MCP | DomainForge; the schema.org database (access to the repository's releases); for semantic search, llama-server and the EmbeddingGemma 2 model; for sections 9 to 13, git and an MCP client |
 
 Tutorials 1 to 3 build one project, a library's lending. Each one starts
 in a new empty directory: tutorials 2 and 3 begin by recreating the
 project as the one before left it, so you can begin at any of them.
-Tutorial 4 stands alone.
+Tutorials 4 and 5 stand alone.
 
 ## Before you start
 
@@ -31,11 +32,10 @@ domainforge version
 ```
 
 Start each tutorial in a new empty directory outside the repository (not
-inside the last tutorial's `library`). The tutorials need no
-schema.org database and no network. Where a step uses the database (schema
-search and mapping), the tutorial says so and shows it without running it.
-[docs/schema-db.md](../schema-db.md#installing-the-database) explains how to
-install the database.
+inside the last tutorial's `library`). Tutorials 1 to 4 need no
+schema.org database and no network. Tutorial 5 is about the database: it
+starts by installing it, and its `sh db` blocks need it
+([docs/schema-db.md](../schema-db.md#installing-the-database)).
 
 ## How to read the commands
 
@@ -45,6 +45,8 @@ install the database.
 - When a tutorial would have you edit a file, it writes the file with a
   heredoc (`cat > file <<'EOF'`) instead, so you can paste it. Use an
   editor if you prefer.
+- Blocks marked `sh db` need the schema.org database installed (tutorial
+  5, section 1). Run them like `sh` blocks.
 - `# exit 1` after a command means the command is meant to fail at that
   point. The tutorial shows the failure on purpose and then fixes it.
 - Blocks marked `text` show what the `sh` block just before printed when
@@ -66,8 +68,15 @@ install the database.
 directory, with no configuration and no database, and fails if any command
 fails or exits with a code other than the one marked. The `checkout` gate
 runs it, so a change to DomainForge that breaks a tutorial fails its gates.
-Blocks that need something the check cannot provide (building, a database,
-a server, an agent) are marked `sh norun` and are not run.
+`sh db` blocks run only when `DOMAINFORGE_TUTORIAL_DB` names a schema.org
+`.db` file: the check installs it once per tutorial (`db pull --from`)
+before the first such block, with no embedding server, so they see keyword
+search. Without it they are skipped, and the check says how many (`N db
+blocks skipped`). The `checkout` gate sets it to the main checkout's
+`data/v1/schemaorg-30.1.db` when that exists; CI leaves it unset. Blocks
+that need something the check cannot provide (building, a download, an
+embedding server, an agent) are marked `sh norun` and are not run; their
+output is pasted from a real run.
 
 ## Reference
 
