@@ -34,6 +34,8 @@ fields:
     type: list Machine
   - name: rules
     type: list Rule
+  - name: sources
+    type: list Source
 meta: # written by DomainForge; do not edit
   uri: df://dev.sandwichlabs.domainforge/modelling/Object#01M7NJCZBBB6EVJGZQEN54G90F
   fields:
@@ -48,6 +50,7 @@ meta: # written by DomainForge; do not edit
     requirements: df://dev.sandwichlabs.domainforge/modelling/Object/requirements#01M7NJCZBBHD6NA9Z428DQH2EB
     machines: df://dev.sandwichlabs.domainforge/modelling/Object/machines#01M7NQNZQE6ENSEVMCD91Q3EZC
     rules: df://dev.sandwichlabs.domainforge/modelling/Object/rules#01M7NQNZR7Y5N4PZA9TGJZY9Z8
+    sources: df://dev.sandwichlabs.domainforge/modelling/Object/sources#01M8FRV57DTKNC2VFDH8QFWK3D
   refs:
     Context: df://dev.sandwichlabs.domainforge/modelling/Context#01M7NJCZBBB8BRGS3AP0YQ1KSQ
     MetaURI: df://dev.sandwichlabs.domainforge/modelling/MetaURI#01M7NJCZBB2V72Z0M3VE24AGXN
@@ -55,4 +58,5 @@ meta: # written by DomainForge; do not edit
     Requirement: df://dev.sandwichlabs.domainforge/modelling/Requirement#01M7NJCZBBNM40XXC1Q9CGD3SD
     Machine: df://dev.sandwichlabs.domainforge/modelling/Machine#01M7NQNYPJ857D1NG9NQWT87M6
     Rule: df://dev.sandwichlabs.domainforge/modelling/Rule#01M7NQNZ2RD2V2NDMWZHY40XZ1
+    Source: df://dev.sandwichlabs.domainforge/modelling/Source#01M8FRV57E9AEZ4WRMC5809P85
     REQ-004: df://dev.sandwichlabs.domainforge/requirements/REQ-004

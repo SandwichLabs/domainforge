@@ -1,0 +1,73 @@
+name: EvalBundle
+kind: entity
+aggregate: Target
+description: 'The eval target''s document, gen/eval/bundle.json: the model''s field constraints, rules, machines and flows lowered from CEL''s checked AST, which the Go and TypeScript runtimes (no CEL, DomainForge or wasm dependency) interpret so object checks, rule tests, machine steps and flow runs agree exactly with DomainForge''s; the TypeScript module also exports a Standard Schema validator per object.'
+requirements: [REQ-054, REQ-059]
+sources:
+  - path: internal/gen/eval.go
+  - path: internal/gen/evalrt/document.go
+    symbol: document
+  - ref: eval.md, The document
+    path: docs/eval.md
+    symbol: The document
+fields:
+  - name: path
+    type: string
+    identity: true
+    description: gen/eval/bundle.json under the target's output; go/bundle.json holds the same bytes and ts/bundle.ts the same text
+  - name: format
+    type: integer
+    required: true
+    description: the document's format
+    min: 1
+    max: 1
+  - name: generator
+    type: string
+    required: true
+  - name: domainforge
+    type: string
+    required: true
+    description: the version that wrote it
+  - name: model
+    type: string
+    required: true
+    description: the project's namespace
+  - name: fingerprint
+    type: string
+    required: true
+    description: the model's fingerprint (ImportFingerprint)
+  - name: imported
+    type: list string
+    description: every object of a loaded import, Import:Context.Name
+  - name: objects
+    type: list string
+    description: 'one object a line, by qualified name: kind, fields with their constraints, rules with their cases, names and machines'
+  - name: flows
+    type: list string
+    description: 'one flow a line: only what a flow run reads, every name worked out at generation'
+rules:
+  - id: R-005
+    message: 'Every bundle written loads: generation loads the document with the runtime''s own Load and writes nothing if that refuses it (gen.eval_unloadable); past 4 MiB nothing is written (gen.eval_too_large).'
+    requirements: [REQ-054]
+  - id: R-006
+    message: 'Exact or refused: an expression the runtimes cannot evaluate exactly is unsupported, by name (gen.eval_unsupported, an error under strict), never approximated.'
+    requirements: [REQ-054]
+meta: # written by DomainForge; do not edit
+  uri: df://dev.sandwichlabs.domainforge/generation/EvalBundle#01M8FRWR20M24KDYMD7Z9APMRV
+  fields:
+    path: df://dev.sandwichlabs.domainforge/generation/EvalBundle/path#01M8FRWR203M6RMC9YSEP6YEMF
+    format: df://dev.sandwichlabs.domainforge/generation/EvalBundle/format#01M8FRWR20X11Z29XF0K54XWFC
+    generator: df://dev.sandwichlabs.domainforge/generation/EvalBundle/generator#01M8FRWR20JVK02KHDN4QEX0KY
+    domainforge: df://dev.sandwichlabs.domainforge/generation/EvalBundle/domainforge#01M8FRWR2035QFWCADMHS46VVW
+    model: df://dev.sandwichlabs.domainforge/generation/EvalBundle/model#01M8FRWR20Q30KBF38JT9QR31Y
+    fingerprint: df://dev.sandwichlabs.domainforge/generation/EvalBundle/fingerprint#01M8FRWR200NFKH188RSFQ7EHP
+    imported: df://dev.sandwichlabs.domainforge/generation/EvalBundle/imported#01M8FRWR20ARCKCXCJ6XEED4MM
+    objects: df://dev.sandwichlabs.domainforge/generation/EvalBundle/objects#01M8FRWR20EJNSYBVCAF0X7MRJ
+    flows: df://dev.sandwichlabs.domainforge/generation/EvalBundle/flows#01M8FRWR20WS3DEAEQX2W90WE3
+  rules:
+    R-005: df://dev.sandwichlabs.domainforge/generation/EvalBundle/rule:R-005#01M8FRWR20NJRBW4ENQKYPCN2V
+    R-006: df://dev.sandwichlabs.domainforge/generation/EvalBundle/rule:R-006#01M8FRWR20SD7GEPHGVGWMF4PH
+  refs:
+    Target: df://dev.sandwichlabs.domainforge/generation/Target#01M7NJCZBBZV64N956JNBGXYZM
+    REQ-054: df://dev.sandwichlabs.domainforge/requirements/REQ-054
+    REQ-059: df://dev.sandwichlabs.domainforge/requirements/REQ-059

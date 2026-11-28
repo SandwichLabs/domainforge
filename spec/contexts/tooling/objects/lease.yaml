@@ -1,0 +1,105 @@
+name: Lease
+kind: entity
+aggregate: DiskProject
+description: 'A command''s write lease on a disk project: one per project, taken by its first write''s begin, carried by every write, rename and remove, renewed by each call; tree and stamp wait for it, so no reader sees one file of a command''s write and not the other.'
+requirements: [REQ-053, REQ-038]
+sources:
+  - path: internal/filesapi/lease.go
+    symbol: lease
+  - path: docs/specs/DiskProjects.tla
+  - ref: playground.md, Writes and conflicts
+    path: docs/playground.md
+    symbol: Writes and conflicts
+fields:
+  - name: id
+    type: string
+    identity: true
+    description: 16 random bytes, compared in constant time; a call carrying another is files.lease_lost
+    pattern: ^[0-9a-f]{32}$
+  - name: status
+    type: string
+    enum: [requested, live, refused, ended, expired]
+  - name: expires
+    type: datetime
+    description: 30 s after begin or its last call
+  - name: creates
+    type: integer
+    description: files and directories it made, at most 10 000 (files.too_large)
+    min: 0
+    max: 10000
+  - name: bytes
+    type: integer
+    description: bytes it wrote, at most 64 MiB (files.too_large)
+    min: 0
+    max: 67108864
+machines:
+  - name: lifecycle
+    field: status
+    description: 'A lease from begin to its end or expiry. Renewal by a call is not a move: it keeps the lease Live.'
+    sources:
+      - path: internal/filesapi/lease.go
+    states:
+      - name: Requested
+        initial: true
+        description: begin sent with the stamp of the tree the command loaded.
+      - name: Live
+        description: The project's one lease; writes, renames and removes carry it.
+      - name: Refused
+        terminal: true
+        description: No lease; the command fails with model.conflict (exit 5) and nothing written.
+      - name: Ended
+        terminal: true
+        description: Let go; ending a lease that is gone is a no-op.
+      - name: Expired
+        terminal: true
+        description: Let go by the server; files the command already renamed stay, as a native write that fails part way leaves them.
+    transitions:
+      - from: Requested
+        to: Live
+        event: LeaseBegun
+        command: begin
+      - from: Requested
+        to: Refused
+        event: BeginRefused
+        description: 'begin answers files.changed or files.busy: the command runs again.'
+      - from: Live
+        to: Ended
+        event: LeaseEnded
+        command: end
+        actions:
+          - Remove the temp files it wrote that still hold its bytes, and the directories it made that are left empty
+      - from: Live
+        to: Expired
+        event: LeaseExpired
+        actions:
+          - Remove the temp files it wrote that still hold its bytes, and the directories it made that are left empty
+meta: # written by DomainForge; do not edit
+  uri: df://dev.sandwichlabs.domainforge/tooling/Lease#01M8FRWR20YQQM5STVXCY90FC1
+  fields:
+    id: df://dev.sandwichlabs.domainforge/tooling/Lease/id#01M8FRWR20J13YRH33YBXAJFM3
+    status: df://dev.sandwichlabs.domainforge/tooling/Lease/status#01M8FRWR20J454V6A4R9BMQ1TH
+    expires: df://dev.sandwichlabs.domainforge/tooling/Lease/expires#01M8FRWR20FJXBW49WE7QBKN7P
+    creates: df://dev.sandwichlabs.domainforge/tooling/Lease/creates#01M8FRWR208DZD3JJSHJGZSMGM
+    bytes: df://dev.sandwichlabs.domainforge/tooling/Lease/bytes#01M8FRWR20P6KEW059MDDPK2P1
+  machines:
+    lifecycle:
+      uri: df://dev.sandwichlabs.domainforge/tooling/Lease/machine:lifecycle#01M8FRWR20S95N3JQGM0W6YCYV
+      states:
+        Requested: df://dev.sandwichlabs.domainforge/tooling/Lease/machine:lifecycle/Requested#01M8FRWR2027DKWZSTD7K3QBE0
+        Live: df://dev.sandwichlabs.domainforge/tooling/Lease/machine:lifecycle/Live#01M8FRWR202Q4B09RRQY52HPHC
+        Refused: df://dev.sandwichlabs.domainforge/tooling/Lease/machine:lifecycle/Refused#01M8FRWR20ZPCVP695SNAJSQ58
+        Ended: df://dev.sandwichlabs.domainforge/tooling/Lease/machine:lifecycle/Ended#01M8FRWR20N13GR0WZ132RMQJQ
+        Expired: df://dev.sandwichlabs.domainforge/tooling/Lease/machine:lifecycle/Expired#01M8FRWR20GEM2SFE4G57CX85G
+      transitions:
+        Requested:LeaseBegun:Live: df://dev.sandwichlabs.domainforge/tooling/Lease/machine:lifecycle/Requested:LeaseBegun:Live#01M8FRWR2073JZ63ZMAF02D7RK
+        Requested:BeginRefused:Refused: df://dev.sandwichlabs.domainforge/tooling/Lease/machine:lifecycle/Requested:BeginRefused:Refused#01M8FRWR20F0DH2VGHZ6JE3N1B
+        Live:LeaseEnded:Ended: df://dev.sandwichlabs.domainforge/tooling/Lease/machine:lifecycle/Live:LeaseEnded:Ended#01M8FRWR20XK48CPQF06FB5W50
+        Live:LeaseExpired:Expired: df://dev.sandwichlabs.domainforge/tooling/Lease/machine:lifecycle/Live:LeaseExpired:Expired#01M8FRWR20H6SSRSD57PTMT1KR
+  refs:
+    DiskProject: df://dev.sandwichlabs.domainforge/tooling/DiskProject#01M8FRWR208P329WF1JF11F4H4
+    LeaseBegun: df://dev.sandwichlabs.domainforge/tooling/LeaseBegun#01M8FRWR20Z26BWRP3M0B1DJHV
+    BeginRefused: df://dev.sandwichlabs.domainforge/tooling/BeginRefused#01M8FRWR20Q16HS89216MR8SFQ
+    LeaseEnded: df://dev.sandwichlabs.domainforge/tooling/LeaseEnded#01M8FRWR20R4F27AGNBBKB5R37
+    LeaseExpired: df://dev.sandwichlabs.domainforge/tooling/LeaseExpired#01M8FRWR20M929PC9J45FFW4P7
+    REQ-053: df://dev.sandwichlabs.domainforge/requirements/REQ-053
+    REQ-038: df://dev.sandwichlabs.domainforge/requirements/REQ-038

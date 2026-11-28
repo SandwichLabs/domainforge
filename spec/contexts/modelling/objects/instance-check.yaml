@@ -1,0 +1,38 @@
+name: InstanceCheck
+kind: value_object
+description: 'Whether a state is a valid instance of an object (model.CheckInstance; object check, the evaluator''s checkObject, a flow instance''s with: values and literal effects): present where it must be, of its types, within its constraints, every problem reported.'
+requirements: [REQ-054, REQ-055, REQ-059]
+sources:
+  - path: internal/model/instance.go
+    symbol: CheckInstance
+  - ref: project-behaviour.md, Checking an instance
+    path: docs/project-behaviour.md
+    symbol: Checking an instance
+fields:
+  - name: object
+    type: string
+    required: true
+    description: the object checked, Context.Name
+  - name: payload
+    type: text
+    required: true
+    description: the state, a mapping within the payload limits (model.too_large, model.bad_payload otherwise)
+  - name: issues
+    type: list InstanceIssue
+    description: in declaration order, at most 1000
+    max_length: 1000
+  - name: truncated
+    type: boolean
+    description: issues past 1000 were left out
+meta: # written by DomainForge; do not edit
+  uri: df://dev.sandwichlabs.domainforge/modelling/InstanceCheck#01M8FRV57EN7HQ5T1TJQ70X7ZT
+  fields:
+    object: df://dev.sandwichlabs.domainforge/modelling/InstanceCheck/object#01M8FRV57E51A68C26AXKTTX7F
+    payload: df://dev.sandwichlabs.domainforge/modelling/InstanceCheck/payload#01M8FRV57EJAXK603AXTY1PHMR
+    issues: df://dev.sandwichlabs.domainforge/modelling/InstanceCheck/issues#01M8FRV57EGXR3RACBJGQBE761
+    truncated: df://dev.sandwichlabs.domainforge/modelling/InstanceCheck/truncated#01M8FRV57E7XAN6KG45NDAQ2TD
+  refs:
+    InstanceIssue: df://dev.sandwichlabs.domainforge/modelling/InstanceIssue#01M8FRV57E65MA6NXN2VBAW315
+    REQ-054: df://dev.sandwichlabs.domainforge/requirements/REQ-054
+    REQ-055: df://dev.sandwichlabs.domainforge/requirements/REQ-055
+    REQ-059: df://dev.sandwichlabs.domainforge/requirements/REQ-059

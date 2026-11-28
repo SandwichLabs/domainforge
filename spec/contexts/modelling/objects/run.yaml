@@ -1,0 +1,48 @@
+name: Run
+kind: value_object
+description: 'One run of a flow, step by step, as flow simulate and the evaluator''s runFlow give it: each step''s event taken by its instance''s machines together, a blocked step taking its failure path or stuck.'
+requirements: [REQ-040, REQ-043, REQ-054]
+sources:
+  - path: internal/model/behaviour_flowrun.go
+    symbol: FlowRunOutput
+  - ref: project-behaviour.md, Running a flow
+    path: docs/project-behaviour.md
+    symbol: Running a flow
+fields:
+  - name: flow
+    type: string
+    required: true
+    description: the flow, Context.Name
+  - name: instances
+    type: list Instance
+    description: the instances it drives as they start, the declared ones then the implicit ones
+  - name: end
+    type: string
+    required: true
+    description: done (every step succeeded), failed (a blocked step took a failure path), stuck (a blocked step has none) or interrupted
+    enum: [done, failed, stuck, interrupted]
+  - name: at
+    type: integer
+    description: the step it ended at (1 the first); absent when done
+    min: 1
+  - name: interruption
+    type: string
+    description: the interruption that ended it, by its when
+  - name: locks
+    type: list Lock
+    description: the locks held at the end
+meta: # written by DomainForge; do not edit
+  uri: df://dev.sandwichlabs.domainforge/modelling/Run#01M8FRV57EMPQBAJM1WZZCPTPX
+  fields:
+    flow: df://dev.sandwichlabs.domainforge/modelling/Run/flow#01M8FRV57E91R612P3N63507F1
+    instances: df://dev.sandwichlabs.domainforge/modelling/Run/instances#01M8FRV57EDYFB5BKN4KD52KDD
+    end: df://dev.sandwichlabs.domainforge/modelling/Run/end#01M8FRV57EZZ5QVM1QEYXD6TZM
+    at: df://dev.sandwichlabs.domainforge/modelling/Run/at#01M8FRV57EYX68KV7Y4G3W5JKW
+    interruption: df://dev.sandwichlabs.domainforge/modelling/Run/interruption#01M8FRV57EX0PDKGKP6KR1WS4F
+    locks: df://dev.sandwichlabs.domainforge/modelling/Run/locks#01M8FRV57EE583F0R3636QTXEG
+  refs:
+    Instance: df://dev.sandwichlabs.domainforge/modelling/Instance#01M8FRV57ES58B5WNGERBP0CVN
+    Lock: df://dev.sandwichlabs.domainforge/modelling/Lock#01M8FRV57EXEASRS75T2D2WPAM
+    REQ-040: df://dev.sandwichlabs.domainforge/requirements/REQ-040
+    REQ-043: df://dev.sandwichlabs.domainforge/requirements/REQ-043
+    REQ-054: df://dev.sandwichlabs.domainforge/requirements/REQ-054

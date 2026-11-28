@@ -1,0 +1,5 @@
+name: LeaseEnded
+kind: event
+description: end, at the bridge run's exit (HTTPBackend.Close), or at once for a begin whose client is gone.
+meta: # written by DomainForge; do not edit
+  uri: df://dev.sandwichlabs.domainforge/tooling/LeaseEnded#01M8FRWR20R4F27AGNBBKB5R37

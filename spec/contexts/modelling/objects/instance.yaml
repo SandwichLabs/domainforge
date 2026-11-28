@@ -1,0 +1,39 @@
+name: Instance
+kind: value_object
+description: 'An instance a flow declares: one aggregate its steps, failure paths and interruptions drive by name; a value of the flow, matched by name.'
+requirements: [REQ-039, REQ-044, REQ-055]
+sources:
+  - path: internal/model/behaviour_flow.go
+  - ref: project-behaviour.md, Instances and interruptions
+    path: docs/project-behaviour.md
+    symbol: Instances and interruptions
+fields:
+  - name: name
+    type: string
+    required: true
+    description: an identifier unique in the flow
+  - name: aggregate
+    type: string
+    required: true
+    description: the object it is, resolved like a step's (bare in the flow's context, else Context.Name)
+  - name: start
+    type: string
+    description: a state of the aggregate's machine (Machine/State when it has several); left out, the initial states
+  - name: with
+    type: text
+    description: field values it starts with, checked by the per-field check of an instance check (flow.with_value), never a status field
+  - name: shared
+    type: boolean
+    description: one aggregate every run drives when several runs are checked together (two tabs on one directory)
+meta: # written by DomainForge; do not edit
+  uri: df://dev.sandwichlabs.domainforge/modelling/Instance#01M8FRV57ES58B5WNGERBP0CVN
+  fields:
+    name: df://dev.sandwichlabs.domainforge/modelling/Instance/name#01M8FRV57EQMVS3M0ZMTMV1CZW
+    aggregate: df://dev.sandwichlabs.domainforge/modelling/Instance/aggregate#01M8FRV57EFPCSG83RHG3YCQ6Y
+    start: df://dev.sandwichlabs.domainforge/modelling/Instance/start#01M8FRV57E7PJTZKQF6109VFCQ
+    with: df://dev.sandwichlabs.domainforge/modelling/Instance/with#01M8FRV57ETT1XWHH7DNPPQM8Z
+    shared: df://dev.sandwichlabs.domainforge/modelling/Instance/shared#01M8FRV57E6D5EEF7HG7H1ETT0
+  refs:
+    REQ-039: df://dev.sandwichlabs.domainforge/requirements/REQ-039
+    REQ-044: df://dev.sandwichlabs.domainforge/requirements/REQ-044
+    REQ-055: df://dev.sandwichlabs.domainforge/requirements/REQ-055

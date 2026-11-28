@@ -2,6 +2,7 @@ name: Step
 kind: entity
 aggregate: Context
 description: One step of a flow, named by its command.
+requirements: [REQ-039, REQ-044]
 fields:
   - name: command
     type: string
@@ -16,6 +17,21 @@ fields:
     type: text
   - name: failures
     type: list Failure
+  - name: instance
+    type: string
+    description: the one declared instance it drives, instead of aggregate
+  - name: instances
+    type: list string
+    description: the declared instances it drives at once, all or none, instead of aggregate
+    max_length: 64
+  - name: holds
+    type: list string
+    description: shared instances whose lock it takes for its run
+  - name: releases
+    type: list string
+    description: the held locks this step gives back before the run ends
+  - name: sources
+    type: list Source
 meta: # written by DomainForge; do not edit
   uri: df://dev.sandwichlabs.domainforge/modelling/Step#01M7NQNZF4SM92AFM7YMEG3PZG
   fields:
@@ -25,7 +41,15 @@ meta: # written by DomainForge; do not edit
     event: df://dev.sandwichlabs.domainforge/modelling/Step/event#01M7NQNZJ5B4PMD35XEYDQRAJP
     policy: df://dev.sandwichlabs.domainforge/modelling/Step/policy#01M7NQNZJWEVF0NS8RKQRRMDDD
     failures: df://dev.sandwichlabs.domainforge/modelling/Step/failures#01M7NQNZKN13VDV5ZKX4CDXTHV
+    instance: df://dev.sandwichlabs.domainforge/modelling/Step/instance#01M8FRV57ETD5DBS9A6YGRD3FB
+    instances: df://dev.sandwichlabs.domainforge/modelling/Step/instances#01M8FRV57ESYAZWGTMHCC76CPG
+    holds: df://dev.sandwichlabs.domainforge/modelling/Step/holds#01M8FRV57EY5Y0CJFEVZCCT238
+    releases: df://dev.sandwichlabs.domainforge/modelling/Step/releases#01M8FRV57ECDH2WP06G3YJCCHN
+    sources: df://dev.sandwichlabs.domainforge/modelling/Step/sources#01M8FRV57E8S5EA4RXP4YZBEB2
   refs:
     Context: df://dev.sandwichlabs.domainforge/modelling/Context#01M7NJCZBBB8BRGS3AP0YQ1KSQ
     Object: df://dev.sandwichlabs.domainforge/modelling/Object#01M7NJCZBBB6EVJGZQEN54G90F
     Failure: df://dev.sandwichlabs.domainforge/modelling/Failure#01M7NQNZMDJRWFR1Z2MQFAX7V0
+    Source: df://dev.sandwichlabs.domainforge/modelling/Source#01M8FRV57E9AEZ4WRMC5809P85
+    REQ-039: df://dev.sandwichlabs.domainforge/requirements/REQ-039
+    REQ-044: df://dev.sandwichlabs.domainforge/requirements/REQ-044

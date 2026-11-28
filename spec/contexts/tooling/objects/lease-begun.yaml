@@ -1,0 +1,5 @@
+name: LeaseBegun
+kind: event
+description: 'begin: the stamp sent matches a fresh walk under the project''s mutex and no other lease is live.'
+meta: # written by DomainForge; do not edit
+  uri: df://dev.sandwichlabs.domainforge/tooling/LeaseBegun#01M8FRWR20Z26BWRP3M0B1DJHV

@@ -2,7 +2,7 @@ name: Rule
 kind: entity
 aggregate: Context
 description: 'A business rule of an object: a CEL expression, or prose, with sample payloads.'
-requirements: [REQ-007]
+requirements: [REQ-007, REQ-045]
 fields:
   - name: id
     type: string
@@ -22,6 +22,8 @@ fields:
     type: list RuleTest
   - name: requirements
     type: list ref Requirement
+  - name: sources
+    type: list Source
 meta: # written by DomainForge; do not edit
   uri: df://dev.sandwichlabs.domainforge/modelling/Rule#01M7NQNZ2RD2V2NDMWZHY40XZ1
   fields:
@@ -31,8 +33,11 @@ meta: # written by DomainForge; do not edit
     message: df://dev.sandwichlabs.domainforge/modelling/Rule/message#01M7NQNZ5PS5VJBJE7W3K0FSTY
     tests: df://dev.sandwichlabs.domainforge/modelling/Rule/tests#01M7NQNZ6C7D5Z8BTH175QJNBV
     requirements: df://dev.sandwichlabs.domainforge/modelling/Rule/requirements#01M7NQNZ73K026QDCPVHV18BC8
+    sources: df://dev.sandwichlabs.domainforge/modelling/Rule/sources#01M8FRV57E0SKYKC91ABGYS67V
   refs:
     Context: df://dev.sandwichlabs.domainforge/modelling/Context#01M7NJCZBBB8BRGS3AP0YQ1KSQ
     RuleTest: df://dev.sandwichlabs.domainforge/modelling/RuleTest#01M7NQNZ7TTJ8DCXVYM7S0W447
     Requirement: df://dev.sandwichlabs.domainforge/modelling/Requirement#01M7NJCZBBNM40XXC1Q9CGD3SD
+    Source: df://dev.sandwichlabs.domainforge/modelling/Source#01M8FRV57E9AEZ4WRMC5809P85
     REQ-007: df://dev.sandwichlabs.domainforge/requirements/REQ-007
+    REQ-045: df://dev.sandwichlabs.domainforge/requirements/REQ-045
