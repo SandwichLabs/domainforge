@@ -1,7 +1,7 @@
 name: Operation
 kind: aggregate
 description: One entry in core.Operations; its CLI command and MCP tool are generated from it.
-requirements: [REQ-005, REQ-013, REQ-014]
+requirements: [REQ-005, REQ-013, REQ-014, REQ-041]
 fields:
   - name: name
     type: string
@@ -35,3 +35,4 @@ meta: # written by DomainForge; do not edit
     REQ-005: df://dev.sandwichlabs.domainforge/requirements/REQ-005
     REQ-013: df://dev.sandwichlabs.domainforge/requirements/REQ-013
     REQ-014: df://dev.sandwichlabs.domainforge/requirements/REQ-014
+    REQ-041: df://dev.sandwichlabs.domainforge/requirements/REQ-041

@@ -1,0 +1,36 @@
+name: Interruption
+kind: value_object
+description: What may cut a flow short at any step, its event delivered as compensation to the instances it names or to every instance; a value of the flow, matched by when.
+requirements: [REQ-039]
+sources:
+  - path: internal/model/behaviour_flow.go
+  - ref: project-behaviour.md, Instances and interruptions
+    path: docs/project-behaviour.md
+    symbol: Instances and interruptions
+fields:
+  - name: when
+    type: string
+    required: true
+    description: what happens; it names the interruption
+  - name: event
+    type: string
+    description: the event delivered as compensation; none delivers nothing
+  - name: instance
+    type: string
+    description: the one declared instance its event goes to
+  - name: instances
+    type: list string
+    description: the declared instances its event goes to; neither this nor instance means every instance
+    max_length: 64
+  - name: compensation
+    type: text
+meta: # written by DomainForge; do not edit
+  uri: df://dev.sandwichlabs.domainforge/modelling/Interruption#01M8FRV57E5T7ED8PJPBJDTEVH
+  fields:
+    when: df://dev.sandwichlabs.domainforge/modelling/Interruption/when#01M8FRV57ER26VRG0SG0FJ8ZBY
+    event: df://dev.sandwichlabs.domainforge/modelling/Interruption/event#01M8FRV57EGS6335QY5T5HVMBA
+    instance: df://dev.sandwichlabs.domainforge/modelling/Interruption/instance#01M8FRV57E8R3ZHNYFVFF5BMPT
+    instances: df://dev.sandwichlabs.domainforge/modelling/Interruption/instances#01M8FRV57E3PCZ659ES5HCZVSZ
+    compensation: df://dev.sandwichlabs.domainforge/modelling/Interruption/compensation#01M8FRV57ECGZDQCQ6F58BT3TX
+  refs:
+    REQ-039: df://dev.sandwichlabs.domainforge/requirements/REQ-039

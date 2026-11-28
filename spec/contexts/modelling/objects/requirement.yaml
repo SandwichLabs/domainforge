@@ -1,6 +1,7 @@
 name: Requirement
 kind: aggregate
 description: A numbered requirement, linked to the objects that meet it.
+requirements: [REQ-047]
 fields:
   - name: id
     type: string
@@ -17,6 +18,14 @@ fields:
     type: text
   - name: acceptance
     type: list string
+  - name: external_id
+    type: string
+    description: the ID another system gives it (a tracker, a statute), unique ignoring case
+  - name: shard
+    type: string
+    description: the shard of requirements/ it is in (dir layout)
+  - name: sources
+    type: list Source
 machines:
   - name: lifecycle
     field: status
@@ -63,6 +72,9 @@ meta: # written by DomainForge; do not edit
     status: df://dev.sandwichlabs.domainforge/modelling/Requirement/status#01M7NJCZBBFY6N0TBHBJ7F2N6S
     body: df://dev.sandwichlabs.domainforge/modelling/Requirement/body#01M7NJCZBBTVJ8F4JMTE464Q0F
     acceptance: df://dev.sandwichlabs.domainforge/modelling/Requirement/acceptance#01M7NJCZBB9F6R4J0GRRP784EB
+    external_id: df://dev.sandwichlabs.domainforge/modelling/Requirement/external_id#01M8FRV57E6PG983NHYEDT9FQY
+    shard: df://dev.sandwichlabs.domainforge/modelling/Requirement/shard#01M8FRV57EC503BR1TENNYE22R
+    sources: df://dev.sandwichlabs.domainforge/modelling/Requirement/sources#01M8FRV57EZSMWHP639CSY2FXD
   machines:
     lifecycle:
       uri: df://dev.sandwichlabs.domainforge/modelling/Requirement/machine:lifecycle#01M7NQNZW16HVMTDJ9867G0JR2
@@ -77,6 +89,8 @@ meta: # written by DomainForge; do not edit
         Draft:RequirementDropped:Dropped: df://dev.sandwichlabs.domainforge/modelling/Requirement/machine:lifecycle/Draft:RequirementDropped:Dropped#01M7NQP01S6YTECQ4CFHSBDT3Q
         Accepted:RequirementDropped:Dropped: df://dev.sandwichlabs.domainforge/modelling/Requirement/machine:lifecycle/Accepted:RequirementDropped:Dropped#01M7NQP02JQ48SMD0ZNY777AVM
   refs:
+    Source: df://dev.sandwichlabs.domainforge/modelling/Source#01M8FRV57E9AEZ4WRMC5809P85
     RequirementAccepted: df://dev.sandwichlabs.domainforge/modelling/RequirementAccepted#01M7NQP002FP4Z795GS8EN5NXA
     SliceLanded: df://dev.sandwichlabs.domainforge/modelling/SliceLanded#01M7NQP00X7AHG78QQ5317QZXM
     RequirementDropped: df://dev.sandwichlabs.domainforge/modelling/RequirementDropped#01M7NQP01S1NF0M10WWNR1J81M
+    REQ-047: df://dev.sandwichlabs.domainforge/requirements/REQ-047

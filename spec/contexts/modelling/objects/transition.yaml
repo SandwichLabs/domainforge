@@ -2,6 +2,7 @@ name: Transition
 kind: entity
 aggregate: Context
 description: A move between two states of a machine, named From:Event:To.
+requirements: [REQ-039]
 fields:
   - name: from
     type: string
@@ -25,6 +26,8 @@ fields:
     type: list Effect
     description: the fields it sets as it fires, all from the values before it (simultaneous)
     custom: true
+  - name: sources
+    type: list Source
 meta: # written by DomainForge; do not edit
   uri: df://dev.sandwichlabs.domainforge/modelling/Transition#01M7NQNYYN31Q4PY93AMBRR50V
   fields:
@@ -35,7 +38,10 @@ meta: # written by DomainForge; do not edit
     guard: df://dev.sandwichlabs.domainforge/modelling/Transition/guard#01M7NQNZ1DHPJ3GVRMXFVK3EH8
     actions: df://dev.sandwichlabs.domainforge/modelling/Transition/actions#01M7NQNZ23A9MKXGPBT27XPEHR
     effects: df://dev.sandwichlabs.domainforge/modelling/Transition/effects#01M82JHA87FS9QMJQNFSG7NJJS
+    sources: df://dev.sandwichlabs.domainforge/modelling/Transition/sources#01M8FRV57E794G9W28ETR4M19J
   refs:
     Context: df://dev.sandwichlabs.domainforge/modelling/Context#01M7NJCZBBB8BRGS3AP0YQ1KSQ
     Object: df://dev.sandwichlabs.domainforge/modelling/Object#01M7NJCZBBB6EVJGZQEN54G90F
     Effect: df://dev.sandwichlabs.domainforge/modelling/Effect#01M82JH9W5Q4HWHP827KAK4N26
+    Source: df://dev.sandwichlabs.domainforge/modelling/Source#01M8FRV57E9AEZ4WRMC5809P85
+    REQ-039: df://dev.sandwichlabs.domainforge/requirements/REQ-039

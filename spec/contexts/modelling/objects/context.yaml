@@ -21,6 +21,8 @@ fields:
     type: list Object
   - name: flows
     type: list Flow
+  - name: sources
+    type: list Source
 meta: # written by DomainForge; do not edit
   uri: df://dev.sandwichlabs.domainforge/modelling/Context#01M7NJCZBBB8BRGS3AP0YQ1KSQ
   fields:
@@ -31,9 +33,11 @@ meta: # written by DomainForge; do not edit
     relations: df://dev.sandwichlabs.domainforge/modelling/Context/relations#01M7NJCZBB946GBY1RFEVG4904
     objects: df://dev.sandwichlabs.domainforge/modelling/Context/objects#01M7NJCZBBHRBMJYZW7ZX8NSCP
     flows: df://dev.sandwichlabs.domainforge/modelling/Context/flows#01M7NQNZRZHFDB5DGAHF81QTK6
+    sources: df://dev.sandwichlabs.domainforge/modelling/Context/sources#01M8FRV57D0F9CZRNH2X8X66GR
   refs:
     MetaURI: df://dev.sandwichlabs.domainforge/modelling/MetaURI#01M7NJCZBB2V72Z0M3VE24AGXN
     Relation: df://dev.sandwichlabs.domainforge/modelling/Relation#01M7NJCZBB31AS03PCSEP72YRC
     Object: df://dev.sandwichlabs.domainforge/modelling/Object#01M7NJCZBBB6EVJGZQEN54G90F
     Flow: df://dev.sandwichlabs.domainforge/modelling/Flow#01M7NQNZAQSWFNWDZY1A9WWB1F
+    Source: df://dev.sandwichlabs.domainforge/modelling/Source#01M8FRV57E9AEZ4WRMC5809P85
     REQ-004: df://dev.sandwichlabs.domainforge/requirements/REQ-004

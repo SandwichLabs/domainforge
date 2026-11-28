@@ -1,0 +1,26 @@
+name: Lock
+kind: value_object
+description: 'A shared instance''s lock in a flow''s runs, as a tab holds a project''s Web Lock: taken by a step that holds it, given back by a step that releases it or by the run''s end; while one run holds it, no other run''s step, failure path or interruption reaches the instance.'
+requirements: [REQ-044]
+sources:
+  - ref: project-behaviour.md, Locks
+    path: docs/project-behaviour.md
+    symbol: 'Locks: holds: and releases:'
+  - path: internal/gen/tla_flow.go
+fields:
+  - name: instance
+    type: string
+    required: true
+    description: the shared instance it guards
+  - name: holder
+    type: integer
+    description: the run holding it, from 1; absent when it is free (a stuck run keeps its locks)
+    min: 1
+    max: 3
+meta: # written by DomainForge; do not edit
+  uri: df://dev.sandwichlabs.domainforge/modelling/Lock#01M8FRV57EXEASRS75T2D2WPAM
+  fields:
+    instance: df://dev.sandwichlabs.domainforge/modelling/Lock/instance#01M8FRV57EGM1Q09HAG3WAFA95
+    holder: df://dev.sandwichlabs.domainforge/modelling/Lock/holder#01M8FRV57E27YHFHHYAK76J38Y
+  refs:
+    REQ-044: df://dev.sandwichlabs.domainforge/requirements/REQ-044

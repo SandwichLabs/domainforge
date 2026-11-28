@@ -1,0 +1,52 @@
+name: Import
+kind: entity
+aggregate: Project
+description: 'One entry of domainforge.yaml''s imports: another project read read-only, only under the user-only import_roots and never through a link; its names are qualified Import:Context.Object, Import:Term and Import:REQ-nnn, and its own imports are not followed.'
+requirements: [REQ-052, REQ-053]
+sources:
+  - path: internal/model/imports.go
+    symbol: Import
+  - path: internal/store/imports.go
+    symbol: Imports
+  - ref: project-federation.md, The entry
+    path: docs/project-federation.md
+    symbol: The entry
+fields:
+  - name: name
+    type: string
+    identity: true
+    description: the qualifier, unique ignoring case; df, rule, flow, machine, schema, term, req, object, context, import, http, https, urn and file are reserved
+    pattern: ^[A-Za-z][A-Za-z0-9_]{0,127}$
+  - name: path
+    type: string
+    required: true
+    description: the imported project's directory relative to this one's, with / separators (../landlord-tenant), at most 1024 bytes
+    max_length: 1024
+  - name: namespace
+    type: string
+    required: true
+    description: must be the imported project's project.namespace (import.namespace_mismatch); the authority of its elements' URIs
+  - name: pin
+    type: string
+    description: the imported model's fingerprint as import pin recorded it; a fingerprint that differs is import.changed
+    pattern: ^sha256:[0-9a-f]{64}$
+  - name: fingerprint
+    type: string
+    description: the loaded model's fingerprint (ImportFingerprint, over the model files read); set by the loader, never written
+    pattern: ^sha256:[0-9a-f]{64}$
+  - name: problem
+    type: string
+    description: 'why it is not loaded, when it is not: import.not_allowed, import.not_found, import.unreadable, import.too_large, import.namespace_mismatch, import.self, import.duplicate or import.unavailable (the browser''s OPFS projects); never written'
+meta: # written by DomainForge; do not edit
+  uri: df://dev.sandwichlabs.domainforge/modelling/Import#01M8FRV57E306G7F8BT1BKJ1H0
+  fields:
+    name: df://dev.sandwichlabs.domainforge/modelling/Import/name#01M8FRV57E023F05WRKY5FQ1QW
+    path: df://dev.sandwichlabs.domainforge/modelling/Import/path#01M8FRV57E7AJEJA5VPPDE51W9
+    namespace: df://dev.sandwichlabs.domainforge/modelling/Import/namespace#01M8FRV57E2YCGXEP6BT8EWQKT
+    pin: df://dev.sandwichlabs.domainforge/modelling/Import/pin#01M8FRV57ENZKHP2H2RQEZX919
+    fingerprint: df://dev.sandwichlabs.domainforge/modelling/Import/fingerprint#01M8FRV57ECWEVT6S4A8BWM2NM
+    problem: df://dev.sandwichlabs.domainforge/modelling/Import/problem#01M8FRV57EA8V7G6XQ1T7X663Q
+  refs:
+    Project: df://dev.sandwichlabs.domainforge/modelling/Project#01M7NJCZBB6HQYN1BGW887A7SX
+    REQ-052: df://dev.sandwichlabs.domainforge/requirements/REQ-052
+    REQ-053: df://dev.sandwichlabs.domainforge/requirements/REQ-053
