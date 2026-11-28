@@ -70,8 +70,8 @@ type TraceNode struct {
 	Text   string `json:"text" jsonschema:"its text in source, at most 120 code points"`
 	// TextLine is the text on one line, for people: whitespace outside
 	// string literals collapsed, line breaks in them escaped; not part
-	// of the JSON.
-	TextLine string `json:"-"`
+	// of the JSON (in process, text_line: the playground's x).
+	TextLine string `json:"-" inproc:"text_line"`
 	// TextCut marks a text cut in the middle.
 	TextCut bool   `json:"text_cut,omitempty" jsonschema:"the text is cut in the middle (…)"`
 	Op      string `json:"op,omitempty" jsonschema:"the operator or function as written: &&, >=, size, all, has, literal, [], ?:, in; absent for a field read"`
@@ -85,8 +85,9 @@ type TraceNode struct {
 	Error    string `json:"error,omitempty" jsonschema:"with state error: the error"`
 	Decided  bool   `json:"decided" jsonschema:"the node determined the result"`
 	// Shown is the value as people read it (a decimal as 7.5, not "7.5"),
-	// for text output; it is not part of the JSON.
-	Shown string `json:"-"`
+	// for text output; it is not part of the JSON (in process, shown: the
+	// playground's x).
+	Shown string `json:"-" inproc:"shown"`
 }
 
 // Tracer is the part of an Expression that can trace an evaluation. An

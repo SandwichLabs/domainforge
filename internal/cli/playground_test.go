@@ -103,6 +103,34 @@ func TestPlayground_InProcessFieldsOfAGenDryRun(t *testing.T) {
 	assert.NotEmpty(t, first["lines"])
 }
 
+// A trace's values as people read them (shown, text_line) are in-process
+// fields: the playground's x draws them; the envelope has neither.
+func TestPlayground_InProcessFieldsOfATrace(t *testing.T) {
+	mk := func() *project { return newProject(t, copyExample(t)) }
+	payload := `{"lines":[{"price":{"amount":7.5,"currency":"EUR"},"quantity":2}],"total":{"amount":15,"currency":"EUR"}}`
+	args := []string{"rule", "test", "R-001", "--payload", payload, "--trace", "--json"}
+	tree := inproc(t, mk, args...)
+	data, _ := tree["results"].([]any)
+	require.Len(t, data, 1, "%v", tree)
+	r0, _ := data[0].(map[string]any)
+	tr, _ := r0["trace"].(map[string]any)
+	nodes, _ := tr["nodes"].([]any)
+	require.NotEmpty(t, nodes)
+	valued := 0
+	for _, x := range nodes {
+		n, _ := x.(map[string]any)
+		assert.NotEmpty(t, n["text_line"], "every node has its text on one line: %v", n)
+		if n["state"] == "value" {
+			valued++
+			assert.NotEmpty(t, n["shown"], "a valued node has its shown value: %v", n)
+		}
+	}
+	assert.Positive(t, valued)
+	r := mk().runOpts(func(*Options) {}, args...)
+	assert.NotContains(t, r.stdout, `"shown"`)
+	assert.NotContains(t, r.stdout, `"text_line"`)
+}
+
 func TestPlayground_ReadFileServesFileFlags(t *testing.T) {
 	p := newProject(t, t.TempDir())
 	require.Equal(t, contract.ExitOK, p.run("init", "Shop").code)
