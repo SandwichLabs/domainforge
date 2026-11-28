@@ -39,7 +39,8 @@ the MCP tool from its tags.
 - `jsonschema` is the description, the MCP property's and the flag's usage. It is written for neither front
   end ([contract.md, Tool descriptions](contract.md#tool-descriptions)): no flag spelling, no "repeat the
   flag". Another input is named `{{json_name}}`, which opgen renders `--flag-name` (or `<arg>`) for the CLI
-  and the MCP server renders `json_name`; `Meta.Summary` takes the same references.
+  and the MCP server renders `json_name`; `{{mcp: …}}` and `{{cli: …}}` hold text one front end alone shows.
+  `Meta.Summary` takes the same markup.
 - `arg` binds a positional argument (strings only). An `arg` field whose json tag has `omitempty` is
   optional (`[dir]` in usage, `cobra.RangeArgs`, `cliform` leaves it out when empty); optional ones come
   last (opgen checks).
@@ -61,7 +62,8 @@ the MCP tool from its tags.
 - `mcp:"only"` marks an input only the MCP tool takes, and `mcp:"optional"` an `arg` that is optional on MCP
   (its json tag has `omitempty`) but required on the CLI. Either needs `Meta.MCPOnlyVia`, the CLI-only
   operation that offers those inputs on the CLI: opgen checks that it exists, has no tool, and has a field of
-  the same JSON name and type for each MCP-only one. `machine.simulate` (via `flow.simulate`) is the one
+  the same type for each MCP-only one, the one of the same JSON name or the one the tag names
+  (`mcp:"only=object"`). `machine.simulate` (via `flow.simulate`) is the one
   user ([contract.md, MCP-only inputs](contract.md#mcp-only-inputs)).
 
 Every field needs `arg`, `flag` or `file`, or `mcp:"only"`, so the CLI and MCP surfaces cannot drift apart

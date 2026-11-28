@@ -1449,7 +1449,12 @@ Spellings and short flags, as they were and as they are:
 | `short:` tags chosen field by field (`-n` on `--limit`, `-d` on `--depth`, `-f` on `-f FILE`) | a closed table in opgen, by flag name: `-y` `--yes`, `-n` `--limit` (as `head -n`), `-d` `--depth`, `-f` `--file`; every flag of that name has it and no other flag has one, beside the global `-o`, `-q`, `-v` and `-h`. There is no `short` tag |
 | `(repeat the flag)` and `comma-separated` in the tags' text, so on MCP too | appended by opgen to the CLI's usage only ([contract.md, Help and usage errors](contract.md#help-and-usage-errors)) |
 | field names in summaries and descriptions (`unless dry_run is false`, `the step interrupt_at names`) | `{{dry_run}}`, rendered `--dry-run` on the CLI and `dry_run` on MCP ([contract.md, Tool descriptions](contract.md#tool-descriptions)) |
-| `--object` as a filter (`Context.Object` on `machine list`, `rule list`, `rule report`, `rule check`), a payload (`machine simulate`) and an `INSTANCE=PAYLOAD` list (`flow simulate`) | the filter and the payload stay; the list is `flow simulate --instances` (D3, with `machine_simulate`'s `instances`) |
+| `--object` as a filter (`Context.Object` on `machine list`, `rule list`, `rule report`, `rule check`), a payload (`machine simulate`) and an `INSTANCE=PAYLOAD` list (`flow simulate`) | kept: the CLI no longer shows the last two on one command. Its MCP twin `instance_object` is renamed by D3 (S6); `instances` already means a list of instance names on `flow step`, `flow failure` and `flow interruption` |
+| `--event`: an event object (one, on the edit commands and `rule check`) or the events to apply (repeatable, `machine simulate`) | kept: both name events, and the type shows in help |
+| `--field`: the state field (`machine add`, `machine edit`), the field an effect sets (`rule check`), and `FIELD=PROPERTY` pairs (`schema map`, repeatable) | kept: each names fields of the object the command is about |
+| `--name`: a new name (`project edit`, `rule case edit`, and `flow instance edit`, whose input field is `new_name`) or a name to give (`project duplicate`, `rule case add`) | kept on the CLI; `flow instance edit`'s field becomes `name`, as on the others (CLI only, so no tool changes) |
+| `--payload`: the object's fields (`object check`, `rule test`, `rule case`) or `STEP=PAYLOAD` pairs (`flow simulate`, repeatable) | kept: the type shows in help, and `machine simulate` no longer has the second |
+| `--source`: a boolean (`object show`: also return the file) or sources to add (`source add`, `source set`, repeatable) | kept: `object show --source` reads as "with its source" |
 | `--strict`, `--check-unchanged`, `rule check --expr` (hidden old names) | removed |
 
 `object field mv` (which reorders), `gen diff`, `rule check` and `rule report` change names in
@@ -1889,8 +1894,9 @@ the hints that led newcomers astray.
   - A hint that repeats the command with a fix (`--kind aggregate` added, `--yes` added) is
     rendered from the whole input, so it keeps every flag given (`--description` too). Core
     cannot import `internal/cliform` (which imports core), so the front end hands core the
-    renderer: a new Deps seam, CommandLine (cliform's `Args` natively, in the bridge and in
-    tests). With none, core writes the short form it writes today.
+    renderer: a new Deps seam, CommandLine (cliform's `Args`). Every front end wires the same
+    one (the CLI, `mcp`, the bridge, the TUI and the parity harness), so a hint is the same text
+    over the CLI and MCP; with none, core writes the short form it writes today.
   - A placeholder in a hint is `<Name>` in the reference's own casing (`<State>`,
     `<Context.Object.field>`), and stands only for a value only the user knows. A hint about one
     field names it when core knows it: `rule.number_equality` names the compared field from

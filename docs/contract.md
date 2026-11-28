@@ -133,8 +133,9 @@ core never reads a file or stdin (as for `apply -f`).
   object), `rule case edit --payload`, `machine simulate --object` and
   `--interrupt-payload`, `flow simulate --interrupt-payload`. The value
   after the first `=` of a `NAME=PAYLOAD` flag: `machine simulate --event`
-  (`Name=@F`; a bare `Name` has no payload), and `flow simulate --instances`,
-  `--payload` and `--failure-payload`. A `NAME=…` value with no `=` is
+  (`Name=@F`; a bare `Name` has no payload), and `flow simulate --object`,
+  `--payload` and `--failure-payload` (over MCP, `machine_simulate`'s `instance_object`, `payload`
+  and `failure_payload`). A `NAME=…` value with no `=` is
   passed on untouched, for core to refuse as today. Not these (their
   values are not payloads, and stay inline): `source add|set --source`,
   `flow instance add|edit --with`, `--effect`, `gen --set`.
@@ -796,7 +797,7 @@ order:
    under ten lines of YAML) and one sentence on its shape: the document `model_get` returns,
    `contexts[].objects[].fields[]`, matched by `meta:` identity, else by name.
 3. The reference grammar and the field types, as `agent init` writes them.
-4. Reading results: branch on `ok`, problem `code`s and the exit-code meanings, never on
+4. Reading results: branch on `ok` and problem `code`s (`isError` is `ok` false), never on
    `message`. A `hint` or a `next` entry is a CLI command. Its MCP form is `model_apply` for an
    `add` or `edit` command (the same change, as a document), `model_rm` for an `rm`,
    `model_rename` for a `rename` or `mv`, and the tool of the same name for the rest (`validate`,
@@ -812,15 +813,29 @@ They are at most 3 KiB (a test), and a test applies the example to a new project
 
 A tool's description is its operation's summary, and each input property's description its
 field's `jsonschema` text, both written for neither front end: no flag (`--dry-run`), no "repeat
-the flag", no `NAME=…` form that only the CLI needs explained.
+the flag", no `@FILE`. A `NAME=PAYLOAD` string stays the MCP form of the repeatable inputs (an
+event's, a step's): the `{name, payload}` objects MCP-03 suggests are deferred, since they change
+the parity cases' inputs.
 
 - A reference to another input is written `{{dry_run}}` in the tag or the summary and rendered
   per front end: `dry_run` on MCP and in the input schema, `--dry-run` (or `<machine>` for a
   positional) in `--help`.
-- opgen fails on a `{{name}}` the operation has no input for, and on one naming an [MCP-only
-  input](#mcp-only-inputs) in text the CLI shows.
+- Text only one front end shows is written `{{mcp: …}}` or `{{cli: …}}`: the other drops it. A
+  command or tool name is the common case (`{{cli:export}}{{mcp:model_get}}`), and
+  `machine.simulate`'s flow runs the other: its summary and its `flow` and `interrupt`
+  descriptions say what they do with no machine inside `{{mcp: …}}`, so `machine simulate --help`
+  never describes a mode the command does not have.
+- opgen fails on a `{{name}}` the operation has no input for, on one naming an [MCP-only
+  input](#mcp-only-inputs) outside `{{mcp: …}}`, and on a brace it cannot read.
 - The MCP server builds each input schema itself and renders the descriptions with the same
   function, in core, that opgen uses for `--help` and the catalog's `input_schema`.
+
+`model_apply`'s `document` says what it holds, since a client may not forward the
+[instructions](#server-instructions): "the YAML or JSON document to apply: the shape
+{{cli:export}}{{mcp:model_get}} returns (contexts[].objects[].fields[], glossary, requirements),
+holding only what changes; elements match by meta: identity, else by name; e.g. {contexts: [{name:
+Ordering, objects: [{name: Order, fields: [{name: notes, type: text}]}]}]}". On the CLI that is
+the `-f` flag's usage, after "read". A test applies the inline example to the checkout example.
 
 There are no deprecated inputs. Old names were removed outright before the first release
 (`validate`'s `strict`, `model_apply`'s `check_unchanged`, `rule check`'s `expr`;
@@ -839,14 +854,14 @@ tool takes both:
 | `flow` | `--flow` (simulate in this flow) | `<flow>` |
 | `instance` | `--instance` | |
 | `interrupt`, `interrupt_payload` | `--interrupt`, `--interrupt-payload` | `--interrupt`, `--interrupt-payload` |
-| `instances` (an instance's starting object, `INSTANCE=PAYLOAD`; today `instance_object`) | | `--instances` (today `--object`) |
+| `instance_object` (an instance's starting object, `INSTANCE=PAYLOAD`; D3 renames it, S6) | | `--object` |
 | `payload`, `failure`, `failure_payload`, `interrupt_at`, `expect`, `held`, `check` | | `--payload`, `--failure`, `--failure-payload`, `--interrupt-at`, `--expect`, `--held`, `--check` |
 
 - The flow-run fields are tagged MCP-only on `machine.simulate`'s input, and `machine` optional on
   MCP only (required on the CLI). The operation names `flow.simulate` as the command that offers
-  them on the CLI, and opgen checks that each MCP-only field has a field of the same JSON name
-  and type there. So the rename of `instance_object` and of `flow simulate --object` to one name
-  (D3's `instances`) is what makes them agree.
+  them on the CLI, and opgen checks that each MCP-only field has a field of the same type there:
+  the one of the same JSON name, or the one the tag names (`instance_object`'s is `object`), so
+  the pairing holds whatever either is called.
 - Core is unchanged: with no machine, `machine.simulate` runs the flow, and a flow-run input given
   with a machine is still `model.bad_value`.
 - The parity test runs a flow run as `flow simulate … --json` on the CLI and as `machine_simulate`
@@ -875,7 +890,8 @@ KB), and even `version`'s was 1.8 KB, mostly the envelope and its problem defini
   set when it lands, at the measured size rounded up to the next KiB (about 100 KB is expected),
   and raising it needs a reason, as a new tool does.
 - `agent describe` keeps the full schemas. The catalog test compares each tool's input schema with
-  the catalog's as it is, and its output schema with the catalog's after the same collapsing.
+  the catalog's as it is, and its output schema with the catalog's after the same collapsing; for
+  the six tools above it checks that none is listed.
 
 ## Agents
 

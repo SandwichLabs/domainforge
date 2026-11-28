@@ -38,7 +38,8 @@ Commands, flags and help (the CLI):
 - A reference that names nothing hints its nearest existing parent (`domainforge context show
   Lending`), no longer `domainforge export`, and names the element probably meant.
 - `init` in an existing project hints `domainforge project show`; `object add` into a context that
-  does not exist hints `domainforge context add …` before any missing flag.
+  does not exist fails on the context first (`model.not_found`, exit 3, hint `domainforge context
+  add …`), where it was the missing `--kind` (exit 2).
 - "Analyze" is spelled as the command in `machine analyze`'s and the `machine` group's summaries.
 
 ### Added
