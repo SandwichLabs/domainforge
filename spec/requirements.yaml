@@ -580,3 +580,9 @@ requirements:
     acceptance:
       - A command run below a project's directory acts on it exactly as --project would, and an untrusted, linked or non-regular file in a parent ends the search with nothing found.
       - A not-found error's hint is the command that ran with --project added, identical over the CLI and MCP.
+  - id: REQ-064
+    title: A tutorial on schema grounding with an agent, proven on a local model
+    status: done
+    body: Tutorial 05 teaches the schema.org database, semantic search, the suggest and map loop and grounding with a coding agent over MCP; its database blocks run in the checkout gate when a local database is present. The agent guidance it relies on was tuned until a local 27B model grounded a model correctly one object per request.
+    acceptance:
+      - scripts/tutorials.sh runs tutorial 05's database blocks when DOMAINFORGE_TUTORIAL_DB names a database, and skips them otherwise.
