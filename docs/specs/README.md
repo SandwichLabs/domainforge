@@ -28,7 +28,7 @@ proof.
 ## Running them
 
 ```
-task tla:check          # every module: generated (checkout, hostile, differential, spec/) and these
+task tla:check          # every module: generated (checkout, hostile, condo, effects, locks, locks3, differential, spec/) and these
 TLA_SCOPE=H task tla:check        # these alone, through TLC
 TLA_SCOPE=H task tla:check:both   # these through TLC and the Go checker (CI's step for them)
 TLA_SCOPE=H task tla:check:go     # these through the Go checker alone: no Java

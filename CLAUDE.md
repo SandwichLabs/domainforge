@@ -41,7 +41,7 @@ task docs:diagrams # the docs target's Mermaid diagrams through the pinned Pele 
 task eval:ts      # the eval target's TypeScript runtime against the Go one (T2 corpus, scripts/eval-ts.mjs), each emitted
                   # eval.test.ts under node --test, the pinned tsc on every emitted module (node 22.6+; gate and CI job eval-ts)
 task lint:openapi # Redocly on examples/checkout/gen/openapi.yaml (network; CI job)
-task tla:check    # TLC (pinned tla2tools.jar) on the tla target's output (checkout, hostile, spec/) and docs/specs/*.tla, against scripts/tla-expect.txt, verdicts and distinct-state counts (java; CI job tla; TLA_CHECKER=tlc|go|both picks the checker)
+task tla:check    # TLC (pinned tla2tools.jar) on the tla target's output (checkout, hostile, condo, effects, locks, locks3, differential, spec/) and docs/specs/*.tla, against scripts/tla-expect.txt, verdicts and distinct-state counts (java; CI job tla; TLA_CHECKER=tlc|go|both picks the checker)
 task tla:check:both # the same through TLC and the Go checker (tools/tlacheck, issue #50): any disagreement fails (CI job tla: G and H)
 task tla:check:go # the Go checker alone (every core), against the expect file; no java (TLA_SCOPE=G|H|H-opfs|H-rest for one scope)
                   # tla:check*: one-worker runs go TLA_JOBS at a time (TLA_XMX heap each), H's all-core runs after;
@@ -74,6 +74,8 @@ internal/
   schemaapi/          /api/schema/*: Handler (serves a SchemaDB) and Client (the browser's SchemaDB); plain Go
   filesapi/           /api/files/* (serve --project, REQ-053): the wire (plain Go); Handler, the walk that follows no link,
                       OpenProjects (roots, ids, the case probe), the token, the write lease and the slots, and a disk project's imports (!js)
+  apiguard/           the guards serve's JSON APIs share: loopback Host, same origin, requests in flight, a deadline,
+                      capped JSON POST bodies; plain Go
   bridge/             the worker's domainforge object: requests and their caps, options, guard/stamp, read-only
                       refusal, zip calls, one reply shape; plain Go, tested natively over store.MemBackend; the
                       js.Value glue in js_js.go (not in jsbridge: store imports jsbridge)
@@ -84,6 +86,7 @@ internal/
   buildinfo/          version, commit and date from ldflags
   schemaorg/          parse a schema.org JSON-LD release into terms; plain Go
   schemadb/           build, open and search the SQLite database (!js), MatchProperties, manifest format, Unavailable
+  schemadb/schemadbtest/ the tests' embedded checkout fixture vocabulary and BuildCheckout
   embed/              Embedder seam, prompt formats, Fake for tests
   embed/openai/       OpenAI-compatible /embeddings client (llama-server, Ollama, Workers AI); plain Go
   assets/             native core.Assets: download, verify, install db/model; lazy SchemaDB (!js)
@@ -94,11 +97,13 @@ internal/
                       never imports model
   expr/               CEL (cel.dev/cel-go) behind model.Expressions: type checks, evaluation with cost limits, the exact
                       decimal type (decimal*.go: the functions, the value, literal typing, the private-operator
-                      rewrite); plain Go
+                      rewrite), rule traces (trace*.go: the walk, spans from exprlex.Scan, the why text, the bounded
+                      value writer); plain Go
   decimal/            exact decimals: a decimal field's values in CEL, payloads and TLA+ (rounding modes); plain Go
   exprlex/            the expression editor's lexer, shared by the TUI and the playground (bridge's exprLex), on CEL's exact
                       scanner (Scan), which expr's traces use for their spans; plain Go
-  goldentest/         the tests' golden files: the -update flag, File (compare or rewrite) and MaskLines
+  goldentest/         the tests' golden files: the -update flag, File (compare or rewrite), MaskLines, and Main/Orphans (a full
+                      run fails on a golden no test read; internal/tui's through gate.sh orphans)
   diff/               line-based unified diffs (Myers) plus the structured hunks; plain Go
   diagram/            a state machine's text layout (the TUI's Flows Diagram and the playground's, via the bridge's diagram); plain Go
   textsafe/           OneLine/Clean: model text made safe for a cell (the TUI's oneLine, the diagram); plain Go

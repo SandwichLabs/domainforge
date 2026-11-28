@@ -176,7 +176,9 @@ had got when it stopped, which depends on TLC's successor order: it is
 recorded in the file and compared for TLC, never for the Go checker (the
 script masks it, and `both` reports how many differ). `TLA_SCOPE` picks
 the modules: `all` (the default), `G` (the generated ones: checkout,
-hostile, condo, effects, differential, spec) or `H` (`docs/specs` alone). CI
+hostile, condo, effects, locks, locks3, differential, spec), `H` (`docs/specs`
+alone, split for the gates as `H-opfs` and `H-rest`) or `auto` (G, plus H when
+the change touches what docs/specs model). CI
 runs `both` on G and H. The Go checker runs every run on every core
 (`TLA_GO_WORKERS`, default `auto`): its results do not depend on it, a
 violated invariant's count included, while TLC's violated runs stay on one
