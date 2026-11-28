@@ -170,7 +170,8 @@ scripts/              gate.sh (the gates, fast and full), tla-check.sh (execs to
   CLI only unless an agent cannot do the job with those.
 - MCP output schemas cannot be recursive, so tree output is a flat list with `parent` and `depth`.
 - Platform differences come in through seams in `core.Deps` (`Schema`, `Assets`, `Files`, `Config`,
-  `Expressions`, `IDs`, `Imports`, `RealPath`, `ProjectDir`, `OpenFiles`, `Projects`): what each is natively, in
+  `Expressions`, `IDs`, `Imports`, `RealPath`, `ProjectDir`, `OpenFiles`, `Projects`, and the project search's
+  `Search`, `FindProject`, `Home`, `Trusted`, `ReadTrusted`, `SameDir`, `CommandLine`): what each is natively, in
   the browser and in tests is in [model-internals.md, Core seams in
   detail](docs/model-internals.md#core-seams-in-detail).
 - `internal/cli/parity_test.go` runs each case through the CLI (`--json`) and MCP; the JSON must be identical.

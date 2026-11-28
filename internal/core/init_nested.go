@@ -45,7 +45,7 @@ func initInside(d Deps) ([]contract.Problem, error) {
 	}
 	outer := realOf(d.RealPath, s.Dir)
 	r, err := filepath.Rel(outer, dir)
-	if err != nil || r == "." || strings.HasPrefix(r, "..") {
+	if err != nil || r == "." || r == ".." || strings.HasPrefix(r, ".."+string(filepath.Separator)) {
 		return nil, nil
 	}
 	rel := filepath.ToSlash(r)

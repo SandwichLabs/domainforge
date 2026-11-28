@@ -1030,21 +1030,33 @@ pins the current directory (as any `--project` pins its directory).
     project never comes from outside the repository it is run in. A
     `.git` that is not trusted marks nothing: the walk goes on as if the
     directory had none (and so, past it, as outside any work tree);
-  - the home directory, compared as a real path (`RealPath($HOME)`),
-    which is never looked at unless it is the start, even when it is the
+  - the home directory, `RealPath($HOME)`, compared as a directory, not
+    a name (`os.SameFile`, `Deps.SameDir`: on a disk that folds case,
+    `cd /users/zac/p` still reaches `/Users/zac` as home), which is never
+    looked at unless it is the start, even when it is the
     work tree's root (a dotfiles `~/.git`): the search stops there;
   - a volume's root (`/`, `C:\`), never looked at either;
   - 64 levels, the cap `sources.base` already uses.
   Without a git work tree the search therefore stops below the home
   directory, or below the volume's root for a start outside it.
 - **Trusted.** Natively, on a platform with file owners, an entry (a
-  `.git`, a parent's `domainforge.yaml`) is trusted when its owner, read
-  by `Lstat` (never through a link), is the current user, root, or the
-  owner of the start directory (a container running as root over a
-  bind-mounted checkout owned by someone else still finds its project:
-  git's `safe.directory` trouble). The check is the `Owned` predicate
-  (model-internals.md) and runs before anything else is decided about
-  the entry. A file planted in a shared directory (`/tmp/.git` with
+  `.git`, a parent's `domainforge.yaml`) is trusted when its owner is
+  the current user, root, or the owner of the start directory, read by
+  `Stat` (the start may be a logical `$PWD` through a link, whose own
+  owner says nothing): a container running as root over a bind-mounted
+  checkout owned by someone else still finds its project (git's
+  `safe.directory` trouble). A `.git`'s owner is read by `Lstat` (never
+  through a link; `store.Trust`, the `Owned` predicate of
+  model-internals.md). A parent's `domainforge.yaml` is judged and read
+  through **one open** (`store.ReadTrusted`, `FindIn.Read`):
+  `O_NOFOLLOW` (a symbolic link fails the open) and `O_NONBLOCK` (a FIFO
+  or a device never blocks it), then, on that handle (`fstat`), the
+  owner and that it is a regular file, then at most 1 MiB read from it.
+  Nothing is decided on one look and read by another, so a parent that
+  others may write (group-writable, no sticky bit) cannot swap in new
+  content, a link or a FIFO between the check and the read. Where files
+  have no owners the open is checked against the `Lstat` before it
+  (`os.SameFile`). A file planted in a shared directory (`/tmp/.git` with
   `/tmp/domainforge.yaml`) must never choose where writes go: an
   untrusted `domainforge.yaml` in a parent ends the search with nothing
   found, and the not-found message names it. Windows has no owners here:
@@ -1054,10 +1066,11 @@ pins the current directory (as any `--project` pins its directory).
   find: the same lookup `model.Lstat` makes (the exact name, else the one
   entry matching it ignoring case on a disk that folds case). In this
   order:
-  1. not trusted: the search ends, nothing found;
-  2. not a regular file (a symbolic link, never read through; a FIFO, a
-     device, a directory), two entries matching ignoring case, or a file
-     that does not read or is over 1 MiB: the search ends, nothing found;
+  1. a symbolic link (the open refuses it before any owner is known),
+     or not trusted: the search ends, nothing found;
+  2. not a regular file (a FIFO, a device, a directory), two entries
+     matching ignoring case, or a file that does not read or is over
+     1 MiB: the search ends, nothing found;
   3. it reads, through the parser below, as a mapping whose top level
      sets a user-only key (`config.UserOnlyKeys`: `embed.url`, `db.url`,
      …, matched as viper matches them), or a value `config.Load` refuses
@@ -1083,10 +1096,24 @@ pins the current directory (as any `--project` pins its directory).
 - **The parser** is model's decoder (`decoder` in `yaml.go`: a yaml.v3
   node tree of one document, a list or mapping alias refused by
   `scalarAliasesOnly`, never expanded), on at most 1 MiB read through the
-  directory's `Files`; only the top-level keys are looked at. `plan.go`'s
+  one checked open above (the start's file, and every file where no
+  checked read is wired (tests, the browser), through the directory's
+  `Files`); only the top-level keys are looked at. `plan.go`'s
   `hasProjectKey` (`yaml.Unmarshal` into `any`, which expands aliases)
   must not be reused. A test reads a 1 MiB alias bomb in bounded time
   and memory.
+- **What was judged is what is read.** For a project found in a parent,
+  the bytes the search read and judged (`ProjectSearch.Data`) are what
+  the config layer (`cli.app.readProject`) and the model's first load
+  (`store.OSFiles.Pin`) read; nothing opens that file by its path again.
+  Every later read of it in the same process (a long-lived MCP server
+  or TUI, a write's check that it has not changed since the load, the
+  config commands' second resolution) goes through the same checked
+  open, so a swap after the search is new content (a write refuses it:
+  "changed since the project was loaded") or a link or a FIFO (refused:
+  "is not a regular file"), never a file read through a link or a read
+  that blocks. The start's and `--project`'s file are read as below
+  (the user chose them).
 - **Config reads the file the same way.** `config.Load`, `Explain` and
   `FindPaths` (`config list`, `get` and `path`) read the project's
   `domainforge.yaml` through the opener the model's load uses (the
@@ -1172,14 +1199,20 @@ pins the current directory (as any `--project` pins its directory).
   `not a DomainForge project: there is no domainforge.yaml here or above
   (the search stopped at /repo, the git work tree's root); domain/ holds
   one`.
-  The hint is the command that ran, from the operation's `Meta.Path`,
-  with `--project`: with one nearby, `domainforge validate --project
-  domain`; with more, `domainforge validate --project <dir>`; with none,
-  `domainforge init <name>, or domainforge validate --project <dir> for a
-  project elsewhere`. Hints may be CLI commands (CLAUDE.md); over MCP it
-  says what the server's `--project` should be. Core's op runner hands
-  `Meta.Path` to the not-found wrapper, so every front end gets the same
-  text. `--project` given turns the search, and the look down, off.
+  The hint is the whole command that ran, its arguments and flags
+  rendered from the operation's input (`cliform.Args`, through the
+  `Deps.CommandLine` seam: cliform imports core), with `--project`
+  added, so it runs as given: with one nearby, `domainforge object show
+  Ordering.Order --project domain`; with more, `… --project <dir>`;
+  with none, `domainforge init <name>, or domainforge validate --project
+  <dir> for a project elsewhere`. Global flags (`--json`, `-q`) are not
+  input and are left out; a file flag reads `--file -`. Where no
+  renderer is wired, the command path (`Meta.Path`) alone. Hints may be
+  CLI commands (CLAUDE.md); over MCP it says what the server's
+  `--project` should be. `Op.Envelope` hands the operation's name and
+  input to the not-found wrapper, and the CLI and MCP render it from
+  that input alike, so every front end gets the same text (a parity
+  case: `rename … --kind object` over both). `--project` given turns the search, and the look down, off.
 - **The MCP server and the TUI** search once, when they start, like any
   command; the project is then fixed for the session (the TUI's Projects
   workspace still opens others). The TUI's command log logs commands
@@ -1197,7 +1230,11 @@ pins the current directory (as any `--project` pins its directory).
   reach a golden. The search's tests plant parents in `t.TempDir()` (a
   project two levels up; in a parent a link, a FIFO, an oversized file,
   a user-only key, a config-only file and an untrusted owner through a
-  fake `Owned`; a planted `.git` with a planted file above it; a dotfiles
+  fake `Owned`; the file swapped for new content, a link or a FIFO after
+  the search (`TestDiscover_SwapAfterTheSearch`), and after the checked
+  open (`TestReadTrusted_OneOpen`); home spelled in another case through
+  a fake `SameDir`; a start through a link owned by someone else through
+  fake stats (`TestTrust_StartOwnerThroughALink`); a planted `.git` with a planted file above it; a dotfiles
   `.git` at the fake home; a case-folded name; a nested project inside
   `contexts/` for init) and assert what is found (`internal/core/project_find_test.go`,
   `internal/cli/discover_test.go`). The runners that run

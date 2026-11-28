@@ -39,6 +39,14 @@ type FindIn struct {
 	// the search: its owner (Lstat) is the current user, root or the
 	// start's owner. Nil trusts everything (no owners: Windows, tests).
 	Trusted func(path string) bool
+	// Read reads a parent's domainforge.yaml through one checked open
+	// (store.ReadTrusted: no link, no FIFO, a regular file a trusted owner
+	// owns, capped), so what is judged is what is read. Nil reads through
+	// Open's Files after Trusted and an Lstat (tests, the browser).
+	Read func(path string) ([]byte, error)
+	// SameDir reports whether two directories are one (os.SameFile); nil
+	// compares the names.
+	SameDir func(a, b string) bool
 }
 
 // ProjectSearch is what the search found, kept for the found-project note
@@ -58,6 +66,10 @@ type ProjectSearch struct {
 	// Stop says why the search stopped without a project: the boundary it
 	// reached, or the parent's file that ended it.
 	Stop string
+	// Data is the found parent's domainforge.yaml as the search read and
+	// judged it (Above only): config and the model's first load read these
+	// bytes, never the path again (cli.app.readProject, store.OSFiles.Pin).
+	Data []byte `json:"-"`
 }
 
 // FindProject searches Start and its parents for the project.
@@ -78,7 +90,7 @@ func FindProject(in FindIn) ProjectSearch {
 		case i >= MaxSearchLevels:
 			out.Stop = fmt.Sprintf("after %d levels", MaxSearchLevels)
 			return out
-		case !isStart && home != "" && dir == home:
+		case !isStart && home != "" && sameDir(in.SameDir, dir, home):
 			out.Stop = "below the home directory"
 			return out
 		case !isStart && isVolumeRoot(dir):
@@ -91,7 +103,8 @@ func FindProject(in FindIn) ProjectSearch {
 			return out
 		}
 		out.Top = dir
-		verdict, why := lookAt(files, dir, isStart, in.Trusted)
+		look := lookAt(files, dir, isStart, in.Trusted, in.Read)
+		verdict, why := look.verdict, look.why
 		root := verdict != lookFound && hasTrusted(files, dir, ".git", in.Trusted)
 		closeFiles(files)
 		switch verdict {
@@ -99,6 +112,8 @@ func FindProject(in FindIn) ProjectSearch {
 			out.Dir, out.Above = dir, !isStart
 			if isStart {
 				out.Dir = in.Start // today's form (the TUI's flagFor compares lexically)
+			} else {
+				out.Data = look.data
 			}
 			return out
 		case lookStop:
@@ -127,55 +142,83 @@ const (
 	lookStop                     // the search ends here with nothing found
 )
 
+// look is lookAt's verdict: why it stopped, and the parent's bytes it
+// read (what was judged, handed on so nothing reads the path again).
+type look struct {
+	verdict lookVerdict
+	why     string
+	data    []byte
+}
+
 // lookAt decides one directory of the search. The start is used whatever
 // its domainforge.yaml is, unless it is tool config only (or missing); a
 // parent counts only for a trusted regular file with project: that
-// config would load.
-func lookAt(files Files, dir string, isStart bool, trusted func(string) bool) (lookVerdict, string) {
+// config would load. With read set, a parent's file is judged on the
+// bytes one checked open gave (FindIn.Read); the Lstat before it only
+// finds the entry (and two spellings of it on a disk that folds case).
+func lookAt(files Files, dir string, isStart bool, trusted func(string) bool, read func(string) ([]byte, error)) look {
 	name := filepath.Join(dir, model.ProjectFile)
 	fi, err := model.Lstat(files, model.ProjectFile)
 	if errors.Is(err, fs.ErrNotExist) {
-		return lookOn, ""
+		return look{verdict: lookOn}
 	}
 	if isStart {
 		if err != nil || !fi.Mode().IsRegular() {
-			return lookFound, ""
+			return look{verdict: lookFound}
 		}
 		data, _, err := readProjectFile(files)
 		if err != nil {
-			return lookFound, ""
+			return look{verdict: lookFound}
 		}
 		if keys, ok := model.TopKeys(data); ok && !slices.Contains(keys, "project") {
-			return lookOn, ""
+			return look{verdict: lookOn}
 		}
-		return lookFound, ""
+		return look{verdict: lookFound}
 	}
-	if trusted != nil && !trusted(name) {
-		return lookStop, "at " + name + ", which is not owned by you, root or the owner of the current directory"
+	stop := func(why string, data []byte) look {
+		return look{verdict: lookStop, why: "at " + name + ", which " + why, data: data}
 	}
-	if err != nil {
-		return lookStop, "at " + name + ", which does not read: " + err.Error()
-	}
-	if !fi.Mode().IsRegular() {
-		return lookStop, "at " + name + ", which is not a regular file"
-	}
-	data, _, err := readProjectFile(files)
-	if err != nil {
-		return lookStop, "at " + name + ", which does not read: " + err.Error()
+	var data []byte
+	if read != nil {
+		if err != nil {
+			return stop("does not read: "+err.Error(), nil)
+		}
+		data, err = read(name)
+		switch {
+		case errors.Is(err, ErrUntrusted):
+			return stop("is not owned by you, root or the owner of the current directory", nil)
+		case errors.Is(err, ErrNotRegular):
+			return stop("is not a regular file", nil)
+		case err != nil:
+			return stop("does not read: "+err.Error(), nil)
+		}
+	} else {
+		if trusted != nil && !trusted(name) {
+			return stop("is not owned by you, root or the owner of the current directory", nil)
+		}
+		if err != nil {
+			return stop("does not read: "+err.Error(), nil)
+		}
+		if !fi.Mode().IsRegular() {
+			return stop("is not a regular file", nil)
+		}
+		if data, _, err = readProjectFile(files); err != nil {
+			return stop("does not read: "+err.Error(), nil)
+		}
 	}
 	keys, ok := model.TopKeys(data)
 	if !ok {
-		return lookStop, "at " + name + ", which is not a YAML mapping"
+		return stop("is not a YAML mapping", data)
 	}
 	if k, err := config.ProjectFault(data); err != nil {
-		return lookStop, "at " + name + ", which is not YAML config"
+		return stop("is not YAML config", data)
 	} else if k != "" {
-		return lookStop, "at " + name + ", which sets " + k + " as no project file may"
+		return stop("sets "+k+" as no project file may", data)
 	}
 	if slices.Contains(keys, "project") {
-		return lookFound, ""
+		return look{verdict: lookFound, data: data}
 	}
-	return lookOn, ""
+	return look{verdict: lookOn, data: data}
 }
 
 // readProjectFile reads domainforge.yaml from files, capped.
@@ -208,24 +251,50 @@ func realOf(real func(string) string, dir string) string {
 
 func isVolumeRoot(dir string) bool { return filepath.Dir(dir) == dir }
 
+// sameDir is FindIn.SameDir or Deps.SameDir, names compared where nil.
+func sameDir(same func(a, b string) bool, a, b string) bool {
+	if a == b {
+		return true
+	}
+	return same != nil && same(a, b)
+}
+
+// treeLook is how the walk to a work tree's root may look at directories.
+type treeLook struct {
+	open    func(string) (Files, error)
+	real    func(string) string
+	trusted func(string) bool
+	sameDir func(a, b string) bool
+	home    string
+}
+
+// treeOf is the walk for d: its files, its trusted owners, its home.
+func treeOf(d Deps) treeLook {
+	return treeLook{
+		open: func(dir string) (Files, error) { return d.OpenFiles(dir, false) },
+		real: d.RealPath, trusted: d.Trusted, sameDir: d.SameDir, home: d.Home,
+	}
+}
+
 // workTreeRoot is the nearest directory, dir's real path included, with a
 // trusted .git entry, at most MaxSearchLevels up, never looking at home
 // (unless it is dir) or a volume's root; "" when there is none. The
 // project search, agent init and sources.base share it.
-func workTreeRoot(open func(string) (Files, error), real func(string) string, trusted func(string) bool, home, dir string) string {
-	start := realOf(real, dir)
-	if home != "" {
-		home = realOf(real, home)
+func workTreeRoot(t treeLook, dir string) string {
+	start := realOf(t.real, dir)
+	home := ""
+	if t.home != "" {
+		home = realOf(t.real, t.home)
 	}
 	for d, i := start, 0; i < MaxSearchLevels; d, i = filepath.Dir(d), i+1 {
-		if d != start && ((home != "" && d == home) || isVolumeRoot(d)) {
+		if d != start && ((home != "" && sameDir(t.sameDir, d, home)) || isVolumeRoot(d)) {
 			return ""
 		}
-		files, err := open(d)
+		files, err := t.open(d)
 		if err != nil {
 			return ""
 		}
-		ok := hasTrusted(files, d, ".git", trusted)
+		ok := hasTrusted(files, d, ".git", t.trusted)
 		closeFiles(files)
 		if ok {
 			return d
@@ -292,11 +361,13 @@ func nearbySubdirs(d Deps, start string) []string {
 		if err != nil {
 			continue
 		}
-		// The size from Lstat, never an open: a FIFO would block.
-		if fi, err := model.Lstat(sf, model.ProjectFile); err == nil {
+		// A file is read only through lookAt's checked open (a FIFO would
+		// block a plain one); the bytes it read count.
+		if _, err := model.Lstat(sf, model.ProjectFile); err == nil {
 			read++
-			size += fi.Size()
-			if v, _ := lookAt(sf, sub, false, d.Trusted); v == lookFound {
+			l := lookAt(sf, sub, false, d.Trusted, d.ReadTrusted)
+			size += int64(len(l.data))
+			if l.verdict == lookFound {
 				out = append(out, e.Name())
 			}
 		}
@@ -368,10 +439,7 @@ func notFoundHere(ctx context.Context, d Deps, err error) error {
 		}
 		msg += "; " + strings.Join(ds, ", ") + " hold one each"
 	}
-	cmd := ""
-	if len(d.opPath) > 0 {
-		cmd = "domainforge " + strings.Join(d.opPath, " ")
-	}
+	cmd := commandThatRan(d)
 	hint := "domainforge init <name>"
 	switch {
 	case cmd == "":
@@ -386,4 +454,26 @@ func notFoundHere(ctx context.Context, d Deps, err error) error {
 	out.Problems = slices.Clone(ce.Problems)
 	out.Problems[0].Message, out.Problems[0].Hint = msg, hint
 	return &out
+}
+
+// commandThatRan is the running operation's command line, its arguments
+// rendered from its input (Deps.CommandLine), so a hint adding --project
+// to it is runnable; the command path alone where it cannot be rendered.
+// Both the CLI and MCP render it from the input, so they agree.
+func commandThatRan(d Deps) string {
+	if len(d.opPath) == 0 {
+		return ""
+	}
+	if d.CommandLine == nil || d.opName == "" {
+		return "domainforge " + strings.Join(d.opPath, " ")
+	}
+	args, err := d.CommandLine(d.opName, d.opIn)
+	if err != nil {
+		return "domainforge " + strings.Join(d.opPath, " ")
+	}
+	words := []string{"domainforge"}
+	for _, a := range args {
+		words = append(words, model.QuoteArg(a))
+	}
+	return strings.Join(words, " ")
 }

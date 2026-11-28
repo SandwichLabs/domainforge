@@ -125,6 +125,7 @@ func (a *app) tuiSession(cmd *cobra.Command, deps core.Deps) func(dir string, cr
 			discard()
 			return tui.Session{}, err
 		}
+		files = a.pin(files, dir, nil) // the found parent's file: checked reads
 		closeFiles := func() {
 			if c, ok := files.(io.Closer); ok {
 				_ = c.Close()

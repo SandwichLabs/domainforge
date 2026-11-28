@@ -211,7 +211,66 @@ func TestFindProject_HomeIsNeverLookedAt(t *testing.T) {
 	assert.Empty(t, s.Root, "~/.git is never the root")
 	assert.Contains(t, s.Stop, "below the home directory")
 	assert.Equal(t, home, find(home, home, nil).Dir, "home as the start is today's")
-	assert.Empty(t, workTreeRoot(osOpen, testReal, nil, home, sub), "agent init's walk stops at home too")
+	assert.Empty(t, workTreeRoot(treeLook{open: osOpen, real: testReal, home: home}, sub), "agent init's walk stops at home too")
+}
+
+// Home spelled in another case (a disk that folds case: cd /users/x when
+// $HOME is /Users/x) is still home: directories are compared by SameDir
+// (os.SameFile natively), never by their names.
+func TestFindProject_HomeInAnotherCase(t *testing.T) {
+	t.Parallel()
+	root := testReal(t.TempDir())
+	home := filepath.Join(root, "Home")
+	require.NoError(t, os.MkdirAll(filepath.Join(home, ".git"), 0o755))
+	put(t, filepath.Join(home, model.ProjectFile), projectYAML)
+	sub := filepath.Join(home, "code", "x")
+	require.NoError(t, os.MkdirAll(sub, 0o755))
+	folded := filepath.Join(root, "home") // $HOME as the user typed it
+	same := func(a, b string) bool { return strings.EqualFold(a, b) }
+
+	s := FindProject(FindIn{Start: sub, Home: folded, Open: osOpen, RealPath: testReal, SameDir: same})
+	assert.Empty(t, s.Dir, "home's file is never read")
+	assert.Contains(t, s.Stop, "below the home directory")
+	assert.Empty(t, workTreeRoot(treeLook{open: osOpen, real: testReal, home: folded, sameDir: same}, sub),
+		"a dotfiles ~/.git is never agent init's root")
+	// Without the seam the names differ and home's file would be taken.
+	assert.Equal(t, home, FindProject(FindIn{Start: sub, Home: folded, Open: osOpen, RealPath: testReal}).Dir)
+}
+
+// With a checked read (FindIn.Read), a parent is judged on the bytes it
+// returned, which the search hands on (Data); its refusals end the search.
+func TestFindProject_CheckedRead(t *testing.T) {
+	t.Parallel()
+	top, home := scratch(t)
+	put(t, filepath.Join(top, model.ProjectFile), projectYAML)
+	start := filepath.Join(top, "sub")
+	require.NoError(t, os.MkdirAll(start, 0o755))
+	judged := "project:\n  name: Judged\n"
+	for _, c := range []struct {
+		err  error
+		stop string
+	}{
+		{nil, ""},
+		{ErrUntrusted, "not owned by you"},
+		{ErrNotRegular, "not a regular file"},
+		{fs.ErrPermission, "does not read"},
+	} {
+		read := func(path string) ([]byte, error) {
+			assert.Equal(t, filepath.Join(top, model.ProjectFile), path)
+			if c.err != nil {
+				return nil, c.err
+			}
+			return []byte(judged), nil
+		}
+		s := FindProject(FindIn{Start: start, Home: home, Open: osOpen, RealPath: testReal, Read: read})
+		if c.err == nil {
+			assert.Equal(t, top, s.Dir)
+			assert.Equal(t, judged, string(s.Data), "the bytes judged, not the disk's")
+			continue
+		}
+		assert.Empty(t, s.Dir, c.stop)
+		assert.Contains(t, s.Stop, c.stop)
+	}
 }
 
 // ciFS is a disk that folds case: it opens a name by any spelling, and

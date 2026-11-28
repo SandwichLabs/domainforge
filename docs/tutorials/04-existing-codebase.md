@@ -960,11 +960,14 @@ Connect an MCP client:
         }
       }
     }
-  Codex (~/.codex/config.toml):
+  Codex (~/.codex/config.toml; global, so --project is the project's absolute path):
     [mcp_servers.domainforge]
     command = "domainforge"
-    args = ["mcp", "--project", "domain"]
+    args = ["mcp", "--project", "/home/you/helpdesk/domain"]
 ```
+
+Codex reads one config for every directory, so its snippet names the
+project by its real path (yours in place of `/home/you/helpdesk`).
 
 The guidance points the agent at `agent describe`, which returns every
 command with its flags, its input and output JSON Schemas and the exit

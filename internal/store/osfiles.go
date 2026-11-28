@@ -5,11 +5,13 @@
 package store
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io/fs"
 	"os"
 	"path"
+	"sync"
 
 	"github.com/SandwichLabs/domainforge/internal/core"
 )
@@ -19,6 +21,47 @@ import (
 type OSFiles struct {
 	root *os.Root
 	fsys fs.FS
+	pin  *pinned
+}
+
+// pinned is a file whose reads go through a checked read (Pin).
+type pinned struct {
+	name string
+	mu   sync.Mutex
+	seed []byte // the first read's bytes; nil once used
+	read func() ([]byte, error)
+}
+
+// Pin routes every read of name (Open, ReadFile) through read, one
+// checked open of the file (ReadTrusted), never a path open through the
+// root: the project search found this project in a parent, judged its
+// domainforge.yaml on bytes it read once, and those bytes (seed) are what
+// the first read returns, so the load uses what was judged. A later read
+// (a long-lived MCP server, a write's check that the file has not
+// changed since the load) reads again through read. A nil seed starts
+// with read. Writes are unchanged.
+func (f *OSFiles) Pin(name string, seed []byte, read func() ([]byte, error)) {
+	f.pin = &pinned{name: name, seed: seed, read: read}
+}
+
+// pinnedRead is name's bytes when it is the pinned file (ok).
+func (f *OSFiles) pinnedRead(name string) (data []byte, ok bool, err error) {
+	p := f.pin
+	if p == nil || path.Clean(name) != p.name {
+		return nil, false, nil
+	}
+	p.mu.Lock()
+	seed := p.seed
+	p.seed = nil
+	p.mu.Unlock()
+	if seed != nil {
+		return bytes.Clone(seed), true, nil
+	}
+	data, err = p.read()
+	if err != nil {
+		return nil, true, err
+	}
+	return data, true, nil
 }
 
 var _ core.Files = (*OSFiles)(nil)
@@ -37,6 +80,12 @@ func Open(dir string) (*OSFiles, error) {
 // or a device (hand-made, or planted in a clone) would block the read or
 // never end.
 func (f *OSFiles) Open(name string) (fs.File, error) {
+	if data, ok, err := f.pinnedRead(name); ok {
+		if err != nil {
+			return nil, &fs.PathError{Op: "open", Path: name, Err: err}
+		}
+		return &memFile{r: bytes.NewReader(data), info: memInfo{name: path.Base(name), size: int64(len(data))}}, nil
+	}
 	if err := f.special(name); err != nil {
 		return nil, err
 	}
@@ -45,6 +94,12 @@ func (f *OSFiles) Open(name string) (fs.File, error) {
 
 // ReadFile implements fs.ReadFileFS.
 func (f *OSFiles) ReadFile(name string) ([]byte, error) {
+	if data, ok, err := f.pinnedRead(name); ok {
+		if err != nil {
+			return nil, &fs.PathError{Op: "read", Path: name, Err: err}
+		}
+		return data, nil
+	}
 	if err := f.special(name); err != nil {
 		return nil, err
 	}
@@ -130,3 +185,14 @@ func (f *OSFiles) Remove(name string) error { return f.root.Remove(name) }
 
 // Close releases the directory handle.
 func (f *OSFiles) Close() error { return f.root.Close() }
+
+// SameDir reports whether a and b name one directory (os.SameFile: on a
+// disk that folds case, /Users/x and /users/x agree; core.Deps.SameDir).
+func SameDir(a, b string) bool {
+	fa, err := os.Stat(a)
+	if err != nil {
+		return false
+	}
+	fb, err := os.Stat(b)
+	return err == nil && os.SameFile(fa, fb)
+}

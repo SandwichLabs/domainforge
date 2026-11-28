@@ -780,7 +780,7 @@ Where it writes:
   [project-format.md](project-format.md#finding-the-project)), at most 64
   levels up: the walk `sources.base` already makes (`checkBaseInTree`),
   one shared helper, `workTreeRoot`. It stops at the home directory as
-  the search does (compared as real paths): home is never looked at, so
+  the search does (compared as directories, `Deps.SameDir`): home is never looked at, so
   a dotfiles `~/.git` is never the root and the walk ends with none.
   With none, the root is the project directory, as today; `agent init`
   never writes `~/AGENTS.md` unless the project is home itself. In the browser (no
@@ -803,10 +803,13 @@ Where it writes:
   command's argument). Every snippet carries it after `mcp`: `claude mcp
   add domainforge -- domainforge mcp --project domain`, `"args": ["mcp",
   "--project", "domain"]` (JSON- and TOML-escaped as each format needs).
-  The path is relative to the root, which is the directory Claude Code,
-  Codex and VS Code start a workspace's server in; a client that starts it
+  The path is relative to the root, which is the directory Claude Code
+  and VS Code start a workspace's server in; a client that starts it
   elsewhere (Claude Desktop) needs an absolute path, which the snippet's
-  `file` note says. The section still has no version or date, so a second
+  `file` note says. Codex's snippet goes in `~/.codex/config.toml`, which
+  is global, so its `--project` is the project's absolute real path
+  (`"args": ["mcp", "--project", "/home/you/helpdesk/domain"]`), and its
+  `file` note says so. The section still has no version or date, so a second
   run is `action: unchanged`.
 - **Paths in the result** (`files[].path`, the diffs' `a/` and `b/`) are
   relative to the root; `data.root` (new) is the root relative to the

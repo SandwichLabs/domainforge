@@ -95,9 +95,26 @@ type Deps struct {
 	// init writes: its owner is the current user, root or the project's
 	// owner. Nil trusts everything.
 	Trusted func(path string) bool
-	// opPath is the running operation's command path (Envelope sets it),
-	// for hints that name the command that ran.
+	// ReadTrusted reads a file the project search judges (a parent's or a
+	// nearby subdirectory's domainforge.yaml) through one checked open: no
+	// link followed, no FIFO waited on, a regular file whose owner Trusted
+	// would accept, at most config.MaxProjectFile (store.ReadTrusted). Nil
+	// reads through the directory's Files (the browser, tests).
+	ReadTrusted func(path string) ([]byte, error)
+	// SameDir reports whether two directories are one (os.SameFile
+	// natively, so a case-folding disk's two spellings of the home
+	// directory agree). Nil compares the names.
+	SameDir func(a, b string) bool
+	// CommandLine renders an operation's input as the arguments that run
+	// it (cliform.Args, which imports core): the not-found hint repeats
+	// the command that ran. Nil: the hint names the command path only.
+	CommandLine func(op string, in any) ([]string, error)
+	// opPath, opName and opIn are the running operation's command path,
+	// name and input (Envelope sets them), for hints that name the
+	// command that ran.
 	opPath []string
+	opName string
+	opIn   any
 	// OpenFiles opens the project files of another directory, making it
 	// first when create is set (project show, duplicate, delete, init into
 	// a missing directory, and the TUI's other projects). The caller closes what it returns if it is an
@@ -224,7 +241,7 @@ func (o Op[In, Out]) Describe() Descriptor {
 // Envelope runs the operation and wraps the outcome in the wire envelope.
 // Front ends call this so they all report results identically.
 func (o Op[In, Out]) Envelope(ctx context.Context, d Deps, in In) (contract.Envelope[Out], error) {
-	d.opPath = o.Path
+	d.opPath, d.opName, d.opIn = o.Path, o.Name, in
 	res, err := o.Run(ctx, d, in)
 	if err != nil {
 		return contract.Failure[Out](err), err

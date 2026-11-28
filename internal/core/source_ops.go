@@ -310,7 +310,7 @@ func checkBaseInTree(d Deps, base string) error {
 		return nil
 	}
 	proj := d.RealPath(projectDirOf(d))
-	top := workTreeRoot(func(dir string) (Files, error) { return d.OpenFiles(dir, false) }, d.RealPath, nil, "", proj)
+	top := workTreeRoot(treeOf(d), proj)
 	inGit := top != ""
 	if top == "" {
 		top = proj

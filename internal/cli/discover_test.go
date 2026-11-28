@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/SandwichLabs/domainforge/internal/cliform"
 	"github.com/SandwichLabs/domainforge/internal/contract"
 	"github.com/SandwichLabs/domainforge/internal/core"
 	"github.com/SandwichLabs/domainforge/internal/model"
@@ -34,7 +35,8 @@ func openStore(dir string) (core.Files, error) { return store.Open(dir) }
 
 func searchIn(home string) func(string) core.ProjectSearch {
 	return func(start string) core.ProjectSearch {
-		return core.FindProject(core.FindIn{Start: start, Home: home, Open: openStore, RealPath: canon})
+		return core.FindProject(core.FindIn{Start: start, Home: home, Open: openStore, RealPath: canon,
+			Read: store.ReadTrusted(start), SameDir: store.SameDir})
 	}
 }
 
@@ -57,7 +59,12 @@ func mkdir(t *testing.T, dir string) string {
 // runFrom runs args from dir (WorkDir, no --project) with the search on.
 func runFrom(t *testing.T, dir, home string, args ...string) result {
 	t.Helper()
-	return runWith(t, Options{
+	return runWith(t, discoverOptions(dir, home), args...)
+}
+
+// discoverOptions is the native wiring of the search, from dir.
+func discoverOptions(dir, home string) Options {
+	return Options{
 		Seams:       SchemaOnly(func(Env) core.SchemaDB { return nil }),
 		OpenFiles:   openStore,
 		RealPath:    canon,
@@ -65,7 +72,9 @@ func runFrom(t *testing.T, dir, home string, args ...string) result {
 		WorkDir:     dir,
 		FindProject: searchIn(home),
 		Home:        home,
-	}, args...)
+		ReadTrusted: store.ReadTrusted,
+		SameDir:     store.SameDir,
+	}
 }
 
 func TestDiscover_FoundAboveActsLikeProject(t *testing.T) {
@@ -121,7 +130,7 @@ func TestDiscover_NotFoundHintIsTheSameOverMCP(t *testing.T) {
 	assert.Contains(t, env.Problems[0].Message, "domain/ holds one")
 
 	s := searchIn(home)(top)
-	d := core.Deps{Build: testBuild, Log: discard(), ProjectDir: top, Search: &s, RealPath: canon,
+	d := core.Deps{Build: testBuild, Log: discard(), ProjectDir: top, Search: &s, RealPath: canon, CommandLine: cliform.Args,
 		Files:     func() (core.Files, error) { return store.Open(top) },
 		OpenFiles: func(dir string, _ bool) (core.Files, error) { return store.Open(dir) }}
 	res := callTool(t, d, "validate", map[string]any{})
@@ -131,6 +140,18 @@ func TestDiscover_NotFoundHintIsTheSameOverMCP(t *testing.T) {
 
 	r := runFrom(t, top, home, "validate")
 	assert.Contains(t, r.stderr, "fix: domainforge validate --project domain")
+
+	// The hint is the whole command that ran, its arguments included, so
+	// it runs as given; over MCP it is the same, rendered from the input.
+	cli = runFrom(t, top, home, "rename", "Ordering.Order", "Purchase", "--kind", "object", "--json")
+	require.Equal(t, contract.ExitNotFound, cli.code, cli.stdout)
+	assert.Equal(t, "domainforge rename Ordering.Order Purchase --kind object --project domain", envelope(t, cli).Problems[0].Hint)
+	res = callTool(t, d, "model_rename", map[string]any{"ref": "Ordering.Order", "new_name": "Purchase", "kind": "object"})
+	got, err = json.Marshal(res.StructuredContent)
+	require.NoError(t, err)
+	assert.JSONEq(t, cli.stdout, string(got))
+	r = runFrom(t, top, home, "object", "show", "Ordering.Order")
+	assert.Contains(t, r.stderr, "fix: domainforge object show Ordering.Order --project domain")
 }
 
 func TestDiscover_InitRefusesInsideAModel(t *testing.T) {
@@ -183,9 +204,16 @@ func TestDiscover_AgentInitWritesAtTheRoot(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, old, string(still))
 	assert.Equal(t, "claude mcp add domainforge -- domainforge mcp --project domain", out.MCP[0].Command)
-	for _, c := range out.MCP[1:] {
+	for _, c := range out.MCP[1:3] {
 		assert.Contains(t, c.Config, `"mcp", "--project", "domain"`, c.Client)
 	}
+	// Codex's config is global: its --project is the project's real path.
+	codex := out.MCP[3]
+	require.Equal(t, "Codex", codex.Client)
+	q, err := json.Marshal(domain)
+	require.NoError(t, err)
+	assert.Contains(t, codex.Config, `"mcp", "--project", `+string(q))
+	assert.Contains(t, codex.File, "absolute path")
 	// A second run changes nothing.
 	r = runFrom(t, domain, home, "agent", "init", "--skill", "--json")
 	require.NoError(t, json.Unmarshal(envelope(t, r).Data, &out))
@@ -198,11 +226,15 @@ func TestDiscover_AgentInitWritesAtTheRoot(t *testing.T) {
 	require.Equal(t, contract.ExitOK, r.code)
 	require.NoError(t, json.Unmarshal(envelope(t, r).Data, &out))
 	assert.Equal(t, ".", out.Root)
-	plain := runWith(t, Options{OpenFiles: openStore}, "agent", "init", "--dry-run", "--project", t.TempDir())
+	plainDir := t.TempDir()
+	plain := runWith(t, Options{OpenFiles: openStore}, "agent", "init", "--project", plainDir, "-q")
+	require.Equal(t, contract.ExitOK, plain.code, plain.stderr)
 	root, err := os.ReadFile(filepath.Join(top2, core.AgentsFile))
 	require.NoError(t, err)
+	want, err := os.ReadFile(filepath.Join(plainDir, core.AgentsFile))
+	require.NoError(t, err)
 	assert.NotContains(t, string(root), "The DomainForge project is in")
-	assert.Contains(t, plain.stdout, strings.Split(string(root), "\n")[2], "the same section as with no root to find")
+	assert.Equal(t, string(want), string(root), "the same file, byte for byte, as with no root to find")
 }
 
 // --quiet hides warnings and info, never an error, and never the result.

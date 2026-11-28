@@ -10,6 +10,15 @@ import (
 	"github.com/SandwichLabs/domainforge/internal/model"
 )
 
+// ErrUntrusted and ErrNotRegular are a checked read's refusals
+// (Deps.ReadTrusted, FindIn.Read): the file's owner is not a trusted one,
+// or it is not a regular file (a symbolic link, a FIFO, a device, a
+// directory).
+var (
+	ErrUntrusted  = errors.New("is not owned by you, root or the owner of the current directory")
+	ErrNotRegular = errors.New("is not a regular file")
+)
+
 // Problem codes of the operations here (the rest are beside their ops and
 // in model).
 const (

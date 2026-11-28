@@ -113,7 +113,7 @@ func runAgentInit(_ context.Context, d Deps, in AgentInitIn) (Result[AgentInitOu
 			ch.Files = append(ch.Files, model.Change{Op: model.OpUpdate, Path: t.name, Old: old, Data: data})
 		}
 	}
-	out := AgentInitOut{DryRun: in.DryRun, Action: ActionUnchanged, Root: up, MCP: mcpConfigs(rel)}
+	out := AgentInitOut{DryRun: in.DryRun, Action: ActionUnchanged, Root: up, MCP: mcpConfigs(rel, realOf(d.RealPath, projectDirOf(d)))}
 	for _, c := range ch.Files {
 		if c.Op == model.OpCreate {
 			out.Action = ActionCreated
@@ -145,8 +145,7 @@ func agentRoot(d Deps) (rel, up string, err error) {
 		return ".", ".", nil
 	}
 	proj := realOf(d.RealPath, projectDirOf(d))
-	open := func(dir string) (Files, error) { return d.OpenFiles(dir, false) }
-	root := workTreeRoot(open, d.RealPath, d.Trusted, d.Home, proj)
+	root := workTreeRoot(treeOf(d), proj)
 	if root == "" || root == proj {
 		return ".", ".", nil
 	}
@@ -296,13 +295,19 @@ func withFrontmatter(data []byte) []byte {
 }
 
 // mcpConfigs are the MCP client snippets for a project at rel from the
-// root ("." adds no --project).
-func mcpConfigs(rel string) []MCPConfig {
+// root ("." adds no --project), whose real path is abs. Codex's config is
+// global (~/.codex/config.toml), so its --project is abs, never rel: a
+// relative one would name a different directory in every other session.
+func mcpConfigs(rel, abs string) []MCPConfig {
 	cmd, args, desktop := "", `"mcp"`, "the client's MCP config, e.g. .cursor/mcp.json"
+	codexArgs, codexFile := args, "~/.codex/config.toml"
 	if rel != "." {
 		q, _ := json.Marshal(rel)
 		cmd, args = " --project "+model.QuoteArg(rel), `"mcp", "--project", `+string(q)
 		desktop += "; give --project as an absolute path to a client that starts the server elsewhere, as Claude Desktop does"
+		qa, _ := json.Marshal(abs)
+		codexArgs = `"mcp", "--project", ` + string(qa)
+		codexFile += "; global, so --project is the project's absolute path"
 	}
 	return []MCPConfig{
 		{Client: "Claude Code", Command: "claude mcp add domainforge -- domainforge mcp" + cmd},
@@ -310,8 +315,8 @@ func mcpConfigs(rel string) []MCPConfig {
 			Config: "{\n  \"mcpServers\": {\n    \"domainforge\": {\n      \"command\": \"domainforge\",\n      \"args\": [" + args + "]\n    }\n  }\n}\n"},
 		{Client: "VS Code", File: ".vscode/mcp.json",
 			Config: "{\n  \"servers\": {\n    \"domainforge\": {\n      \"type\": \"stdio\",\n      \"command\": \"domainforge\",\n      \"args\": [" + args + "]\n    }\n  }\n}\n"},
-		{Client: "Codex", File: "~/.codex/config.toml",
-			Config: "[mcp_servers.domainforge]\ncommand = \"domainforge\"\nargs = [" + args + "]\n"},
+		{Client: "Codex", File: codexFile,
+			Config: "[mcp_servers.domainforge]\ncommand = \"domainforge\"\nargs = [" + codexArgs + "]\n"},
 	}
 }
 
