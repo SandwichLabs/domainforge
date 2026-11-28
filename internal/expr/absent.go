@@ -32,92 +32,103 @@ type absentRoot struct {
 // An identifier a comprehension binds (iteration or accumulator
 // variable) is never a field there.
 func absentRoots(a *ast.AST, vars map[string]model.ExprType) map[int64][]absentRoot {
-	out := map[int64][]absentRoot{}
-	var visit func(e ast.Expr, shadow map[string]bool)
-	var chain func(e ast.Expr, shadow map[string]bool) []absentRoot
-	chain = func(e ast.Expr, shadow map[string]bool) []absentRoot {
-		switch e.Kind() {
-		case ast.IdentKind:
-			name := e.AsIdent()
-			if shadow[name] || name == model.VarSelf {
-				return nil
-			}
-			if _, declared := vars[name]; declared {
-				return []absentRoot{{field: name}}
-			}
-		case ast.SelectKind:
-			sel := e.AsSelect()
-			op := sel.Operand()
-			if op.Kind() == ast.IdentKind && op.AsIdent() == model.VarSelf && !shadow[model.VarSelf] {
-				if _, declared := vars[model.VarSelf]; declared && !sel.IsTestOnly() {
-					return []absentRoot{{field: sel.FieldName(), viaSelf: true}}
-				}
-				return nil
-			}
-			return chain(op, shadow)
-		case ast.CallKind:
-			call := e.AsCall()
-			switch {
-			case call.FunctionName() == operators.Index && len(call.Args()) == 2:
-				return append(chain(call.Args()[0], shadow), chain(call.Args()[1], shadow)...)
-			case call.FunctionName() == operators.Conditional && len(call.Args()) == 3:
-				// cel-go fuses c ? a : b into a conditional attribute,
-				// labelled at the call: any of its parts may be the read.
-				out := chain(call.Args()[0], shadow)
-				out = append(out, chain(call.Args()[1], shadow)...)
-				return append(out, chain(call.Args()[2], shadow)...)
-			}
+	w := rootWalk{vars: vars, out: map[int64][]absentRoot{}}
+	w.visit(a.Expr(), map[string]bool{})
+	return w.out
+}
+
+type rootWalk struct {
+	vars map[string]model.ExprType
+	out  map[int64][]absentRoot
+}
+
+// chain is e's root fields when e is a read chain: an identifier, a
+// selection, an index or a fused conditional.
+func (w rootWalk) chain(e ast.Expr, shadow map[string]bool) []absentRoot {
+	switch e.Kind() {
+	case ast.IdentKind:
+		name := e.AsIdent()
+		if _, declared := w.vars[name]; declared && !shadow[name] && name != model.VarSelf {
+			return []absentRoot{{field: name}}
 		}
-		return nil
-	}
-	visit = func(e ast.Expr, shadow map[string]bool) {
-		if roots := chain(e, shadow); len(roots) > 0 {
-			out[e.ID()] = roots
+	case ast.SelectKind:
+		sel := e.AsSelect()
+		op := sel.Operand()
+		if op.Kind() != ast.IdentKind || op.AsIdent() != model.VarSelf || shadow[model.VarSelf] {
+			return w.chain(op, shadow)
 		}
-		switch e.Kind() {
-		case ast.SelectKind:
-			visit(e.AsSelect().Operand(), shadow)
-		case ast.CallKind:
-			call := e.AsCall()
-			if call.IsMemberFunction() {
-				visit(call.Target(), shadow)
+		if _, declared := w.vars[model.VarSelf]; declared && !sel.IsTestOnly() {
+			return []absentRoot{{field: sel.FieldName(), viaSelf: true}}
+		}
+	case ast.CallKind:
+		call := e.AsCall()
+		fn, args := call.FunctionName(), call.Args()
+		if (fn == operators.Index && len(args) == 2) || (fn == operators.Conditional && len(args) == 3) {
+			// cel-go fuses c ? a : b into a conditional attribute,
+			// labelled at the call: any of its parts may be the read.
+			var out []absentRoot
+			for _, arg := range args {
+				out = append(out, w.chain(arg, shadow)...)
 			}
-			for _, arg := range call.Args() {
-				visit(arg, shadow)
-			}
-		case ast.ListKind:
-			for _, el := range e.AsList().Elements() {
-				visit(el, shadow)
-			}
-		case ast.MapKind:
-			for _, en := range e.AsMap().Entries() {
-				me := en.AsMapEntry()
-				visit(me.Key(), shadow)
-				visit(me.Value(), shadow)
-			}
-		case ast.StructKind:
-			for _, f := range e.AsStruct().Fields() {
-				visit(f.AsStructField().Value(), shadow)
-			}
-		case ast.ComprehensionKind:
-			c := e.AsComprehension()
-			visit(c.IterRange(), shadow)
-			visit(c.AccuInit(), shadow)
-			inner := make(map[string]bool, len(shadow)+3)
-			for k := range shadow {
-				inner[k] = true
-			}
-			inner[c.IterVar()] = true
-			if c.HasIterVar2() {
-				inner[c.IterVar2()] = true
-			}
-			inner[c.AccuVar()] = true
-			visit(c.LoopCondition(), inner)
-			visit(c.LoopStep(), inner)
-			visit(c.Result(), inner)
+			return out
 		}
 	}
-	visit(a.Expr(), map[string]bool{})
+	return nil
+}
+
+// visit records every read chain under e.
+func (w rootWalk) visit(e ast.Expr, shadow map[string]bool) {
+	if roots := w.chain(e, shadow); len(roots) > 0 {
+		w.out[e.ID()] = roots
+	}
+	for _, child := range scopeChildren(e) {
+		w.visit(child, shadow)
+	}
+	if e.Kind() == ast.ComprehensionKind {
+		c := e.AsComprehension()
+		inner := make(map[string]bool, len(shadow)+3)
+		for k := range shadow {
+			inner[k] = true
+		}
+		inner[c.IterVar()] = true
+		if c.HasIterVar2() {
+			inner[c.IterVar2()] = true
+		}
+		inner[c.AccuVar()] = true
+		w.visit(c.LoopCondition(), inner)
+		w.visit(c.LoopStep(), inner)
+		w.visit(c.Result(), inner)
+	}
+}
+
+// scopeChildren are e's subexpressions in e's own scope (a comprehension's
+// range and start; its loop and result are in its variables' scope).
+func scopeChildren(e ast.Expr) []ast.Expr {
+	var out []ast.Expr
+	switch e.Kind() {
+	case ast.SelectKind:
+		out = append(out, e.AsSelect().Operand())
+	case ast.CallKind:
+		call := e.AsCall()
+		if call.IsMemberFunction() {
+			out = append(out, call.Target())
+		}
+		out = append(out, call.Args()...)
+	case ast.ListKind:
+		out = append(out, e.AsList().Elements()...)
+	case ast.MapKind:
+		for _, en := range e.AsMap().Entries() {
+			me := en.AsMapEntry()
+			out = append(out, me.Key(), me.Value())
+		}
+	case ast.StructKind:
+		for _, f := range e.AsStruct().Fields() {
+			out = append(out, f.AsStructField().Value())
+		}
+	case ast.ComprehensionKind:
+		c := e.AsComprehension()
+		out = append(out, c.IterRange(), c.AccuInit())
+	}
 	return out
 }
 

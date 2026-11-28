@@ -29,7 +29,7 @@ func TestEval_AbsentFieldError(t *testing.T) {
 	require.NoError(t, err)
 	vars := make([]model.ExprVar, 0, len(fields)+1)
 	for _, f := range fields {
-		vars = append(vars, model.ExprVar{Name: f.Name, Type: f.Type})
+		vars = append(vars, model.ExprVar(f))
 	}
 	vars = append(vars, model.ExprVar{Name: "self", Type: obj("C.O")})
 	cases := []struct {
