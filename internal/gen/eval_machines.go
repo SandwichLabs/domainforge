@@ -10,7 +10,6 @@ package gen
 import (
 	"context"
 	"slices"
-	"strings"
 
 	"github.com/SandwichLabs/domainforge/internal/model"
 )
@@ -205,11 +204,9 @@ func (b *evalBuild) notAuthoritative(c *model.Context, o *model.Object, m *model
 }
 
 // evalCostly reports a candidate DomainForge evaluated past its cost or
-// time limit.
+// time limit (model.SimCandidate.Limit).
 func evalCostly(cs []model.SimCandidate) bool {
-	return slices.ContainsFunc(cs, func(c model.SimCandidate) bool {
-		return strings.Contains(c.Error, "too costly") || strings.Contains(c.Error, "took too long")
-	})
+	return slices.ContainsFunc(cs, func(c model.SimCandidate) bool { return c.Limit })
 }
 
 // evalImported names every object of each loaded import, as an event's

@@ -306,7 +306,7 @@ func TestEval_ExpressionFuzzAgreesWithCEL(t *testing.T) {
 				got, err := ev.TestRule(rl.ID, in)
 				require.NoError(t, err)
 				want := model.Evaluate(context.Background(), chk, model.ObjectVars(mp))
-				if got.Result == evalrt.ResultUnsupported || skipped(want.Error) {
+				if got.Result == evalrt.ResultUnsupported || want.Limit {
 					if got.Error != nil {
 						why[got.Error.Message]++
 					}

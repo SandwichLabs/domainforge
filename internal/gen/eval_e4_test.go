@@ -294,7 +294,7 @@ func evalE4Compare(t *testing.T, p *model.Project, payloads func() []map[string]
 			got, err := ev.TestRule(rl.ID, evalWire(t, pl))
 			require.NoError(t, err)
 			want := model.Evaluate(context.Background(), chk, model.ObjectVars(evalWireModel(t, pl)))
-			if skipped(want.Error) {
+			if want.Limit {
 				continue
 			}
 			if refused != nil && got.Result == evalrt.ResultUnsupported {

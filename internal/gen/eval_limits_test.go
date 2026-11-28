@@ -214,3 +214,62 @@ func TestEval_InvalidUTF8AgreesWithBind(t *testing.T) {
 		}
 	}
 }
+
+// DomainForge's cost and time limits reach the generator as flags
+// (model.ErrEvalLimit), never by their wording: a costly guard marks its
+// candidate and the flow run it decides, a costly rule its result; a
+// cheap run marks nothing.
+func TestEval_LimitsAreFlagsNotText(t *testing.T) {
+	t.Parallel()
+	ten := "[0, 1, 2, 3, 4, 5, 6, 7, 8, 9]"
+	costly := "true"
+	for _, v := range []string{"a", "b", "c", "d", "e", "f"} {
+		costly = ten + ".all(" + v + ", " + costly + ")"
+	}
+	doc := func(guard string) string {
+		return `contexts:
+  - name: Cx
+    objects:
+      - {name: Tick, kind: event}
+      - name: Thing
+        kind: aggregate
+        fields:
+          - {name: id, type: uuid, identity: true}
+          - {name: s, type: string}
+        rules:
+          - {id: R-001, expression: "` + guard + `"}
+        machines:
+          - name: m
+            field: s
+            states: [{name: A, initial: true}, {name: B}]
+            transitions:
+              - {from: A, to: B, event: Tick, guard: "` + guard + `"}
+    flows:
+      - name: F
+        steps: [{command: Go, aggregate: Thing, event: Tick}]
+`
+	}
+	for _, c := range []struct {
+		guard string
+		limit bool
+	}{{costly, true}, {"true", false}} {
+		p := projectFrom(t, doc(c.guard))
+		or := newEvalOracle(t, p)
+		cx := p.Contexts[0]
+		o := cx.Objects[1]
+		sim, err := model.Simulate(context.Background(), p, or.sc, cx, o, o.Machines[0], model.SimInput{Events: []model.SimEvent{{Name: "Tick"}}})
+		require.NoError(t, err)
+		require.Len(t, sim.Steps, 1)
+		assert.Equal(t, c.limit, evalCostly(sim.Steps[0].Candidates), "%+v", sim.Steps[0].Candidates)
+		rules, err := model.InstanceRules(context.Background(), p, or.sc, cx, o, map[string]any{}, nil)
+		require.NoError(t, err)
+		assert.Equal(t, c.limit, rules[0].Limit, "%+v", rules[0])
+		chk, iss := or.sc.Compile(model.RuleVars(or.r, cx, o), c.guard)
+		require.Empty(t, iss)
+		assert.Equal(t, c.limit, model.Evaluate(context.Background(), chk, map[string]any{}).Limit)
+		fc, f := evalFlowOf(t, p, "Cx.F")
+		run, err := model.RunFlow(context.Background(), p, or.sc, fc, f, model.FlowRunInput{})
+		require.NoError(t, err)
+		assert.Equal(t, c.limit, evalRunNotAuthoritative(run), "%+v", run)
+	}
+}

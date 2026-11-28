@@ -450,6 +450,9 @@ type InstanceRule struct {
 	Result       string   `json:"result" jsonschema:"pass, fail, error (it could not be evaluated, or does not type-check), unchecked (it reads a field the state leaves out) or prose (it has no expression)"`
 	Error        string   `json:"error,omitempty" jsonschema:"with error: why"`
 	Missing      []string `json:"missing,omitempty" jsonschema:"with unchecked: the fields it reads that the state leaves out, sorted"`
+	// Limit marks an Error that is the engine's cost or time limit
+	// (ErrEvalLimit). Not on the wire.
+	Limit bool `json:"-"`
 }
 
 // Rule results beyond pass, fail and error.
@@ -492,8 +495,9 @@ func InstanceRules(ctx context.Context, p *Project, sc *Scope, c *Context, o *Ob
 		case sc == nil:
 			ir.Result, ir.Error = ResultError, "rules cannot be evaluated here"
 		default:
+			limits := s.limits
 			res, why := s.evalRule(rl, obj)
-			ir.Result, ir.Error = res, why
+			ir.Result, ir.Error, ir.Limit = res, why, s.limits > limits
 			if res == "" {
 				ir.Result, ir.Missing = ResultUnchecked, slices.Clone(s.unchecked[rl])
 			}

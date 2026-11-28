@@ -581,9 +581,13 @@ func (ck *checker) stopped() string {
 	return ""
 }
 
+// stopCanceled is the reason of a check the command's cancel left
+// unchecked; uncheckedSummary picks its hint by it.
+const stopCanceled = "the command was canceled"
+
 func (ck *checker) stopReason(code string) string {
 	if code == tlacheck.CodeCanceled {
-		return "the command was canceled"
+		return stopCanceled
 	}
 	return fmt.Sprintf("the run's time budget (--timeout %d seconds) ran out", ck.opts.TimeoutSecs)
 }
@@ -820,7 +824,7 @@ func uncheckedSummary(mods []GenCheckModule, timeout int) (contract.Problem, boo
 		return contract.Problem{}, false
 	}
 	hint := fmt.Sprintf("domainforge gen check --timeout %d", 2*timeout)
-	if strings.Contains(why, "canceled") {
+	if why == stopCanceled {
 		hint = "domainforge gen check"
 	}
 	return contract.Problem{Code: CodeTLAUnchecked, Severity: contract.SeverityError,

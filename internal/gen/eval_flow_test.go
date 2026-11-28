@@ -407,8 +407,7 @@ func evalRunUnsure(want model.FlowRunOutput, got evalrt.FlowRun) bool {
 	if strings.Contains(string(data), `"kind":"too_costly"`) {
 		return true
 	}
-	wd, _ := json.Marshal(want)
-	return skipped(string(wd))
+	return want.Limited
 }
 
 // evalOnlyRulesUnsupported reports that what the evaluator refused in a
@@ -718,7 +717,7 @@ func TestEval_RunFlowAgreesWithModel(t *testing.T) {
 							n.unsure++
 							continue
 						}
-						if werr != nil && skipped(werr.Error()) {
+						if werr != nil && skipped(werr) {
 							n.unsure++
 							continue
 						}

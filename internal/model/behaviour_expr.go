@@ -5,6 +5,7 @@ package model
 import (
 	"context"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -274,6 +275,9 @@ type TestResult struct {
 	Result string `json:"result" jsonschema:"pass (the rule holds), fail (it does not) or error (it could not be evaluated)"`
 	OK     bool   `json:"ok" jsonschema:"the result is what the test expects (without an expectation: it could be evaluated)"`
 	Error  string `json:"error,omitempty" jsonschema:"why it could not be evaluated"`
+	// Limit marks an Error that is the engine's cost or time limit
+	// (ErrEvalLimit): the result is not the rule's. Not on the wire.
+	Limit bool `json:"-"`
 	// Trace is set only when one was asked for (rule test and rule
 	// report's trace); the result never comes from it.
 	Trace *Trace `json:"trace,omitempty" jsonschema:"with trace: the sub-expressions' values that decided the result (docs/project-behaviour.md, Why a rule failed: traces)"`
@@ -304,7 +308,7 @@ func Evaluate(ctx context.Context, e *Check, vars map[string]any) TestResult {
 	switch {
 	case err != nil:
 		// An evaluation that fails is never what anyone expected.
-		return TestResult{Result: ResultError, Error: err.Error()}
+		return TestResult{Result: ResultError, Error: err.Error(), Limit: errors.Is(err, ErrEvalLimit)}
 	case ok:
 		return TestResult{Result: ResultPass, OK: true}
 	}
