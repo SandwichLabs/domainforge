@@ -60,7 +60,7 @@ func TestGenEnableDisable(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, ActionUpdated, res.Data.Action)
 	got, _ = os.ReadFile(path)
-	assert.Equal(t, string(orig)+"gen:\n  openapi:\n    enabled: true\n", string(got))
+	assert.Equal(t, string(orig), string(got), "enabled: true is the default, so the entry goes (docs/generation.md, Output and settings)")
 
 	_, err = GenEnable().Run(ctx, d, GenToggleIn{Target: "asyncapi"})
 	assert.Equal(t, contract.ExitUsage, contract.ExitCode(err))
@@ -470,7 +470,7 @@ func TestGenDocs_EnableRoundTrip(t *testing.T) {
 	assert.Equal(t, ActionUpdated, res.Data.Action)
 	got, err := os.ReadFile(path)
 	require.NoError(t, err)
-	assert.Equal(t, string(orig)+"gen:\n  docs:\n    enabled: false\n", string(got), "disabled: enabled: false, nothing else changed")
+	assert.Equal(t, string(orig), string(got), "disabled is the default: the entry it left goes, nothing else changed")
 	chk, err = GenDiff().Run(ctx, d, GenerateIn{Check: true})
 	require.NoError(t, err, "a disabled target's pages are not stale")
 	assert.True(t, chk.Data.UpToDate)

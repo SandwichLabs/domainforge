@@ -12,9 +12,10 @@ import (
 // genMarks are the TUI's file statuses.
 var genMarks = map[string]string{"new": "+", "changed": "~", "unchanged": "=", "removed": "-", "stale": "!"}
 
-// renderGen writes a generation: a summary, one line per file and, for a
-// dry run, the diffs.
-func renderGen(w io.Writer, d core.GenOut) error {
+// renderGen writes a generation: a summary, one line per file it changes
+// (every file with verbose: the headline counts the unchanged ones) and,
+// for a dry run, the diffs.
+func renderGen(w io.Writer, d core.GenOut, verbose bool) error {
 	var b strings.Builder
 	t := d.Totals
 	stale := ""
@@ -25,6 +26,9 @@ func renderGen(w io.Writer, d core.GenOut) error {
 		wouldBe(d.DryRun, "Generated", "Would generate"), t.New, t.Changed, t.Unchanged, t.Removed, stale)
 	tw := tabwriter.NewWriter(&b, 0, 4, 2, ' ', 0)
 	for _, f := range d.Files {
+		if f.Status == "unchanged" && !verbose {
+			continue
+		}
 		note := ""
 		switch {
 		case f.Edited:
@@ -89,9 +93,7 @@ func renderGenCheck(w io.Writer, d core.GenCheckOut) error {
 	if t.Unchecked > 0 {
 		unchecked = fmt.Sprintf(", %d unchecked", t.Unchecked)
 	}
-	fmt.Fprintf(&b, "%s: %d %s in %d %s: %d %s, %d %s reached, %d violated, %d unreached, %d not finished%s.\n",
-		verdict, t.Checks, plural(t.Checks, "check", "checks"), len(d.Modules), plural(len(d.Modules), "module", "modules"),
-		t.Holds, plural(t.Holds, "holds", "hold"), t.Reached, plural(t.Reached, "witness", "witnesses"), t.Violated, t.Unreached, t.Errors, unchecked)
+	fmt.Fprintf(&b, "%s: %s%s.\n", verdict, core.GenCheckSummary(t, len(d.Modules)), unchecked)
 	if d.Stale {
 		b.WriteString("(gen/tla on disk is not what the model generates now: what it generates was checked.)\n")
 	}
@@ -111,7 +113,8 @@ func renderGenCheck(w io.Writer, d core.GenCheckOut) error {
 			if c.Derived {
 				name += " (derived)"
 			}
-			_, _ = fmt.Fprintf(tw, "%s\t%s\t%s\t%s%s\t%d\t%s\t%s\n", printable(m.Module), name, c.Expect, c.Verdict, mark,
+			expect, verdict := core.CheckWords(c.Expect, c.Verdict)
+			_, _ = fmt.Fprintf(tw, "%s\t%s\t%s\t%s%s\t%d\t%s\t%s\n", printable(m.Module), name, expect, verdict, mark,
 				c.States, depth, c.Trust)
 		}
 	}

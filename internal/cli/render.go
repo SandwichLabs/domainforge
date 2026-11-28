@@ -17,6 +17,7 @@ import (
 	"github.com/SandwichLabs/domainforge/internal/config"
 	"github.com/SandwichLabs/domainforge/internal/contract"
 	"github.com/SandwichLabs/domainforge/internal/core"
+	"github.com/SandwichLabs/domainforge/internal/gen"
 	"github.com/SandwichLabs/domainforge/internal/model"
 )
 
@@ -34,7 +35,7 @@ func (a *app) render(w io.Writer, env any, ok bool, problems []contract.Problem,
 		return yamlEncode(w, env)
 	default:
 		if !a.quiet || !ok {
-			writeProblems(a.stderr, problems, a.confirmWith())
+			writeProblemsFolded(a.stderr, problems, a.confirmWith(), !a.verbose)
 		}
 		if !ok {
 			return nil
@@ -42,7 +43,7 @@ func (a *app) render(w io.Writer, env any, ok bool, problems []contract.Problem,
 		if e, isEdit := data.(core.EditOut); isEdit {
 			return renderEdit(w, e, toResolve(problems))
 		}
-		return renderText(w, data)
+		return renderText(w, data, a.verbose)
 	}
 }
 
@@ -73,10 +74,50 @@ func (a *app) confirmWith() string {
 	return a.yesFlags
 }
 
+// advisoryCodes are the info notes a run repeats whatever was asked:
+// text mode folds each code's second and later ones into a count
+// (docs/contract.md, Output). A code joins the list there first.
+var advisoryCodes = map[string]bool{
+	gen.CodeRuleExtension: true, gen.CodeRuleDocs: true, model.CodeMissingTerm: true,
+}
+
 // writeProblems writes problems for a terminal; a confirm.required one is
 // followed by the flags that confirm it (core's messages name no flag).
 func writeProblems(w io.Writer, ps []contract.Problem, yes string) {
+	writeProblemsFolded(w, ps, yes, false)
+}
+
+// writeProblemsFolded is writeProblems; with fold, the advisory info
+// problems of one code after the first are one line, a count.
+func writeProblemsFolded(w io.Writer, ps []contract.Problem, yes string, fold bool) {
+	counts := map[string]int{}
+	if fold {
+		for _, p := range ps {
+			if p.Severity == contract.SeverityInfo && advisoryCodes[p.Code] {
+				counts[p.Code]++
+			}
+		}
+	}
+	// Only infos fold and only they mark their code seen: a warning (or
+	// error) sharing an advisory code always prints and hides no info.
+	seen := map[string]bool{}
 	for _, p := range ps {
+		folds := counts[p.Code] > 1 && p.Severity == contract.SeverityInfo
+		if folds {
+			if seen[p.Code] {
+				continue
+			}
+			seen[p.Code] = true
+		}
+		writeProblem(w, p, yes)
+		if folds {
+			_, _ = fmt.Fprintf(w, "  … and %d more %s (--verbose lists them)\n", counts[p.Code]-1, p.Code)
+		}
+	}
+}
+
+func writeProblem(w io.Writer, p contract.Problem, yes string) {
+	{
 		msg := p.Message
 		if p.Code == core.CodeConfirmRequired {
 			msg += " (" + yes + ")"
@@ -93,7 +134,7 @@ func writeProblems(w io.Writer, ps []contract.Problem, yes string) {
 
 // renderText writes an operation's data for humans. Add a case when a new
 // output type deserves better than the YAML fallback.
-func renderText(w io.Writer, data any) error {
+func renderText(w io.Writer, data any, verbose bool) error {
 	switch d := data.(type) {
 	case buildinfo.Info:
 		_, err := fmt.Fprintf(w, "domainforge %s (commit %s, built %s, %s, %s)\n",
@@ -175,11 +216,11 @@ func renderText(w io.Writer, data any) error {
 		}
 		return renderChanges(w, head, nil, d.Files, d.DryRun)
 	case core.GenOut:
-		return renderGen(w, d)
+		return renderGen(w, d, verbose)
 	case core.GenTargetsOut:
-		return table(w, "TARGET\tENABLED\tOUTPUT\tFILES\tSTATE", len(d.Targets), func(i int) string {
+		return table(w, "TARGET\tENABLED\tOUTPUT\tGENERATES\tON DISK\tSTATE", len(d.Targets), func(i int) string {
 			t := d.Targets[i]
-			return fmt.Sprintf("%s\t%t\t%s\t%d\t%s", t.Name, t.Enabled, printable(t.Output), t.Files, strings.ReplaceAll(t.State, "_", " "))
+			return fmt.Sprintf("%s\t%t\t%s\t%d\t%d\t%s", t.Name, t.Enabled, printable(t.Output), t.Files, t.OnDisk, strings.ReplaceAll(t.State, "_", " "))
 		})
 	case core.TraceOut:
 		return renderTrace(w, d)

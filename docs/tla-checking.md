@@ -65,6 +65,23 @@ check a project; TLC still works on the same files (*Running TLC*).
   prints the result too. `--report` returns the result as data at exit 0
   whatever it found (`passed` says it), as `rule report` is to `rule test`:
   the way to read the traces as JSON.
+- **The text says properties and witnesses apart.** The JSON keeps TLC's
+  words (`expect` and `verdict` `holds` or `violated`, and `totals`
+  already counts `violated` for properties only, `reached` and
+  `unreached` for witnesses); the text uses the witnesses' own: the
+  CLI's headline is
+  `Passed: 18 checks in 3 modules: properties 7 hold, 0 violated;
+  witnesses 11 reached, 0 unreached; 0 not finished.` (then `, 2
+  unchecked` as before), and in the table a witness's `EXPECT` is
+  `reached` and its `VERDICT` `reached` (violated: the state was found)
+  or `unreached` (it holds), while a property's stay `holds` and
+  `holds`, `violated`; `error` and `unchecked` are the same for both.
+  So no row reads `violated` under a headline that says `0 violated`
+  unless it is a property that failed (marked `!`). The TUI's Check tab
+  (`N hold · N violated · N reached · N unreached`, its rows `reached`
+  and `unreached`, `core.CheckWords`) and the playground's summary
+  (`properties N hold, N violated; witnesses N reached, N unreached`, its
+  rows "should be reached · reached") say the same.
 - **The result.** `passed`, `stale`, `totals` (checks, holds, violated,
   reached and unreached witnesses, errors, and the group verdicts left
   `unchecked` by the over-cap fallback: the text summary ends "…, 2

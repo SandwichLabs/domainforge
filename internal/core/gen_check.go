@@ -864,3 +864,36 @@ func actions(steps []GenCheckStep) string {
 	}
 	return text
 }
+
+// GenCheckSummary is the text of a gen check's totals, properties apart
+// from witnesses (docs/tla-checking.md, The text says properties and
+// witnesses apart): "18 checks in 3 modules: properties 7 hold, 0
+// violated; witnesses 11 reached, 0 unreached; 0 not finished". The
+// CLI, the TUI and the playground say the same.
+func GenCheckSummary(t GenCheckTotals, modules int) string {
+	plural := func(n int, one, many string) string {
+		if n == 1 {
+			return one
+		}
+		return many
+	}
+	return fmt.Sprintf("%d %s in %d %s: properties %d %s, %d violated; witnesses %d reached, %d unreached; %d not finished",
+		t.Checks, plural(t.Checks, "check", "checks"), modules, plural(modules, "module", "modules"),
+		t.Holds, plural(t.Holds, "holds", "hold"), t.Violated, t.Reached, t.Unreached, t.Errors)
+}
+
+// CheckWords are a check's expect and verdict as the text shows them: a
+// witness's (expect violated) are reached, and reached (violated) or
+// unreached (holds); a property's are TLC's words.
+func CheckWords(expect, verdict string) (string, string) {
+	if expect != "violated" {
+		return expect, verdict
+	}
+	switch verdict {
+	case "violated":
+		verdict = "reached"
+	case "holds":
+		verdict = "unreached"
+	}
+	return "reached", verdict
+}

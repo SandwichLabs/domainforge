@@ -1,14 +1,14 @@
-Failed: 8 checks in 1 module: 1 holds, 4 witnesses reached, 3 violated, 0 unreached, 0 not finished.
+Failed: 8 checks in 1 module: properties 1 holds, 3 violated; witnesses 4 reached, 0 unreached; 0 not finished.
 (gen/tla on disk is not what the model generates now: what it generates was checked.)
-MODULE                      CHECK               EXPECT    VERDICT      STATES  DEPTH  TRUST
-Payments_Payment_lifecycle  TypeOK              holds     holds        144     -      trustworthy
-Payments_Payment_lifecycle  NoDeadEnd           holds     violated  !  39      2      trustworthy
-Payments_Payment_lifecycle  NoTrap              holds     violated  !  39      2      trustworthy
-Payments_Payment_lifecycle  AlwaysTerminates    holds     violated  !  144     -      trustworthy
-Payments_Payment_lifecycle  Reachable_Pending   violated  violated     1       1      trustworthy
-Payments_Payment_lifecycle  Reachable_Captured  violated  violated     37      2      trustworthy
-Payments_Payment_lifecycle  Reachable_Declined  violated  violated     38      2      trustworthy
-Payments_Payment_lifecycle  Reachable_Stuck     violated  violated     39      2      trustworthy
+MODULE                      CHECK               EXPECT   VERDICT      STATES  DEPTH  TRUST
+Payments_Payment_lifecycle  TypeOK              holds    holds        144     -      trustworthy
+Payments_Payment_lifecycle  NoDeadEnd           holds    violated  !  39      2      trustworthy
+Payments_Payment_lifecycle  NoTrap              holds    violated  !  39      2      trustworthy
+Payments_Payment_lifecycle  AlwaysTerminates    holds    violated  !  144     -      trustworthy
+Payments_Payment_lifecycle  Reachable_Pending   reached  reached      1       1      trustworthy
+Payments_Payment_lifecycle  Reachable_Captured  reached  reached      37      2      trustworthy
+Payments_Payment_lifecycle  Reachable_Declined  reached  reached      38      2      trustworthy
+Payments_Payment_lifecycle  Reachable_Stuck     reached  reached      39      2      trustworthy
 
 NoDeadEnd of Payments_Payment_lifecycle (machine Payments.Payment#lifecycle) is violated, trustworthy:
   1. Init

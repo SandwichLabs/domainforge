@@ -200,6 +200,9 @@ func genTargetEqual(t, f *GenTarget) bool {
 	if t.Enabled != nil && (f.Enabled == nil || *f.Enabled != *t.Enabled) {
 		return false
 	}
+	if t.Enabled == nil && f.Enabled != nil && t.PruneEnabled {
+		return false
+	}
 	return t.Output == f.Output && maps.Equal(t.Settings, f.Settings)
 }
 
@@ -284,6 +287,9 @@ func syncGenTarget(tm *yaml.Node, t, f *GenTarget) (removed bool, carry string) 
 		} else {
 			tm.Content = append([]*yaml.Node{strNode("enabled"), n}, tm.Content...)
 		}
+	}
+	if ei := keyIndex(tm, "enabled"); t.Enabled == nil && t.PruneEnabled && ei >= 0 {
+		carry, removed = removePair(tm, ei, ""), true
 	}
 	if oi := keyIndex(tm, "output"); t.Output != f.Output && t.Output == "" && oi >= 0 {
 		carry, removed = removePair(tm, oi, ""), true

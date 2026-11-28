@@ -1140,6 +1140,7 @@ func argsObjectCheck(in core.ObjectCheckIn) []string {
 	b := builder{path: []string{"object", "check"}}
 	b.arg(in.Object)
 	b.str("payload", in.Payload)
+	b.boolean("check", in.Check)
 	return b.done()
 }
 
@@ -1628,6 +1629,7 @@ func argsMachineTransitionEdit(in core.MachineTransitionEditIn) []string {
 func argsMachineAnalyze(in core.MachineAnalyzeIn) []string {
 	b := builder{path: []string{"machine", "analyze"}}
 	b.arg(in.Machine)
+	b.boolean("check", in.Check)
 	return b.done()
 }
 
@@ -2110,6 +2112,7 @@ func argsGenDiff(in core.GenerateIn) []string {
 	}
 	b.boolean("yes", in.Yes)
 	b.boolean("check", in.Check)
+	b.boolean("stat", in.Stat)
 	return b.done()
 }
 

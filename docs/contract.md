@@ -5,6 +5,7 @@ implements it; change the two together, and treat any change here as a
 breaking change unless it only adds fields.
 
 - [Output](#output)
+  - [Payloads from a file](#payloads-from-a-file)
 - [Problems](#problems)
   - [General](#general)
   - [Schema](#schema)
@@ -15,6 +16,7 @@ breaking change unless it only adds fields.
   - [Project model](#project-model)
   - [Machines, rules, flows: payloads and rule IDs](#machines-rules-flows-payloads-and-rule-ids)
   - [Machines, rules, flows: rule commands](#machines-rules-flows-rule-commands)
+  - [Machines, rules, flows: machine analyze](#machines-rules-flows-machine-analyze)
   - [Machines, rules, flows: event names](#machines-rules-flows-event-names)
   - [Machines, rules, flows: machine simulate](#machines-rules-flows-machine-simulate)
   - [Machines, rules, flows: flow simulate](#machines-rules-flows-flow-simulate)
@@ -81,6 +83,124 @@ line or in the environment.
 In text mode (the default) `data` is printed for humans on stdout and
 problems on stderr; `--quiet` hides warnings but never errors.
 
+Text mode is short by default, and `--verbose` (`-v`, help: "write debug
+logs to stderr and list everything in text output") prints it in full; it
+also writes the debug logs to stderr, as before. Short means two
+things, both text mode only: the envelope (`--json`, `-o yaml`, MCP) is
+the same with or without `--verbose`, every file and every problem in it.
+
+- **Advisory info problems that share a code fold.** The advisory codes
+  are the notes a run repeats whatever was asked: `gen.rule_extension`,
+  `gen.rule_docs` and `glossary.missing_term` (a list in the CLI, beside
+  the renderer; a code joins it here first). When a command's problems
+  hold more than one info problem with one of those codes, the first prints as
+  always (its message, `at:` and `fix:`), where it falls in the order,
+  and the rest of that code print as one line after it:
+  `  … and 4 more gen.rule_extension (--verbose lists them)`. Errors and
+  warnings never fold, nor does any other info: a simulation's
+  (`machine.event_rejected`, `flow.step_blocked`, `machine.rule_failed`,
+  …) are its findings, one per step. One info of a code prints as today. So a run's
+  `gen.rule_extension` notes (a rule or guard per line today) and
+  `glossary.missing_term` (an aggregate per line) are two lines each: the
+  first note and the count. The TUI and the playground's workspaces list problems from the
+  envelope and do not fold; the playground's command bar runs the CLI, so
+  its text output folds.
+- **A generation lists what it changes.** `gen all`, `gen TARGET` and `gen
+  diff` (with or without `--check`, whose failing report is the same
+  text) print the headline (`Generated: 0 new, 0 changed, 14 unchanged, 0
+  removed.`, which already counts the unchanged files) and a line per file
+  whose status is not `unchanged` (`+`, `~`, `-`, `!`), then the emptied
+  directories and, on a dry run, the diffs. The `=` lines of unchanged
+  files print only with `--verbose`. With nothing to list the headline is
+  the whole output.
+
+### Payloads from a file
+
+A flag that takes a payload (a JSON or YAML mapping) also takes `@PATH`,
+the payload read from the file PATH, and `-` (or `@-`), read from stdin:
+`object check Ordering.Order --payload @fixtures/order.json`, `machine
+simulate … --event 'PaymentReceived=@pay.yaml'`. The command line reads
+the file and hands core its text, the same string an MCP client sends:
+core never reads a file or stdin (as for `apply -f`).
+
+- **Which flags.** The whole value: `object check --payload`, `rule test
+  --payload`, `rule case add --payload` and `--case` (each case, a JSON
+  object), `rule case edit --payload`, `machine simulate --object` and
+  `--interrupt-payload`, `flow simulate --interrupt-payload`. The value
+  after the first `=` of a `NAME=PAYLOAD` flag: `machine simulate --event`
+  (`Name=@F`; a bare `Name` has no payload), `--instance-object`,
+  `--payload` and `--failure-payload`, and `flow simulate --object`,
+  `--payload` and `--failure-payload`. A `NAME=…` value with no `=` is
+  passed on untouched, for core to refuse as today. Not these (their
+  values are not payloads, and stay inline): `source add|set --source`,
+  `flow instance add|edit --with`, `--effect`, `gen --set`.
+- **What is a reference.** A value whose first byte is `@` is one (`@`
+  alone, with no path, is `model.bad_value`, exit 2); a file or stdin
+  that reads blank (empty, or white space only) is `model.bad_value`
+  (exit 2, "--payload @F: the file is empty"), never an omitted
+  payload, so `rule test R --payload @empty.json` does not run the
+  rule's cases instead and `rule case add --payload -` with nothing on
+  stdin writes no `{}` case; a value that is
+  exactly `-` or `@-` is stdin. Neither changes the meaning of a payload
+  that works today: JSON cannot start with `@`, YAML reserves `@` (no
+  plain scalar starts with it), and `-` alone is a YAML list, never a
+  mapping: each is `model.bad_payload` today. A file literally named `-`
+  is `@./-`. A value with space before its `@` is not a reference, and is
+  refused as below.
+- **Paths** are relative to the working directory, not to `--project`
+  (as `apply -f`'s), and read through the same opener: natively the OS
+  (a symbolic link is followed, as for any file a command is told to
+  read: it is a read the person named, never a write), in the playground
+  the files the run was given (`files`, `stdin`; [Playground worker
+  protocol](#playground-worker-protocol)). A missing file is
+  `file.not_found` (exit 3) and one that does not read (no permission)
+  `file.unreadable` (exit 4), each naming the flag and the path, before
+  the operation runs. `@PATH` reads only a regular file (after the link
+  is followed): a directory, a FIFO (`@<(jq …)`), a device or a socket is
+  `file.unreadable` ("--payload: x is not a regular file; pipe it to - instead"),
+  checked before anything is read on the handle opened (opened
+  non-blocking, so a FIFO with no writer, even one swapped in for the path,
+  never blocks the command, and what is checked is what is read). A file
+  flag (`-f PATH`) reads only a regular file the same way, with the same
+  refusal ("--file: x is not a regular file; pipe it to - instead"). Stdin
+  (`-`) may be a pipe.
+- **Caps.** Each value read is at most 256 KiB of text, the payload text
+  cap (`model.ParsePayload`: four times `MaxPayloadBytes`), and is read
+  one byte past it, so an oversized file is refused (`model.too_large`,
+  exit 2, "--payload @F is too large: more than 262144 bytes of text",
+  whatever the text is, blank included) without being read whole; the
+  parsed payload then has the payload limits (64 KiB, 1024 items, 32
+  levels). One command reads at most 16 MiB in all through `@` and `-`
+  (`MaxDocumentBytes`; a read that would take the total past it is
+  `model.too_large`, exit 2, so the total never passes it), whatever the counts allow (1000 payloads). A file flag's
+  read (`-f`) has its own 16 MiB cap and does not count toward it (no
+  command has both today). Stdin is read at
+  most once per command: a second `-` (or `@-`, or `-f -` beside one) is
+  `model.bad_value` (exit 2).
+- **The text is the file's**, unchanged (a byte order mark is skipped as
+  for an inline value): its problems name the payload as an inline
+  value's do (`payload:3`), the line being the file's line.
+- **MCP and the TUI never read files.** Their payloads are inline. Core
+  refuses a payload whose first character that is not white space is `@`
+  with `model.bad_payload` (exit 2), saying that `@FILE` is read by the
+  command line and the payload's JSON or YAML is wanted, so an agent
+  that passes `@x.json` learns why.
+- **The log line.** The TUI's log (`cliform.Line` of the operation's
+  input) shows the payload inline: the TUI never reads a file, and core
+  refuses `@`. The playground's "Last:" shows the argv as typed
+  (`bridge.Line`), `--payload @x` included, as it shows `-f NAME`; its
+  Run again is withheld when the run read stdin (`app.js`'s `e.stdin`), as
+  for `-f -`.
+- **The playground's forms** (Rules, Flows) build a `run`'s argv, so the
+  CLI reads their values: a payload typed as `@x` or `-` is a reference
+  there too, and with no attached file or stdin is `file.not_found`
+  (exit 3) or the blank refusal above; nothing else changes for them.
+- **Where it is said.** The flag's usage line (`--help`) adds "(@FILE
+  or - reads it from a file or stdin)"; the input field's `jsonschema`
+  text, which is also the MCP tool's description, does not mention it
+  (an MCP client sends the payload): [model-internals.md, Input struct
+  tags](model-internals.md#input-struct-tags).
+
 ## Problems
 
 ```json
@@ -116,7 +236,7 @@ Codes in use (the registry is `contract.Codes` in `internal/contract/codes.go`, 
 - `usage`, `internal`, `config.invalid` (exit 2; hint `domainforge config path`)
 - `project.not_found`, `project.unavailable` (no project storage on this platform)
 - `offline`, `file.not_found` (exit 3)
-- `file.unreadable` (exit 4): a file named by `-f`
+- `file.unreadable` (exit 4): a file named by `-f` that does not read, or is not a regular file
 
 ### Schema
 
@@ -149,7 +269,7 @@ Codes in use (the registry is `contract.Codes` in `internal/contract/codes.go`, 
 
 - `model.*`, `ddd.*`, `glossary.*`, `req.*`, `meta.*`, `machine.*`, `rule.*`, `flow.*`, `source.*` and `apply.*`, plus `project.unreadable` and `project.write_failed`: listed in [project-format.md](project-format.md#validate). Sources, shards and external IDs ([project-format.md](project-format.md#sources-citations-and-code-locations)): `source.empty`, `source.bad_url`, `source.bad_path`, `source.bad_line` (errors, semantic; an `apply` document that writes or changes such a source is refused, exit 2, as for `machine.bad_event`)
 - `source.url_token` and `source.duplicate` (warnings)
-- `source.bad_base` (exit 2 from `source list`: the source base leaves the git work tree)
+- `source.bad_base` (exit 2 from `source list`: the source base leaves the git work tree). When the project is in no git work tree (no `.git` in it or above it), the message says so and what to do: "sources.base ../app leaves /p/proj: the project is in no git work tree, so the base must be inside the project directory; set sources.base to a directory inside it, or put the project in a git work tree that also holds ../app". Inside a work tree the message (naming the work tree) stays as today. The hint is empty either way: hints are exact commands, and `sources:` is written by hand
 - `req.duplicate_external_id` (error, semantic)
 - `model.layout_bad_name` (error)
 - `model.layout_ignored`, `model.shard_default` (info)
@@ -164,7 +284,8 @@ Codes in use (the registry is `contract.Codes` in `internal/contract/codes.go`, 
 
 ### Machines, rules, flows: payloads and rule IDs
 
-- `model.bad_payload` (exit 2: a `--payload`, `--object` or `--event Name=…` payload that does not read, or is not a mapping)
+- `model.bad_payload` (exit 2: a `--payload`, `--object` or `--event Name=…` payload that does not read, or is not a mapping; one whose first character that is not white space is `@`, a file reference only a payload flag reads ("… starts with @: a payload flag reads @FILE; give the payload's JSON or YAML itself", also for `--with`'s values and for a value with space before its `@`, which no flag reads): [Payloads from a file](#payloads-from-a-file))
+- from the command line's `@PATH` and `-` ([Payloads from a file](#payloads-from-a-file)): `file.not_found` (exit 3), `file.unreadable` (exit 4), `model.bad_value` (exit 2: `@` with no path, stdin read twice), `model.too_large` (exit 2: more than 16 MiB read in all; one file over the payload text cap is refused as its text would be)
 - `model.too_large` (exit 2: a payload over 64 KiB, 1024 items in a list or mapping, or 32 levels; a simulation of more than 1000 events or ten seconds)
 - `model.unknown_payload_key` (a warning: a payload key the object does not declare)
 - `model.exists` (exit 5 from `rule add`, exit 1 from `apply`: a rule ID another object has)
@@ -181,6 +302,11 @@ Codes in use (the registry is `contract.Codes` in `internal/contract/codes.go`, 
 - `rule report` with more than one of `--rule`, `--object` and `--context` (`model.bad_value`, exit 2)
 - `rule case add` and `rule case edit --name` with a name that is all digits (`model.bad_name`, exit 2: a number names a case by its position)
 - `rule case add --case` (several cases in one write, all or none; at most 64, `model.too_large`, exit 2)
+
+### Machines, rules, flows: machine analyze
+
+- `machine analyze MACHINE` reports its findings (project-behaviour.md, Analysis and simulation) as problems and exits 0; `data.errors` and `data.warnings` count them
+- `machine analyze --check` (the gate, [Checks](#checks)): exit 1 when `data.errors` is not 0, with each error finding as `machine analyze` reports it (`machine.no_initial`, `machine.unknown_state`, a guard that does not type-check, …), then its warnings; warnings alone pass
 
 ### Machines, rules, flows: event names
 
@@ -212,10 +338,11 @@ Codes in use (the registry is `contract.Codes` in `internal/contract/codes.go`, 
 
 ### Objects: object check
 
-- `object check OBJECT --payload P` (CLI only, read-only; [project-behaviour.md, Checking an instance](project-behaviour.md#checking-an-instance)): exits 0 whatever it finds (`data.ok` false on a field issue or an error-severity rule that fails or errs)
+- `object check OBJECT --payload P` (CLI only, read-only; [project-behaviour.md, Checking an instance](project-behaviour.md#checking-an-instance)): without `--check` exits 0 whatever it finds (`data.ok` false on a field issue or an error-severity rule that fails or errs)
 - `data.fields` lists each issue (`path`, `kind`: `required`, `null`, `type`, `scale`, `enum`, `min`, `max`, `min_length`, `max_length`, `pattern`, `constraint` (does not type-check) or `constraint_error` (its evaluation erred: not authoritative); at most 1000, then `truncated`)
 - `data.rules` each of the object's rules (`pass`, `fail`, `error`, `unchecked` with `missing`, `prose`)
 - `model.unknown_payload_key` (warning), a blank payload `model.bad_value`, one that does not read or is not a mapping (`null` too) `model.bad_payload`, one over the payload limits `model.too_large` (all exit 2), an unknown object `model.not_found` (exit 3)
+- `object check --check` (the gate, [Checks](#checks)): exit 1 when `ok` is false, with `object.bad_field` (error) per field issue, in `fields`' order (the issue's message, which names the payload path, `lines[0].price.amount: …`, prefixed with the path when it does not; `Problem.Field` the top-level field's name, a path in the object's definition as everywhere else, `Location` that field's line in the object's file and `URI` its meta URI), one more `object.bad_field` when the issues were `truncated` ("more than 1000 issues: the rest are left out"), then `object.rule_failed` (error) per rule of severity error whose result is `fail` or `error` ("rule R-001 fails on the state", or "… cannot be evaluated on the state: WHY", located at the rule), then the run's warnings (`model.unknown_payload_key`). A rule that is `unchecked` or `prose`, and a warning's or info's failing rule, are not findings: they leave `ok` true
 
 ### Machines, rules, flows: validate, rule test
 
@@ -334,6 +461,8 @@ Codes in use (the registry is `contract.Codes` in `internal/contract/codes.go`, 
 - `gen.stale_output` (info: a file the manifest lists for a target that ran, outside where it writes now, as after its output moved: status `stale`, never written or removed; remove it by hand)
 - `gen.dir_kept` (warning: a directory the run's removals left empty that it could not remove, another writer's file in it, a read-only parent or a link on its way; the run still succeeds, the files and manifest written)
 - `gen.disabled` (info: `gen all` skipped a disabled target)
+- `gen.sources_left_out` (info, at most one per run, the run's last problem, after the generators' findings, located at `domainforge.yaml`: sources that none of their target's `source_keys` reach are left out of the output: "3 sources are left out of openapi and jsonschema by default (published documents carry ref and url only)", or with a `source_keys` the file (or the run) sets, "2 sources are left out of jsonschema: they have none of the keys source_keys chooses (jsonschema: ref)"; each source counted once; no hint (whether to publish paths, lines or symbols is the person's call); a source with only a `note` is never counted (a note alone is a remark, not a citation); [generation.md, Which keys](generation.md#which-keys)). Reported by the runs that generate (`gen all`, `gen TARGET`, `gen diff`, `generate`), not by `gen targets`, `gen trace`, `gen locate` or `gen check`; not for a model with no sources, nor for a source written with some of its keys left out. Distinct from `gen.tla_sources_dropped`
+- `gen diff --stat` (`generate` with `stat`): the same run with no diffs in `data` (each file's `diff` empty and `truncated` false; `added` and `removed` stay) and none printed: the headline and the file lines only. A gate with it (`--check --stat`) is the same gate
 - `gen.out_of_date` (exit 1 from `gen diff --check`: one per file a real run would create, replace or remove, the manifest included, located at the file; see [Checks](#checks))
 - `gen.not_found` (exit 3: `gen trace` of a file no target generates)
 - `gen.bad_location` (exit 2: not `FILE[:LINE|#POINTER]`, or past the end)
@@ -405,7 +534,7 @@ renames so far:
 | Code | Meaning |
 |---|---|
 | 0 | Success |
-| 1 | The model has validation errors, or a check did not pass: a rule case (`rule test`), a flow run that does not end as it expects (`flow simulate --check` or `--expect`), generated files out of date (`gen diff --check`), a document that would change the project (`apply --check`), `validate --check`, `rule report --check`, a TLA+ check that should hold violated or not finished (`gen check`); see [Checks](#checks) |
+| 1 | The model has validation errors, or a check did not pass: a rule case (`rule test`), a flow run that does not end as it expects (`flow simulate --check` or `--expect`), generated files out of date (`gen diff --check`), a document that would change the project (`apply --check`), `validate --check`, `rule report --check`, a state that is not a valid instance (`object check --check`), a machine with error findings (`machine analyze --check`), a TLA+ check that should hold violated or not finished (`gen check`); see [Checks](#checks) |
 | 2 | Usage error: unknown command, bad flag or argument, invalid config value |
 | 3 | Not found: project, object or schema term |
 | 4 | The schema database or the embedding model is unavailable |
@@ -430,6 +559,8 @@ plain command's success envelope.
 | `apply -f FILE` | `--check` (`model_apply` with `check`) | `--check-unchanged` (`check_unchanged`) | applying the document would create, update and write nothing | `apply.would_change` per element it would create or update (`the document would update object Ordering.Order`), then per file it would write (`… would change (+2 -1)`); a project awaiting `fmt` fails on its files alone, hint `domainforge fmt` |
 | `rule report`, `rule test` with no rule | `rule report --check` (CLI only); `rule test` always (`rule_test` without `rule`) | | every case of every rule it runs (with an expression and cases; `rule report`'s `--rule`, `--object` and `--context` narrow it) passes | `rule.test_failed` per case that fails or cannot be evaluated, `rule.type_error` per issue of a rule that does not type-check, `rule.unchecked` when the 30-second budget left cases unrun; the report is `rule report`'s |
 | `flow simulate FLOW` | `--check`, `--expect END[@STEP]` (`machine_simulate` with `flow`, no `machine`, and `check` or `expect`) | | the run ends `END` (`done`, `failed`, `stuck` or `interrupted`), at step `STEP` (its command or number) when given; `--check` without `--expect` expects `done` | `flow.unexpected_end` ("flow Ordering.PlaceOrder ended failed at step 2 (CapturePayment), not done"), located at the flow's file, then the run's info problems; the report is the run (project-behaviour.md, Running a flow) |
+| `object check OBJECT --payload P` | `--check` (CLI only) | | `ok` is true: no field issue, and no rule of severity error is `fail` or `error` (`unchecked` and `prose` rules pass) | `object.bad_field` per field issue (and one for a truncated list), `object.rule_failed` per failing or erring error-severity rule, then the warnings; the report is `object check`'s |
+| `machine analyze MACHINE` | `--check` (CLI only) | | the machine has no error finding (`data.errors` is 0); warnings pass | each error finding, as `machine analyze` reports it, then its warnings; the report is the analysis |
 | `gen check` | always (CLI only; `--report` is the same run as data at exit 0) | | every check of every module the tla target generates finished, and each that should hold (a `.cfg`'s) holds; witnesses (a `.witness.cfg`'s) may be violated, as they should | `tla.violated` per check that should hold and is violated, `tla.check_fail` per check not finished (a cap, an evaluation error), `tla.unchecked` per module the generator refused and per check the time budget left unrun; `gen.blocked` when the model has errors; a witness that holds is a `tla.unreached` warning, never a failure |
 
 An old name is an alias, never a break: it is hidden from `--help` (the `agent describe` catalog marks
@@ -458,7 +589,14 @@ a flag of the operation and hides the old one); the operation treats the two ali
   without `--check` reports every result as data at exit 0. `trace`
   changes no verdict and no exit code.
 - `validate` exits 1 on any error and 0 with warnings or info, with or
-  without `--check`; the check adds the stale pins and the report. `machine simulate` reports a rejected,
+  without `--check`; the check adds the stale pins and the report.
+  `object check` and `machine analyze` without `--check` report at exit 0
+  as before (`ok: false`, `errors: 2`); the check changes no field of
+  their report, only the exit code and envelope. Both are CLI only, as
+  `rule report --check` is: neither is an MCP tool (an agent has
+  `model_get`, `validate` and `machine_simulate`; the tool count is
+  capped), so they have no parity case, and the `agent describe`
+  catalog lists `check` with their other inputs. `machine simulate` reports a rejected,
   unknown or blocked event and a failing rule as info at exit 0 (a
   simulation reports, it does not judge), so it is not a gate (`check`
   with a machine is `model.bad_value`, exit 2), nor is
@@ -1022,8 +1160,9 @@ projects and can take its lock removes it. A `document`
 is `init PROJECT` then `apply -f FILENAME` with it (the runs are in
 `runs`); a run that fails removes the project too. `stdout` and
 `stderr` are byte for byte the terminal's; with `--json` stdout is the
-envelope. A file flag (`apply -f NAME`) reads `files[NAME]` and `-f -`
-reads `stdin`; a missing name is `file.not_found` (exit 3), content over
+envelope. A file flag (`apply -f NAME`) and a payload's `@NAME` ([Payloads from a
+file](#payloads-from-a-file)) read `files[NAME]`, and `-f -` or a payload's `-`
+reads `stdin` (once per run); a missing name is `file.not_found` (exit 3), content over
 16 MiB is `apply.too_large`, at most 16 files. `inproc: true` adds `inproc`:
 the operation's data as JSON with its in-process fields (`FileChange.old`
 and `new`, `GenFile.hunks`, `data`, `full_diff`, a trace node's `shown` and

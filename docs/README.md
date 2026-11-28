@@ -70,3 +70,22 @@ Then by area, the guide before the internals:
 | [schema-db.md](schema-db.md) | Installing the schema.org database, the embedding server, configuration (keys, sources, user-only keys); then what the database and server must agree on, and what is easy to get wrong |
 | [specs/README.md](specs/README.md) | The hand-written TLA+ of DomainForge's own protocols, how they run and what they found |
 | [archive/](archive/tla-native-feasibility.md) | History kept for the record, not required reading: the Go checker's feasibility study ([tla-native-feasibility.md](archive/tla-native-feasibility.md)) and how it was built ([tla-checker-build.md](archive/tla-checker-build.md)), what changed in the tla fixtures ([tla-fixtures.md](archive/tla-fixtures.md)), the migration to exact decimals ([decimal-migration.md](archive/decimal-migration.md)) |
+
+## Checking the docs
+
+`go test ./docs/` (`docs/docs_test.go`, part of `task test`) checks the
+docs' cross-references: every link to a doc's anchor and every prose
+citation (`x.md, Section`), in the docs and in the code, names a heading
+that exists, and a doc with a table of contents lists every `##` and
+`###` heading. It reads the files git tracks (`git ls-files`) and, of
+the untracked files git does not ignore (`git ls-files --others
+--exclude-standard`), the docs it checks (`README.md`, `CLAUDE.md`,
+`docs/**/*.md`), so a new doc is checked, and can be linked to, before it
+is added. This reverses the old rule that a stray file in a working tree
+fails nothing: a stray untracked doc with a broken link now fails, which
+is what an unadded doc needs; any other untracked file, and every ignored
+one (`dist/`, scratch), is still not read. Without git it walks the
+tree, less the directories it skips. The go test cache does not see the
+`git ls-files` subprocess: adding a doc does not invalidate a cached pass
+of a test whose files did not change otherwise (run with `-count=1` to be
+sure; a change to a doc the test already reads does invalidate it).

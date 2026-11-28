@@ -67,6 +67,25 @@ var funcs = template.FuncMap{
 		}
 		return strings.Join(qs, ", ")
 	},
+	"hasPayload": func(o op) bool {
+		for _, f := range o.Flags {
+			if f.Payload != "" {
+				return true
+			}
+		}
+		return false
+	},
+	// payloadCall reads the @FILE and - values of a payload flag.
+	"payloadCall": func(f field) string {
+		name, v := strconv.Quote(f.Name), "in."+f.GoName
+		switch {
+		case f.Kind == "strings":
+			return "pl.list(" + name + ", " + v + ", " + strconv.FormatBool(f.Payload == "keyed") + ")"
+		case f.Ptr:
+			return "pl.ptr(" + name + ", " + v + ")"
+		}
+		return "pl.value(" + name + ", &" + v + ")"
+	},
 	// formCall is the builder call that renders one flag field.
 	"formCall": func(f field) string {
 		name, v := strconv.Quote(f.Name), "in."+f.GoName
@@ -137,6 +156,14 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 {{- else if .Ptr}}
 				if cmd.Flags().Changed({{q .Name}}) {
 					in.{{.GoName}} = &{{ptrVar .}}
+				}
+{{- end}}{{end}}
+{{- if hasPayload .}}
+				pl := newPayloadReads(cmd, a)
+{{- end}}
+{{- range .Flags}}{{if .Payload}}
+				if err := {{payloadCall .}}; err != nil {
+					return err
 				}
 {{- end}}{{end}}
 				return runOp(cmd, a, core.{{.GoName}}(), in)

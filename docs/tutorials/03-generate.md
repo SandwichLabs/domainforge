@@ -198,12 +198,12 @@ domainforge gen targets
 ```
 
 ```text
-TARGET      ENABLED  OUTPUT            FILES  STATE
-openapi     true     gen/openapi.yaml  1      never
-jsonschema  true     gen/schemas       8      never
-tla         false    gen/tla           0      never
-docs        false    gen/docs          0      never
-eval        false    gen/eval          0      never
+TARGET      ENABLED  OUTPUT            GENERATES  ON DISK  STATE
+openapi     true     gen/openapi.yaml  1          0        never
+jsonschema  true     gen/schemas       8          0        never
+tla         false    gen/tla           0          0        never
+docs        false    gen/docs          0          0        never
+eval        false    gen/eval          0          0        never
 ```
 
 `openapi` and `jsonschema` are on by default; `tla`, `docs` and `eval` are
@@ -217,14 +217,7 @@ domainforge gen all
 ```text
 info: rule R-001 is a CEL expression: the schemas carry it as x-domainforge-rules, which JSON Schema validators ignore; only aware tools enforce it
   at:  contexts/lending/objects/loan.yaml:66 (R-001)
-info: rule R-002 is a CEL expression: the schemas carry it as x-domainforge-rules, which JSON Schema validators ignore; only aware tools enforce it
-  at:  contexts/lending/objects/loan.yaml:77 (R-002)
-info: the guard of Requested:CopyHandedOut:Active is a CEL expression: it is carried in x-domainforge-lifecycle, which only aware tools enforce
-  at:  contexts/lending/objects/loan.yaml:38 (Lending.Loan#lifecycle/Requested:CopyHandedOut:Active)
-info: the guard of Active:DueDatePassed:Overdue is a CEL expression: it is carried in x-domainforge-lifecycle, which only aware tools enforce
-  at:  contexts/lending/objects/loan.yaml:45 (Lending.Loan#lifecycle/Active:DueDatePassed:Overdue)
-info: the guard of Active:CopyReturned:Returned is a CEL expression: it is carried in x-domainforge-lifecycle, which only aware tools enforce
-  at:  contexts/lending/objects/loan.yaml:50 (Lending.Loan#lifecycle/Active:CopyReturned:Returned)
+  … and 4 more gen.rule_extension (--verbose lists them)
 Generated: 10 new, 0 changed, 0 unchanged, 0 removed.
   + gen/openapi.yaml                +995 -0
   + gen/schemas/Book.json           +39 -0
@@ -321,14 +314,7 @@ error: gen/.manifest is out of date: generating would replace it (+2 -2)
   fix: domainforge gen all
 info: rule R-001 is a CEL expression: the schemas carry it as x-domainforge-rules, which JSON Schema validators ignore; only aware tools enforce it
   at:  contexts/lending/objects/loan.yaml:66 (R-001)
-info: rule R-002 is a CEL expression: the schemas carry it as x-domainforge-rules, which JSON Schema validators ignore; only aware tools enforce it
-  at:  contexts/lending/objects/loan.yaml:77 (R-002)
-info: the guard of Requested:CopyHandedOut:Active is a CEL expression: it is carried in x-domainforge-lifecycle, which only aware tools enforce
-  at:  contexts/lending/objects/loan.yaml:38 (Lending.Loan#lifecycle/Requested:CopyHandedOut:Active)
-info: the guard of Active:DueDatePassed:Overdue is a CEL expression: it is carried in x-domainforge-lifecycle, which only aware tools enforce
-  at:  contexts/lending/objects/loan.yaml:45 (Lending.Loan#lifecycle/Active:DueDatePassed:Overdue)
-info: the guard of Active:CopyReturned:Returned is a CEL expression: it is carried in x-domainforge-lifecycle, which only aware tools enforce
-  at:  contexts/lending/objects/loan.yaml:50 (Lending.Loan#lifecycle/Active:CopyReturned:Returned)
+  … and 4 more gen.rule_extension (--verbose lists them)
 ```
 
 `gen diff --check` is the CI gate: it fails (exit 1) when the committed
@@ -345,15 +331,8 @@ domainforge gen diff --target jsonschema --quiet
 
 ```text
 Would generate: 0 new, 2 changed, 7 unchanged, 0 removed.
-  = gen/schemas/Book.json           +0 -0
-  = gen/schemas/Copy.json           +0 -0
-  = gen/schemas/CopyHandedOut.json  +0 -0
-  = gen/schemas/CopyReturned.json   +0 -0
-  = gen/schemas/DueDatePassed.json  +0 -0
-  = gen/schemas/Loan.json           +0 -0
-  ~ gen/schemas/Member.json         +7 -1
-  = gen/schemas/ShelfMark.json      +0 -0
-  ~ gen/.manifest                   +1 -1
+  ~ gen/schemas/Member.json  +7 -1
+  ~ gen/.manifest            +1 -1
 
 --- a/gen/schemas/Member.json
 +++ b/gen/schemas/Member.json
@@ -402,16 +381,9 @@ domainforge gen all --quiet
 
 ```text
 Generated: 0 new, 3 changed, 7 unchanged, 0 removed.
-  ~ gen/openapi.yaml                +14 -0
-  = gen/schemas/Book.json           +0 -0
-  = gen/schemas/Copy.json           +0 -0
-  = gen/schemas/CopyHandedOut.json  +0 -0
-  = gen/schemas/CopyReturned.json   +0 -0
-  = gen/schemas/DueDatePassed.json  +0 -0
-  = gen/schemas/Loan.json           +0 -0
-  ~ gen/schemas/Member.json         +7 -1
-  = gen/schemas/ShelfMark.json      +0 -0
-  ~ gen/.manifest                   +2 -2
+  ~ gen/openapi.yaml         +14 -0
+  ~ gen/schemas/Member.json  +7 -1
+  ~ gen/.manifest            +2 -2
 ```
 
 ## 5. Settings
@@ -440,16 +412,8 @@ gen:
       pagination: offset
       api_version: 1.0.0
 Generated: 0 new, 2 changed, 8 unchanged, 0 removed.
-  ~ gen/openapi.yaml                +49 -17
-  = gen/schemas/Book.json           +0 -0
-  = gen/schemas/Copy.json           +0 -0
-  = gen/schemas/CopyHandedOut.json  +0 -0
-  = gen/schemas/CopyReturned.json   +0 -0
-  = gen/schemas/DueDatePassed.json  +0 -0
-  = gen/schemas/Loan.json           +0 -0
-  = gen/schemas/Member.json         +0 -0
-  = gen/schemas/ShelfMark.json      +0 -0
-  ~ gen/.manifest                   +1 -1
+  ~ gen/openapi.yaml  +49 -17
+  ~ gen/.manifest     +1 -1
 ```
 
 `gen unset` returns a setting to its default. Every target's settings are
@@ -646,7 +610,7 @@ go: to add module requirements and sums:
 	go mod tidy
 ok: false
 R-001 fail
-R-002 unchecked
+R-002 pass
 ```
 
 The target also writes tests of every rule case, machine example and flow
@@ -704,34 +668,37 @@ domainforge gen check
 ```
 
 ```text
-Passed: 18 checks in 3 modules: 7 hold, 11 witnesses reached, 0 violated, 0 unreached, 0 not finished.
-MODULE                  CHECK                      EXPECT    VERDICT   STATES  DEPTH  TRUST
-Lending_BorrowCopy      TypeOK                     holds     holds     159     -      trustworthy
-Lending_BorrowCopy      NeverStuck                 holds     holds     159     -      trustworthy
-Lending_BorrowCopy      StepDelivers_HandOut       violated  violated  37      2      trustworthy
-Lending_BorrowCopy      StepDelivers_ReturnCopy    violated  violated  109     3      trustworthy
-Lending_BorrowCopy      Reachable_done             violated  violated  109     3      trustworthy
-Lending_BorrowCopy      Reachable_failed           violated  violated  38      2      trustworthy
-Lending_Loan_lifecycle  TypeOK                     holds     holds     813     -      trustworthy
-Lending_Loan_lifecycle  NoDeadEnd                  holds     holds     813     -      trustworthy
-Lending_Loan_lifecycle  NoTrap                     holds     holds     813     -      trustworthy
-Lending_Loan_lifecycle  AlwaysTerminates           holds     holds     813     -      trustworthy
-Lending_Loan_lifecycle  Reachable_Requested        violated  violated  1       1      trustworthy
-Lending_Loan_lifecycle  Reachable_Active           violated  violated  217     2      trustworthy
-Lending_Loan_lifecycle  Reachable_Overdue          violated  violated  433     3      trustworthy
-Lending_Loan_lifecycle  Reachable_Returned         violated  violated  434     3      trustworthy
-Lending_Loan_rules      TypeOK                     holds     holds     5       -      optimistic
-Lending_Loan_rules      Satisfiable_R001           violated  violated  2       1      optimistic
-Lending_Loan_rules      Satisfiable_R002           violated  violated  5       1      optimistic
-Lending_Loan_rules      Satisfiable_All (derived)  violated  violated  7       2      optimistic
+Passed: 18 checks in 3 modules: properties 7 hold, 0 violated; witnesses 11 reached, 0 unreached; 0 not finished.
+MODULE                  CHECK                      EXPECT   VERDICT  STATES  DEPTH  TRUST
+Lending_BorrowCopy      TypeOK                     holds    holds    159     -      trustworthy
+Lending_BorrowCopy      NeverStuck                 holds    holds    159     -      trustworthy
+Lending_BorrowCopy      StepDelivers_HandOut       reached  reached  37      2      trustworthy
+Lending_BorrowCopy      StepDelivers_ReturnCopy    reached  reached  109     3      trustworthy
+Lending_BorrowCopy      Reachable_done             reached  reached  109     3      trustworthy
+Lending_BorrowCopy      Reachable_failed           reached  reached  38      2      trustworthy
+Lending_Loan_lifecycle  TypeOK                     holds    holds    813     -      trustworthy
+Lending_Loan_lifecycle  NoDeadEnd                  holds    holds    813     -      trustworthy
+Lending_Loan_lifecycle  NoTrap                     holds    holds    813     -      trustworthy
+Lending_Loan_lifecycle  AlwaysTerminates           holds    holds    813     -      trustworthy
+Lending_Loan_lifecycle  Reachable_Requested        reached  reached  1       1      trustworthy
+Lending_Loan_lifecycle  Reachable_Active           reached  reached  217     2      trustworthy
+Lending_Loan_lifecycle  Reachable_Overdue          reached  reached  433     3      trustworthy
+Lending_Loan_lifecycle  Reachable_Returned         reached  reached  434     3      trustworthy
+Lending_Loan_rules      TypeOK                     holds    holds    5       -      optimistic
+Lending_Loan_rules      Satisfiable_R001           reached  reached  2       1      optimistic
+Lending_Loan_rules      Satisfiable_R002           reached  reached  5       1      optimistic
+Lending_Loan_rules      Satisfiable_All (derived)  reached  reached  7       2      optimistic
 ```
 
 Each row is one check. Those expected to hold are properties: `NoDeadEnd`
 (the lifecycle never stops in a non-terminal state), `AlwaysTerminates`
 (every loan reaches `Returned`, as long as events keep arriving), and `NeverStuck` (no run of the flow gets
-stuck). The others are *witnesses*, expected to be violated: a
-`Reachable_Overdue` that is violated means the checker found a path to
-`Overdue`, so the state is really reachable. `TRUST` says whether a
+stuck). The others are *witnesses*, expected to be reached: a
+`Reachable_Overdue` that is reached means the checker found a path to
+`Overdue`, so the state is really reachable (in TLA+ terms the witness's
+invariant is violated, which is what `gen check --report --json` calls
+it). The headline counts the two kinds apart, so its `0 violated` is
+about properties only. `TRUST` says whether a
 result can be believed: `trustworthy` when the module translates
 everything exactly, `optimistic` when it has unknowns, like R-002's in
 the rules module.
@@ -754,15 +721,15 @@ error: NeverStuck of Lending_BorrowCopy is violated at depth 3: Init -> Step_Han
 warning: gen/tla is not what the model generates now: what it generates was checked
   at:  gen/tla
   fix: domainforge gen tla
-Failed: 6 checks in 1 module: 1 holds, 4 witnesses reached, 1 violated, 0 unreached, 0 not finished.
+Failed: 6 checks in 1 module: properties 1 holds, 1 violated; witnesses 4 reached, 0 unreached; 0 not finished.
 (gen/tla on disk is not what the model generates now: what it generates was checked.)
-MODULE              CHECK                    EXPECT    VERDICT      STATES  DEPTH  TRUST
-Lending_BorrowCopy  TypeOK                   holds     holds        159     -      trustworthy
-Lending_BorrowCopy  NeverStuck               holds     violated  !  115     3      trustworthy
-Lending_BorrowCopy  StepDelivers_HandOut     violated  violated     37      2      trustworthy
-Lending_BorrowCopy  StepDelivers_ReturnCopy  violated  violated     109     3      trustworthy
-Lending_BorrowCopy  Reachable_done           violated  violated     109     3      trustworthy
-Lending_BorrowCopy  Reachable_failed         violated  violated     38      2      trustworthy
+MODULE              CHECK                    EXPECT   VERDICT      STATES  DEPTH  TRUST
+Lending_BorrowCopy  TypeOK                   holds    holds        159     -      trustworthy
+Lending_BorrowCopy  NeverStuck               holds    violated  !  115     3      trustworthy
+Lending_BorrowCopy  StepDelivers_HandOut     reached  reached      37      2      trustworthy
+Lending_BorrowCopy  StepDelivers_ReturnCopy  reached  reached      109     3      trustworthy
+Lending_BorrowCopy  Reachable_done           reached  reached      109     3      trustworthy
+Lending_BorrowCopy  Reachable_failed         reached  reached      38      2      trustworthy
 
 NeverStuck of Lending_BorrowCopy (flow Lending.BorrowCopy) is violated, trustworthy:
   1. Init
@@ -792,7 +759,7 @@ domainforge gen check --quiet | sed -n 1p
 Updated step Lending.BorrowCopy/ReturnCopy.
 Wrote 1 file:
   update  contexts/lending/flows/borrow-copy.yaml  +3 -0
-Passed: 18 checks in 3 modules: 7 hold, 11 witnesses reached, 0 violated, 0 unreached, 0 not finished.
+Passed: 18 checks in 3 modules: properties 7 hold, 0 violated; witnesses 11 reached, 0 unreached; 0 not finished.
 ```
 
 What each module contains and the rules of the translation are in

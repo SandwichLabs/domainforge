@@ -18,9 +18,9 @@ files), so adding one changes nothing else.
 |---|---|---|
 | `gen openapi`, `gen jsonschema`, `gen tla`, `gen docs`, `gen eval` | (CLI only) | Generate one target (`gen tla`, `gen docs` and `gen eval` run even while disabled); `--dry-run` shows each file's diff, `--output` and `--set KEY=VALUE` (repeat) override `domainforge.yaml` for this run |
 | `gen all` | (CLI only) | Generate every enabled target |
-| `gen diff [--target T,…] [--check]` | `generate` | What generating would change, as diffs: a dry run unless `--dry-run=false` (`dry_run: false`), which writes. `up_to_date` says whether a real run would write or remove nothing. `--check` (`check: true`) is the CI gate: exit 1, `gen.out_of_date` per file, when a real run would create, replace or remove any file (the manifest included) or the model has errors ([contract.md](contract.md#checks)) |
+| `gen diff [--target T,…] [--check] [--stat]` | `generate` | What generating would change, as diffs: a dry run unless `--dry-run=false` (`dry_run: false`), which writes. `up_to_date` says whether a real run would write or remove nothing. `--check` (`check: true`) is the CI gate: exit 1, `gen.out_of_date` per file, when a real run would create, replace or remove any file (the manifest included) or the model has errors ([contract.md](contract.md#checks)). `--stat` (`stat: true`) leaves the diffs out, in the data and the text: what changes and by how many lines, nothing else |
 | `gen trace FILE[:LINE\|#POINTER]` | `trace` | The model element a generated line or JSON pointer comes from |
-| `gen targets` | (CLI only) | Every target: enabled, output, settings with their source, files, and state |
+| `gen targets` | (CLI only) | Every target: enabled, output, settings with their source, the files it generates and how many are on disk, and state |
 | `gen settings` | (CLI only) | Every target's keys as `domainforge.yaml` sets them (else the default), each with its problem; works when `gen:` does not resolve |
 | `gen set`, `gen unset`, `gen enable`, `gen disable` | (CLI only) | Change `gen:` in `domainforge.yaml` (below) |
 
@@ -76,7 +76,16 @@ wrong shape is a `model.parse_error`), and DomainForge writes it only
 through four commands: `gen enable <target>` and `gen disable <target>`
 set `enabled`; `gen set <target> <key> <value>` sets `output` (key
 `output`) or one of the target's `settings` (`gen targets` lists them), and
-`gen unset <target> <key>` removes it, back to its default. The file is
+`gen unset <target> <key>` removes it, back to its default. A target's
+entry that one of the four leaves with nothing but an `enabled` equal to
+the target's default (`enabled: false` for `tla`, `docs` and `eval`,
+`enabled: true` for the others), no `output` and no `settings`, is
+removed, and `gen:` with it when it is left empty: `gen enable tla`,
+`gen set tla int_max 5`, `gen unset tla int_max`, `gen disable tla`
+leaves no `gen:` behind, where it left `tla: {enabled: false}`. An
+`enabled` that differs from the default (`gen disable openapi`) stays,
+as does one beside other keys; an entry none of the four writes is never
+touched. The file is
 edited in place, only the keys that change (see
 [domainforge.yaml](project-format.md#domainforgeyaml)). `gen set` checks the value as a
 run does, and more strictly: a choice from its list; `true` or `false`
@@ -286,7 +295,10 @@ now; left alone, counted in `totals.stale`, not in `gen targets`'
 `diff` is present on dry runs, a unified diff as for model writes, except
 for a new file (`added` counts its lines), and at most 8 KiB per file, cut
 at a line with `truncated: true`, so `generate`'s first run on a large
-model stays small for an agent; the CLI's text output shows whole diffs.
+model stays small for an agent; the CLI's text output shows whole diffs
+(none with `--stat`), and lists an unchanged file only with `--verbose`
+([contract.md, Output](contract.md#output)): `files` lists every file
+either way.
 The problems come in this order: `gen.disabled` (info) for a target `gen
 all` skipped, `gen.blocked` (a warning on a dry run), the comparison's
 `gen.bad_manifest`, `gen.overwrites_edit`, `gen.not_generated` and
@@ -297,8 +309,20 @@ the generator's findings (below).
 changes nothing), `stale` (it would create, change or remove files),
 `edited` (a generated file was edited by hand), `never` (nothing
 generated yet) or `failing` (generating it fails: `eval` under `strict`
-with an expression it refuses, [eval](#eval)), with `files`, `changes` and
-`hash` (a fingerprint of what the manifest records for it).
+with an expression it refuses, [eval](#eval)), with `files` (how many it
+generates now: the plan's files less those it would remove), `on_disk`
+(how many files of its plan are on disk now, whatever they hold: those it
+generates now that are there, plus those the manifest lists for it that
+it no longer generates, which a run would remove; both counts leave out
+the manifest and a `stale` file). On disk is what the plan reads as
+there: a symbolic link inside the project that leads to a file counts,
+as generation reads through it; a dangling one does not, `changes` and `hash` (a fingerprint of what
+the manifest records for it). A target that is off unless enabled, and
+is not, with nothing in the manifest, is not generated: `files` and
+`on_disk` are 0. The text's columns are `GENERATES` (`files`) and `ON
+DISK` (`on_disk`), so a target enabled and never run reads `12  0
+never`; the `FILES` column is gone. `files` keeps its meaning in the
+JSON; `on_disk` is new.
 
 ## The JSON Schema mapping
 
@@ -412,7 +436,17 @@ no operation (`gen.unknown_event`), each a warning.
   are one operation (Draft → Cancelled and Placed → Cancelled). A
   transition without a command is grouped by its event and named by it,
   less the object's own name when it starts with it (`OrderCancelled` on
-  `Order` is `/orders/{id}/cancelled`, `orderCancelled`). Its description
+  `Order` is `/orders/{id}/cancelled`, `orderCancelled`). Its `summary`
+  is the command in words, then the object and the event: `Cancel an
+  order (OrderCancelled)`; the command's words are its words as
+  `model.Kebab` splits it (a command is an identifier: `HandOut`,
+  `handOut` and `hand_out` are `hand`, `out`), lower case, the first word's first letter upper case, joined by
+  spaces (`Hand out a loan (LoanHandedOut)`, never `HandOut a loan`); an
+  acronym is lower-cased as in the object's words (`placeHTTPOrder` is
+  `Place http order`). Only the summary changes: the path segment
+  (`model.Kebab`: `hand-out`) and the `operationId` (`handOutLoan`) are
+  as they were (`TestOpenAPI_CommandSummaryInWords`). An operation with no
+  command keeps `Event (object)`. Its description
   lists the transitions it fires and their guards, and
   `x-domainforge-transitions` carries them (`machine`, `field`, `from`,
   `to`, `event`, `command`, `guard`, and `effects`, a mapping of each
@@ -482,8 +516,26 @@ source_keys ref,url,path,line,symbol,note`) widens it: a comma-separated
 list of those keys, each at most once, in any order (written in the
 model's order: `ref`, `path`, `line`, `symbol`, `url`, `note`); anything
 else is `gen.bad_config`. A source with none of the chosen keys set is
-left out, and an element left with none writes nothing. TLA+ comments
-write every key (they stay beside the model). Text goes through the same
+left out, and an element left with none writes nothing. A run that
+leaves a source out so (it has keys, none of them chosen: by default a
+source with only `path`, `line` or `symbol`) says so once, one
+`gen.sources_left_out` info for the run (whatever targets left sources
+out), its last problem, after the generators' findings: it counts the
+sources of the objects (an object's own, its fields', machines',
+transitions' and expression rules', which every target with
+`source_keys` writes; a context's, a requirement's, a term's and a
+flow's are not counted), a source once however many targets left it
+out, and names the
+targets, saying they are left out by default (published documents carry
+`ref` and `url` only) or, with a `source_keys` the file sets, which keys
+it chose. It has no hint: whether to publish paths is the person's call.
+A source with only a `note` is never counted. So a person who wrote
+`path:` sources finds out why the API shows none. A source written with some of its keys
+left out (a `path` beside a `ref`) is the setting doing its job and is
+not counted, and a model with no sources says nothing. The runs that
+generate report it (`gen all`, `gen TARGET`, `gen diff`, `generate`);
+`gen targets`, `gen trace`, `gen locate` and `gen check` do not.
+TLA+ comments write every key (they stay beside the model). Text goes through the same
 checks as all model text in generated files (hidden runes escaped).
 `path` is written as the model has it, relative to the source base (not
 to the generated file). A `url` `validate` would not accept

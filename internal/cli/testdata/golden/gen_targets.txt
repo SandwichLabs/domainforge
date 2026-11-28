@@ -1,6 +1,6 @@
-TARGET      ENABLED  OUTPUT            FILES  STATE
-openapi     true     gen/openapi.yaml  1      up to date
-jsonschema  true     gen/schemas       12     up to date
-tla         false    gen/tla           0      never
-docs        false    gen/docs          0      never
-eval        false    gen/eval          0      never
+TARGET      ENABLED  OUTPUT            GENERATES  ON DISK  STATE
+openapi     true     gen/openapi.yaml  1          1        up to date
+jsonschema  true     gen/schemas       12         12       up to date
+tla         false    gen/tla           0          0        never
+docs        false    gen/docs          0          0        never
+eval        false    gen/eval          0          0        never

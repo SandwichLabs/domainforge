@@ -508,8 +508,9 @@ Wrote 1 file:
   update  domainforge.yaml  +4 -0
 info: rule R-001 is a CEL expression: the schemas carry it as x-domainforge-rules, which JSON Schema validators ignore; only aware tools enforce it
   at:  contexts/support/objects/ticket.yaml:77 (R-001)
-info: the guard of Resolved:TicketReopened:Open is a CEL expression: it is carried in x-domainforge-lifecycle, which only aware tools enforce
-  at:  contexts/support/objects/ticket.yaml:60 (Support.Ticket#lifecycle/Resolved:TicketReopened:Open)
+  … and 1 more gen.rule_extension (--verbose lists them)
+info: 4 sources are left out of openapi by default (published documents carry ref and url only)
+  at:  domainforge.yaml
 Generated: 8 new, 0 changed, 0 unchanged, 0 removed.
   + gen/openapi.yaml                 +753 -0
   + gen/schemas/Customer.json        +26 -0
@@ -555,10 +556,10 @@ EOF
 type, enum and constraints, then the object's rules
 ([project-behaviour.md, Checking an
 instance](../project-behaviour.md#checking-an-instance)). `--payload` takes
-the JSON as text:
+the JSON as text, or `@FILE` to read it from a file (`-` for stdin):
 
 ```sh
-domainforge object check Support.Ticket --payload "$(cat ../fixtures/ticket-1042.json)"
+domainforge object check Support.Ticket --payload @../fixtures/ticket-1042.json
 ```
 
 ```text
@@ -584,7 +585,7 @@ worth keeping as a test case. `rule case add` stores it on the rule, and
 from then on `validate` and `rule test` run it:
 
 ```sh
-domainforge rule case add R-001 --name "ticket 1042, resolved by nobody" --expect fail --payload "$(cat ../fixtures/ticket-1042.json)"
+domainforge rule case add R-001 --name "ticket 1042, resolved by nobody" --expect fail --payload @../fixtures/ticket-1042.json
 domainforge rule test R-001
 ```
 
@@ -653,8 +654,9 @@ Wrote 1 file:
   update  domainforge.yaml  +2 -0
 info: rule R-001 is a CEL expression: the schemas carry it as x-domainforge-rules, which JSON Schema validators ignore; only aware tools enforce it
   at:  contexts/support/objects/ticket.yaml:77 (R-001)
-info: the guard of Resolved:TicketReopened:Open is a CEL expression: it is carried in x-domainforge-lifecycle, which only aware tools enforce
-  at:  contexts/support/objects/ticket.yaml:60 (Support.Ticket#lifecycle/Resolved:TicketReopened:Open)
+  … and 1 more gen.rule_extension (--verbose lists them)
+info: 4 sources are left out of openapi by default (published documents carry ref and url only)
+  at:  domainforge.yaml
 Generated: 16 new, 1 changed, 7 unchanged, 0 removed.
   + gen/eval/bundle.json             +8 -0
   + gen/eval/ts/bundle.ts            +13 -0
@@ -663,22 +665,15 @@ Generated: 16 new, 1 changed, 7 unchanged, 0 removed.
   + gen/eval/ts/runtime/brand.ts     +71 -0
   + gen/eval/ts/runtime/decimal.ts   +178 -0
   + gen/eval/ts/runtime/document.ts  +1096 -0
-  + gen/eval/ts/runtime/expr.ts      +627 -0
+  + gen/eval/ts/runtime/expr.ts      +635 -0
   + gen/eval/ts/runtime/json.ts      +458 -0
-  + gen/eval/ts/runtime/machine.ts   +769 -0
-  + gen/eval/ts/runtime/object.ts    +421 -0
+  + gen/eval/ts/runtime/machine.ts   +765 -0
+  + gen/eval/ts/runtime/object.ts    +428 -0
   + gen/eval/ts/runtime/parts.ts     +71 -0
   + gen/eval/ts/runtime/payload.ts   +423 -0
   + gen/eval/ts/runtime/standard.ts  +188 -0
   + gen/eval/ts/runtime/text.ts      +181 -0
-  + gen/eval/ts/runtime/value.ts     +364 -0
-  = gen/openapi.yaml                 +0 -0
-  = gen/schemas/Customer.json        +0 -0
-  = gen/schemas/Ticket.json          +0 -0
-  = gen/schemas/TicketAssigned.json  +0 -0
-  = gen/schemas/TicketClosed.json    +0 -0
-  = gen/schemas/TicketReopened.json  +0 -0
-  = gen/schemas/TicketResolved.json  +0 -0
+  + gen/eval/ts/runtime/value.ts     +366 -0
   ~ gen/.manifest                    +80 -0
 ```
 
@@ -790,10 +785,10 @@ R-001 (Support.Ticket): !(status in ['in_progress', 'resolved']) || assignee != 
 1 rule: 4 passed, 0 failed.
 info: rule R-001 is a CEL expression: the schemas carry it as x-domainforge-rules, which JSON Schema validators ignore; only aware tools enforce it
   at:  contexts/support/objects/ticket.yaml:77 (R-001)
-info: the guard of Resolved:TicketReopened:Open is a CEL expression: it is carried in x-domainforge-lifecycle, which only aware tools enforce
-  at:  contexts/support/objects/ticket.yaml:60 (Support.Ticket#lifecycle/Resolved:TicketReopened:Open)
+  … and 1 more gen.rule_extension (--verbose lists them)
+info: 4 sources are left out of openapi by default (published documents carry ref and url only)
+  at:  domainforge.yaml
 Would generate: 0 new, 0 changed, 24 unchanged, 0 removed.
-…
 ```
 
 The fourth passes on `model.yaml`, with a warning for each event object

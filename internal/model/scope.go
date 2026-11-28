@@ -270,6 +270,9 @@ const (
 	MaxPayloadBytes = 64 << 10 // the payload's size, counting strings, keys and 8 bytes per other value
 	MaxPayloadItems = 1024     // the items of one list, or the keys of one mapping
 	MaxPayloadDepth = 32       // how deeply a payload may nest
+	// MaxPayloadText is the text a payload may be given as, generous for
+	// formatting (the value is checked against the limits above).
+	MaxPayloadText = 4 * MaxPayloadBytes
 )
 
 // CodeTooLarge is a payload (or a simulation) over the limits.

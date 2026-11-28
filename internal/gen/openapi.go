@@ -448,7 +448,7 @@ type eventTransitions struct {
 
 func (et *eventTransitions) summary(words string) string {
 	if et.command != "" {
-		return strings.ToUpper(et.command[:1]) + et.command[1:] + " " + articleFor(words) + " " + words + " (" + et.label + ")"
+		return commandWords(et.command) + " " + articleFor(words) + " " + words + " (" + et.label + ")"
 	}
 	return et.label + " (" + words + ")"
 }
@@ -721,6 +721,17 @@ func lowerFirst(s string) string {
 
 // lowerWords writes a name as lower-case words: OrderLines is order lines.
 func lowerWords(name string) string { return strings.ReplaceAll(model.Kebab(name), "-", " ") }
+
+// commandWords is a command in words for a summary: its words as Kebab
+// splits it, lower case, the first one capitalised (handOut, HandOut and
+// hand_out are "Hand out"). A command is an ASCII identifier.
+func commandWords(command string) string {
+	w := lowerWords(command)
+	if w == "" {
+		return w
+	}
+	return strings.ToUpper(w[:1]) + w[1:]
+}
 
 func articleFor(name string) string {
 	if name != "" && strings.ContainsRune("AEIOUaeiou", rune(name[0])) {

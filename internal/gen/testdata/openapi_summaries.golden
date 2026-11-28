@@ -1,0 +1,69 @@
+  /customers:
+      operationId: listCustomers
+      summary: List customers
+      operationId: createCustomer
+      summary: Create a customer
+  /customers/{id}:
+      operationId: getCustomer
+      summary: Get a customer
+      operationId: replaceCustomer
+      summary: Replace a customer
+      operationId: updateCustomer
+      summary: Change some fields of a customer
+      operationId: deleteCustomer
+      summary: Delete a customer
+  /orders:
+      operationId: listOrders
+      summary: List orders
+      operationId: createOrder
+      summary: Create an order
+  /orders/{id}:
+      operationId: getOrder
+      summary: Get an order
+      operationId: replaceOrder
+      summary: Replace an order
+      operationId: updateOrder
+      summary: Change some fields of an order
+      operationId: deleteOrder
+      summary: Delete an order
+  /orders/{id}/place:
+      operationId: placeOrder
+      summary: Place an order (OrderPlaced)
+  /orders/{id}/take-payment:
+      operationId: takePaymentOrder
+      summary: Take payment an order (PaymentReceived)
+  /orders/{id}/ship-out:
+      operationId: ShipOutOrder
+      summary: Ship out an order (OrderShipped)
+  /orders/{id}/hand-over:
+      operationId: hand_overOrder
+      summary: Hand over an order (OrderDelivered)
+  /orders/{id}/cancel:
+      operationId: cancelOrder
+      summary: Cancel an order (OrderCancelled)
+  /orders/{id}/refund:
+      operationId: refundOrder
+      summary: Refund an order (OrderRefunded)
+  /orders/{id}/payment-declined:
+      operationId: orderPaymentDeclined
+      summary: Payments.PaymentDeclined (order)
+  /payments:
+      operationId: listPayments
+      summary: List payments
+      operationId: createPayment
+      summary: Create a payment
+  /payments/{id}:
+      operationId: getPayment
+      summary: Get a payment
+      operationId: replacePayment
+      summary: Replace a payment
+      operationId: updatePayment
+      summary: Change some fields of a payment
+      operationId: deletePayment
+      summary: Delete a payment
+  /payments/{id}/capture:
+      operationId: capturePayment
+      summary: Capture a payment (Ordering.PaymentReceived)
+  /payments/{id}/decline:
+      operationId: declinePayment
+      summary: Decline a payment (PaymentDeclined)

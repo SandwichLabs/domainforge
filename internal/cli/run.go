@@ -52,7 +52,7 @@ func runOp[In, Out any](cmd *cobra.Command, a *app, op core.Op[In, Out], in In) 
 	// diff), which the envelope does not carry (docs/contract.md, Checks).
 	var cf *core.CheckFailure
 	if !env.OK && errors.As(err, &cf) && cf.Report != nil && a.cfg.Output == config.OutputText && !a.quiet {
-		if rerr := renderText(cmd.OutOrStdout(), cf.Report); rerr != nil {
+		if rerr := renderText(cmd.OutOrStdout(), cf.Report, a.verbose); rerr != nil {
 			return fmt.Errorf("render output: %w", rerr) // exit 70
 		}
 	}

@@ -1,18 +1,7 @@
 Would generate: 0 new, 3 changed, 11 unchanged, 0 removed.
-  ~ gen/openapi.yaml                  +8 -0
-  = gen/schemas/Customer.json         +0 -0
-  = gen/schemas/Money.json            +0 -0
-  ~ gen/schemas/Order.json            +3 -0
-  = gen/schemas/OrderCancelled.json   +0 -0
-  = gen/schemas/OrderDelivered.json   +0 -0
-  = gen/schemas/OrderLine.json        +0 -0
-  = gen/schemas/OrderPlaced.json      +0 -0
-  = gen/schemas/OrderRefunded.json    +0 -0
-  = gen/schemas/OrderShipped.json     +0 -0
-  = gen/schemas/Payment.json          +0 -0
-  = gen/schemas/PaymentDeclined.json  +0 -0
-  = gen/schemas/PaymentReceived.json  +0 -0
-  ~ gen/.manifest                     +2 -2
+  ~ gen/openapi.yaml        +8 -0
+  ~ gen/schemas/Order.json  +3 -0
+  ~ gen/.manifest           +2 -2
 
 --- a/gen/openapi.yaml
 +++ b/gen/openapi.yaml
@@ -91,11 +80,4 @@ error: gen/.manifest is out of date: generating would replace it (+2 -2)
   fix: domainforge gen all
 info: rule R-001 is a CEL expression: the schemas carry it as x-domainforge-rules, which JSON Schema validators ignore; only aware tools enforce it
   at:  contexts/ordering/objects/order.yaml:<n> (R-001)
-info: rule R-002 is a CEL expression: the schemas carry it as x-domainforge-rules, which JSON Schema validators ignore; only aware tools enforce it
-  at:  contexts/ordering/objects/order.yaml:<n> (R-002)
-info: the guard of Draft:OrderPlaced:Placed is a CEL expression: it is carried in x-domainforge-lifecycle, which only aware tools enforce
-  at:  contexts/ordering/objects/order.yaml:<n> (Ordering.Order#lifecycle/Draft:OrderPlaced:Placed)
-info: the guard of Placed:PaymentReceived:Paid is a CEL expression: it is carried in x-domainforge-lifecycle, which only aware tools enforce
-  at:  contexts/ordering/objects/order.yaml:<n> (Ordering.Order#lifecycle/Placed:PaymentReceived:Paid)
-info: the guard of Pending:Ordering.PaymentReceived:Captured is a CEL expression: it is carried in x-domainforge-lifecycle, which only aware tools enforce
-  at:  contexts/payments/objects/payment.yaml:<n> (Payments.Payment#lifecycle/Pending:Ordering.PaymentReceived:Captured)
+  … and 4 more gen.rule_extension (--verbose lists them)

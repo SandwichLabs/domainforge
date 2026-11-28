@@ -108,7 +108,12 @@ type GenTarget struct {
 	// when set to true or false (any other setting is written as a
 	// string). Not read from the file; gen set fills it in.
 	BoolKeys []string
-	Pos      Pos
+	// PruneEnabled says Enabled was cleared because it equalled the
+	// target's default and nothing else was left (gen enable|disable|set|
+	// unset): the file's enabled: goes, and the entry with it. Not read
+	// from the file.
+	PruneEnabled bool
+	Pos          Pos
 }
 
 // Context is a bounded context.

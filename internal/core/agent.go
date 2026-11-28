@@ -93,7 +93,7 @@ func GlobalFlags() []CatalogFlag {
 		{Name: "no-input", Key: "no_input", Type: "bool", Usage: "never prompt; on by default without a terminal"},
 		{Name: "offline", Key: "offline", Type: "bool", Usage: "never touch the network"},
 		{Name: "quiet", Short: "q", Type: "bool", Usage: "print only results, no warnings"},
-		{Name: "verbose", Short: "v", Type: "bool", Usage: "write debug logs to stderr"},
+		{Name: "verbose", Short: "v", Type: "bool", Usage: "write debug logs to stderr and list everything in text output"},
 		{Name: "config", Type: "string", Usage: "user config file (default: ~/.config/domainforge/config.yaml)"},
 	}
 }

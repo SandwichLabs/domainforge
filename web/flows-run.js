@@ -11,6 +11,7 @@
 import { h, oneLine, cell } from "./dom.js";
 import { cmd, cliOf, envOf, cancelled, frag, bytes } from "./session.js";
 import { limits } from "./limits.js";
+import { payloadRef } from "./forms.js";
 import { hostOf } from "./layout.js";
 import { withText } from "./flows-view.js";
 
@@ -182,6 +183,8 @@ export function runOf(host) {
         if (run !== r || !mine(now)) return { error: "The flow changed: nothing was run" };
         const big = [...ks.map((k, i) => [k, v["o" + i]]), ...steps.map((c, i) => [c, v["p" + i]])].find(([, t]) => bytes((t || "").trim()) > limits.payload);
         if (big) return { error: "The payload of " + oneLine(big[0]) + " is over 64 KiB, the most a run takes" };
+        const refs = [...ks.map((k, i) => [k, v["o" + i]]), ...steps.map((c, i) => [c, v["p" + i]])].map(([k, t]) => payloadRef(t, "the payload of " + oneLine(k))).find((e) => e);
+        if (refs) return { error: refs };
         ks.forEach((k, i) => r.objects.set(k, v["o" + i] || ""));
         steps.forEach((c, i) => r.payloads.set(c, v["p" + i] || ""));
         multi.forEach((s, i) => { if (v["f" + i]) r.failures.set(s.command, v["f" + i]); else r.failures.delete(s.command); });

@@ -23,6 +23,10 @@ type op struct {
 	Flags  []field
 }
 
+// payloadUsage ends a payload flag's usage: the CLI reads a file or stdin
+// for it; the jsonschema text (MCP's description) does not say so.
+const payloadUsage = " (@FILE or - reads it from a file or stdin)"
+
 // field is one input struct field bound to the CLI.
 type field struct {
 	GoName string // Limit
@@ -43,6 +47,12 @@ type field struct {
 	// for stdin) and the generated command reads that file into the
 	// string field, while MCP takes the content itself.
 	File bool
+	// Payload is set for a flag tagged payload:"value" or payload:"keyed":
+	// the flag takes a payload, and the generated command reads @PATH, @-
+	// and - into it (the whole value, or the part after the first = of a
+	// keyed NAME=PAYLOAD), while MCP takes the payload itself
+	// (docs/contract.md, Payloads from a file).
+	Payload string
 	// Optional is set for a positional argument whose json tag has
 	// omitempty: the command takes it or not ([name] in usage). Optional
 	// arguments come after every required one.
@@ -205,6 +215,9 @@ func describeField(f reflect.StructField) (field, bool, error) {
 	case split != "":
 		return fl, false, fmt.Errorf("split must be \",\"")
 	}
+	if f.Tag.Get("payload") != "" && f.Tag.Get("flag") == "" {
+		return fl, false, fmt.Errorf("only a flag can take a payload")
+	}
 	arg, flagName, file := f.Tag.Get("arg"), f.Tag.Get("flag"), f.Tag.Get("file")
 	bound := 0
 	for _, t := range []string{arg, flagName, file} {
@@ -236,6 +249,20 @@ func describeField(f reflect.StructField) (field, bool, error) {
 		return fl, true, nil
 	case flagName != "":
 		fl.Name, fl.Deprecated = flagName, f.Tag.Get("deprecated")
+		switch pl := f.Tag.Get("payload"); {
+		case pl == "":
+		case pl != "value" && pl != "keyed":
+			return fl, false, fmt.Errorf("payload must be \"value\" or \"keyed\"")
+		case kind != "string" && kind != "strings":
+			return fl, false, fmt.Errorf("payload fields must be strings")
+		case pl == "keyed" && kind != "strings":
+			return fl, false, fmt.Errorf("a keyed payload field must be a []string (NAME=PAYLOAD, repeated)")
+		case fl.Split:
+			return fl, false, fmt.Errorf("a payload field cannot be split")
+		default:
+			fl.Payload = pl
+			fl.Usage += payloadUsage
+		}
 		return fl, false, nil
 	default:
 		// Every input field must be reachable from the CLI, or the CLI and

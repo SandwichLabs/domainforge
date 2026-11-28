@@ -291,7 +291,7 @@ func TestBehaviour_Validate(t *testing.T) {
 		}, CodeRuleDuplicateID, contract.SeverityError, "Ordering.Order and Ordering.OrderLine both have a rule R-001"},
 		{"bad rule ID", func(p *Project) { order(p).Rules[0].ID = "R1" }, CodeInvalid, contract.SeverityError, `"R1" must have the form R-001`},
 		{"bad severity", func(p *Project) { order(p).Rules[0].Severity = "fatal" }, CodeInvalid, contract.SeverityError, `severity "fatal"`},
-		{"bad expectation", func(p *Project) { order(p).Rules[0].Tests[0].Expect = "ok" }, CodeInvalid, contract.SeverityError, "a test expects pass or fail"},
+		{"bad expectation", func(p *Project) { order(p).Rules[0].Tests[0].Expect = "ok" }, CodeInvalid, contract.SeverityError, "a case expects pass or fail"},
 		{"two steps with one command", func(p *Project) {
 			f := p.Contexts[0].Flows[0]
 			f.Steps = append(f.Steps, &Step{Command: "PlaceOrder"})

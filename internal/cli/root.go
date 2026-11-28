@@ -241,7 +241,7 @@ func newRootCmd(a *app) *cobra.Command {
 	pf.Bool("no-input", false, "never prompt; on by default without a terminal")
 	pf.Bool("offline", false, "never touch the network")
 	pf.BoolVarP(&a.quiet, "quiet", "q", false, "print only results, no warnings")
-	pf.BoolVarP(&a.verbose, "verbose", "v", false, "write debug logs to stderr")
+	pf.BoolVarP(&a.verbose, "verbose", "v", false, "write debug logs to stderr and list everything in text output")
 	pf.StringVar(&a.configFile, "config", "", "user config file (default: ~/.config/domainforge/config.yaml)")
 	for key, name := range globalFlagKeys() {
 		_ = a.v.BindPFlag(key, pf.Lookup(name))

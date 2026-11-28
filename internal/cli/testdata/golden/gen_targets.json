@@ -68,6 +68,7 @@
         ],
         "state": "up_to_date",
         "files": 1,
+        "on_disk": 1,
         "changes": 0,
         "hash": "cb13f479ce45"
       },
@@ -102,6 +103,7 @@
         ],
         "state": "up_to_date",
         "files": 12,
+        "on_disk": 12,
         "changes": 0,
         "hash": "9a601186c2fc"
       },
@@ -166,6 +168,7 @@
         ],
         "state": "never",
         "files": 0,
+        "on_disk": 0,
         "changes": 0,
         "hash": ""
       },
@@ -185,6 +188,7 @@
         ],
         "state": "never",
         "files": 0,
+        "on_disk": 0,
         "changes": 0,
         "hash": ""
       },
@@ -224,6 +228,7 @@
         ],
         "state": "never",
         "files": 0,
+        "on_disk": 0,
         "changes": 0,
         "hash": ""
       }

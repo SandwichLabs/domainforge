@@ -275,9 +275,16 @@ func ParsePayload(text, what string) (any, error) {
 	if strings.TrimSpace(text) == "" {
 		return nil, nil
 	}
-	if len(text) > 4*MaxPayloadBytes { // generous for formatting; the value is checked below
+	if len(text) > MaxPayloadText {
 		return nil, contract.Fail(contract.ExitUsage, CodeTooLarge,
-			fmt.Sprintf("%s is too large: %d bytes of text, at most %d", what, len(text), 4*MaxPayloadBytes), "")
+			fmt.Sprintf("%s is too large: %d bytes of text, at most %d", what, len(text), MaxPayloadText), "")
+	}
+	if t := strings.TrimLeft(text, " \t\r\n\ufeff"); t != "" && t[0] == '@' {
+		// No JSON or YAML value starts with @ (YAML reserves it): this is a
+		// file reference, which only a payload flag reads, and only with
+		// the @ first (docs/contract.md, Payloads from a file).
+		return nil, contract.Fail(contract.ExitUsage, CodePayload,
+			what+" starts with @: a payload flag reads @FILE; give the payload's JSON or YAML itself", "")
 	}
 	var probs []contract.Problem
 	d := decoder{file: what, probs: &probs}

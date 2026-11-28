@@ -6,6 +6,7 @@ package core
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 
 	"github.com/SandwichLabs/domainforge/internal/contract"
@@ -15,8 +16,15 @@ import (
 // ObjectCheckIn is a state to check.
 type ObjectCheckIn struct {
 	Object  string `json:"object" arg:"object" jsonschema:"the object: Context.Object"`
-	Payload string `json:"payload" flag:"payload" jsonschema:"the state to check, as JSON or YAML: the object's fields ({} for none)"`
+	Payload string `json:"payload" flag:"payload" payload:"value" jsonschema:"the state to check, as JSON or YAML: the object's fields ({} for none)"`
+	Check   bool   `json:"check,omitempty" flag:"check" jsonschema:"a gate (docs/contract.md, Checks): fail (exit 1, object.bad_field per field issue, object.rule_failed per failing error-severity rule) unless ok; the report is printed in text mode"`
 }
+
+// Codes of object check --check's findings.
+const (
+	CodeObjectBadField   = "object.bad_field"   // a field issue (error, the gate)
+	CodeObjectRuleFailed = "object.rule_failed" // an error-severity rule that fails or errs (error, the gate)
+)
 
 // ObjectCheckOut is what object check found.
 type ObjectCheckOut struct {
@@ -78,6 +86,9 @@ func runObjectCheck(ctx context.Context, d Deps, in ObjectCheckIn) (Result[Objec
 		}
 	}
 	probs := unknownKeyWarnings(sc, model.ExprType{Kind: model.ExprObject, Object: c.Name + "." + o.Name}, payload, "payload")
+	if in.Check && !out.OK {
+		return Result[ObjectCheckOut]{}, checkFailed(out, objectFindings(p, c, o, out), probs)
+	}
 	return Result[ObjectCheckOut]{Data: out, Problems: probs, Next: []string{"domainforge object show " + quote(objRef(c, o))}}, nil
 }
 
@@ -90,4 +101,53 @@ func checkErr(ctx context.Context, err error) error {
 		return usage(model.CodeTooLarge, limit.Msg, "")
 	}
 	return contract.Fail(contract.ExitUsage, CodeBadValue, err.Error(), "")
+}
+
+// objectFindings are object check --check's findings: one error per field
+// issue (at the top-level field its path starts in), one for a truncated
+// list, then one per error-severity rule that fails or errs.
+func objectFindings(p *model.Project, c *model.Context, o *model.Object, out ObjectCheckOut) []contract.Problem {
+	at := contract.Problem{Severity: contract.SeverityError, Location: model.ObjectLocation(c, o), URI: model.ObjectURI(p, c, o)}
+	var probs []contract.Problem
+	for _, is := range out.Fields {
+		pr := at
+		pr.Code, pr.Message = CodeObjectBadField, is.Message
+		if !strings.HasPrefix(is.Message, is.Path) {
+			pr.Message = is.Path + ": " + is.Message // the message names the payload path
+		}
+		top := is.Path
+		if i := strings.IndexAny(top, ".["); i >= 0 {
+			top = top[:i]
+		}
+		for _, f := range o.Fields {
+			if f.Name == top {
+				pr.Field, pr.Location, pr.URI = f.Name, model.FieldLocation(c, o, f), model.FieldURI(p, c, o, f)
+				break
+			}
+		}
+		probs = append(probs, pr)
+	}
+	if out.Truncated {
+		pr := at
+		pr.Code, pr.Message = CodeObjectBadField, fmt.Sprintf("more than %d issues: the rest are left out", model.MaxInstanceIssues)
+		probs = append(probs, pr)
+	}
+	for _, r := range out.Rules {
+		if r.Severity != "error" || (r.Result != model.ResultFail && r.Result != model.ResultError) {
+			continue
+		}
+		pr := at
+		pr.Code, pr.Message = CodeObjectRuleFailed, "rule "+r.ID+" fails on the state"
+		if r.Result == model.ResultError {
+			pr.Message = "rule " + r.ID + " cannot be evaluated on the state: " + r.Error
+		}
+		for _, rule := range o.Rules {
+			if rule.ID == r.ID {
+				pr.Location, pr.URI = model.RuleLocation(c, o, rule), model.RuleURI(p, c, o, rule)
+				break
+			}
+		}
+		probs = append(probs, pr)
+	}
+	return probs
 }
