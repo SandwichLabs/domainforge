@@ -70,13 +70,13 @@ func suggestBatch(ctx context.Context, d Deps, p *model.Project, in SchemaSugges
 		now = d.suggestClock
 	}
 	budget := SuggestBudget
-	if d.suggestBudget > 0 {
-		budget = d.suggestBudget
-	}
 	// The budget is a deadline on the calls' context too, so one slow call
 	// cannot overrun it; the clock is checked between calls.
 	callCtx, cancel := context.WithTimeout(ctx, budget)
 	defer cancel()
+	if d.suggestExpire != nil {
+		d.suggestExpire(cancel)
+	}
 	b := &batchRun{ctx: callCtx, parent: ctx, d: d, r: model.Resolve(p), in: in, now: now, deadline: now().Add(budget)}
 	if err := b.matchMapped(jobs); err != nil {
 		return Result[SchemaSuggestOut]{}, err

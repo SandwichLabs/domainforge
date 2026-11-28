@@ -551,6 +551,19 @@ func TestBrowser_GenerateCheck(t *testing.T) {
 	assert.True(t, st.Check.Passed)
 	assert.Equal(t, 28, st.Check.Totals["checks"])
 	assert.Len(t, st.Check.Rows, 28)
+	// This test's polls are the fixed wait, so its work is bounded instead:
+	// at these bounds checkout's largest check has 6,516 states (Ordering_
+	// PlaceOrder) and all 28 have 31,841, a check of about 1 s in wasm
+	// (d0d54d2: 41,616 in one module took 8 s idle, past the poll under
+	// load). A model that grows past the ceilings (about 2x today) fails
+	// here, by count, not by a poll timing out; shrink the bounds above
+	// (as d0d54d2 did), never widen the wait.
+	states := 0
+	for _, r := range st.Check.Rows {
+		assert.LessOrEqual(t, r.States, 12000, "%s.%s's states", r.Module, r.Name)
+		states += r.States
+	}
+	assert.LessOrEqual(t, states, 60000, "the check's total states")
 	assert.Equal(t, "main", st.Focus)
 	assert.Equal(t, 0, st.Check.Row)
 	assert.Equal(t, writes, one.actions(), "a check writes nothing")
@@ -636,20 +649,23 @@ func TestBrowser_GenerateCheckCancelLands(t *testing.T) {
 		const b = dfPage.bridge;
 		const short = await b.start("run", {argv: ["--json", "gen", "check", "--report", "--module", "Payments_Payment_lifecycle"], files: {}}).done;
 		const r = b.start("run", {argv: ["--json", "gen", "check", "--report", "--module", "Ordering_PlaceOrder"], files: {}});
-		for (let i = 0; i < 400; i++) {
-			const st = await b.send("testRunning", {});
-			if (st.running === r.id) break;
-			await new Promise((ok) => setTimeout(ok, 5));
+		let finished = false;
+		r.done.then(() => { finished = true; });
+		let seen = false;
+		while (!finished && !seen) {
+			seen = (await b.send("testRunning", {})).running === r.id;
+			if (!seen) await new Promise((ok) => setTimeout(ok, 5));
 		}
 		const t0 = performance.now();
 		const c = await b.send("cancel", {target: r.id});
 		const res = await r.done;
 		const env = JSON.parse(res.stdout);
-		return JSON.stringify({shortPassed: JSON.parse(short.stdout).data.passed, inFlight: c.cancelled, ms: performance.now() - t0,
+		return JSON.stringify({shortPassed: JSON.parse(short.stdout).data.passed, seen, inFlight: c.cancelled, ms: performance.now() - t0,
 			exit: res.exit, codes: env.problems.map((p) => p.code)});
 	})()`)
 	var r struct {
 		ShortPassed bool     `json:"shortPassed"`
+		Seen        bool     `json:"seen"`
 		InFlight    bool     `json:"inFlight"`
 		Ms          float64  `json:"ms"`
 		Exit        int      `json:"exit"`
@@ -658,8 +674,10 @@ func TestBrowser_GenerateCheckCancelLands(t *testing.T) {
 	require.NoError(t, json.Unmarshal([]byte(got), &r))
 	t.Logf("the cancel's reply came %.0f ms after it was sent", r.Ms)
 	assert.True(t, r.ShortPassed)
+	assert.True(t, r.Seen, "the worker reported the run in flight before it finished")
 	assert.True(t, r.InFlight)
+	// Exit 4 with run.cancelled is the proof the cancel landed mid-run: a
+	// run that had finished would have passed or failed its check instead.
 	assert.Equal(t, 4, r.Exit)
 	assert.Equal(t, []string{"run.cancelled"}, r.Codes)
-	assert.Less(t, r.Ms, 2000.0, "the cancel landed mid-run (the whole check takes about 21 s)")
 }

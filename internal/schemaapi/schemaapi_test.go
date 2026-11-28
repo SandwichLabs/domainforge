@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
@@ -24,45 +23,23 @@ import (
 
 	"github.com/SandwichLabs/domainforge/internal/contract"
 	"github.com/SandwichLabs/domainforge/internal/core"
-	"github.com/SandwichLabs/domainforge/internal/embed"
 	"github.com/SandwichLabs/domainforge/internal/schemadb"
 	"github.com/SandwichLabs/domainforge/internal/schemadb/schemadbtest"
 )
 
-var fixtureDir string
+// checkout is the checkout subset of schema.org 30.1, built once per test
+// binary with the fake embedder at 1024 dimensions (CLAUDE.md).
+var checkout schemadbtest.Checkout
 
 func TestMain(m *testing.M) {
 	code := m.Run()
-	if fixtureDir != "" {
-		_ = os.RemoveAll(fixtureDir)
-	}
+	checkout.Remove()
 	os.Exit(code)
 }
 
-// buildFixture builds the checkout subset of schema.org 30.1 once per test
-// binary, with the fake embedder at 1024 dimensions (CLAUDE.md).
-var buildFixture = sync.OnceValues(func() (string, error) {
-	var err error
-	if fixtureDir, err = os.MkdirTemp("", "domainforge-schemaapi-*"); err != nil {
-		return "", err
-	}
-	path := filepath.Join(fixtureDir, "checkout.db")
-	return path, schemadbtest.BuildCheckout(path, embed.Fake{Dims: 1024})
-})
-
 func fixtureDB(t *testing.T, semantic bool) *schemadb.DB {
 	t.Helper()
-	path, err := buildFixture()
-	require.NoError(t, err)
-	opts := schemadb.Options{}
-	if semantic {
-		emb := embed.Fake{Dims: 1024}
-		opts.Embedder = func(context.Context, embed.Model) (embed.Embedder, error) { return emb, nil }
-	}
-	db, err := schemadb.Open(path, opts)
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = db.Close() })
-	return db
+	return checkout.Open(t, semantic)
 }
 
 type fakeAssets struct{ core.Assets }

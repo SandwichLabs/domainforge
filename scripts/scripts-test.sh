@@ -12,6 +12,8 @@
 #     failed, missing or logless one;
 #   - gate.sh deal, test-tui's shards: the longest names first, each to the
 #     least loaded shard, unknown names as the mean.
+#   - gate.sh orphans, test-tui's orphan check: a golden no shard's output
+#     names is listed, one some shard read is not.
 # tla-check.sh's runner (its pool, scopes and self-test) is tools/tlarun,
 # tested by go test ./tools/tlarun. Needs jq and go.
 set -euo pipefail
@@ -223,6 +225,15 @@ printf '%s\n' A B C D E F G H | "$ROOT/scripts/gate.sh" deal 3 /nonexistent >"$T
 if [[ $(cut -f1 "$T/out" | sort | uniq -c | awk '{print $1}' | paste -sd' ') == "3 3 2" && $(wc -l <"$T/out") -eq 8 ]]; then
 	ok "gate deal: without times, every name once, evenly"
 else bad "gate deal: without times got $(paste -sd' ' "$T/out")"; fi
+
+# --- gate.sh orphans: the goldens no shard read (goldentest.Main's lines).
+mkdir -p "$T/pkg/testdata/golden/sub"
+touch "$T/pkg/testdata/golden/a.txt" "$T/pkg/testdata/golden/sub/b.txt" "$T/pkg/testdata/golden/orphan.txt"
+printf '%s\n' '{"Action":"output","Package":"p","Output":"goldentest reads: testdata/golden/a.txt\n"}' \
+	'{"Action":"output","Package":"p","Test":"TestX","Output":"goldentest reads: testdata/golden/orphan.txt\n"}' >"$T/s0.json"
+printf '%s\n' 'not json' '{"Action":"output","Package":"p","Output":"goldentest reads: testdata/golden/sub/b.txt\n"}' >"$T/s1.json"
+"$ROOT/scripts/gate.sh" orphans "$T/pkg" "$T/s0.json" "$T/s1.json" >"$T/out" 2>&1
+if [[ $(paste -sd' ' "$T/out") == "testdata/golden/orphan.txt" ]]; then ok "gate orphans: the golden no shard read, only it"; else bad "gate orphans: got $(paste -sd' ' "$T/out")"; fi
 
 echo "scripts-test: $pass passed, $fail failed"
 [[ $fail == 0 ]]

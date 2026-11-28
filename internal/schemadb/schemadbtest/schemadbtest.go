@@ -9,6 +9,10 @@ import (
 	"context"
 	_ "embed"
 	"fmt"
+	"os"
+	"path/filepath"
+	"sync"
+	"testing"
 	"time"
 
 	"github.com/SandwichLabs/domainforge/internal/embed"
@@ -39,4 +43,49 @@ func BuildCheckout(path string, emb embed.Embedder) error {
 	return schemadb.Build(context.Background(), path, v, emb, schemadb.BuildInfo{
 		SchemaOrgVersion: CheckoutVersion, BuiltAt: time.Date(2026, 11, 16, 0, 0, 0, 0, time.UTC),
 	})
+}
+
+// Checkout is the checkout fixture database (BuildCheckout with
+// embed.Fake{Dims: 1024}), built once per test binary on the first Open, in
+// a temporary directory; the package's TestMain calls Remove after m.Run.
+// A package declares one (var checkout schemadbtest.Checkout).
+type Checkout struct {
+	once sync.Once
+	dir  string
+	path string
+	err  error
+}
+
+// Open opens the fixture for one test (closed when it ends): semantic, with
+// the fake embedder at 1024 dimensions, or keyword only.
+func (c *Checkout) Open(t testing.TB, semantic bool) *schemadb.DB {
+	t.Helper()
+	c.once.Do(func() {
+		if c.dir, c.err = os.MkdirTemp("", "domainforge-checkout-*"); c.err != nil {
+			return
+		}
+		c.path = filepath.Join(c.dir, "checkout.db")
+		c.err = BuildCheckout(c.path, embed.Fake{Dims: 1024})
+	})
+	if c.err != nil {
+		t.Fatalf("build the checkout fixture: %v", c.err)
+	}
+	opts := schemadb.Options{}
+	if semantic {
+		emb := embed.Fake{Dims: 1024}
+		opts.Embedder = func(context.Context, embed.Model) (embed.Embedder, error) { return emb, nil }
+	}
+	db, err := schemadb.Open(c.path, opts)
+	if err != nil {
+		t.Fatalf("open the checkout fixture: %v", err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	return db
+}
+
+// Remove deletes the built fixture, if one was built.
+func (c *Checkout) Remove() {
+	if c.dir != "" {
+		_ = os.RemoveAll(c.dir)
+	}
 }

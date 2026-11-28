@@ -5,15 +5,11 @@ package tui
 import (
 	"context"
 	"os"
-	"path/filepath"
-	"sync"
 	"sync/atomic"
 	"testing"
 
-	"github.com/stretchr/testify/require"
-
 	"github.com/SandwichLabs/domainforge/internal/core"
-	"github.com/SandwichLabs/domainforge/internal/embed"
+	"github.com/SandwichLabs/domainforge/internal/goldentest"
 	"github.com/SandwichLabs/domainforge/internal/schemadb"
 	"github.com/SandwichLabs/domainforge/internal/schemadb/schemadbtest"
 )
@@ -61,46 +57,27 @@ const (
 	dbAbsent         // db status reports no database installed
 )
 
-// fixtureDir holds the fixture database, built once per test binary (it
-// is read-only, so every test opens the same file); TestMain removes it.
-var fixtureDir string
+// checkout is the fixture database, built once per test binary (it is
+// read-only, so every test opens the same file); TestMain removes it.
+var checkout schemadbtest.Checkout
 
 // tempDirs are other directories built once per test binary (the smoke
 // test's binary); TestMain removes them too.
 var tempDirs []string
 
 func TestMain(m *testing.M) {
-	code := m.Run()
-	for _, d := range append(tempDirs, fixtureDir) {
-		if d != "" {
-			_ = os.RemoveAll(d)
-		}
+	// testdata/smoke is the smoke test's (tag smoke): not File's.
+	code := goldentest.Main(m, "testdata/golden")
+	checkout.Remove()
+	for _, d := range tempDirs {
+		_ = os.RemoveAll(d)
 	}
 	os.Exit(code)
 }
 
-var buildFixture = sync.OnceValues(func() (string, error) {
-	var err error
-	if fixtureDir, err = os.MkdirTemp("", "domainforge-tui-*"); err != nil {
-		return "", err
-	}
-	path := filepath.Join(fixtureDir, "checkout.db")
-	return path, schemadbtest.BuildCheckout(path, embed.Fake{Dims: 1024})
-})
-
 func fixtureDB(t *testing.T, semantic bool) *countingDB {
 	t.Helper()
-	path, err := buildFixture()
-	require.NoError(t, err)
-	emb := embed.Fake{Dims: 1024}
-	opts := schemadb.Options{}
-	if semantic {
-		opts.Embedder = func(context.Context, embed.Model) (embed.Embedder, error) { return emb, nil }
-	}
-	db, err := schemadb.Open(path, opts)
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = db.Close() })
-	return &countingDB{DB: db}
+	return &countingDB{DB: checkout.Open(t, semantic)}
 }
 
 // fakeAssets reports the installed database, or none.

@@ -31,7 +31,7 @@ func (readOnlyFiles) Remove(string) error            { return errors.New("read o
 func copyTree(t *testing.T) string {
 	t.Helper()
 	src, dst := filepath.Join("..", "..", "examples", "checkout"), t.TempDir()
-	modeltest.CopyTree(t, src, dst, func(p string) bool { return p != "model.yaml" })
+	modeltest.CopyProject(t, src, dst)
 	return dst
 }
 

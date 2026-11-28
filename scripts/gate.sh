@@ -23,6 +23,11 @@
 #   scripts/gate.sh deal K TIMES         test-tui's dealing of the names on
 #                                        stdin to K shards, for
 #                                        scripts-test.sh
+#   scripts/gate.sh orphans PKG JSON...  the goldens under PKG's
+#                                        testdata/golden that no go test
+#                                        -json output (JSON) says it read:
+#                                        test-tui's orphan check, for
+#                                        scripts-test.sh
 #
 # Each gate runs as its own step under a time limit, logs to
 # dist/gates/<key>/<gate>.log and leaves its result in <gate>.result; the
@@ -86,13 +91,20 @@
 #   checkout      scripts/checkout.sh dist/domainforge
 #   pele          task docs:diagrams: every Mermaid diagram the docs target
 #                 writes (checkout, spec/, the hostile fixture) through the
-#                 pinned Pele under node; skipped (a pass) without node 22+
+#                 pinned Pele under node; skipped (a pass) without the
+#                 node .node-version pins (or a later one of its major)
 #   eval-ts       task eval:ts: the eval target's TypeScript runtime against
 #                 the Go one (the T2 corpus, scripts/eval-ts.mjs), every
 #                 emitted eval.test.ts under node --test, and the pinned tsc
-#                 on every emitted module; skipped (a pass) without node 22.6+
+#                 on every emitted module; skipped as pele is
 #   scripts       scripts/scripts-test.sh (task scripts:test without its
 #                 build): the gate scripts' own tests
+#
+# CI (.github/workflows/ci.yml) runs the full tier's gates as its jobs (the
+# map is in its header) and these, which no gate runs: govulncheck, task
+# lint:openapi (network), the macOS legs of build-smoke and tui-smoke, and
+# the property tests' default subset on pull requests. Node is the one
+# .node-version pins, here (node_pinned) and there (setup-node).
 #
 # The binary is built once (task build) before the gates; the TLA+ and
 # checkout gates use it, never a task with build as a dependency. Without
@@ -127,7 +139,7 @@ shared_dir() {
 SHARED=$(shared_dir)
 
 usage() {
-	echo "usage: scripts/gate.sh fast|full [--only GATE[,GATE]] | status [fast|full] | fresh DIR | key" >&2
+	echo "usage: scripts/gate.sh fast|full [--only GATE[,GATE]] | status [fast|full] | fresh DIR | key | deal K TIMES | orphans PKG JSON..." >&2
 	exit 2
 }
 
@@ -277,6 +289,27 @@ deal() {
 		awk -F'\t' -v k="$1" '{ b = 0; for (i = 1; i < k; i++) if (load[i] < load[b]) b = i; load[b] += $1; print b "\t" $2 }'
 }
 
+# GOLDEN_READS starts the line goldentest.Main prints under
+# DOMAINFORGE_GOLDEN_READS (goldentest.ReadsPrefix): the goldens one
+# process compared.
+GOLDEN_READS="goldentest reads:"
+
+# golden_reads JSON prints the golden paths go test -json's output (JSON)
+# says its process compared, one a line (Main prints one a line too: a
+# long line could reach test2json in pieces).
+golden_reads() {
+	jq -Rr --arg p "$GOLDEN_READS" 'fromjson? | select(type == "object" and .Action == "output" and .Test == null)
+		| .Output | select(startswith($p + " ")) | ltrimstr($p + " ") | rtrimstr("\n")' <"$1"
+}
+
+# golden_orphans PKG READS prints the files under PKG's testdata/golden
+# (relative to PKG, as goldentest records them) that READS does not list.
+golden_orphans() {
+	local pkg=${1#./}
+	[[ -d $pkg/testdata/golden ]] || return 0
+	comm -23 <(find "$pkg/testdata/golden" -type f | sed "s|^$pkg/||" | LC_ALL=C sort) <(LC_ALL=C sort -u "$2")
+}
+
 # test_tui LIMIT NAME runs TUI_PKG's tests (task test's flags) in
 # TUI_SHARDS shards under the time limit, logging as gate NAME, and fails
 # unless every shard passed. The shards are the names go test -list
@@ -285,6 +318,7 @@ deal() {
 # only when the gate passed.
 test_tui() {
 	local lim=$1 name=$2 list names other n i re dealt pids=() bad=0
+	: >"$dir/$name.reads"
 	list=$(go test -list '.*' "$TUI_PKG") || {
 		echo "$list"
 		echo "gate.sh: go test -list failed"
@@ -304,7 +338,7 @@ test_tui() {
 	for ((i = 0; i < TUI_SHARDS; i++)); do
 		re=$(echo "$dealt" | awk -F'\t' -v i="$i" '$1 == i { print $2 }' | paste -sd'|')
 		[[ -n $re ]] || continue
-		timeout -k 10 "$lim" go test -json -race -timeout 10m -run "^($re)\$" "$TUI_PKG" >"$dir/$name.$i.json" 2>&1 &
+		DOMAINFORGE_GOLDEN_READS=1 timeout -k 10 "$lim" go test -json -race -timeout 10m -run "^($re)\$" "$TUI_PKG" >"$dir/$name.$i.json" 2>&1 &
 		pids+=("$i:$!")
 	done
 	local p
@@ -312,9 +346,24 @@ test_tui() {
 		i=${p%%:*}
 		wait "${p#*:}" || bad=$?
 		echo "-- shard $i"
-		gotest_report "$name.$i" "$dir/$name.$i.json" | sed '/^-- the 20 slowest/,$d'
+		golden_reads "$dir/$name.$i.json" >>"$dir/$name.reads"
+		gotest_report "$name.$i" "$dir/$name.$i.json" | sed '/^-- the 20 slowest/,$d' | { grep -v "^$GOLDEN_READS" || true; }
 		rm -f "$dir/$name.$i.json"
 	done
+	# No shard runs every test, so goldentest.Main's orphan check runs in
+	# none; each shard prints the goldens it compared instead, and a golden
+	# none of them read fails the gate (only when they all passed: a failed
+	# test may not have reached its golden).
+	if ((bad == 0)); then
+		local orphans
+		orphans=$(golden_orphans "$TUI_PKG" "$dir/$name.reads")
+		if [[ -n $orphans ]]; then
+			echo "gate.sh: golden files no shard read (remove each, or restore the test that compared it):"
+			echo "$orphans" | sed 's/^/  /'
+			bad=1
+		fi
+	fi
+	rm -f "$dir/$name.reads"
 	# One .times for the gate, slowest first; then the shared seconds:
 	# this run's for the names it ran, the last ones for the rest, only
 	# names that still exist.
@@ -334,6 +383,22 @@ test_tui() {
 		($1 in want) && !($1 in seen) { seen[$1] = 1; print }' | sort >"$tmp"
 	mv -f "$tmp" "$TUI_TIMES"
 	return "$bad"
+}
+
+# node_pinned succeeds when node is .node-version's major at that version
+# or later (CI's setup-node reads the same file), and otherwise prints why
+# not: the node gates' one check (pele needs 22, eval-ts 22.6's type
+# stripping; the pin is above both).
+node_pinned() {
+	local want have
+	want=$(tr -d '[:space:]v' <"$ROOT/.node-version")
+	have=$(node --version 2>/dev/null | sed 's/^v//') || have=
+	if [[ -n $have && ${have%%.*} == "${want%%.*}" ]] &&
+		[[ $(printf '%s\n%s\n' "$want" "$have" | sort -V | head -1) == "$want" ]]; then
+		return 0
+	fi
+	echo "node $want or a later ${want%%.*}.x (.node-version) is not installed (found: ${have:-none})"
+	return 1
 }
 
 # run_gate GATE runs one gate and writes its .log and .result.
@@ -421,23 +486,19 @@ run_gate() {
 		checkout) timeout -k 10 "$lim" scripts/checkout.sh dist/domainforge || rc=$? ;;
 		scripts) timeout -k 10 "$lim" scripts/scripts-test.sh || rc=$? ;;
 		pele)
-			major=$(node --version 2>/dev/null | sed -n 's/^v\([0-9][0-9]*\)\..*/\1/p')
-			if [[ -z $major || $major -lt 22 ]]; then
-				echo "skipped: node 22 or later is not installed (found: $(node --version 2>/dev/null || echo none))"
-				rc=skip
-			else
+			if why=$(node_pinned); then
 				timeout -k 10 "$lim" task docs:diagrams || rc=$?
+			else
+				echo "skipped: $why"
+				rc=skip
 			fi
 			;;
 		eval-ts)
-			# Type stripping (a .ts module under node) came in 22.6.
-			major=$(node --version 2>/dev/null | sed -n 's/^v\([0-9][0-9]*\)\..*/\1/p')
-			minor=$(node --version 2>/dev/null | sed -n 's/^v[0-9][0-9]*\.\([0-9][0-9]*\)\..*/\1/p')
-			if [[ -z $major || $major -lt 22 || ($major -eq 22 && ${minor:-0} -lt 6) ]]; then
-				echo "skipped: node 22.6 or later is not installed (found: $(node --version 2>/dev/null || echo none))"
-				rc=skip
-			else
+			if why=$(node_pinned); then
 				timeout -k 10 "$lim" task eval:ts || rc=$?
+			else
+				echo "skipped: $why"
+				rc=skip
 			fi
 			;;
 		*)
@@ -518,6 +579,16 @@ key)
 deal)
 	[[ $# -eq 2 ]] || usage
 	deal "$1" "$2"
+	exit 0
+	;;
+orphans)
+	[[ $# -ge 1 ]] || usage
+	pkg=$1
+	shift
+	reads=$(mktemp)
+	for j in "$@"; do golden_reads "$j"; done >"$reads"
+	golden_orphans "$pkg" "$reads"
+	rm -f "$reads"
 	exit 0
 	;;
 fast) all=$FAST ;;

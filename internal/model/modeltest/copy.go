@@ -27,3 +27,12 @@ func CopyTree(t *testing.T, src, dst string, keep func(string) bool) {
 		return os.WriteFile(filepath.Join(dst, p), data, 0o644)
 	}))
 }
+
+// CopyProject copies the project under src (examples/checkout, spec/) to
+// dst without a model.yaml: the example's apply document, which the loader
+// ignores and which a test that applies or exports would otherwise find as
+// a file in the project.
+func CopyProject(t *testing.T, src, dst string) {
+	t.Helper()
+	CopyTree(t, src, dst, func(p string) bool { return p != "model.yaml" })
+}

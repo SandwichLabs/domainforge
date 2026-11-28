@@ -1,7 +1,8 @@
 // Package goldentest is the tests' golden files: one -update flag and one
 // compare-or-rewrite helper for every package that keeps goldens (cli,
-// tui, gen), and the line mask the CLI's goldens go through so they do not
-// churn when a model file gains a line.
+// tui, gen, gen/evalrt: task test:update runs each), the line mask the
+// CLI's goldens go through so they do not churn when a model file gains a
+// line, and Main, which fails a full run on a golden no test read.
 //
 // Only tests import it: it registers -update on the test binary's flag
 // set, so a package that imports it must not register its own.
@@ -9,9 +10,13 @@ package goldentest
 
 import (
 	"flag"
+	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -33,6 +38,7 @@ type Mask func(string) string
 // -update".
 func File(t testing.TB, path, got, hint string, masks ...Mask) {
 	t.Helper()
+	compared.add(path)
 	for _, m := range masks {
 		got = m(got)
 	}
@@ -69,4 +75,120 @@ func MaskLines(s string) string {
 	s = fileLine.ReplaceAllString(s, "${1}:"+Line)
 	s = jsonLine.ReplaceAllString(s, "${1}"+Line)
 	return hunk.ReplaceAllString(s, "${1}@@ -"+Line+"${2} +"+Line+"${3} @@")
+}
+
+// compared is the golden paths File was given in this test binary: what
+// Main's orphan check counts as read.
+var compared = &pathSet{set: map[string]bool{}}
+
+type pathSet struct {
+	mu  sync.Mutex
+	set map[string]bool
+}
+
+func (s *pathSet) add(path string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.set[filepath.ToSlash(filepath.Clean(path))] = true
+}
+
+func (s *pathSet) sorted() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]string, 0, len(s.set))
+	for p := range s.set {
+		out = append(out, p)
+	}
+	slices.Sort(out)
+	return out
+}
+
+// ReadsEnv names the variable that makes Main print the goldens this
+// process compared, a ReadsPrefix line each (a filtered run too): the
+// test-tui gate runs internal/tui in shards (each a -run), so no shard
+// sees every golden; scripts/gate.sh joins the shards' lines and fails on
+// a golden none of them read. A line on stdout survives Go's test cache
+// (a cached run replays its output), which a file would not.
+const ReadsEnv = "DOMAINFORGE_GOLDEN_READS"
+
+// ReadsPrefix starts each line Main prints under ReadsEnv; a path follows,
+// as File was given it (relative to the package's directory).
+const ReadsPrefix = "goldentest reads:"
+
+// Main runs the package's tests and then, on a run that passed and ran
+// every test (no -run, -skip, -short, -list or -fuzz), fails on any file
+// under dirs (relative to the package's directory) that no File call
+// compared: an orphan golden, left behind by a renamed or removed test.
+// A package that keeps goldens calls it from TestMain:
+//
+//	func TestMain(m *testing.M) { os.Exit(goldentest.Main(m, "testdata/golden")) }
+func Main(m *testing.M, dirs ...string) int {
+	code := m.Run()
+	if os.Getenv(ReadsEnv) != "" {
+		for _, p := range compared.sorted() {
+			fmt.Println(ReadsPrefix, p)
+		}
+	}
+	if code != 0 || filtered() {
+		return code
+	}
+	orphans, err := Orphans(compared.sorted(), dirs...)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "goldentest:", err)
+		return 1
+	}
+	if len(orphans) > 0 {
+		fmt.Fprintf(os.Stderr, "goldentest: %d golden file(s) no test read (remove each, or restore the test that compared it):\n", len(orphans))
+		for _, o := range orphans {
+			fmt.Fprintln(os.Stderr, "  "+o)
+		}
+		return 1
+	}
+	return 0
+}
+
+// filtered reports whether this run left tests out, so that a golden
+// unread is no evidence of an orphan.
+func filtered() bool {
+	if testing.Short() {
+		return true
+	}
+	for _, name := range []string{"test.run", "test.skip", "test.list", "test.fuzz"} {
+		if f := flag.Lookup(name); f != nil && f.Value.String() != "" {
+			return true
+		}
+	}
+	return false
+}
+
+// Orphans lists the files under dirs that are not in read (slash paths,
+// as File records them), sorted. A dir that does not exist has none.
+func Orphans(read []string, dirs ...string) ([]string, error) {
+	seen := map[string]bool{}
+	for _, r := range read {
+		seen[filepath.ToSlash(filepath.Clean(r))] = true
+	}
+	var out []string
+	for _, dir := range dirs {
+		err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+			if err != nil {
+				if path == dir && os.IsNotExist(err) {
+					return filepath.SkipDir
+				}
+				return err
+			}
+			if d.IsDir() {
+				return nil
+			}
+			if p := filepath.ToSlash(filepath.Clean(path)); !seen[p] {
+				out = append(out, p)
+			}
+			return nil
+		})
+		if err != nil {
+			return nil, fmt.Errorf("walk %s: %w", dir, err)
+		}
+	}
+	slices.Sort(out)
+	return out, nil
 }

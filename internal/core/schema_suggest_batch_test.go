@@ -21,10 +21,10 @@ import (
 type countingMatcher struct {
 	SchemaDB
 	searches, matches *int
-	texts             *[]int // texts per MatchProperties call
-	missing           string // a type the database does not have
-	fail              error  // every MatchProperties call's error, when set
-	block             bool   // Search waits for its context to end
+	texts             *[]int                // texts per MatchProperties call
+	missing           string                // a type the database does not have
+	fail              error                 // every MatchProperties call's error, when set
+	block             func(context.Context) // when set, Search calls it, then waits for its context to end
 }
 
 var props = []PropertyCandidate{
@@ -34,7 +34,8 @@ var props = []PropertyCandidate{
 
 func (c countingMatcher) Search(ctx context.Context, q SearchQuery) (SearchResult, error) {
 	*c.searches++
-	if c.block {
+	if c.block != nil {
+		c.block(ctx)
 		<-ctx.Done()
 		return SearchResult{}, ctx.Err()
 	}
@@ -236,13 +237,20 @@ func TestSuggestBatch_OtherErrorsFailTheBatch(t *testing.T) {
 
 // The budget is also a deadline on the calls' context: a call that hangs
 // past it ends there, and the batch returns what it has, with the
-// warning. The caller's own cancel still fails the batch.
+// warning. The caller's own cancel still fails the batch. The deadline
+// is expired by the test when the first Search starts, not by a
+// wall-clock time, so a slow runner cannot move the counts.
 func TestSuggestBatch_DeadlineStopsASlowCall(t *testing.T) {
 	t.Parallel()
 	db, searches, matches, _ := newCounting()
-	db.block = true
+	var expire context.CancelFunc
+	db.block = func(ctx context.Context) {
+		_, ok := ctx.Deadline()
+		assert.True(t, ok, "the calls' context carries the budget's deadline")
+		expire()
+	}
 	start := time.Now()
-	d := Deps{Schema: db, suggestBudget: 20 * time.Millisecond, suggestClock: func() time.Time { return start }} // the clock never runs out
+	d := Deps{Schema: db, suggestExpire: func(c context.CancelFunc) { expire = c }, suggestClock: func() time.Time { return start }} // the clock never runs out
 	res, err := suggestBatch(context.Background(), d, batchProject(), SchemaSuggestIn{All: true})
 	require.NoError(t, err)
 	assert.Equal(t, 2, *matches)
