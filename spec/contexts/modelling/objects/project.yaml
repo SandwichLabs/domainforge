@@ -1,7 +1,7 @@
 name: Project
 kind: aggregate
 description: A DomainForge project - the root of one model.
-requirements: [REQ-002, REQ-003, REQ-011, REQ-016]
+requirements: [REQ-002, REQ-003, REQ-011, REQ-016, REQ-046, REQ-047, REQ-052]
 fields:
   - name: id
     type: string
@@ -27,6 +27,12 @@ fields:
     type: list ref Term
   - name: requirements
     type: list ref Requirement
+  - name: layout
+    type: Layout
+  - name: imports
+    type: list Import
+    description: the projects it imports read-only, at most 64
+    max_length: 64
 meta: # written by DomainForge; do not edit
   uri: df://dev.sandwichlabs.domainforge/modelling/Project#01M7NJCZBB6HQYN1BGW887A7SX
   fields:
@@ -38,12 +44,19 @@ meta: # written by DomainForge; do not edit
     contexts: df://dev.sandwichlabs.domainforge/modelling/Project/contexts#01M7NJCZBBQABP6FBPQY7KP7GX
     glossary: df://dev.sandwichlabs.domainforge/modelling/Project/glossary#01M7NJCZBBGQDTX13H82RKYR9M
     requirements: df://dev.sandwichlabs.domainforge/modelling/Project/requirements#01M7NJCZBBEP2P7XHAX321JWEA
+    layout: df://dev.sandwichlabs.domainforge/modelling/Project/layout#01M8FRV57EY3K92KY8VYP57E6H
+    imports: df://dev.sandwichlabs.domainforge/modelling/Project/imports#01M8FRV57EECF6YFK86YQZYEQZ
   refs:
     MetaURI: df://dev.sandwichlabs.domainforge/modelling/MetaURI#01M7NJCZBB2V72Z0M3VE24AGXN
     Context: df://dev.sandwichlabs.domainforge/modelling/Context#01M7NJCZBBB8BRGS3AP0YQ1KSQ
     Term: df://dev.sandwichlabs.domainforge/modelling/Term#01M7NJCZBB7J8YYEQAY8JDJ1GZ
     Requirement: df://dev.sandwichlabs.domainforge/modelling/Requirement#01M7NJCZBBNM40XXC1Q9CGD3SD
+    Layout: df://dev.sandwichlabs.domainforge/modelling/Layout#01M8FRV57EHMQZ7WNT4RCGZKAA
+    Import: df://dev.sandwichlabs.domainforge/modelling/Import#01M8FRV57E306G7F8BT1BKJ1H0
     REQ-002: df://dev.sandwichlabs.domainforge/requirements/REQ-002
     REQ-003: df://dev.sandwichlabs.domainforge/requirements/REQ-003
     REQ-011: df://dev.sandwichlabs.domainforge/requirements/REQ-011
     REQ-016: df://dev.sandwichlabs.domainforge/requirements/REQ-016
+    REQ-046: df://dev.sandwichlabs.domainforge/requirements/REQ-046
+    REQ-047: df://dev.sandwichlabs.domainforge/requirements/REQ-047
+    REQ-052: df://dev.sandwichlabs.domainforge/requirements/REQ-052

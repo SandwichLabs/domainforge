@@ -5,6 +5,7 @@ package cli
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math/rand/v2"
 	"strings"
 	"testing"
@@ -50,8 +51,32 @@ func roundTrip(t *testing.T, s sandbox, trail func() string) {
 	r = cliRun(t, fresh.dir, "apply", map[string]any{"document": doc}, nil)
 	checkEnvelope(t, "apply the export into an empty project", r)
 	require.Equal(t, contract.ExitOK, r.code, "%s\n%s", trimmed(r.stdout), trail())
-	assert.Equal(t, modelFiles(t, s.dir), modelFiles(t, fresh.dir), "export -> apply into an empty project differs\n%s", trail())
+	assert.Equal(t, withoutHandKeys(modelFiles(t, s.dir)), modelFiles(t, fresh.dir), "export -> apply into an empty project differs\n%s", trail())
 	assert.JSONEq(t, doc, exportOf(t, fresh.dir, nil), "the new project's export differs\n%s", trail())
+}
+
+// withoutHandKeys drops domainforge.yaml's top-level sources: block
+// (spec/'s base): it is written only by hand and no document carries it,
+// so a project made from an export has none (docs/project-format.md,
+// Sources).
+func withoutHandKeys(files map[string]string) map[string]string {
+	y, ok := files["domainforge.yaml"]
+	if !ok {
+		return files
+	}
+	var kept []string
+	skip := false
+	for _, line := range strings.SplitAfter(y, "\n") {
+		if line != "" && line[0] != ' ' && line[0] != '#' {
+			skip = strings.HasPrefix(line, "sources:")
+		}
+		if !skip {
+			kept = append(kept, line)
+		}
+	}
+	out := maps.Clone(files)
+	out["domainforge.yaml"] = strings.Join(kept, "")
+	return out
 }
 
 // modelFiles are a project's model files: everything but generated output

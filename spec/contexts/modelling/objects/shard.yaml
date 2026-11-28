@@ -1,0 +1,28 @@
+name: Shard
+kind: value_object
+description: 'One file of a glossary/ or requirements/ directory, when domainforge.yaml''s layout: says dir for its kind: the single file''s shape, holding some of the kind''s elements.'
+requirements: [REQ-047, REQ-048]
+sources:
+  - path: internal/model/shards.go
+    symbol: IsShardName
+  - ref: project-format.md, Sharded glossary and requirements
+    path: docs/project-format.md
+    symbol: Sharded glossary and requirements
+fields:
+  - name: name
+    type: string
+    required: true
+    description: the file's base name before .yaml (condominiums); not a Windows device name
+    pattern: ^[a-z0-9][a-z0-9-]{0,63}$
+  - name: kind
+    type: string
+    required: true
+    enum: [glossary, requirements]
+meta: # written by DomainForge; do not edit
+  uri: df://dev.sandwichlabs.domainforge/modelling/Shard#01M8FRV57EZGCP26ZND3APJTSG
+  fields:
+    name: df://dev.sandwichlabs.domainforge/modelling/Shard/name#01M8FRV57ERVZ7FZXMCBVQ5TND
+    kind: df://dev.sandwichlabs.domainforge/modelling/Shard/kind#01M8FRV57EKPDFWGFCJWQ3328C
+  refs:
+    REQ-047: df://dev.sandwichlabs.domainforge/requirements/REQ-047
+    REQ-048: df://dev.sandwichlabs.domainforge/requirements/REQ-048

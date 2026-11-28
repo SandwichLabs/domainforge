@@ -100,6 +100,14 @@ terms:
     definition: 'Where a model element comes from: a citation (ref, url) or a place in a code base (path, line, symbol), with a note; a value of its element, never fetched or opened.'
   - name: Shard
     definition: 'One file of a glossary/ or requirements/ directory, when domainforge.yaml declares that layout: the single file''s shape, holding some of the kind''s elements.'
+  - name: DiskProject
+    definition: A project directory on the local disk that domainforge serve --project DIR serves to the playground over /api/files, named by an id from its real path, opened in place; writes go through a lease.
+  - name: Lease
+    definition: 'A command''s write lease on a disk project: one per project, from begin to end or 30 s without a call; a write without the live lease is files.lease_lost.'
+  - name: EvalBundle
+    definition: The eval target's document, gen/eval/bundle.json, that the Go and TypeScript runtimes interpret with no CEL or DomainForge dependency.
+  - name: Rule trace
+    definition: 'Why a rule gave its result: its sub-expressions'' values from a second evaluation that never changes a verdict (rule test --trace).'
 meta: # written by DomainForge; do not edit
   terms:
     DomainForge: df://dev.sandwichlabs.domainforge/glossary/DomainForge#01M7NJCZBBDTVJ88XEZZS04VM3
@@ -148,3 +156,7 @@ meta: # written by DomainForge; do not edit
     ProjectRename: df://dev.sandwichlabs.domainforge/glossary/ProjectRename#01M816ZS01FF8XZCH362Q6E4EF
     Source: df://dev.sandwichlabs.domainforge/glossary/Source#01M8585EQV6HA1XX10Q68TJNTT
     Shard: df://dev.sandwichlabs.domainforge/glossary/Shard#01M8585ESQD313JEN4KN04VSVP
+    DiskProject: df://dev.sandwichlabs.domainforge/glossary/DiskProject#01M8FRWR20PPA1Y7FM3CPSP6SJ
+    Lease: df://dev.sandwichlabs.domainforge/glossary/Lease#01M8FRWR20CWWCHFS75NS34EDB
+    EvalBundle: df://dev.sandwichlabs.domainforge/glossary/EvalBundle#01M8FRWR20M1YK97SZQ63DFBRD
+    Rule trace: df://dev.sandwichlabs.domainforge/glossary/Rule%20trace#01M8FRWR20Q6VN8HVDFFJ0NV98

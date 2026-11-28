@@ -1,0 +1,23 @@
+name: Layout
+kind: value_object
+description: 'domainforge.yaml''s layout: how a project keeps its terms and requirements, declared, never inferred; written only by hand.'
+requirements: [REQ-047]
+sources:
+  - path: internal/model/shards.go
+    symbol: Layout
+fields:
+  - name: glossary
+    type: string
+    description: file (the default) reads glossary.yaml only, dir reads glossary/ only
+    enum: [file, dir]
+  - name: requirements
+    type: string
+    description: file (the default) reads requirements.yaml only, dir reads requirements/ only
+    enum: [file, dir]
+meta: # written by DomainForge; do not edit
+  uri: df://dev.sandwichlabs.domainforge/modelling/Layout#01M8FRV57EHMQZ7WNT4RCGZKAA
+  fields:
+    glossary: df://dev.sandwichlabs.domainforge/modelling/Layout/glossary#01M8FRV57ECEGGCRMH0T80MQYZ
+    requirements: df://dev.sandwichlabs.domainforge/modelling/Layout/requirements#01M8FRV57E6NQZT3SVFNJ9YV3X
+  refs:
+    REQ-047: df://dev.sandwichlabs.domainforge/requirements/REQ-047

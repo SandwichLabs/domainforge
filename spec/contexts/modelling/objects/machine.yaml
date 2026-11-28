@@ -2,7 +2,7 @@ name: Machine
 kind: entity
 aggregate: Context
 description: 'An object''s lifecycle: states bound to a status field, and transitions between them.'
-requirements: [REQ-007]
+requirements: [REQ-007, REQ-040]
 fields:
   - name: id
     type: string
@@ -22,6 +22,8 @@ fields:
     type: list State
   - name: transitions
     type: list Transition
+  - name: sources
+    type: list Source
 meta: # written by DomainForge; do not edit
   uri: df://dev.sandwichlabs.domainforge/modelling/Machine#01M7NQNYPJ857D1NG9NQWT87M6
   fields:
@@ -31,8 +33,11 @@ meta: # written by DomainForge; do not edit
     description: df://dev.sandwichlabs.domainforge/modelling/Machine/description#01M7NQNYS94BKFVABPFB9QS6SC
     states: df://dev.sandwichlabs.domainforge/modelling/Machine/states#01M7NQNYT0117YC0Q0S3J7Y4Q6
     transitions: df://dev.sandwichlabs.domainforge/modelling/Machine/transitions#01M7NQNYTMK8D79WR2PS5989MA
+    sources: df://dev.sandwichlabs.domainforge/modelling/Machine/sources#01M8FRV57DQHQHZGMH31M7YXKP
   refs:
     Context: df://dev.sandwichlabs.domainforge/modelling/Context#01M7NJCZBBB8BRGS3AP0YQ1KSQ
     State: df://dev.sandwichlabs.domainforge/modelling/State#01M7NQNYVCY3YYEX3FYZZRBABT
     Transition: df://dev.sandwichlabs.domainforge/modelling/Transition#01M7NQNYYN31Q4PY93AMBRR50V
+    Source: df://dev.sandwichlabs.domainforge/modelling/Source#01M8FRV57E9AEZ4WRMC5809P85
     REQ-007: df://dev.sandwichlabs.domainforge/requirements/REQ-007
+    REQ-040: df://dev.sandwichlabs.domainforge/requirements/REQ-040
