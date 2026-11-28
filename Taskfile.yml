@@ -271,6 +271,12 @@ tasks:
     cmds:
       - scripts/checkout.sh dist/domainforge
 
+  tutorials:
+    desc: "Run every command in docs/tutorials in a fresh directory (scripts/tutorials.sh; node 22.6+ and go for the evaluator sections; gate checkout)"
+    deps: [build]
+    cmds:
+      - scripts/tutorials.sh dist/domainforge {{.CLI_ARGS}}
+
   test:update:
     desc: Rewrite the golden files (CLI, TUI, the generators and the eval runtime, through internal/goldentest's -update)
     cmds:

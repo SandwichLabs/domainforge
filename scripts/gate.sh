@@ -92,7 +92,9 @@
 #   tui-smoke     task tui:smoke
 #   web-smoke     task web:smoke:gate (one run, the flake rule, run alone)
 #   wasm-smoke    task wasm:smoke
-#   checkout      scripts/checkout.sh dist/domainforge
+#   checkout      scripts/checkout.sh dist/domainforge, then
+#                 scripts/tutorials.sh dist/domainforge (every docs/tutorials
+#                 command; the evaluator sections need node 22.6+ and go)
 #   pele          task docs:diagrams: every Mermaid diagram the docs target
 #                 writes (checkout, spec/, the hostile fixture) through the
 #                 pinned Pele under node; skipped (a pass, the reason in
@@ -493,7 +495,7 @@ run_gate() {
 		tui-smoke) timeout -k 10 "$lim" task tui:smoke || rc=$? ;;
 		web-smoke) timeout -k 10 "$lim" task web:smoke:gate || rc=$? ;;
 		wasm-smoke) timeout -k 10 "$lim" task wasm:smoke || rc=$? ;;
-		checkout) timeout -k 10 "$lim" scripts/checkout.sh dist/domainforge || rc=$? ;;
+		checkout) { timeout -k 10 "$lim" scripts/checkout.sh dist/domainforge && timeout -k 10 "$lim" scripts/tutorials.sh dist/domainforge; } || rc=$? ;;
 		scripts) timeout -k 10 "$lim" scripts/scripts-test.sh || rc=$? ;;
 		pele)
 			if why=$(node_check 22.0); then

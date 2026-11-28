@@ -17,6 +17,7 @@ Read the area's doc before changing it: it holds the rules that area's reviews k
 | `internal/gen`, `internal/core/gen_*.go` | [docs/generation.md](docs/generation.md); the `tla` target (`internal/gen/tla*.go`): [docs/tla.md](docs/tla.md) |
 | the `eval` target: `internal/gen/eval*.go`, `internal/gen/evalrt` (Go and `ts/`), `scripts/eval-ts.mjs` | [docs/eval.md](docs/eval.md) ([Rules for changing the target](docs/eval.md#rules-for-changing-the-target) first) |
 | `internal/tlacheck`, `tools/tlacheck`, `tools/tlarun`, `internal/core/gen_check.go`, `scripts/tla-check.sh`, `scripts/tla-expect.txt` | [docs/tla-checking.md](docs/tla-checking.md), and [docs/tla.md](docs/tla.md#rules-for-changing-the-target) |
+| `docs/tutorials/`, or any change to a command's output, flags or exit codes (the tutorials run them) | [docs/tutorials/README.md](docs/tutorials/README.md): `task tutorials` reruns them; paste the new output where a `text` block shows it |
 | `scripts/` (the gates, smoke runs, the checkout build) | `scripts/gate.sh`'s header, and [Working in this repo](#working-in-this-repo-agents) below |
 | `internal/contract`, problem codes, MCP, config, the worker protocol, the schema API | [docs/contract.md](docs/contract.md) |
 | `internal/schemadb`, `internal/schemaorg`, `internal/embed`, `internal/embed/openai`, `internal/assets`, `internal/config`, `tools/dbbuild` | [docs/schema-db.md](docs/schema-db.md) |
@@ -30,6 +31,7 @@ task build        # dist/domainforge, CGO_ENABLED=0
 task gen          # regenerate CLI commands, MCP tools, the catalog and cliform from core.Operations
 task test         # go test -race ./...
 task test:update  # rewrite the golden files (cli, tui, gen, gen/evalrt: internal/goldentest's -update); a full go test fails on an orphan golden
+task tutorials    # every sh block in docs/tutorials, in a fresh directory, no database (scripts/tutorials.sh; gate checkout)
 task wasm:smoke   # build GOOS=js and run `version --json` with no filesystem
 task tui:smoke    # the TUI journey in a pseudo-terminal (the TUI's exit test; CI job tui-smoke)
 task web:build    # the playground's wasm bundle and wasm_exec.js into dist/web (never committed)
@@ -130,7 +132,7 @@ spec/                 DomainForge modelled as a DomainForge project (dogfood); m
 docs/specs/           hand-written TLA+ of DomainForge's own protocols (OPFS projects, the TUI's and the page's session switch, disk projects' /api/files protocol)
 scripts/              gate.sh (the gates, fast and full), tla-check.sh (execs tools/tlarun) with tla-expect.txt (task tla:check), web-smoke.sh (web
                       smoke with the flake rule), wasm-smoke.mjs, checkout.sh (the checkout example built from the edit
-                      commands), pele-check.mjs (task docs:diagrams), eval-ts.mjs (task eval:ts's T2 runner), check-blobs.sh, lint-openapi.sh with redocly.yaml,
+                      commands), tutorials.sh (every docs/tutorials command run in a fresh directory; gate checkout), pele-check.mjs (task docs:diagrams), eval-ts.mjs (task eval:ts's T2 runner), check-blobs.sh, lint-openapi.sh with redocly.yaml,
                       scripts-test.sh (task scripts:test), testdata/
 ```
 
