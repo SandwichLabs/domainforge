@@ -114,6 +114,10 @@ func (db *DB) Close() error {
 // rrfK is the reciprocal rank fusion constant from Cormack et al. (2009).
 const rrfK = 60
 
+// CodeEmbedUnavailable is semantic search with no embedding server to
+// reach (exit 4); assets emits it too.
+const CodeEmbedUnavailable = "embed.unavailable"
+
 // Search implements core.SchemaDB.
 func (db *DB) Search(ctx context.Context, q core.SearchQuery) (core.SearchResult, error) {
 	pool := max(q.Limit*3, 50)
@@ -136,7 +140,7 @@ func (db *DB) Search(ctx context.Context, q core.SearchQuery) (core.SearchResult
 		default:
 			res.Mode = core.ModeKeyword
 			res.Problems = append(res.Problems, contract.Problem{
-				Code: "search.semantic_disabled", Severity: contract.SeverityWarning,
+				Code: core.CodeSemanticDisabled, Severity: contract.SeverityWarning,
 				Message: "semantic search is off, showing keyword results: " + problemText(err),
 				Hint:    problemHint(err),
 			})
@@ -217,7 +221,7 @@ func (db *DB) pendingHidden(ctx context.Context, q core.SearchQuery, f filter, w
 		msg += ": " + strings.Join(hidden, ", ")
 	}
 	return []contract.Problem{{
-		Code: "search.pending_hidden", Severity: contract.SeverityInfo, Message: msg,
+		Code: core.CodePendingHidden, Severity: contract.SeverityInfo, Message: msg,
 		Hint: "domainforge schema search " + strconv.Quote(q.Text) + " --pending",
 	}}, nil
 }
@@ -326,7 +330,7 @@ type queryVec struct {
 func (db *DB) semantic(ctx context.Context, text string, limit int, f filter) ([]string, []string, *queryVec, error) {
 	want := db.Model()
 	if want.Dims == 0 {
-		return nil, nil, nil, contract.Fail(contract.ExitUnavailable, "embed.unavailable",
+		return nil, nil, nil, contract.Fail(contract.ExitUnavailable, CodeEmbedUnavailable,
 			"this database was built without vectors", "domainforge db pull")
 	}
 	emb, err := db.embedder(ctx, want)
@@ -422,7 +426,7 @@ func (db *DB) embedder(ctx context.Context, want embedding.Model) (embedding.Emb
 
 func (db *DB) loadEmbedder(ctx context.Context, want embedding.Model) (embedding.Embedder, error) {
 	if db.opts.Embedder == nil {
-		return nil, contract.Fail(contract.ExitUnavailable, "embed.unavailable",
+		return nil, contract.Fail(contract.ExitUnavailable, CodeEmbedUnavailable,
 			"no embedding provider is configured (embed.provider is none)", "")
 	}
 	if q, d := db.meta[MetaQueryFormat], db.meta[MetaDocumentFormat]; q != embedding.QueryFormat || d != embedding.DocumentFormat {
@@ -518,7 +522,7 @@ func (db *DB) checkParity(ctx context.Context, emb embedding.Embedder) (float32,
 func (db *DB) VerifyEmbedder(ctx context.Context) (float32, error) {
 	want := db.Model()
 	if want.Dims == 0 {
-		return 0, contract.Fail(contract.ExitUnavailable, "embed.unavailable",
+		return 0, contract.Fail(contract.ExitUnavailable, CodeEmbedUnavailable,
 			"this database was built without vectors", "")
 	}
 	if _, err := db.embedder(ctx, want); err != nil {
@@ -535,7 +539,7 @@ func embedFailed(ctx context.Context, err error) error {
 	if ctx.Err() != nil || contract.ExitCode(err) != contract.ExitInternal {
 		return err
 	}
-	return contract.Fail(contract.ExitUnavailable, "embed.unavailable",
+	return contract.Fail(contract.ExitUnavailable, CodeEmbedUnavailable,
 		"the embedding server failed: "+err.Error(),
 		"start the embedding server, or check embed.url (domainforge embed status)")
 }

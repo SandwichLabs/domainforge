@@ -15,11 +15,9 @@ import (
 
 // Codes the edit commands add (docs/contract.md).
 const (
-	CodeExists          = "model.exists"            // add: the element exists (exit 5)
 	CodeAmbiguous       = "model.ambiguous"         // a reference names more than one element (exit 2)
 	CodeConfirmRequired = "confirm.required"        // a destructive write without yes (exit 2)
 	CodeBadReference    = "model.bad_reference"     // a reference that cannot name the kind asked for (exit 2)
-	CodeBadValue        = model.CodeBadValue        // a flag value outside its vocabulary (exit 2)
 	CodeWrongKind       = "schema.wrong_kind"       // schema map: a property for an object, a type for a field (exit 2)
 	CodeNothingToChange = "model.nothing_to_change" // edit with no options (exit 2)
 	CodePendingFmt      = "model.pending_fmt"       // info: other files await fmt; the edit left them alone

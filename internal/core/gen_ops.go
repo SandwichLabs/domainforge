@@ -184,7 +184,7 @@ func GenDiff() Op[GenerateIn, GenOut] {
 		Run: func(ctx context.Context, d Deps, in GenerateIn) (Result[GenOut], error) {
 			dry := in.DryRun == nil || *in.DryRun
 			if in.Check && !dry {
-				return Result[GenOut]{}, usage(CodeBadValue, "a check is a dry run: it cannot also write", "domainforge gen diff --check")
+				return Result[GenOut]{}, usage(model.CodeBadValue, "a check is a dry run: it cannot also write", "domainforge gen diff --check")
 			}
 			var names []string
 			for _, t := range in.Targets {

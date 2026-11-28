@@ -682,7 +682,7 @@ func TestSimulate_PayloadsConvertBeforeRunning(t *testing.T) {
 		_, err := FlowSimulate().Run(ctx, d, in)
 		require.Error(t, err, name)
 		assert.Equal(t, contract.ExitUsage, contract.ExitCode(err), name)
-		assert.Equal(t, CodeBadValue, contract.ProblemsOf(err)[0].Code, name)
+		assert.Equal(t, model.CodeBadValue, contract.ProblemsOf(err)[0].Code, name)
 	}
 	_, err := MachineSimulate().Run(ctx, d, MachineSimulateIn{Machine: "Ordering.Order#lifecycle", From: "Placed", Event: []string{"PaymentReceived=" + bad}})
 	assert.Equal(t, contract.ExitUsage, contract.ExitCode(err), "machine simulate too")

@@ -20,10 +20,10 @@ func checkShardFlag(p *model.Project, dir string, shard *string) error {
 	}
 	inDir := (dir == model.GlossaryDir && p.GlossaryInDir()) || (dir == model.RequirementsDir && p.RequirementsInDir())
 	if !inDir {
-		return usage(CodeBadValue, fmt.Sprintf("this project keeps its %s in one file; a shard needs layout: {%s: dir} in %s", kindWord(dir), dir, model.ProjectFile), "")
+		return usage(model.CodeBadValue, fmt.Sprintf("this project keeps its %s in one file; a shard needs layout: {%s: dir} in %s", kindWord(dir), dir, model.ProjectFile), "")
 	}
 	if !model.IsShardName(*shard) {
-		return usage(CodeBadValue, fmt.Sprintf("%q is not a shard name: lower-case letters, digits and hyphens, at most %d", model.Clip(*shard), model.MaxShardName), "")
+		return usage(model.CodeBadValue, fmt.Sprintf("%q is not a shard name: lower-case letters, digits and hyphens, at most %d", model.Clip(*shard), model.MaxShardName), "")
 	}
 	return nil
 }
@@ -55,7 +55,7 @@ func placeNew(p *model.Project, dir, label string, shard *string, dst *string) [
 // one another requirement has (exit 5).
 func checkExternalID(p *model.Project, id string, q *model.Requirement) error {
 	if why := model.ExternalIDFault(id); why != "" {
-		return usage(CodeBadValue, fmt.Sprintf("the external ID %q %s", model.Clip(id), why), "")
+		return usage(model.CodeBadValue, fmt.Sprintf("the external ID %q %s", model.Clip(id), why), "")
 	}
 	if id == "" {
 		return nil

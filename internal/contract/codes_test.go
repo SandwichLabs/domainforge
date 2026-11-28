@@ -70,6 +70,20 @@ func TestCodes_Registry(t *testing.T) {
 	}
 }
 
+// A code has at most one constant, and no package re-exports another's
+// (docs/contract.md, Problems: where a code's constant goes).
+func TestCodes_OneConstant(t *testing.T) {
+	e, err := scanCodes("../../internal", "../../cmd", "../../tools")
+	require.NoError(t, err)
+	require.NotEmpty(t, e.defined["model.exists"], "the scan finds the code constants")
+	for code, names := range e.defined {
+		assert.Len(t, names, 1, "%s is defined by %v: keep one (the package nearest to every one that emits it)", code, names)
+	}
+	for name, site := range e.reexports {
+		assert.Fail(t, "a re-exported code", "%s (%s) re-exports another package's code constant: use that one", name, site)
+	}
+}
+
 // Every code is documented: in docs/contract.md by name or under its
 // area's wildcard (`model.*`: project-format.md lists those), and by
 // name in the section its Doc names.

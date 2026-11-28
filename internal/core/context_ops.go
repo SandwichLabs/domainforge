@@ -354,7 +354,7 @@ func (in ContextRelateIn) apply(c *model.Context, to string) error {
 	r := model.RelationTo(c, to)
 	if r == nil {
 		if in.Kind == "" {
-			return usage(CodeBadValue, "a new relation needs a kind: one of "+strings.Join(model.RelationKinds(), ", "), "")
+			return usage(model.CodeBadValue, "a new relation needs a kind: one of "+strings.Join(model.RelationKinds(), ", "), "")
 		}
 		r = &model.Relation{To: to}
 		c.Relations = append(c.Relations, r)

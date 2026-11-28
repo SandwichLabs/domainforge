@@ -52,11 +52,11 @@ func TestPayloadFile_Values(t *testing.T) {
 		{"a file named -", "@./-", "", `{"dash": 1}`, "", 0},
 		{"stdin", "-", `{"s": 1}`, `{"s": 1}`, "", 0},
 		{"stdin, @-", "@-", `{"s": 2}`, `{"s": 2}`, "", 0},
-		{"@ alone", "@", "", "", core.CodeBadValue, contract.ExitUsage},
+		{"@ alone", "@", "", "", model.CodeBadValue, contract.ExitUsage},
 		{"missing", "@nope.json", "", "", "file.not_found", contract.ExitNotFound},
 		{"a directory", "@sub", "", "", core.CodeFileUnreadable, contract.ExitUnavailable},
-		{"a blank file is not an omitted payload", "@blank.json", "", "", core.CodeBadValue, contract.ExitUsage},
-		{"blank stdin", "-", "  \n", "", core.CodeBadValue, contract.ExitUsage},
+		{"a blank file is not an omitted payload", "@blank.json", "", "", model.CodeBadValue, contract.ExitUsage},
+		{"blank stdin", "-", "  \n", "", model.CodeBadValue, contract.ExitUsage},
 		{"over the text cap, whatever it holds", "@big.json", "", "", model.CodeTooLarge, contract.ExitUsage},
 		{"stdin over the text cap", "-", strings.Repeat("a", model.MaxPayloadText+5), "", model.CodeTooLarge, contract.ExitUsage},
 	}
@@ -91,7 +91,7 @@ func TestPayloadFile_KeyedStdinOnceAndTotal(t *testing.T) {
 	again := "-"
 	err := r.value("interrupt-payload", &again)
 	require.Error(t, err)
-	assert.Equal(t, core.CodeBadValue, contract.ProblemsOf(err)[0].Code)
+	assert.Equal(t, model.CodeBadValue, contract.ProblemsOf(err)[0].Code)
 	assert.Contains(t, contract.ProblemsOf(err)[0].Message, "once")
 
 	// 16 MiB in all: 64 files at the text cap pass, the next is refused.

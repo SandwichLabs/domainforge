@@ -108,13 +108,13 @@ func runSchemaSuggest(ctx context.Context, d Deps, in SchemaSuggestIn) (Result[S
 	batch := in.All || in.Context != ""
 	switch {
 	case in.All && in.Context != "":
-		return Result[SchemaSuggestOut]{}, usage(CodeBadValue, "ask for all objects or one context's, not both", "domainforge schema suggest --all")
+		return Result[SchemaSuggestOut]{}, usage(model.CodeBadValue, "ask for all objects or one context's, not both", "domainforge schema suggest --all")
 	case batch && in.Object != "":
-		return Result[SchemaSuggestOut]{}, usage(CodeBadValue, "give one object, or ask for a batch (all or a context), not both", "domainforge schema suggest "+quote(in.Object))
+		return Result[SchemaSuggestOut]{}, usage(model.CodeBadValue, "give one object, or ask for a batch (all or a context), not both", "domainforge schema suggest "+quote(in.Object))
 	case batch && in.Type != "":
-		return Result[SchemaSuggestOut]{}, usage(CodeBadValue, "a type applies to one object; a batch scores each mapped object against its own mapping", "domainforge schema suggest --all")
+		return Result[SchemaSuggestOut]{}, usage(model.CodeBadValue, "a type applies to one object; a batch scores each mapped object against its own mapping", "domainforge schema suggest --all")
 	case !batch && strings.TrimSpace(in.Object) == "":
-		return Result[SchemaSuggestOut]{}, usage(CodeBadValue, "give the object to map, or ask for a batch (all or a context)", "domainforge schema suggest --all")
+		return Result[SchemaSuggestOut]{}, usage(model.CodeBadValue, "give the object to map, or ask for a batch (all or a context)", "domainforge schema suggest --all")
 	}
 	p, _, err := loadProject(d)
 	if err != nil {

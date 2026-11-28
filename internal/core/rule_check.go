@@ -78,7 +78,7 @@ func ruleCheckExpr(in RuleCheckIn) (string, error) {
 	expr := in.Expression
 	if in.Expr != "" {
 		if expr != "" && expr != in.Expr {
-			return "", usage(CodeBadValue, "give the expression once: expr is the old name of expression", "")
+			return "", usage(model.CodeBadValue, "give the expression once: expr is the old name of expression", "")
 		}
 		expr = in.Expr
 	}
@@ -87,7 +87,7 @@ func ruleCheckExpr(in RuleCheckIn) (string, error) {
 	}
 	src := strings.TrimSpace(expr)
 	if src == "" {
-		return "", usage(CodeBadValue, "give the expression to check", "domainforge rule check --object "+quote(in.Object)+" --expression '…'")
+		return "", usage(model.CodeBadValue, "give the expression to check", "domainforge rule check --object "+quote(in.Object)+" --expression '…'")
 	}
 	return src, nil
 }

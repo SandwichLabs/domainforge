@@ -103,7 +103,7 @@ func TestRuleCaseEdit_RefusesASiblingsName(t *testing.T) {
 		_, err := RuleCaseEdit().Run(ctx, d, RuleCaseEditIn{Rule: "R-002", Case: "one currency", Name: &name})
 		var ce *contract.Error
 		require.True(t, errors.As(err, &ce), "%q: %v", name, err)
-		assert.Equal(t, CodeExists, ce.Problems[0].Code, name)
+		assert.Equal(t, model.CodeExists, ce.Problems[0].Code, name)
 	}
 	assert.Equal(t, []string{"foo ", "foo", "one currency", "mixed currencies"}, caseNames(t, dir, "R-002"), "nothing written")
 	// Its own name (trimmed) is no sibling's.
@@ -111,12 +111,12 @@ func TestRuleCaseEdit_RefusesASiblingsName(t *testing.T) {
 	_, err := RuleCaseEdit().Run(ctx, d, RuleCaseEditIn{Rule: "R-002", Case: "foo ", Name: &same})
 	var ce *contract.Error
 	require.True(t, errors.As(err, &ce))
-	assert.Equal(t, CodeExists, ce.Problems[0].Code, "foo is the sibling's name")
+	assert.Equal(t, model.CodeExists, ce.Problems[0].Code, "foo is the sibling's name")
 	other := "single currency"
 	_, err = RuleCaseEdit().Run(ctx, d, RuleCaseEditIn{Rule: "R-002", Case: "one currency", Name: &other})
 	require.NoError(t, err)
 	// add refuses a name a case has with space around it.
 	_, err = RuleCaseAdd().Run(ctx, d, RuleCaseAddIn{Rule: "R-002", Expect: "pass", Name: "foo"})
 	require.True(t, errors.As(err, &ce))
-	assert.Equal(t, CodeExists, ce.Problems[0].Code)
+	assert.Equal(t, model.CodeExists, ce.Problems[0].Code)
 }

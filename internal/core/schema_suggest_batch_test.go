@@ -278,6 +278,6 @@ func TestSchemaSuggest_BatchInputs(t *testing.T) {
 		_, err := runSchemaSuggest(context.Background(), Deps{}, in)
 		require.Error(t, err, "%+v", in)
 		assert.Equal(t, contract.ExitUsage, contract.ExitCode(err), "%+v", in)
-		assert.Equal(t, CodeBadValue, contract.ProblemsOf(err)[0].Code, "%+v", in)
+		assert.Equal(t, model.CodeBadValue, contract.ProblemsOf(err)[0].Code, "%+v", in)
 	}
 }

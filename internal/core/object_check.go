@@ -46,7 +46,7 @@ func ObjectCheck() Op[ObjectCheckIn, ObjectCheckOut] {
 
 func runObjectCheck(ctx context.Context, d Deps, in ObjectCheckIn) (Result[ObjectCheckOut], error) {
 	if strings.TrimSpace(in.Payload) == "" {
-		return Result[ObjectCheckOut]{}, usage(CodeBadValue, "give the state to check as payload ({} for an empty one)",
+		return Result[ObjectCheckOut]{}, usage(model.CodeBadValue, "give the state to check as payload ({} for an empty one)",
 			"domainforge object check "+quote(in.Object)+" --payload '{…}'")
 	}
 	payload, err := payloadMap(in.Payload, "payload")
@@ -100,7 +100,7 @@ func checkErr(ctx context.Context, err error) error {
 	case errors.As(err, &limit):
 		return usage(model.CodeTooLarge, limit.Msg, "")
 	}
-	return contract.Fail(contract.ExitUsage, CodeBadValue, err.Error(), "")
+	return contract.Fail(contract.ExitUsage, model.CodeBadValue, err.Error(), "")
 }
 
 // objectFindings are object check --check's findings: one error per field

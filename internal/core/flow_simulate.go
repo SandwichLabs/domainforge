@@ -126,7 +126,7 @@ func runFlow(ctx context.Context, d Deps, in FlowSimulateIn, report func(model.F
 	case errors.As(err, &limit):
 		return flowRunResult{}, usage(model.CodeTooLarge, limit.Msg, "")
 	case err != nil:
-		return flowRunResult{}, usage(CodeBadValue, err.Error(), a.show)
+		return flowRunResult{}, usage(model.CodeBadValue, err.Error(), a.show)
 	}
 	probs := append(append(a.objectWarnings(sc, run), a.warns...), a.ignored(run, out)...)
 	probs = append(probs, flowRunProblems(el, out)...)
@@ -198,10 +198,10 @@ func (a runArgs) held(run *model.FlowRunInput, arg string) error {
 		return notFound("the instance "+quote(clip(name))+" of "+a.fref+" (its instances: "+strings.Join(names, ", ")+")", a.show)
 	}
 	if !model.IsHeld(a.f, name) {
-		return usage(CodeBadValue, "the instance "+name+" has no lock: no step holds it, or it is not shared", a.show)
+		return usage(model.CodeBadValue, "the instance "+name+" has no lock: no step holds it, or it is not shared", a.show)
 	}
 	if slices.Contains(run.Held, name) {
-		return usage(CodeBadValue, "the instance "+name+" is held twice", "")
+		return usage(model.CodeBadValue, "the instance "+name+" is held twice", "")
 	}
 	run.Held = append(run.Held, name)
 	return nil
@@ -212,14 +212,14 @@ func (a runArgs) object(run model.FlowRunInput, arg string) error {
 	key, text, ok := strings.Cut(arg, "=")
 	key = strings.TrimSpace(key)
 	if !ok || key == "" {
-		return usage(CodeBadValue, fmt.Sprintf("the object %s: give INSTANCE=PAYLOAD", quote(clip(arg))), a.show)
+		return usage(model.CodeBadValue, fmt.Sprintf("the object %s: give INSTANCE=PAYLOAD", quote(clip(arg))), a.show)
 	}
 	name, err := runInstanceNamed(a.r, a.f, a.insts, key, a.fref, a.show)
 	if err != nil {
 		return err
 	}
 	if _, dup := run.Objects[name]; dup {
-		return usage(CodeBadValue, "the instance "+name+" is given two objects", "")
+		return usage(model.CodeBadValue, "the instance "+name+" is given two objects", "")
 	}
 	obj, err := payloadMap(text, "the object of the instance "+name)
 	if err != nil {
@@ -236,7 +236,7 @@ func (a runArgs) object(run model.FlowRunInput, arg string) error {
 func (a *runArgs) payload(run model.FlowRunInput, arg string) error {
 	key, text, ok := strings.Cut(arg, "=")
 	if !ok {
-		return usage(CodeBadValue, fmt.Sprintf("the payload %s: give STEP=PAYLOAD", quote(clip(arg))), a.show)
+		return usage(model.CodeBadValue, fmt.Sprintf("the payload %s: give STEP=PAYLOAD", quote(clip(arg))), a.show)
 	}
 	i, err := flowStepIndex(a.f, key, a.fref, a.show)
 	if err != nil {
@@ -244,10 +244,10 @@ func (a *runArgs) payload(run model.FlowRunInput, arg string) error {
 	}
 	s := a.f.Steps[i]
 	if s.Event == "" {
-		return usage(CodeBadValue, "step "+s.Command+" has no event to carry a payload", a.show)
+		return usage(model.CodeBadValue, "step "+s.Command+" has no event to carry a payload", a.show)
 	}
 	if _, dup := run.Payloads[i]; dup {
-		return usage(CodeBadValue, "step "+s.Command+" is given two payloads", "")
+		return usage(model.CodeBadValue, "step "+s.Command+" is given two payloads", "")
 	}
 	payload, err := payloadMap(text, "the payload of step "+s.Command)
 	if err != nil {
@@ -265,7 +265,7 @@ func (a *runArgs) payload(run model.FlowRunInput, arg string) error {
 func (a *runArgs) failurePayload(run model.FlowRunInput, arg string) error {
 	key, text, ok := strings.Cut(arg, "=")
 	if !ok {
-		return usage(CodeBadValue, fmt.Sprintf("the failure payload %s: give STEP=PAYLOAD", quote(clip(arg))), a.show)
+		return usage(model.CodeBadValue, fmt.Sprintf("the failure payload %s: give STEP=PAYLOAD", quote(clip(arg))), a.show)
 	}
 	i, err := flowStepIndex(a.f, key, a.fref, a.show)
 	if err != nil {
@@ -273,11 +273,11 @@ func (a *runArgs) failurePayload(run model.FlowRunInput, arg string) error {
 	}
 	s := a.f.Steps[i]
 	if _, dup := run.FailurePayloads[i]; dup {
-		return usage(CodeBadValue, "step "+s.Command+" is given two failure payloads", "")
+		return usage(model.CodeBadValue, "step "+s.Command+" is given two failure payloads", "")
 	}
 	fi := run.Failures[i]
 	if len(s.Failures) == 0 || s.Failures[fi].Event == "" {
-		return usage(CodeBadValue, "step "+s.Command+"'s failure path has no event to carry a payload", a.show)
+		return usage(model.CodeBadValue, "step "+s.Command+"'s failure path has no event to carry a payload", a.show)
 	}
 	what := "the payload of step " + s.Command + "'s failure path"
 	payload, err := payloadMap(text, what)
@@ -304,7 +304,7 @@ func (a *runArgs) check(event string, payload map[string]any, what string) error
 func (a runArgs) failure(run model.FlowRunInput, arg string) error {
 	key, ref, ok := strings.Cut(arg, "=")
 	if !ok {
-		return usage(CodeBadValue, fmt.Sprintf("the failure %s: give STEP=WHEN", quote(clip(arg))), a.show)
+		return usage(model.CodeBadValue, fmt.Sprintf("the failure %s: give STEP=WHEN", quote(clip(arg))), a.show)
 	}
 	i, err := flowStepIndex(a.f, key, a.fref, a.show)
 	if err != nil {
@@ -320,7 +320,7 @@ func (a runArgs) failure(run model.FlowRunInput, arg string) error {
 	}
 	fi := m[0]
 	if _, dup := run.Failures[i]; dup {
-		return usage(CodeBadValue, "step "+s.Command+" is given two failure paths", "")
+		return usage(model.CodeBadValue, "step "+s.Command+" is given two failure paths", "")
 	}
 	run.Failures[i] = fi
 	return nil
@@ -330,7 +330,7 @@ func (a runArgs) failure(run model.FlowRunInput, arg string) error {
 func (a *runArgs) interrupt(in FlowSimulateIn) (*model.FlowRunInterrupt, error) {
 	if strings.TrimSpace(in.Interrupt) == "" {
 		if strings.TrimSpace(in.InterruptAt) != "" || strings.TrimSpace(in.InterruptPayload) != "" {
-			return nil, usage(CodeBadValue, "a step or payload for an interruption needs the interruption", a.show)
+			return nil, usage(model.CodeBadValue, "a step or payload for an interruption needs the interruption", a.show)
 		}
 		return nil, nil
 	}
@@ -339,7 +339,7 @@ func (a *runArgs) interrupt(in FlowSimulateIn) (*model.FlowRunInterrupt, error) 
 		return nil, notFound(fmt.Sprintf("interruption %s of flow %s", quote(clip(in.Interrupt)), a.fref), a.show)
 	}
 	if strings.TrimSpace(in.InterruptAt) == "" {
-		return nil, usage(CodeBadValue, "an interruption takes the place of a step: name it (its command or number, 1 before the first)", a.show)
+		return nil, usage(model.CodeBadValue, "an interruption takes the place of a step: name it (its command or number, 1 before the first)", a.show)
 	}
 	at, err := flowStepIndex(a.f, in.InterruptAt, a.fref, a.show)
 	if err != nil {
@@ -355,7 +355,7 @@ func (a *runArgs) interrupt(in FlowSimulateIn) (*model.FlowRunInterrupt, error) 
 			return nil, err
 		}
 	case strings.TrimSpace(in.InterruptPayload) != "":
-		return nil, usage(CodeBadValue, "the interruption "+quote(clip(a.f.Interruptions[ii].When))+" has no event to carry a payload", a.show)
+		return nil, usage(model.CodeBadValue, "the interruption "+quote(clip(a.f.Interruptions[ii].When))+" has no event to carry a payload", a.show)
 	}
 	return it, nil
 }
@@ -417,7 +417,7 @@ func eventPayloadCheck(sc *model.Scope, r *model.Resolution, target *model.Objec
 	}
 	t := model.ExprType{Kind: model.ExprObject, Object: r.ContextOf(target).Name + "." + target.Name}
 	if _, err := sc.Coerce(t, payload, "event"); err != nil {
-		return nil, usage(CodeBadValue, what+": "+err.Error(), "domainforge object show "+quote(t.Object))
+		return nil, usage(model.CodeBadValue, what+": "+err.Error(), "domainforge object show "+quote(t.Object))
 	}
 	probs := unknownKeyWarnings(sc, t, payload, "event")
 	for i := range probs {
@@ -464,18 +464,18 @@ func parseExpect(p *string) (end, at string, err error) {
 	}
 	s := strings.TrimSpace(*p)
 	if s == "" {
-		return "", "", usage(CodeBadValue, "expect is empty: give done, failed, stuck or interrupted (optionally @STEP), or leave it out", "")
+		return "", "", usage(model.CodeBadValue, "expect is empty: give done, failed, stuck or interrupted (optionally @STEP), or leave it out", "")
 	}
 	end, at, hasAt := strings.Cut(s, "@")
 	end, at = strings.TrimSpace(end), strings.TrimSpace(at)
 	if !slices.Contains(model.FlowEnds(), end) {
-		return "", "", usage(CodeBadValue, fmt.Sprintf("expect %s: the end is done, failed, stuck or interrupted (optionally @STEP)", quote(clip(s))), "")
+		return "", "", usage(model.CodeBadValue, fmt.Sprintf("expect %s: the end is done, failed, stuck or interrupted (optionally @STEP)", quote(clip(s))), "")
 	}
 	if hasAt && at == "" {
-		return "", "", usage(CodeBadValue, "expect "+quote(clip(s))+": name the step after @ (its command or number)", "")
+		return "", "", usage(model.CodeBadValue, "expect "+quote(clip(s))+": name the step after @ (its command or number)", "")
 	}
 	if end == model.FlowDone && hasAt {
-		return "", "", usage(CodeBadValue, "a flow that is done ends at no step: expect done alone", "")
+		return "", "", usage(model.CodeBadValue, "a flow that is done ends at no step: expect done alone", "")
 	}
 	return end, at, nil
 }

@@ -18,6 +18,7 @@ import (
 
 	"github.com/SandwichLabs/domainforge/internal/config"
 	"github.com/SandwichLabs/domainforge/internal/contract"
+	"github.com/SandwichLabs/domainforge/internal/core"
 )
 
 // isRemote reports whether src needs the network.
@@ -57,7 +58,7 @@ func (m *Manager) open(ctx context.Context, src string) (io.ReadCloser, int64, e
 	}
 	f, err := os.Open(path)
 	if err != nil {
-		return nil, 0, contract.Fail(contract.ExitNotFound, "file.not_found", "cannot open "+path+": "+err.Error(), "")
+		return nil, 0, contract.Fail(contract.ExitNotFound, core.CodeFileNotFound, "cannot open "+path+": "+err.Error(), "")
 	}
 	size := int64(-1)
 	if st, err := f.Stat(); err == nil {

@@ -225,9 +225,9 @@ func statusOf(exit int, problems []contract.Problem) int {
 	case contract.ExitUsage:
 		if len(problems) > 0 {
 			switch problems[0].Code {
-			case "api.too_large":
+			case apiguard.CodeTooLarge:
 				return http.StatusRequestEntityTooLarge
-			case "api.forbidden":
+			case apiguard.CodeForbidden:
 				return http.StatusForbidden
 			}
 		}

@@ -410,7 +410,7 @@ func TestSourceOps_CodesAndTotals(t *testing.T) {
 	ctx := context.Background()
 	_, d := checkoutDeps(t, nil)
 	_, err := SourceAdd().Run(ctx, d, SourceAddIn{Ref: "Ordering.Order", Source: []string{"{ref: \"a\\x01b\"}"}})
-	assert.Equal(t, CodeBadValue, codeOf(err))
+	assert.Equal(t, model.CodeBadValue, codeOf(err))
 	_, err = SourceAdd().Run(ctx, d, SourceAddIn{Ref: "Ordering.Order", Source: []string{`{ref: "` + strings.Repeat("a", model.MaxSourceRef+1) + `"}`}})
 	assert.Equal(t, model.CodeTooLarge, codeOf(err))
 

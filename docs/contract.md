@@ -244,6 +244,15 @@ Code names follow three conventions (`TestCodes_Conventions` pins `bad_`, `cance
 - One meaning per code, and look-alikes say how they differ: the playground's zip import and export
   are `bundle.*`, federation (a project's `imports:`) is `import.*`.
 
+Where a code's Go constant goes: a code has at most one constant (`CodeX = "area.name"`), in the
+package nearest to every package that emits or reads it: the emitter itself when only one package
+does, else the closest package they all import (`schemadb.CodeEmbedUnavailable`, which assets also
+emits; `core.CodeFileNotFound`, which assets and the CLI emit). Every other package uses that
+constant, never a copy or a re-export (`CodeX = model.CodeX`); a code only one package emits may stay
+a literal there. A handler's pre-rendered last-resort envelope (a JSON byte literal) spells its code
+in the literal. `contract.Codes` stays the registry of every code; `TestCodes_OneConstant` fails on a
+code defined twice or re-exported.
+
 Codes in use (the registry is `contract.Codes` in `internal/contract/codes.go`, each code with its area, severities and the section of docs/ that documents it; `TestCodes_Registry` fails when the Go source emits a code it does not list or it lists one nothing emits, and `TestCodes_Documented` when a code is not in this file, by name or under its area's wildcard, or not in its section):
 
 ### General

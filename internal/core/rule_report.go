@@ -148,7 +148,7 @@ func reportFilter(p *model.Project, in RuleReportIn) (*model.Rule, func(*model.C
 		}
 	}
 	if given > 1 {
-		return nil, nil, usage(CodeBadValue, "give one of rule, object and context (or none, for every rule)", "domainforge rule report --object Ordering.Order")
+		return nil, nil, usage(model.CodeBadValue, "give one of rule, object and context (or none, for every rule)", "domainforge rule report --object Ordering.Order")
 	}
 	switch {
 	case in.Rule != "":
@@ -157,7 +157,7 @@ func reportFilter(p *model.Project, in RuleReportIn) (*model.Rule, func(*model.C
 			return nil, nil, err
 		}
 		if el.rule.Expression == "" {
-			return nil, nil, usage(CodeBadValue, el.label()+" is a rule in prose only: it has no expression to test", "domainforge rule edit "+el.rule.ID+" --expression '…'")
+			return nil, nil, usage(model.CodeBadValue, el.label()+" is a rule in prose only: it has no expression to test", "domainforge rule edit "+el.rule.ID+" --expression '…'")
 		}
 		return el.rule, all, nil
 	case in.Object != "":

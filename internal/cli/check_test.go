@@ -15,6 +15,7 @@ import (
 
 	"github.com/SandwichLabs/domainforge/internal/contract"
 	"github.com/SandwichLabs/domainforge/internal/core"
+	"github.com/SandwichLabs/domainforge/internal/model"
 	"github.com/SandwichLabs/domainforge/internal/model/modeltest"
 	"github.com/SandwichLabs/domainforge/internal/store"
 )
@@ -161,7 +162,7 @@ func TestCheck_ExitCodes(t *testing.T) {
 		{"gen unmanaged json beside the schemas", withFile(example, "gen/schemas/Hand.json", "{}\n"), []string{"gen", "diff", "--check"}, contract.ExitOK, ""},
 		{"gen model errors", with([]string{"object", "field", "add", "Ordering.Order", "coupon", "ref Coupon"}),
 			[]string{"gen", "diff", "--check"}, contract.ExitInvalid, core.CodeGenBlocked},
-		{"gen check that writes", example, []string{"gen", "diff", "--check", "--dry-run=false"}, contract.ExitUsage, core.CodeBadValue},
+		{"gen check that writes", example, []string{"gen", "diff", "--check", "--dry-run=false"}, contract.ExitUsage, model.CodeBadValue},
 		{"gen without the check", stale, []string{"gen", "diff"}, contract.ExitOK, ""},
 		{"apply export", exported, []string{"apply", "-f", "-", "--check-unchanged"}, contract.ExitOK, ""},
 		{"apply partial document of what is there", withStdin(example, "contexts:\n  - name: Payments\n    objects:\n      - {name: Payment, kind: aggregate}\n"),
@@ -182,8 +183,8 @@ func TestCheck_ExitCodes(t *testing.T) {
 			[]string{"rule", "case", "add", "R-003", "--expect", "pass", "--payload", `{"amount": 1}`}),
 			[]string{"rule", "test"}, contract.ExitInvalid, "rule.type_error"},
 		{"rule test one rule still narrows", failingRule, []string{"rule", "test", "R-002"}, contract.ExitOK, ""},
-		{"rule test with an expectation and no rule", example, []string{"rule", "test", "--expect", "pass", "--payload", "{}"}, contract.ExitUsage, core.CodeBadValue},
-		{"rule test with an expression and no rule", example, []string{"rule", "test", "--expression", "true"}, contract.ExitUsage, core.CodeBadValue},
+		{"rule test with an expectation and no rule", example, []string{"rule", "test", "--expect", "pass", "--payload", "{}"}, contract.ExitUsage, model.CodeBadValue},
+		{"rule test with an expression and no rule", example, []string{"rule", "test", "--expression", "true"}, contract.ExitUsage, model.CodeBadValue},
 		{"validate", example, []string{"validate"}, contract.ExitOK, ""},
 		{"validate errors", with([]string{"object", "field", "add", "Ordering.Order", "coupon", "ref Coupon"}), []string{"validate"}, contract.ExitInvalid, "model.unknown_type"},
 		{"validate check", example, []string{"validate", "--check"}, contract.ExitOK, ""},
@@ -204,7 +205,7 @@ func TestCheck_ExitCodes(t *testing.T) {
 		{"flow simulate check with expect", example, append([]string{"flow", "simulate", "PlaceOrder", "--check", "--expect", "done"}, happyFlow...), contract.ExitOK, ""},
 		{"flow simulate expect alone is the gate", example, []string{"flow", "simulate", "PlaceOrder", "--expect", "done"}, contract.ExitInvalid, core.CodeFlowUnexpectedEnd},
 		{"flow simulate without check", example, []string{"flow", "simulate", "PlaceOrder"}, contract.ExitOK, ""},
-		{"machine simulate check is a flow run's", example, []string{"machine", "simulate", "Ordering.Order", "--check"}, contract.ExitUsage, core.CodeBadValue},
+		{"machine simulate check is a flow run's", example, []string{"machine", "simulate", "Ordering.Order", "--check"}, contract.ExitUsage, model.CodeBadValue},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

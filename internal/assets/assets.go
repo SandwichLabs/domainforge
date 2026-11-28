@@ -331,7 +331,7 @@ func (m *Manager) ModelPull(ctx context.Context) (core.ModelInfo, error) {
 		return core.ModelInfo{}, err
 	}
 	if mf.Dims == 0 || mf.URL == "" {
-		return core.ModelInfo{}, contract.Fail(contract.ExitUnavailable, "embed.unavailable",
+		return core.ModelInfo{}, contract.Fail(contract.ExitUnavailable, schemadb.CodeEmbedUnavailable,
 			"the installed database was built without vectors, so there is no model to pull", "")
 	}
 	if !verified(mf.Path, mf.SHA256) {
@@ -361,7 +361,7 @@ const queryTimeout = 15 * time.Second
 // not contact the server; schemadb's parity check does.
 func (m *Manager) embedder(_ context.Context, want embedding.Model) (embedding.Embedder, error) {
 	if m.cfg.Embed.URL == "" {
-		return nil, contract.Fail(contract.ExitUnavailable, "embed.unavailable",
+		return nil, contract.Fail(contract.ExitUnavailable, schemadb.CodeEmbedUnavailable,
 			"no embedding server is configured (embed.url)",
 			"run an OpenAI-compatible embeddings server and set embed.url, e.g. llama-server --embeddings -m <model> with http://127.0.0.1:8080/v1")
 	}

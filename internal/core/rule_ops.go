@@ -104,14 +104,14 @@ func RuleAdd() Op[RuleAddIn, EditOut] {
 		Run: func(ctx context.Context, d Deps, in RuleAddIn) (Result[EditOut], error) {
 			expr, msg := strings.TrimSpace(in.Expression), strings.TrimSpace(in.Message)
 			if expr == "" && msg == "" {
-				return Result[EditOut]{}, usage(CodeBadValue, "a rule needs an expression, a message, or both", "domainforge rule add "+quote(in.Object)+" --expression '…' --message '…'")
+				return Result[EditOut]{}, usage(model.CodeBadValue, "a rule needs an expression, a message, or both", "domainforge rule add "+quote(in.Object)+" --expression '…' --message '…'")
 			}
 			if err := oneOf("severity", in.Severity, model.RuleSeverities()); err != nil {
 				return Result[EditOut]{}, err
 			}
 			id := strings.ToUpper(strings.TrimSpace(in.ID))
 			if id != "" && !model.IsRuleID(id) {
-				return Result[EditOut]{}, usage(CodeBadValue, fmt.Sprintf("rule ID %q must have the form R-001", in.ID), "")
+				return Result[EditOut]{}, usage(model.CodeBadValue, fmt.Sprintf("rule ID %q must have the form R-001", in.ID), "")
 			}
 			var el element
 			e, err := edit(ctx, d, editOpts{dryRun: in.DryRun}, func(p *model.Project) error {
@@ -338,7 +338,7 @@ func casesToAdd(in RuleCaseAddIn) ([]*model.RuleTest, error) {
 	hint := "domainforge rule case add " + quote(in.Rule) + " --payload '{…}' --expect pass"
 	if len(in.Case) == 0 {
 		if err := oneOf("expect", in.Expect, model.RuleExpectations()); err != nil || in.Expect == "" {
-			return nil, usage(CodeBadValue, "a case expects pass or fail", hint)
+			return nil, usage(model.CodeBadValue, "a case expects pass or fail", hint)
 		}
 		payload, err := payloadMap(in.Payload, "payload")
 		if err != nil {
@@ -351,7 +351,7 @@ func casesToAdd(in RuleCaseAddIn) ([]*model.RuleTest, error) {
 		return []*model.RuleTest{{Name: name, Expect: in.Expect, Payload: model.PayloadOrEmpty(payload)}}, nil
 	}
 	if in.Payload != "" || in.Expect != "" || in.Name != "" {
-		return nil, usage(CodeBadValue, "case gives whole cases: leave out payload, expect and name", "")
+		return nil, usage(model.CodeBadValue, "case gives whole cases: leave out payload, expect and name", "")
 	}
 	if len(in.Case) > maxCasesAdded {
 		return nil, usage(model.CodeTooLarge, fmt.Sprintf("%d cases at once; at most %d", len(in.Case), maxCasesAdded), "")
@@ -367,16 +367,16 @@ func casesToAdd(in RuleCaseAddIn) ([]*model.RuleTest, error) {
 		dec.DisallowUnknownFields()
 		dec.UseNumber() // a decimal keeps its digits
 		if err := dec.Decode(&c); err != nil {
-			return nil, usage(CodeBadValue, what+" is not a JSON object with name, expect and payload: "+err.Error(), "")
+			return nil, usage(model.CodeBadValue, what+" is not a JSON object with name, expect and payload: "+err.Error(), "")
 		}
 		if !slices.Contains(model.RuleExpectations(), c.Expect) {
-			return nil, usage(CodeBadValue, what+": a case expects pass or fail", hint)
+			return nil, usage(model.CodeBadValue, what+": a case expects pass or fail", hint)
 		}
 		var payload map[string]any
 		if c.Payload != nil {
 			b, err := json.Marshal(c.Payload)
 			if err != nil {
-				return nil, usage(CodeBadValue, what+": "+err.Error(), "")
+				return nil, usage(model.CodeBadValue, what+": "+err.Error(), "")
 			}
 			if payload, err = payloadMap(string(b), what+"'s payload"); err != nil {
 				return nil, err
@@ -537,7 +537,7 @@ func RuleCaseEdit() Op[RuleCaseEditIn, EditOut] {
 				return Result[EditOut]{}, usage(CodeNothingToChange, "give at least one of payload, expect, name", "")
 			}
 			if in.Expect != nil && !slices.Contains(model.RuleExpectations(), *in.Expect) {
-				return Result[EditOut]{}, usage(CodeBadValue, "a case expects pass or fail", "")
+				return Result[EditOut]{}, usage(model.CodeBadValue, "a case expects pass or fail", "")
 			}
 			var payload map[string]any
 			if in.Payload != nil {

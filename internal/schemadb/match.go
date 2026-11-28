@@ -63,7 +63,7 @@ func (db *DB) MatchProperties(ctx context.Context, q core.PropertyQuery) (core.P
 			return out, ctx.Err()
 		}
 		out.Problems = append(out.Problems, contract.Problem{
-			Code: "search.semantic_disabled", Severity: contract.SeverityWarning,
+			Code: core.CodeSemanticDisabled, Severity: contract.SeverityWarning,
 			Message: "semantic matching is off, scoring by name only: " + problemText(err),
 			Hint:    problemHint(err),
 		})
@@ -110,7 +110,7 @@ func (db *DB) describedProperties(ctx context.Context, typeID string) ([]core.Pr
 func (db *DB) similarities(ctx context.Context, texts []string, props []core.PropertyCandidate) ([][]float64, error) {
 	want := db.Model()
 	if want.Dims == 0 {
-		return nil, contract.Fail(contract.ExitUnavailable, "embed.unavailable",
+		return nil, contract.Fail(contract.ExitUnavailable, CodeEmbedUnavailable,
 			"this database was built without vectors", "domainforge db pull")
 	}
 	emb, err := db.embedder(ctx, want)

@@ -24,6 +24,11 @@ type emitted struct {
 	// names the severity (contract.SeverityError …) beside the code, or
 	// passes the code to a helper that gives it a fixed one.
 	severities map[string]map[string]bool
+	// defined is each code's constants (model.CodeExists), by code;
+	// reexports is the constants defined as another package's
+	// (CodeX = model.CodeX), each with its site.
+	defined   map[string][]string
+	reexports map[string]string
 }
 
 // scanner holds the parsed source and what a first pass learns of it.
@@ -80,7 +85,8 @@ func namesSeverity(args []ast.Expr) bool {
 func scanCodes(roots ...string) (emitted, error) {
 	s := &scanner{fset: token.NewFileSet(), takes: map[string][]int{}, consts: map[string]string{},
 		helperSev: map[string]string{"contract.Fail": "error"},
-		e:         emitted{codes: map[string]string{}, prefixes: map[string]string{}, severities: map[string]map[string]bool{}}}
+		e: emitted{codes: map[string]string{}, prefixes: map[string]string{}, severities: map[string]map[string]bool{},
+			defined: map[string][]string{}, reexports: map[string]string{}}}
 	for _, root := range roots {
 		if err := filepath.WalkDir(root, s.parse); err != nil {
 			return emitted{}, err
@@ -163,9 +169,17 @@ func (s *scanner) learnConsts(f *ast.File) {
 			if i >= len(v.Values) || !isCodeName(name.Name) {
 				continue
 			}
-			if b, ok := v.Values[i].(*ast.BasicLit); ok && b.Kind == token.STRING {
-				if c, err := strconv.Unquote(b.Value); err == nil {
+			switch x := v.Values[i].(type) {
+			case *ast.BasicLit:
+				if c, err := strconv.Unquote(x.Value); err == nil && x.Kind == token.STRING {
 					s.consts[pkg+"."+name.Name] = c
+					if strings.Contains(c, ".") && codeShape.MatchString(c) {
+						s.e.defined[c] = append(s.e.defined[c], pkg+"."+name.Name)
+					}
+				}
+			case *ast.SelectorExpr:
+				if _, ok := x.X.(*ast.Ident); ok && isCodeName(x.Sel.Name) {
+					s.e.reexports[pkg+"."+name.Name] = s.fset.Position(x.Pos()).String()
 				}
 			}
 		}
