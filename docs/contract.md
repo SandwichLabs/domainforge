@@ -798,7 +798,7 @@ Where it writes:
   DomainForge project is in `domain/`: run `domainforge` from there, or
   pass `--project domain` from here (the commands below leave it out).
   Start the MCP server with `--project domain` too.`` (a `REL` that needs
-  quoting for a shell is quoted with `model.QuoteArg` wherever it is a
+  quoting for a shell is quoted with `textsafe.ShellQuote` wherever it is a
   command's argument). Every snippet carries it after `mcp`: `claude mcp
   add domainforge -- domainforge mcp --project domain`, `"args": ["mcp",
   "--project", "domain"]` (JSON- and TOML-escaped as each format needs).

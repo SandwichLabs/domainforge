@@ -344,7 +344,7 @@ func (v *validator) checkBehaviourValues(c *Context, o *Object) {
 				// A warning, so a project written before the rule still loads:
 				// the commands name a case by its number when it has no name.
 				v.add(CodeInvalidName, contract.SeverityWarning, loc,
-					"domainforge rule case edit "+r.ID+" "+QuoteArg(strings.TrimSpace(t.Name))+" --name 'case "+strings.TrimSpace(t.Name)+"'",
+					"domainforge rule case edit "+r.ID+" "+textsafe.ShellQuote(strings.TrimSpace(t.Name))+" --name 'case "+strings.TrimSpace(t.Name)+"'",
 					"case %d of %s is named %q: a number names a case by its position, so give it a name with a letter in it", i+1, r.ID, t.Name)
 			}
 		}
@@ -436,7 +436,7 @@ func (v *validator) checkEnumValues(c *Context, o *Object, f *Field, t FieldType
 		bad = append(bad, fmt.Sprintf("and %d more", n-len(bad)))
 	}
 	v.add(CodeBadConstraint, contract.SeverityWarning, fieldLoc(c, o, f),
-		"domainforge object field edit "+QuoteArg(c.Name+"."+o.Name+"."+f.Name)+" --enum <values>",
+		"domainforge object field edit "+textsafe.ShellQuote(c.Name+"."+o.Name+"."+f.Name)+" --enum <values>",
 		"%s.%s is %s, but its enum has %s, which %s not %s",
 		o.Name, f.Name, aType(f.Type), strings.Join(bad, ", "), textsafe.Plural(n, "is", "are"), aType(t.Primitive+" value"))
 }
@@ -470,7 +470,7 @@ func checkScale(o *Object, f *Field, t FieldType, bad func(flag, format string, 
 
 func (v *validator) checkFieldConstraints(c *Context, o *Object, f *Field, t FieldType) {
 	loc := fieldLoc(c, o, f)
-	ref := QuoteArg(c.Name + "." + o.Name + "." + f.Name)
+	ref := textsafe.ShellQuote(c.Name + "." + o.Name + "." + f.Name)
 	bad := func(flag, format string, args ...any) {
 		v.add(CodeBadConstraint, contract.SeverityError, loc, "domainforge object field edit "+ref+" --"+flag+" ''", format, args...)
 	}
@@ -545,7 +545,7 @@ func (v *validator) checkMachine(c *Context, o *Object, m *Machine) {
 		v.add(CodeNoInitial, contract.SeverityError, loc, noInitialHint(o, m, mref),
 			"%s has no initial state: mark the state a new %s starts in", MachineRef(o, m), o.Name)
 	case len(initial) > 1:
-		v.add(CodeMultipleInitial, contract.SeverityError, loc, "domainforge machine state edit "+QuoteArg(mref+"/"+initial[1])+" --initial=false",
+		v.add(CodeMultipleInitial, contract.SeverityError, loc, "domainforge machine state edit "+textsafe.ShellQuote(mref+"/"+initial[1])+" --initial=false",
 			"%s has %d initial states (%s); a machine starts in one", MachineRef(o, m), len(initial), strings.Join(initial, ", "))
 	}
 	outgoing := map[string]int{}
@@ -555,10 +555,10 @@ func (v *validator) checkMachine(c *Context, o *Object, m *Machine) {
 		switch ev, seen := commandEvent[t.Command]; {
 		case t.Command == "":
 		case !IsIdentifier(t.Command):
-			v.add(CodeBadCommand, contract.SeverityError, tloc, "domainforge machine transition edit "+QuoteArg(mref+"/"+t.Key())+" --command <verb>",
+			v.add(CodeBadCommand, contract.SeverityError, tloc, "domainforge machine transition edit "+textsafe.ShellQuote(mref+"/"+t.Key())+" --command <verb>",
 				"%s: the command %q is not an identifier (a verb such as cancel)", t.Key(), t.Command)
 		case seen && ev != t.Event:
-			v.add(CodeBadCommand, contract.SeverityError, tloc, "domainforge machine transition edit "+QuoteArg(mref+"/"+t.Key())+" --command <verb>",
+			v.add(CodeBadCommand, contract.SeverityError, tloc, "domainforge machine transition edit "+textsafe.ShellQuote(mref+"/"+t.Key())+" --command <verb>",
 				"%s: the command %s already names the event %s in %s; one command fires one event", t.Key(), t.Command, ev, MachineRef(o, m))
 		default:
 			commandEvent[t.Command] = t.Event
@@ -568,7 +568,7 @@ func (v *validator) checkMachine(c *Context, o *Object, m *Machine) {
 			case end.name == "":
 				v.add(CodeUnknownState, contract.SeverityError, tloc, "", "a transition of %s has no %s state", MachineRef(o, m), end.which)
 			case StateNamed(m, end.name) == nil:
-				v.add(CodeUnknownState, contract.SeverityError, tloc, "domainforge machine state add "+QuoteArg(mref)+" "+QuoteArg(end.name),
+				v.add(CodeUnknownState, contract.SeverityError, tloc, "domainforge machine state add "+textsafe.ShellQuote(mref)+" "+textsafe.ShellQuote(end.name),
 					"%s: the %s state %s is not a state of %s", t.Key(), end.which, end.name, MachineRef(o, m))
 			}
 		}
@@ -582,10 +582,10 @@ func (v *validator) checkMachine(c *Context, o *Object, m *Machine) {
 	v.checkReachability(c, o, m, mref)
 	for _, s := range m.States {
 		sloc := stateLoc(c, o, m, s)
-		sref := QuoteArg(mref + "/" + s.Name)
+		sref := textsafe.ShellQuote(mref + "/" + s.Name)
 		switch {
 		case !s.Terminal && outgoing[s.Name] == 0:
-			v.add(CodeDeadEnd, contract.SeverityWarning, sloc, "domainforge machine state edit "+sref+" --terminal, or domainforge machine transition add "+QuoteArg(mref)+" "+QuoteArg(s.Name)+" <To> --event <Event>",
+			v.add(CodeDeadEnd, contract.SeverityWarning, sloc, "domainforge machine state edit "+sref+" --terminal, or domainforge machine transition add "+textsafe.ShellQuote(mref)+" "+textsafe.ShellQuote(s.Name)+" <To> --event <Event>",
 				"%s/%s has no way out but is not terminal: mark it terminal, or add a transition from it", MachineRef(o, m), s.Name)
 		case s.Terminal && outgoing[s.Name] > 0:
 			v.add(CodeTerminalExit, contract.SeverityWarning, sloc, "domainforge machine state edit "+sref+" --terminal=false",
@@ -597,14 +597,14 @@ func (v *validator) checkMachine(c *Context, o *Object, m *Machine) {
 
 func (v *validator) checkMachineField(c *Context, o *Object, m *Machine, loc, mref string) {
 	if m.Field == "" {
-		v.add(CodeUnknownField, contract.SeverityError, loc, "domainforge machine edit "+QuoteArg(mref)+" --field status",
+		v.add(CodeUnknownField, contract.SeverityError, loc, "domainforge machine edit "+textsafe.ShellQuote(mref)+" --field status",
 			"%s is bound to no field: name the field of %s that holds its state", MachineRef(o, m), o.Name)
 		return
 	}
 	f := FieldNamed(o, m.Field)
 	if f == nil {
 		v.add(CodeUnknownField, contract.SeverityError, loc,
-			"domainforge object field add "+QuoteArg(c.Name+"."+o.Name)+" "+QuoteArg(m.Field)+" string",
+			"domainforge object field add "+textsafe.ShellQuote(c.Name+"."+o.Name)+" "+textsafe.ShellQuote(m.Field)+" string",
 			"%s is bound to the field %s, which %s does not have", MachineRef(o, m), m.Field, o.Name)
 		return
 	}
@@ -640,19 +640,19 @@ func (v *validator) checkMachineField(c *Context, o *Object, m *Machine, loc, mr
 	// One hint that never removes what was written (docs/project-format.md,
 	// Hints): enum values with no state yet add the next state; states
 	// missing from the enum add them to it; both, the states' values.
-	field := QuoteArg(c.Name + "." + o.Name + "." + f.Name)
-	hint := "domainforge object field edit " + field + " --enum " + QuoteArg(stateEnum(m, f))
+	field := textsafe.ShellQuote(c.Name + "." + o.Name + "." + f.Name)
+	hint := "domainforge object field edit " + field + " --enum " + textsafe.ShellQuote(stateEnum(m, f))
 	switch {
 	case len(missing) == 0:
 		if s := stateFromValue(extra[0]); s != "" {
-			hint = "domainforge machine state add " + QuoteArg(c.Name+"."+MachineRef(o, m)) + " " + QuoteArg(s)
+			hint = "domainforge machine state add " + textsafe.ShellQuote(c.Name+"."+MachineRef(o, m)) + " " + textsafe.ShellQuote(s)
 		}
 	case len(extra) == 0:
 		union := slices.Clone(f.Enum)
 		for _, s := range missing {
 			union = append(union, strings.ToLower(s))
 		}
-		hint = "domainforge object field edit " + field + " --enum " + QuoteArg(strings.Join(union, ","))
+		hint = "domainforge object field edit " + field + " --enum " + textsafe.ShellQuote(strings.Join(union, ","))
 	}
 	v.add(CodeStateMismatch, contract.SeverityWarning, loc, hint,
 		"%s.%s holds the state of %s, but they differ (%s)", o.Name, f.Name, MachineRef(o, m), strings.Join(parts, "; "))
@@ -667,10 +667,10 @@ func noInitialHint(o *Object, m *Machine, mref string) string {
 		first = m.States[0].Name
 	} else if f := FieldNamed(o, m.Field); f != nil && len(f.Enum) > 0 {
 		if s := stateFromValue(f.Enum[0]); s != "" {
-			return "domainforge machine state add " + QuoteArg(mref) + " " + QuoteArg(s) + " --initial"
+			return "domainforge machine state add " + textsafe.ShellQuote(mref) + " " + textsafe.ShellQuote(s) + " --initial"
 		}
 	}
-	return "domainforge machine state edit " + QuoteArg(mref+"/"+first) + " --initial"
+	return "domainforge machine state edit " + textsafe.ShellQuote(mref+"/"+first) + " --initial"
 }
 
 // stateFromValue is the state an enum value names: requested is
@@ -726,7 +726,7 @@ func (v *validator) checkFieldType(c *Context, o *Object, m *Machine, f *Field, 
 		return
 	}
 	v.add(CodeMachineFieldType, contract.SeverityWarning, loc,
-		"domainforge object field edit "+QuoteArg(c.Name+"."+o.Name+"."+f.Name)+" --type string",
+		"domainforge object field edit "+textsafe.ShellQuote(c.Name+"."+o.Name+"."+f.Name)+" --type string",
 		"%s is bound to %s.%s, which is %s; a status field holds state names, so it is a string (with an enum of the states)", MachineRef(o, m), o.Name, f.Name, aType(f.Type))
 }
 
@@ -736,7 +736,7 @@ func (v *validator) checkSameValue(c *Context, o *Object, m *Machine, f *Field, 
 	for i, a := range m.States {
 		for _, b := range m.States[i+1:] {
 			if sameValue(a.Name, b.Name) {
-				v.add(CodeStateMismatch, contract.SeverityWarning, loc, "domainforge rename "+QuoteArg(c.Name+"."+MachineRef(o, m)+"/"+b.Name)+" <Name>",
+				v.add(CodeStateMismatch, contract.SeverityWarning, loc, "domainforge rename "+textsafe.ShellQuote(c.Name+"."+MachineRef(o, m)+"/"+b.Name)+" <Name>",
 					"%s: the states %s and %s are the same value of %s.%s; the field cannot tell them apart", MachineRef(o, m), a.Name, b.Name, o.Name, f.Name)
 			}
 		}
@@ -753,7 +753,7 @@ func (v *validator) checkSharedFields(c *Context, o *Object) {
 		}
 		if other, dup := seen[m.Field]; dup {
 			v.add(CodeMachineSharedField, contract.SeverityWarning, machineLoc(c, o, m),
-				"domainforge machine edit "+QuoteArg(c.Name+"."+MachineRef(o, m))+" --field <another field>",
+				"domainforge machine edit "+textsafe.ShellQuote(c.Name+"."+MachineRef(o, m))+" --field <another field>",
 				"%s and %s are both bound to %s.%s; each machine needs a field of its own", other, MachineRef(o, m), o.Name, m.Field)
 		}
 		seen[m.Field] = MachineRef(o, m)
@@ -775,7 +775,7 @@ func StateValue(o *Object, m *Machine, s string) string {
 
 func (v *validator) checkEvent(c *Context, o *Object, m *Machine, t *Transition, tloc string) {
 	if t.Event == "" {
-		v.add(CodeUnknownEvent, contract.SeverityError, tloc, "domainforge machine transition edit "+QuoteArg(c.Name+"."+MachineRef(o, m)+"/"+t.Key())+" --event <Event>",
+		v.add(CodeUnknownEvent, contract.SeverityError, tloc, "domainforge machine transition edit "+textsafe.ShellQuote(c.Name+"."+MachineRef(o, m)+"/"+t.Key())+" --event <Event>",
 			"the transition %s of %s has no event: name the domain event that fires it", t.Key(), MachineRef(o, m))
 		return
 	}
@@ -786,7 +786,7 @@ func (v *validator) checkEvent(c *Context, o *Object, m *Machine, t *Transition,
 		if !qualified {
 			home = c.Name
 		}
-		v.add(CodeUnknownEvent, contract.SeverityError, tloc, "domainforge object add "+QuoteArg(home+"."+name)+" --kind event",
+		v.add(CodeUnknownEvent, contract.SeverityError, tloc, "domainforge object add "+textsafe.ShellQuote(home+"."+name)+" --kind event",
 			"the transition %s of %s is fired by %s, which is not an object in %s", t.Key(), MachineRef(o, m), t.Event, home)
 	case e.Kind != KindEvent:
 		v.add(CodeNotAnEvent, contract.SeverityWarning, tloc, "",
@@ -838,7 +838,7 @@ func (v *validator) checkReachability(c *Context, o *Object, m *Machine, mref st
 	for _, s := range m.States {
 		if !reached[s.Name] {
 			v.add(CodeUnreachableState, contract.SeverityWarning, stateLoc(c, o, m, s),
-				"domainforge machine transition add "+QuoteArg(mref)+" <From> "+QuoteArg(s.Name)+" --event <Event>",
+				"domainforge machine transition add "+textsafe.ShellQuote(mref)+" <From> "+textsafe.ShellQuote(s.Name)+" --event <Event>",
 				"%s/%s cannot be reached from the initial state: no chain of transitions leads to it", MachineRef(o, m), s.Name)
 		}
 	}
@@ -874,7 +874,7 @@ func (v *validator) checkOverlaps(c *Context, o *Object, m *Machine, mref string
 				continue
 			}
 			v.add(CodeOverlappingGuards, contract.SeverityWarning, transitionLoc(c, o, m, b),
-				"domainforge machine transition edit "+QuoteArg(mref+"/"+b.Key())+" --guard '<a condition the other excludes>'",
+				"domainforge machine transition edit "+textsafe.ShellQuote(mref+"/"+b.Key())+" --guard '<a condition the other excludes>'",
 				"%s: %s and %s both leave %s on %s and can fire together (%s); the first listed wins",
 				MachineRef(o, m), a.Key(), b.Key(), a.From, a.Event, why)
 		}
@@ -893,7 +893,7 @@ func (v *validator) duplicateFailures(c *Context, f *Flow, s *Step, sloc string)
 			first[w] = i
 			continue
 		}
-		v.add(CodeFlowDupFailure, contract.SeverityWarning, sloc, "domainforge flow failure edit "+QuoteArg(c.Name+"."+f.Name+"/"+s.Command)+" "+strconv.Itoa(i+1)+" --when <another>",
+		v.add(CodeFlowDupFailure, contract.SeverityWarning, sloc, "domainforge flow failure edit "+textsafe.ShellQuote(c.Name+"."+f.Name+"/"+s.Command)+" "+strconv.Itoa(i+1)+" --when <another>",
 			"step %s of %s: failures %d and %d have one when, %q; the commands name them by number", s.Command, f.Name, j+1, i+1, Clip(w))
 		v.probs[len(v.probs)-1].Field = "failures/" + strconv.Itoa(i) + "/when"
 	}
@@ -940,7 +940,7 @@ func (v *validator) checkFlow(c *Context, f *Flow) {
 				if !qualified {
 					home = c.Name
 				}
-				v.add(CodeFlowUnknownObject, contract.SeverityError, sloc, "domainforge object add "+QuoteArg(home+"."+obj)+" --kind "+kinds[0],
+				v.add(CodeFlowUnknownObject, contract.SeverityError, sloc, "domainforge object add "+textsafe.ShellQuote(home+"."+obj)+" --kind "+kinds[0],
 					"step %s of %s: the %s %s is not an object in %s", s.Command, f.Name, what, name, home)
 				return
 			}

@@ -253,6 +253,6 @@
     }
   ],
   "next": [
-    "domainforge flow show 'Ordering.PlaceOrder/CapturePayment'"
+    "domainforge flow show Ordering.PlaceOrder/CapturePayment"
   ]
 }

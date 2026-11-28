@@ -16,9 +16,9 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/SandwichLabs/domainforge/internal/cliform"
 	"github.com/SandwichLabs/domainforge/internal/contract"
 	"github.com/SandwichLabs/domainforge/internal/gen"
+	"github.com/SandwichLabs/domainforge/internal/textsafe"
 )
 
 // gitChange is one generated file git reports as changed.
@@ -179,9 +179,9 @@ func (m *Model) gitCommit(msg string, changes []gitChange) tea.Cmd {
 	var paths, quoted []string
 	for _, c := range changes {
 		paths = append(paths, c.path)
-		quoted = append(quoted, cliform.Quote(c.path))
+		quoted = append(quoted, textsafe.ShellQuote(c.path))
 	}
-	line := "git add -- " + strings.Join(quoted, " ") + " && git commit -m " + cliform.Quote(msg) + " -- " + strings.Join(quoted, " ")
+	line := "git add -- " + strings.Join(quoted, " ") + " && git commit -m " + textsafe.ShellQuote(msg) + " -- " + strings.Join(quoted, " ")
 	formID := 0
 	if m.form != nil {
 		formID = m.form.id

@@ -228,7 +228,7 @@ func (v *validator) checkRule(ctx context.Context, sc *Scope, rc *caseRun, c *Co
 				"rule %s: test %s expects %s but %s", r.ID, testLabel(t, i), t.Expect, res.Describe())
 		}
 		if keys := sc.UnknownKeys(self, PayloadOrEmpty(t.Payload), "payload"); len(keys) > 0 {
-			v.add(CodeUnknownPayloadKey, contract.SeverityWarning, ruleLoc(c, o, r), "domainforge object show "+QuoteArg(c.Name+"."+o.Name),
+			v.add(CodeUnknownPayloadKey, contract.SeverityWarning, ruleLoc(c, o, r), "domainforge object show "+textsafe.ShellQuote(c.Name+"."+o.Name),
 				"rule %s: test %s sets %s, which %s does not declare (a typo, or a renamed field?)", r.ID, testLabel(t, i), strings.Join(keys, ", "), o.Name)
 		}
 	}
@@ -239,7 +239,7 @@ func (v *validator) checkGuard(sc *Scope, c *Context, o *Object, m *Machine, t *
 	what := "the guard of " + MachineRef(o, m) + "/" + t.Key()
 	ge, issues := sc.Compile(GuardVars(v.r, c, o, t), t.Guard)
 	if !v.typeErrorsWith(transitionLoc(c, o, m, t), what, issues,
-		"domainforge machine transition edit "+QuoteArg(c.Name+"."+MachineRef(o, m)+"/"+t.Key())+" --guard '…'", v.eventFieldHint(o, t)) && ge.DoubleEquality() {
+		"domainforge machine transition edit "+textsafe.ShellQuote(c.Name+"."+MachineRef(o, m)+"/"+t.Key())+" --guard '…'", v.eventFieldHint(o, t)) && ge.DoubleEquality() {
 		v.numberEquality(transitionLoc(c, o, m, t), what)
 	}
 }
@@ -267,7 +267,7 @@ func (v *validator) eventFieldHint(o *Object, t *Transition) func(ExprIssue) str
 		if ec == nil {
 			return ""
 		}
-		return "domainforge object field add " + QuoteArg(ec.Name+"."+ev.Name) + " " + QuoteArg(is.EventField) + " <type>"
+		return "domainforge object field add " + textsafe.ShellQuote(ec.Name+"."+ev.Name) + " " + textsafe.ShellQuote(is.EventField) + " <type>"
 	}
 }
 

@@ -174,7 +174,7 @@ func TestG3_BadStepHintNamesTheField(t *testing.T) {
 			hints = append(hints, pr.Hint)
 		}
 	}
-	assert.Equal(t, []string{"domainforge flow step edit 'Ordering.PlaceOrder/CapturePayment' --instance ''"}, hints)
+	assert.Equal(t, []string{"domainforge flow step edit Ordering.PlaceOrder/CapturePayment --instance ''"}, hints)
 }
 
 func TestG3_StructuralCaps(t *testing.T) {

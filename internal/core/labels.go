@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"github.com/SandwichLabs/domainforge/internal/model"
+	"github.com/SandwichLabs/domainforge/internal/textsafe"
 )
 
 // label helpers, as apply writes them.
@@ -31,5 +32,5 @@ func cleanList(vs []string) []string {
 	return out
 }
 
-// quote quotes a shell argument that needs it (model.QuoteArg).
-func quote(s string) string { return model.QuoteArg(s) }
+// quote is textsafe.ShellQuote: a shell argument, quoted when it needs it.
+func quote(s string) string { return textsafe.ShellQuote(s) }

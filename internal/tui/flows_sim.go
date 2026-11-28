@@ -22,6 +22,7 @@ import (
 	"github.com/SandwichLabs/domainforge/internal/contract"
 	"github.com/SandwichLabs/domainforge/internal/core"
 	"github.com/SandwichLabs/domainforge/internal/model"
+	"github.com/SandwichLabs/domainforge/internal/textsafe"
 )
 
 // simRun is a simulation: where it starts, the events so far and the last
@@ -206,10 +207,5 @@ func (m *Model) simRunCmd(undo func(sim *simRun), toast string) tea.Cmd {
 }
 
 // quoteRef is a machine reference as the command line shows it (the log
-// line's prefix, to coalesce one simulation's runs).
-func quoteRef(ref string) string {
-	if strings.ContainsAny(ref, "#'\" ") {
-		return "'" + ref + "'"
-	}
-	return ref
-}
+// line's prefix, to coalesce one simulation's runs): cliform's quoting.
+func quoteRef(ref string) string { return textsafe.ShellQuote(ref) }

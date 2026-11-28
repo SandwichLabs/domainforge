@@ -274,6 +274,6 @@ func TestStateMismatch_MissingStateExtendsTheEnum(t *testing.T) {
 		}
 	}
 	require.NotEmpty(t, hint)
-	assert.True(t, strings.HasPrefix(hint, "domainforge object field edit Ordering.Order.status --enum '"), hint)
-	assert.True(t, strings.HasSuffix(hint, ",disputed'"), hint)
+	assert.True(t, strings.HasPrefix(hint, "domainforge object field edit Ordering.Order.status --enum "), hint)
+	assert.True(t, strings.HasSuffix(hint, ",disputed"), hint)
 }

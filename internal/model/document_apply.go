@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/SandwichLabs/domainforge/internal/contract"
+	"github.com/SandwichLabs/domainforge/internal/textsafe"
 )
 
 // Problem codes raised by ApplyDocument (docs/project-format.md, apply and
@@ -649,7 +650,7 @@ func (a *applier) imports(list []*DocImport) {
 	}
 	for _, i := range a.p.Imports {
 		if !seen[i] {
-			a.missing(importLoc(i), "import "+i.Name, i.Namespace, "domainforge import rm "+QuoteArg(i.Name))
+			a.missing(importLoc(i), "import "+i.Name, i.Namespace, "domainforge import rm "+textsafe.ShellQuote(i.Name))
 		}
 	}
 }
@@ -683,7 +684,7 @@ func (a *applier) glossary(terms []*DocTerm) {
 	if a.whole {
 		for _, t := range a.p.Glossary {
 			if !seen[t] {
-				a.missing(location(orFile(t.Pos, TermFile(a.p, t)), t.Name), "term "+t.Name, TermURI(a.p, t), "domainforge term rm "+QuoteArg(t.Name))
+				a.missing(location(orFile(t.Pos, TermFile(a.p, t)), t.Name), "term "+t.Name, TermURI(a.p, t), "domainforge term rm "+textsafe.ShellQuote(t.Name))
 			}
 		}
 	}
@@ -805,7 +806,7 @@ func (a *applier) relations(c *Context, dc *DocContext) {
 				Code: CodeNotInDocument, Severity: contract.SeverityInfo,
 				Location: location(orFile(r.Pos, ContextFile(c)), c.Name+" -> "+r.To),
 				Message: fmt.Sprintf("the relation %s -> %s is not in the document; apply keeps it (list it in the document, or remove it with domainforge context unrelate %s %s)",
-					c.Name, r.To, QuoteArg(c.Name), QuoteArg(r.To)),
+					c.Name, r.To, textsafe.ShellQuote(c.Name), textsafe.ShellQuote(r.To)),
 			})
 		}
 	}

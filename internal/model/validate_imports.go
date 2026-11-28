@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/SandwichLabs/domainforge/internal/contract"
+	"github.com/SandwichLabs/domainforge/internal/textsafe"
 )
 
 // The checks of imports (docs/project-format.md, Federation: imports).
@@ -52,7 +53,7 @@ func (v *validator) checkImportedType(c *Context, o *Object, f *Field, t FieldTy
 			"%s.%s: type %s names no object of the import %s", o.Name, f.Name, f.Type, imp.Name)
 	case !t.Ref && target.Kind != KindValueObject:
 		v.add(CodeImportNotImportable, contract.SeverityError, loc,
-			"domainforge object field edit "+QuoteArg(c.Name+"."+o.Name+"."+f.Name)+" --type "+QuoteArg(FieldType{List: t.List, Ref: true, Import: t.Import, Context: t.Context, Name: t.Name}.String()),
+			"domainforge object field edit "+textsafe.ShellQuote(c.Name+"."+o.Name+"."+f.Name)+" --type "+textsafe.ShellQuote(FieldType{List: t.List, Ref: true, Import: t.Import, Context: t.Context, Name: t.Name}.String()),
 			"%s.%s embeds %s, a %s; only value objects are embedded from an import (hold others by ref)", o.Name, f.Name, t.Target(), target.Kind)
 	}
 }

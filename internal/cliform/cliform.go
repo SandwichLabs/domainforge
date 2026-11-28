@@ -17,6 +17,8 @@ package cliform
 import (
 	"strconv"
 	"strings"
+
+	"github.com/SandwichLabs/domainforge/internal/textsafe"
 )
 
 // Program is the command's name, the first word of every Line.
@@ -28,27 +30,9 @@ func Line(args []string) string {
 	words := make([]string, 0, len(args)+1)
 	words = append(words, Program)
 	for _, a := range args {
-		words = append(words, Quote(a))
+		words = append(words, textsafe.ShellQuote(a))
 	}
 	return strings.Join(words, " ")
-}
-
-// Quote returns s as one shell word: unchanged when it holds only characters
-// no shell treats specially, else in single quotes. A leading = is quoted
-// too (zsh expands =cmd to a path).
-func Quote(s string) string {
-	if s != "" && !strings.HasPrefix(s, "=") && strings.IndexFunc(s, func(r rune) bool { return !safe(r) }) < 0 {
-		return s
-	}
-	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
-}
-
-func safe(r rune) bool {
-	switch {
-	case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9':
-		return true
-	}
-	return strings.ContainsRune("-_./:,=@+%", r)
 }
 
 // builder collects one command line.

@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/SandwichLabs/domainforge/internal/contract"
+	"github.com/SandwichLabs/domainforge/internal/textsafe"
 )
 
 // Validation problem codes (docs/project-format.md, validate).
@@ -515,7 +516,7 @@ func (v *validator) checkRelations(c *Context) {
 		case v.r.Context(c, rel.To) == c:
 			v.add(CodeInvalid, contract.SeverityError, loc, "", "a context cannot relate to itself (%s -> %s)", c.Name, rel.To)
 		case v.r.Context(c, rel.To) == nil:
-			v.add(CodeUnknownContext, contract.SeverityError, loc, "domainforge context add "+QuoteArg(rel.To)+"; the relation resolves once it exists",
+			v.add(CodeUnknownContext, contract.SeverityError, loc, "domainforge context add "+textsafe.ShellQuote(rel.To)+"; the relation resolves once it exists",
 				"%s relates to %s, which is not a context in this project", c.Name, rel.To)
 		default:
 			v.checkOtherSide(c, rel, loc)
@@ -541,7 +542,7 @@ func (v *validator) checkOtherSide(c *Context, rel *Relation, loc string) {
 	}
 	switch {
 	case back.Kind != rel.Kind:
-		v.add(CodeRelationMismatch, contract.SeverityWarning, loc, "domainforge context show "+QuoteArg(other.Name),
+		v.add(CodeRelationMismatch, contract.SeverityWarning, loc, "domainforge context show "+textsafe.ShellQuote(other.Name),
 			"%s calls its relation to %s %s, but %s calls it %s", c.Name, other.Name, rel.Kind, other.Name, back.Kind)
 	case rel.Role != "" && rel.Role == back.Role && !slices.Contains([]string{"shared_kernel", "partnership", "separate_ways"}, rel.Kind):
 		v.add(CodeRelationMismatch, contract.SeverityWarning, loc, "",
@@ -553,7 +554,7 @@ func (v *validator) checkFieldTypes(c *Context, o *Object) {
 	for _, f := range o.Fields {
 		loc := fieldLoc(c, o, f)
 		if f.Type == "" {
-			v.add(CodeUnknownType, contract.SeverityError, loc, "domainforge object field edit "+QuoteArg(c.Name+"."+o.Name+"."+f.Name)+" --type string",
+			v.add(CodeUnknownType, contract.SeverityError, loc, "domainforge object field edit "+textsafe.ShellQuote(c.Name+"."+o.Name+"."+f.Name)+" --type string",
 				"%s.%s has no type", o.Name, f.Name)
 			continue
 		}
@@ -573,21 +574,21 @@ func (v *validator) checkFieldTypes(c *Context, o *Object) {
 		switch {
 		case target == nil && t.Context != "" && v.r.ctxByName[t.Context] == nil:
 			v.add(CodeUnknownContext, contract.SeverityError, loc,
-				"domainforge context add "+QuoteArg(t.Context)+", then domainforge object add "+QuoteArg(t.Context+"."+t.Name)+" --kind <kind>; the type resolves once both exist",
+				"domainforge context add "+textsafe.ShellQuote(t.Context)+", then domainforge object add "+textsafe.ShellQuote(t.Context+"."+t.Name)+" --kind <kind>; the type resolves once both exist",
 				"%s.%s: type %s names the context %s, which does not exist", o.Name, f.Name, f.Type, t.Context)
 		case target == nil:
 			home := t.Context
 			if home == "" {
 				home = c.Name
 			}
-			hint := "domainforge object add " + QuoteArg(home+"."+t.Name) + " --kind <kind>; the type resolves once it exists"
+			hint := "domainforge object add " + textsafe.ShellQuote(home+"."+t.Name) + " --kind <kind>; the type resolves once it exists"
 			alt := v.elsewhere(c, t)
 			if alt != "" {
-				hint = "domainforge object field edit " + QuoteArg(c.Name+"."+o.Name+"."+f.Name) + " --type " +
-					QuoteArg(FieldType{List: t.List, Ref: t.Ref, Context: v.elsewhereContext(c, t), Name: t.Name}.String())
+				hint = "domainforge object field edit " + textsafe.ShellQuote(c.Name+"."+o.Name+"."+f.Name) + " --type " +
+					textsafe.ShellQuote(FieldType{List: t.List, Ref: t.Ref, Context: v.elsewhereContext(c, t), Name: t.Name}.String())
 			} else if near, ok := v.nearType(home, t); ok {
 				alt = " (did you mean " + near.String() + "?)"
-				hint = "domainforge object field edit " + QuoteArg(c.Name+"."+o.Name+"."+f.Name) + " --type " + QuoteArg(near.String())
+				hint = "domainforge object field edit " + textsafe.ShellQuote(c.Name+"."+o.Name+"."+f.Name) + " --type " + textsafe.ShellQuote(near.String())
 			}
 			v.add(CodeUnknownType, contract.SeverityError, loc, hint, "%s.%s: type %s is neither a primitive nor an object in %s%s",
 				o.Name, f.Name, f.Type, c.Name, alt)
@@ -663,9 +664,9 @@ func (v *validator) checkDDD(c *Context, o *Object) {
 		if len(roots) == 1 {
 			root = roots[0]
 		}
-		ref := QuoteArg(c.Name + "." + o.Name)
+		ref := textsafe.ShellQuote(c.Name + "." + o.Name)
 		if len(roots) == 1 {
-			root = QuoteArg(root)
+			root = textsafe.ShellQuote(root)
 		}
 		hint := "domainforge object edit " + ref + " --aggregate " + root + " (or --kind aggregate if it is a root itself)"
 		switch t := v.r.Object(o, o.Aggregate); {
@@ -679,7 +680,7 @@ func (v *validator) checkDDD(c *Context, o *Object) {
 			v.add(CodeEntityWithoutAggregate, contract.SeverityWarning, loc, hint, "the entity %s names %s as its aggregate, which is in %s; an entity belongs to an aggregate in its own context", o.Name, o.Aggregate, v.r.ContextOf(t).Name)
 		case t.Kind != KindAggregate:
 			v.add(CodeEntityWithoutAggregate, contract.SeverityWarning, loc,
-				"domainforge object edit "+QuoteArg(c.Name+"."+t.Name)+" --kind aggregate (or point "+o.Name+" at another aggregate)",
+				"domainforge object edit "+textsafe.ShellQuote(c.Name+"."+t.Name)+" --kind aggregate (or point "+o.Name+" at another aggregate)",
 				"the entity %s names %s as its aggregate, but %s is a %s", o.Name, o.Aggregate, t.Name, t.Kind)
 		}
 	}
@@ -700,7 +701,7 @@ func (v *validator) checkRequirementLinks(c *Context, o *Object) {
 		}
 		if v.r.Requirement(id) == nil {
 			v.add(CodeReqUnknown, contract.SeverityError, objLoc(c, o),
-				"add "+id+" (apply requirements: [{id: "+id+", title: …}]), or domainforge req unlink "+id+" "+QuoteArg(c.Name+"."+o.Name),
+				"add "+id+" (apply requirements: [{id: "+id+", title: …}]), or domainforge req unlink "+id+" "+textsafe.ShellQuote(c.Name+"."+o.Name),
 				"%s links %s, which is not in %s", o.Name, id, RequirementsWhere(v.p))
 		}
 	}
