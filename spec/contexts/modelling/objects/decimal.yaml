@@ -1,0 +1,34 @@
+name: Decimal
+kind: value_object
+description: 'An exact decimal, c × 10^-s: the value of a decimal field in CEL, payloads and TLA+, never rounded unless decimals.round or decimals.divide says how (half_up or half_even).'
+requirements: [REQ-050]
+sources:
+  - path: internal/decimal/decimal.go
+    symbol: Decimal
+  - ref: project-behaviour.md, Exact decimals
+    path: docs/project-behaviour.md
+    symbol: Exact decimals
+fields:
+  - name: value
+    type: string
+    required: true
+    description: 'the number as text (1.50); its value is the number, not the text: 1.50 == 1.5'
+    pattern: ^-?[0-9]+(\.[0-9]+)?$
+  - name: digits
+    type: integer
+    description: its significant digits
+    min: 1
+    max: 38
+  - name: places
+    type: integer
+    description: its digits after the point; a field's scale caps them (more is refused, never rounded)
+    min: 0
+    max: 38
+meta: # written by DomainForge; do not edit
+  uri: df://dev.sandwichlabs.domainforge/modelling/Decimal#01M8FRV57EZ1MJWV49HZQFCS4Q
+  fields:
+    value: df://dev.sandwichlabs.domainforge/modelling/Decimal/value#01M8FRV57EXHZ1D9YJKE0GPAGR
+    digits: df://dev.sandwichlabs.domainforge/modelling/Decimal/digits#01M8FRV57EXS8GNCBV1PWG6PSY
+    places: df://dev.sandwichlabs.domainforge/modelling/Decimal/places#01M8FRV57EPY0ZPYES65V9BTZD
+  refs:
+    REQ-050: df://dev.sandwichlabs.domainforge/requirements/REQ-050

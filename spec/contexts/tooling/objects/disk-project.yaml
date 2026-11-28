@@ -1,0 +1,68 @@
+name: DiskProject
+kind: aggregate
+description: 'A project directory on the local disk that domainforge serve --project DIR serves to the playground over /api/files, opened in place behind a per-launch token: answered from os.Root, nothing followed, every write under a lease and a precondition.'
+requirements: [REQ-053, REQ-038]
+sources:
+  - path: internal/filesapi/roots.go
+    symbol: OpenProjects
+  - path: internal/store/httpbackend.go
+    symbol: HTTPBackend
+  - path: docs/specs/DiskProjects.tla
+  - ref: playground.md, Disk projects
+    path: docs/playground.md
+    symbol: Disk projects
+fields:
+  - name: id
+    type: string
+    identity: true
+    description: the first 16 hex digits of the SHA-256 of its real path, stable across launches; the wire never carries a path
+    pattern: ^[0-9a-f]{16}$
+  - name: name
+    type: string
+    required: true
+    description: domainforge.yaml's name, else the directory's base name; what messages name it by
+  - name: status
+    type: string
+    required: true
+    description: 'what serve''s list says: incomplete without domainforge.yaml, missing when the directory no longer opens'
+    enum: [ok, incomplete, missing]
+  - name: case_insensitive
+    type: boolean
+    description: its filesystem folds case, probed at startup
+  - name: stamp
+    type: string
+    description: 'a SHA-256 over the tree''s entries in path order: a read file by its contents, never its times'
+    pattern: ^[0-9a-f]{64}$
+  - name: files
+    type: integer
+    min: 0
+    max: 10000
+  - name: bytes
+    type: integer
+    description: at most 64 MiB a tree
+    min: 0
+    max: 67108864
+  - name: lease
+    type: Lease
+    description: the one live write lease, if any
+rules:
+  - id: R-008
+    message: 'Serve never makes, moves or removes a project directory on disk: project delete, project duplicate and init under /disk/ are project.unavailable; and nothing locks against the CLI, an editor or git, so begin''s stamp and the per-call preconditions are the protection.'
+    requirements: [REQ-053]
+meta: # written by DomainForge; do not edit
+  uri: df://dev.sandwichlabs.domainforge/tooling/DiskProject#01M8FRWR208P329WF1JF11F4H4
+  fields:
+    id: df://dev.sandwichlabs.domainforge/tooling/DiskProject/id#01M8FRWR208ZAEDZ82Z71M05AB
+    name: df://dev.sandwichlabs.domainforge/tooling/DiskProject/name#01M8FRWR206M26BPMBK1MT5CAV
+    status: df://dev.sandwichlabs.domainforge/tooling/DiskProject/status#01M8FRWR20D7JMXFF4F0Z2Q2X1
+    case_insensitive: df://dev.sandwichlabs.domainforge/tooling/DiskProject/case_insensitive#01M8FRWR20PXB830MHGWJEYJ9D
+    stamp: df://dev.sandwichlabs.domainforge/tooling/DiskProject/stamp#01M8FRWR20QJGNXQ19R8TEPESB
+    files: df://dev.sandwichlabs.domainforge/tooling/DiskProject/files#01M8FRWR20MAMKK689R8XA06C5
+    bytes: df://dev.sandwichlabs.domainforge/tooling/DiskProject/bytes#01M8FRWR20SG4EH8Q1XY4PN537
+    lease: df://dev.sandwichlabs.domainforge/tooling/DiskProject/lease#01M8FRWR20VB1WJFGEKA13WJ5T
+  rules:
+    R-008: df://dev.sandwichlabs.domainforge/tooling/DiskProject/rule:R-008#01M8FRWR20PJ4FHQBW7CWH2G25
+  refs:
+    Lease: df://dev.sandwichlabs.domainforge/tooling/Lease#01M8FRWR20YQQM5STVXCY90FC1
+    REQ-053: df://dev.sandwichlabs.domainforge/requirements/REQ-053
+    REQ-038: df://dev.sandwichlabs.domainforge/requirements/REQ-038

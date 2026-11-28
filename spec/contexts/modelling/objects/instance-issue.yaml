@@ -1,0 +1,27 @@
+name: InstanceIssue
+kind: value_object
+description: One thing wrong with a state as an instance of an object.
+requirements: [REQ-055]
+sources:
+  - path: internal/model/instance.go
+    symbol: InstanceIssue
+fields:
+  - name: path
+    type: string
+    required: true
+    description: 'where: a field, a field of an embedded object (total.amount), a list element (lines[0].price)'
+  - name: kind
+    type: string
+    required: true
+    enum: [required, "null", type, scale, enum, min, max, min_length, max_length, pattern, constraint, constraint_error]
+  - name: message
+    type: string
+    required: true
+meta: # written by DomainForge; do not edit
+  uri: df://dev.sandwichlabs.domainforge/modelling/InstanceIssue#01M8FRV57E65MA6NXN2VBAW315
+  fields:
+    path: df://dev.sandwichlabs.domainforge/modelling/InstanceIssue/path#01M8FRV57EG39DPKHP7H13A3FG
+    kind: df://dev.sandwichlabs.domainforge/modelling/InstanceIssue/kind#01M8FRV57EYAAXE85N1ANAQE36
+    message: df://dev.sandwichlabs.domainforge/modelling/InstanceIssue/message#01M8FRV57ESXFK1XXXDTVGMT3N
+  refs:
+    REQ-055: df://dev.sandwichlabs.domainforge/requirements/REQ-055

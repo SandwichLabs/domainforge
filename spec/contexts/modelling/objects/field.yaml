@@ -2,6 +2,7 @@ name: Field
 kind: entity
 aggregate: Context
 description: One field of an object.
+requirements: [REQ-004, REQ-047, REQ-050]
 fields:
   - name: id
     type: string
@@ -48,6 +49,13 @@ fields:
   - name: format
     type: string
     description: 'text: a JSON Schema format'
+  - name: scale
+    type: integer
+    description: 'decimals: the most digits after the point, 0 to 18; more is refused, never rounded'
+    min: 0
+    max: 18
+  - name: sources
+    type: list Source
 rules:
   - id: R-001
     expression: '!(custom && schema != '''')'
@@ -82,8 +90,13 @@ meta: # written by DomainForge; do not edit
     max_length: df://dev.sandwichlabs.domainforge/modelling/Field/max_length#01M7NQNYMQX907D7HG49C2PACN
     pattern: df://dev.sandwichlabs.domainforge/modelling/Field/pattern#01M7NQNYNB54RP6Z8AQFQ0AQQN
     format: df://dev.sandwichlabs.domainforge/modelling/Field/format#01M7NQNYNYX28XA1T3Q0D59Y6F
+    scale: df://dev.sandwichlabs.domainforge/modelling/Field/scale#01M8FRV57D0XGG2K0KRMP6ZGYW
+    sources: df://dev.sandwichlabs.domainforge/modelling/Field/sources#01M8FRV57DTX2C4YPP24YAKC71
   rules:
     R-001: df://dev.sandwichlabs.domainforge/modelling/Field/rule:R-001#01M7NQP03DJDDTBV9B0EW4N3RT
   refs:
     Context: df://dev.sandwichlabs.domainforge/modelling/Context#01M7NJCZBBB8BRGS3AP0YQ1KSQ
+    Source: df://dev.sandwichlabs.domainforge/modelling/Source#01M8FRV57E9AEZ4WRMC5809P85
     REQ-004: df://dev.sandwichlabs.domainforge/requirements/REQ-004
+    REQ-047: df://dev.sandwichlabs.domainforge/requirements/REQ-047
+    REQ-050: df://dev.sandwichlabs.domainforge/requirements/REQ-050

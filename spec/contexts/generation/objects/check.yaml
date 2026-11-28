@@ -1,0 +1,81 @@
+name: Check
+kind: value_object
+description: 'One check of a TLA+ module the tla target generates, as gen check runs it with the Go checker (internal/tlacheck, which agrees with TLC): an invariant or property of a .cfg that should hold, or a witness of a .witness.cfg that should be violated (its state, step or rule reached).'
+requirements: [REQ-037, REQ-042, REQ-045]
+sources:
+  - path: internal/core/gen_check.go
+    symbol: GenCheckRun
+  - ref: 'tla-checking.md, Checking the TLA+: gen check'
+    path: docs/tla-checking.md
+    symbol: 'Checking the TLA+: gen check'
+fields:
+  - name: name
+    type: string
+    required: true
+    description: the invariant or property (NoDeadEnd, NeverStuck, Reachable_Done)
+  - name: kind
+    type: string
+    required: true
+    enum: [invariant, property]
+  - name: config
+    type: string
+    required: true
+    description: the .cfg that names it
+  - name: expect
+    type: string
+    required: true
+    description: holds, or violated for a witness
+    enum: [holds, violated]
+  - name: verdict
+    type: string
+    required: true
+    description: holds, violated, error (the checker could not finish) or unchecked (the time budget ran out first)
+    enum: [holds, violated, error, unchecked]
+  - name: passed
+    type: boolean
+    required: true
+    description: a should-hold check holds, or a witness either way
+  - name: trust
+    type: string
+    required: true
+    description: optimistic in a module with unknowns or inexact effects (or whose InBounds does not hold); unknown for a check with no verdict (error or unchecked)
+    enum: [trustworthy, optimistic, unknown]
+  - name: element
+    type: Modelling.MetaURI
+    description: the element it checks
+  - name: states
+    type: integer
+    description: distinct states found, the whole state space when it holds
+    min: 0
+  - name: depth
+    type: integer
+    description: a violated invariant's shortest trace, in states
+    min: 0
+  - name: derived
+    type: boolean
+    description: not run; its verdict derived from the checks of a rules module's parts
+rules:
+  - id: R-007
+    message: 'A gate never passes on what it did not check: a check left unchecked or in error fails gen check, and scripts/tla-expect.txt lists every check''s verdict and counts.'
+    requirements: [REQ-042]
+meta: # written by DomainForge; do not edit
+  uri: df://dev.sandwichlabs.domainforge/generation/Check#01M8FRWR20EF5D1QB0ZQB325CX
+  fields:
+    name: df://dev.sandwichlabs.domainforge/generation/Check/name#01M8FRWR20W99X24FN3WTXRZ7H
+    kind: df://dev.sandwichlabs.domainforge/generation/Check/kind#01M8FRWR20AM8Z7WHV2H7YGBCG
+    config: df://dev.sandwichlabs.domainforge/generation/Check/config#01M8FRWR20M3P8A008J27FN00K
+    expect: df://dev.sandwichlabs.domainforge/generation/Check/expect#01M8FRWR20YJ6XPK4M7WESV690
+    verdict: df://dev.sandwichlabs.domainforge/generation/Check/verdict#01M8FRWR20MT8HXCCPM4AAE7A7
+    passed: df://dev.sandwichlabs.domainforge/generation/Check/passed#01M8FRWR20QCBJN6J325FJ7X5Q
+    trust: df://dev.sandwichlabs.domainforge/generation/Check/trust#01M8FRWR20SAF94KF2AC0TMHKK
+    element: df://dev.sandwichlabs.domainforge/generation/Check/element#01M8FRWR20P9D319HZDVWPYJ0B
+    states: df://dev.sandwichlabs.domainforge/generation/Check/states#01M8FRWR20MT3F7F62H5C9FXX5
+    depth: df://dev.sandwichlabs.domainforge/generation/Check/depth#01M8FRWR20QG720928RSFSNKWW
+    derived: df://dev.sandwichlabs.domainforge/generation/Check/derived#01M8FRWR20340RB11YCB2BX9Q0
+  rules:
+    R-007: df://dev.sandwichlabs.domainforge/generation/Check/rule:R-007#01M8FRWR20C05P2E72JJ3EFVK7
+  refs:
+    Modelling.MetaURI: df://dev.sandwichlabs.domainforge/modelling/MetaURI#01M7NJCZBB2V72Z0M3VE24AGXN
+    REQ-037: df://dev.sandwichlabs.domainforge/requirements/REQ-037
+    REQ-042: df://dev.sandwichlabs.domainforge/requirements/REQ-042
+    REQ-045: df://dev.sandwichlabs.domainforge/requirements/REQ-045

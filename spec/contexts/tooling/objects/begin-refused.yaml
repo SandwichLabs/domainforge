@@ -1,0 +1,12 @@
+name: BeginRefused
+kind: event
+description: 'begin''s refusal, the outcome that mints no lease: the tree changed since the command loaded it (files.changed), another command holds the lease (files.busy), or the request waited past its deadline (api.busy); the command fails with model.conflict and runs again.'
+fields:
+  - name: code
+    type: string
+    required: true
+    enum: [files.changed, files.busy, api.busy]
+meta: # written by DomainForge; do not edit
+  uri: df://dev.sandwichlabs.domainforge/tooling/BeginRefused#01M8FRWR20Q16HS89216MR8SFQ
+  fields:
+    code: df://dev.sandwichlabs.domainforge/tooling/BeginRefused/code#01M8FRWR203E3PF7PDYWB3NFEW

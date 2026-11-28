@@ -1,0 +1,52 @@
+name: Source
+kind: value_object
+description: 'Where an element comes from: a citation (ref, url) or a place in a code base (path, line, symbol), with a note. A value of its element, with no identity of its own; never fetched, opened or checked against a disk.'
+requirements: [REQ-047, REQ-048]
+sources:
+  - path: internal/model/sources.go
+    symbol: Source
+  - ref: project-format.md, Sources
+    path: docs/project-format.md
+    symbol: Sources (citations and code locations)
+fields:
+  - name: ref
+    type: string
+    description: the citation as people quote it (RFC 9457 §3.1); one line, at most 512 bytes
+    max_length: 512
+  - name: path
+    type: string
+    description: a file relative to the project's source base, a clean relative slash path (source.bad_path otherwise), at most 1024 bytes
+    max_length: 1024
+  - name: line
+    type: integer
+    description: the line in path; only with a path (source.bad_line)
+    min: 1
+    max: 2147483647
+  - name: symbol
+    type: string
+    description: a name in the code (PayoutService.schedule); one line, at most 512 bytes
+    max_length: 512
+  - name: url
+    type: uri
+    description: an absolute https or http URL with a host and no user information (source.bad_url), at most 2048 bytes
+    max_length: 2048
+  - name: note
+    type: text
+rules:
+  - id: R-004
+    message: A source has at least one of ref, path and url (source.empty, error); at most 64 sources per element.
+    requirements: [REQ-047]
+meta: # written by DomainForge; do not edit
+  uri: df://dev.sandwichlabs.domainforge/modelling/Source#01M8FRV57E9AEZ4WRMC5809P85
+  fields:
+    ref: df://dev.sandwichlabs.domainforge/modelling/Source/ref#01M8FRV57E42QCW4XMDB30S53J
+    path: df://dev.sandwichlabs.domainforge/modelling/Source/path#01M8FRV57EC0KK6Q2NBP2TQNQQ
+    line: df://dev.sandwichlabs.domainforge/modelling/Source/line#01M8FRV57EHY3Q015JBDJKWDQZ
+    symbol: df://dev.sandwichlabs.domainforge/modelling/Source/symbol#01M8FRV57EZYA748VY4PRSWPY7
+    url: df://dev.sandwichlabs.domainforge/modelling/Source/url#01M8FRV57EDGZBBS8M8R0EG2KH
+    note: df://dev.sandwichlabs.domainforge/modelling/Source/note#01M8FRV57E52WV2M0ZVJMZK26J
+  rules:
+    R-004: df://dev.sandwichlabs.domainforge/modelling/Source/rule:R-004#01M8FRV57E0RWV9YWY2ZHDCSAJ
+  refs:
+    REQ-047: df://dev.sandwichlabs.domainforge/requirements/REQ-047
+    REQ-048: df://dev.sandwichlabs.domainforge/requirements/REQ-048

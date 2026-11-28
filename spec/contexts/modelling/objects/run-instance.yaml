@@ -1,0 +1,39 @@
+name: RunInstance
+kind: value_object
+description: 'An instance a flow run drives, as the run starts it: a declared instance by its name, or the implicit instance of an object a step names as aggregate.'
+requirements: [REQ-043]
+sources:
+  - path: internal/model/behaviour_flowrun.go
+    symbol: FlowRunInstance
+fields:
+  - name: instance
+    type: string
+    required: true
+    description: a declared instance's name, or the implicit instance's object (Ordering.Order)
+  - name: aggregate
+    type: string
+    required: true
+    description: its object, as the flow names it
+  - name: implicit
+    type: boolean
+    description: the implicit instance of the object (a step names it as aggregate)
+  - name: machines
+    type: list string
+    description: each machine's start state, Context.Object#machine and its state
+  - name: start_rules
+    type: list string
+    description: the object's rules that fail, or cannot be evaluated, on the object as it starts
+  - name: note
+    type: string
+    description: why the instance drives nothing, when it does not (its aggregate does not resolve, or has no machine)
+meta: # written by DomainForge; do not edit
+  uri: df://dev.sandwichlabs.domainforge/modelling/RunInstance#01M8FSYXNVSM2QVB6ZQK4T9AJD
+  fields:
+    instance: df://dev.sandwichlabs.domainforge/modelling/RunInstance/instance#01M8FSYXNVWD3BRYK1CTFBYSWW
+    aggregate: df://dev.sandwichlabs.domainforge/modelling/RunInstance/aggregate#01M8FSYXNV0RRPDTVW9BC7R8QF
+    implicit: df://dev.sandwichlabs.domainforge/modelling/RunInstance/implicit#01M8FSYXNV78E9K2QBP74J88PM
+    machines: df://dev.sandwichlabs.domainforge/modelling/RunInstance/machines#01M8FSYXNVHNC0BDC86CEFHXH2
+    start_rules: df://dev.sandwichlabs.domainforge/modelling/RunInstance/start_rules#01M8FSYXNVSB715KP9TFMFV1NF
+    note: df://dev.sandwichlabs.domainforge/modelling/RunInstance/note#01M8FSYXNV01R8AJ9JHJ53EPJB
+  refs:
+    REQ-043: df://dev.sandwichlabs.domainforge/requirements/REQ-043
