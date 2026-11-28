@@ -1,6 +1,6 @@
 # How the Go checker was built, and measured
 
-History, moved from [tla-checking.md](../tla-checking.md#how-it-was-built-and-measured): kept for the
+History, moved from [tla-checking.md](../tla-checking.md): kept for the
 record, not required reading.
 
 From the feasibility study that chose it (2026-11-22 and 23; archived

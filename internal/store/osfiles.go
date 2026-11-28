@@ -1,7 +1,14 @@
 //go:build !js
 
-// Package store implements the core.Files seam: OSFiles natively (os.Root)
-// and Browser in the playground (an OPFS snapshot, written through).
+// Package store is the storage behind core's seams. Its roles:
+//   - core.Files: OSFiles natively (os.Root), and Browser in the playground
+//     (an OPFS snapshot, written through) over a Backend: OPFS, MemBackend
+//     in tests, or HTTPBackend for a disk project over /api/files;
+//   - core.ImportOpener: Imports natively (only under import_roots, no
+//     links), HTTPImports for a disk project in the browser;
+//   - the project search's checks (core.SearchFS): Trust and ReadTrusted
+//     (owners and the one checked open) and SameDir;
+//   - MakeDir, for a project made elsewhere (cli.Options.MakeDir).
 package store
 
 import (

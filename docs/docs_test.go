@@ -8,7 +8,7 @@
 // What it reads: the files git tracks (git ls-files) and, of the
 // untracked files git does not ignore (git ls-files --others
 // --exclude-standard), the docs (README.md, CONTRIBUTING.md, CLAUDE.md,
-// docs/**/*.md), so a new doc is checked, and can be linked to, before it
+// CHANGELOG.md, docs/**/*.md), so a new doc is checked, and can be linked to, before it
 // is added; any other untracked file, and every ignored one (dist/,
 // scratch), is not read. Without git it walks the tree, less skipDirs.
 // The go test cache does not see the git subprocesses: adding a doc does
@@ -346,11 +346,12 @@ func repoFiles(t *testing.T, dir string) []string {
 
 // isDoc is whether p is a doc the checks read.
 func isDoc(p string) bool {
-	return p == "README.md" || p == "CLAUDE.md" || p == "CONTRIBUTING.md" || (strings.HasPrefix(p, "docs/") && strings.HasSuffix(p, ".md"))
+	return p == "README.md" || p == "CLAUDE.md" || p == "CONTRIBUTING.md" || p == "CHANGELOG.md" || (strings.HasPrefix(p, "docs/") && strings.HasSuffix(p, ".md"))
 }
 
 // readDocs reads every doc of files in the tree at dir: docs/**/*.md,
-// README.md, CONTRIBUTING.md and CLAUDE.md, by slash path from it.
+// README.md, CONTRIBUTING.md, CLAUDE.md and CHANGELOG.md, by slash path
+// from it.
 func readDocs(t *testing.T, dir string, files []string) map[string]string {
 	t.Helper()
 	out := map[string]string{}

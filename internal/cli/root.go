@@ -79,25 +79,24 @@ type Options struct {
 	NoConfigFiles bool
 	// Stdin is the MCP server's input, and what a file flag of "-" reads.
 	Stdin io.Reader
-	// FindProject searches a start directory and its parents for the
-	// project when --project is not given (core.FindProject natively; nil
-	// in the browser and in tests that do not set it: no search).
+	// The project search's wiring: core.SearchFS's fields, set together
+	// by SetSearch (native main) or one by one (tests). FindProject is the
+	// search (SearchFS.Find; nil in the browser and in tests that do not
+	// set it: no search); Home, SameDir and the two per-start factories
+	// reach core as Deps' bound copies (setup, searchSeams): Trust bound
+	// to the project's directory, ReadTrusted to the search's start.
 	FindProject func(start string) core.ProjectSearch
-	// Home is the home directory: agent init's walk to the work tree's
-	// root stops there (core.Deps.Home).
+	// Home is SearchFS.Home (core.Deps.Home).
 	Home string
-	// Trust builds, for a start directory, the predicate saying whether an
-	// entry may decide the search or agent init's root (core.FindIn's
-	// Trusted); nil trusts everything.
+	// Trust is SearchFS.Trusted, a factory (core.Deps.Trusted is its
+	// result); nil trusts everything.
 	Trust func(start string) func(path string) bool
-	// ReadTrusted builds, for a start directory, the checked read of a
-	// file the search judges (store.ReadTrusted: one open, no link, no
-	// FIFO, a trusted owner, capped; core.Deps.ReadTrusted). A project
-	// found above is read through it, never by path; nil reads through
-	// the project's files.
+	// ReadTrusted is SearchFS.Read, a factory (core.Deps.ReadTrusted is
+	// its result). A project found above is read through it, never by
+	// path; nil reads through the project's files.
 	ReadTrusted func(start string) func(path string) ([]byte, error)
-	// SameDir reports whether two directories are one (store.SameDir;
-	// core.Deps.SameDir); nil compares the names.
+	// SameDir is SearchFS.SameDir (core.Deps.SameDir); nil compares the
+	// names.
 	SameDir func(a, b string) bool
 	// WorkDir is the project directory when --project is not given; empty
 	// means the current directory (the browser has none: the playground
@@ -122,6 +121,13 @@ type Options struct {
 	// capture, set by tests, receives each operation's parsed input instead
 	// of running it (the cliform round trip).
 	capture func(op string, in any)
+}
+
+// SetSearch wires the project search from one SearchFS: FindProject
+// is s.Find, and Home, Trust, ReadTrusted and SameDir are s's own fields,
+// so the entry point names each filesystem check once.
+func (o *Options) SetSearch(s core.SearchFS) {
+	o.FindProject, o.Home, o.Trust, o.ReadTrusted, o.SameDir = s.Find, s.Home, s.Trusted, s.Read, s.SameDir
 }
 
 // Env is what the seam factories in Options receive.
@@ -344,7 +350,7 @@ func (a *app) setup(cmd *cobra.Command) error {
 	log := slog.New(slog.NewJSONHandler(a.stderr, &slog.HandlerOptions{Level: level}))
 	a.deps = core.Deps{Build: a.opts.Build, IDs: a.opts.IDs, Log: log, ProjectDir: dir, RealPath: a.opts.RealPath, CheckCaps: a.opts.CheckCaps,
 		Search: a.search, Home: a.opts.Home, FindProject: a.opts.FindProject, SameDir: a.opts.SameDir, CommandLine: cliform.Args}
-	a.searchSeams(dir)
+	a.searchSeams(&a.deps, dir)
 	if store != nil {
 		a.deps.Config = store
 	}
@@ -368,14 +374,17 @@ func (a *app) setup(cmd *cobra.Command) error {
 	return nil
 }
 
-// searchSeams sets the project search's trust seams on a.deps: who may
-// own what decides, and the checked read (from the search's start).
-func (a *app) searchSeams(dir string) {
+// searchSeams sets the project search's trust seams on d for the
+// project in dir: Trusted bound to dir (who may own what decides there),
+// ReadTrusted to the search's start (it reads only what the search is
+// about: a found parent's file, the not-found look one level down). Setup
+// and the TUI's sessionDeps (another project: another dir) share it.
+func (a *app) searchSeams(d *core.Deps, dir string) {
 	if a.opts.Trust != nil {
-		a.deps.Trusted = a.opts.Trust(dir)
+		d.Trusted = a.opts.Trust(dir)
 	}
 	if a.opts.ReadTrusted != nil {
-		a.deps.ReadTrusted = a.opts.ReadTrusted(a.start)
+		d.ReadTrusted = a.opts.ReadTrusted(a.start)
 	}
 }
 

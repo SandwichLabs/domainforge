@@ -170,11 +170,12 @@ TermAdd's closure goes to `edit`, which loads the project, runs it, `model.Plan`
   `model_rename`, `schema_map`, `schema_unmap`, `schema_suggest`, `rule_test`, `machine_simulate`. A new op is
   CLI only unless an agent cannot do the job with those.
 - MCP output schemas cannot be recursive, so tree output is a flat list with `parent` and `depth`.
-- Platform differences come in through seams in `core.Deps` (`Schema`, `Assets`, `Files`, `Config`,
-  `Expressions`, `IDs`, `Imports`, `RealPath`, `ProjectDir`, `OpenFiles`, `Projects`, and the project search's
-  `Search`, `FindProject`, `Home`, `Trusted`, `ReadTrusted`, `SameDir`, `CommandLine`): what each is natively, in
-  the browser and in tests is in [model-internals.md, Core seams in
-  detail](docs/model-internals.md#core-seams-in-detail).
+- Platform differences come in through seams in `core.Deps`, grouped there: the platform seams (`Schema`,
+  `Assets`, `Files`, `ProjectDir`, `OpenFiles`, `RealPath`, `Projects`, `Imports`, `Config`, `Expressions`, `IDs`,
+  `CheckCaps`) and the project search's result and checks (`Search`, `FindProject`, `Home`, `Trusted`,
+  `ReadTrusted`, `SameDir`, `CommandLine`; the search's filesystem inputs are one `core.SearchFS`, wired in
+  `cmd/domainforge/main.go`): what each is natively, in the browser and in tests is in [model-internals.md, Core
+  seams in detail](docs/model-internals.md#core-seams-in-detail).
 - `internal/cli/parity_test.go` runs each case through the CLI (`--json`) and MCP; the JSON must be identical.
 - **Wasm** ([playground.md](docs/playground.md#the-wasm-build)): what cannot run in a browser goes behind
   `//go:build !js` (the MCP SDK, the TUI, `os.Root`, `serve`); `task wasm:smoke` uses Go's browser
@@ -246,7 +247,8 @@ with a test, before calling a change done:
   exhausting memory or time. Add a fuzz or bomb case.
 - **Filesystem reality.** Symlinks (at the target, a parent and a temp name), case-insensitive disks, a
   project in a subdirectory of the git repo, hand renames and hand-added or copied files, files that changed
-  since Load. Never write through a link; never remove what was not loaded. Temporary files go through
+  since Load. Never write through a link, except a model file that is itself one (`model.writeModelFile`:
+  project-format.md, Only changed files are written); never remove what was not loaded. Temporary files go through
   `model.WriteTemp` (a random name, `Files.WriteNew`), never `WriteFile` at a predictable name.
 - **Round trips.** Dry run equals the real run; a second run changes nothing; export → apply is a no-op; CLI
   and MCP agree (parity case). A new element kind or op goes through the generic tests, not just its own.
@@ -289,8 +291,10 @@ defaults) in the spec or the area's doc before building on them, not in review.
 ## Things that are easy to get wrong here
 
 - Editing `zz_*_gen.go` by hand: change `tools/opgen` or the operation table instead.
-- Opening project files or the database in `PersistentPreRunE`: `version` must work outside any project and
-  without a database.
+- Loading the project or opening the database in `PersistentPreRunE`: `version` must work outside any project
+  and without a database. The project search's one checked read per directory is the only exception
+  ([model-internals.md, The project search](docs/model-internals.md#the-project-search)), and it skips `version`
+  (`Meta.NoDiscover`).
 - Treating a nil slice in an envelope as fine: problems and next must be `[]`, and data is `null` only on
   failure.
 - The plan's `specforge` names: use `domainforge`, `DOMAINFORGE_*` and `domainforge.yaml`.

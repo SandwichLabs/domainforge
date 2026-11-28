@@ -34,7 +34,7 @@ func TestLinkedDir_EveryFS(t *testing.T) {
 			assert.NoError(t, linkedDir(fsys, "real/gen/x"))
 			assert.NoError(t, linkedDir(fsys, "missing/x"))
 			assert.NoError(t, linkedDir(fsys, "top.yaml"))
-			err := writeAtomic(fsys, "gen/openapi.yaml", []byte("x"))
+			err := writeGenerated(fsys, "gen/openapi.yaml", []byte("x"))
 			assert.ErrorContains(t, err, "symbolic link")
 		})
 	}
@@ -62,6 +62,6 @@ func TestLinkedDir_RefusesAnUncheckedWay(t *testing.T) {
 	assert.ErrorIs(t, err, fs.ErrPermission)
 	assert.ErrorContains(t, err, "cannot check gen/schemas")
 	assert.NoError(t, linkedDir(f, "gen/openapi.yaml"))
-	assert.Error(t, writeAtomic(f, "gen/schemas/a.json", []byte("x")))
+	assert.Error(t, writeGenerated(f, "gen/schemas/a.json", []byte("x")))
 	assert.Equal(t, "{}", string(m.Files["gen/schemas/a.json"]), "nothing written")
 }

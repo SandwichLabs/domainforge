@@ -543,18 +543,8 @@ Codes in use (the registry is `contract.Codes` in `internal/contract/codes.go`, 
 
 ### Renamed codes
 
-Codes are renamed outright, with no aliases: an agent that branches on an old name must change. The
-renames so far:
-
-| Old | New | Why |
-|---|---|---|
-| `import.not_zip`, `import.too_large`, `import.bad_name`, `import.bad_entry`, `import.duplicate`, `import.not_project`, `import.write_failed` (zip import) | `bundle.not_zip`, `bundle.too_large`, `bundle.bad_name`, `bundle.bad_entry`, `bundle.duplicate`, `bundle.not_project`, `bundle.write_failed` | `import.*` is federation's; `import.too_large` and `import.duplicate` meant both |
-| `export.bad_name` (zip export) | `bundle.unexportable` | the zip's other side, beside `bundle.bad_name` |
-| `tla.no_module` (`gen check --module` names none) | `tla.unknown_module` | `no_module` and `module_not_found` read alike |
-| `tla.module_not_found` (an EXTENDS the checker cannot resolve) | `tla.extends_not_found` | the same |
-| `project.locked` (a playground tab without the project's lock) | `project.read_only` | beside `projects.locked` (the list of projects' lock, which stays) |
-| `tla.canceled` | `tla.cancelled` | one spelling |
-| `model.invalid_name`, `model.invalid_type`, `meta.invalid_id` | `model.bad_name`, `model.bad_type`, `meta.bad_id` | `bad_` |
+Codes are renamed outright, with no aliases: an agent that branches on an old name must change.
+[CHANGELOG.md](../CHANGELOG.md) records every rename.
 
 ## Exit codes
 
