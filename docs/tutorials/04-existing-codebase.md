@@ -16,8 +16,8 @@ it.
 
 - DomainForge on your `PATH`, and the conventions of these tutorials: see
   [the tutorials' index](README.md).
-- Node 22.18 or later for section 6 (node 22.6 to 22.17 also works with
-  `--experimental-strip-types`), and git.
+- Node for section 6 ([the versions](../../CONTRIBUTING.md#requirements)),
+  and git.
 - No schema.org database and no network.
 
 You do not need tutorials 1 to 3: this one stands alone, and explains each

@@ -20,8 +20,9 @@ Tutorials 4 and 5 stand alone.
 
 ## Before you start
 
-Build DomainForge and put it on your `PATH` (Go 1.27.4+ and
-[Task](https://taskfile.dev), on Linux or macOS):
+Build DomainForge and put it on your `PATH` (Go and Task, on Linux or
+macOS; [CONTRIBUTING.md](../../CONTRIBUTING.md#requirements) has the
+versions, and node's for the evaluator sections):
 
 ```sh norun
 git clone https://github.com/SandwichLabs/domainforge.git

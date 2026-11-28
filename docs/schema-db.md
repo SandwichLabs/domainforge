@@ -121,7 +121,11 @@ The rules (`internal/assets/github.go`):
 ### Publishing a database
 
 `task db:release` publishes a database to the `db-v1` release from your
-machine (`scripts/db-release.sh`; GitHub Actions is not used). It needs
+machine (`scripts/db-release.sh`; GitHub Actions is not used). It is the
+only path in use: the R2 bucket tasks (`db:publish`, `data:bucket`,
+`data:deploy`, behind `domainforge.sandwichlabs.dev/data`) are dormant
+until public distribution, and need Cloudflare secrets a contributor does
+not have. It needs
 `gh` signed in with write access to the repository, and either
 `MODEL=path/to/embeddinggemma-2-Q8_0.gguf` with the embedding server below
 serving that model at `embed.url` (it builds), or `FROM=DIR` (a directory
@@ -304,4 +308,4 @@ are read as imports). `tools/dbbuild` (and the `task db:*` builds) read the
   `<url>/v1/manifest.json` layout. With a URL set and `db.auto_pull` on, an `assets.Manager` built in a test
   reaches the network, so set `DB.URL` explicitly in tests.
 - Published database files are named by hash (`schemaorg-<v>-<sha12>.db.zst`) and cached for a year. Never
-  overwrite one; `task db:publish` (the bucket) and `task db:release` (the GitHub release) merge the live manifest and upload it last.
+  overwrite one; `task db:release` (the GitHub release, the one in use) and `task db:publish` (the dormant bucket) merge the live manifest and upload it last.

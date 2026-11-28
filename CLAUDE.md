@@ -1,8 +1,8 @@
 # DomainForge
 
 A Go CLI, MCP server, TUI and browser playground for modelling a domain in DDD terms and generating OpenAPI,
-JSON Schema, TLA+ (for model checking), Markdown documentation and an evaluator (TypeScript and Go) from it. The product was called SpecForge in the planning docs (the "SpecForge — Project Plan"
-and "SpecForge TUI — UX Brief" docs); every name in code is `domainforge`.
+JSON Schema, TLA+ (for model checking), Markdown documentation and an evaluator (TypeScript and Go) from it. The product was called SpecForge in its planning docs (not in the repo); every name in code is
+`domainforge`. People start at [CONTRIBUTING.md](CONTRIBUTING.md); this file is the rules it links to.
 
 ## Required reading by area
 
@@ -13,7 +13,7 @@ Read the area's doc before changing it: it holds the rules that area's reviews k
 |---|---|
 | `internal/tui`, `internal/cli/tui.go`, `internal/exprlex`, `internal/cliform` | [docs/tui.md](docs/tui.md) (internals), [docs/tui-guide.md](docs/tui-guide.md) (keys) |
 | `web/`, `internal/playground`, `internal/bridge`, `cmd/domainforge/main_js.go`, `internal/store/browser.go`, `internal/store/httpbackend.go`, `internal/schemaapi`, `internal/filesapi`, `internal/apiguard`, `internal/bundle`, `internal/exprlex`, `internal/cliform` | [docs/playground.md](docs/playground.md), [docs/playground-guide.md](docs/playground-guide.md) |
-| `internal/model`, `internal/expr`, `internal/decimal`, `internal/core/edit.go`, `load.go`, `internal/core/templates`, `examples/checkout`, `internal/projects`, any op that writes | [docs/model-internals.md](docs/model-internals.md), [docs/project-format.md](docs/project-format.md) (the spec), with [docs/project-behaviour.md](docs/project-behaviour.md) (machines, rules, decimals, flows) and [docs/project-federation.md](docs/project-federation.md) (imports) |
+| `internal/model`, `internal/expr`, `internal/decimal`, `internal/core/edit.go`, `internal/core/load.go`, `internal/core/templates`, `examples/checkout`, `internal/projects`, any op that writes | [docs/model-internals.md](docs/model-internals.md), [docs/project-format.md](docs/project-format.md) (the spec), with [docs/project-behaviour.md](docs/project-behaviour.md) (machines, rules, decimals, flows) and [docs/project-federation.md](docs/project-federation.md) (imports) |
 | `internal/gen`, `internal/core/gen_*.go` | [docs/generation.md](docs/generation.md); the `tla` target (`internal/gen/tla*.go`): [docs/tla.md](docs/tla.md) |
 | the `eval` target: `internal/gen/eval*.go`, `internal/gen/evalrt` (Go and `ts/`), `scripts/eval-ts.mjs` | [docs/eval.md](docs/eval.md) ([Rules for changing the target](docs/eval.md#rules-for-changing-the-target) first) |
 | `internal/tlacheck`, `tools/tlacheck`, `tools/tlarun`, `internal/core/gen_check.go`, `scripts/tla-check.sh`, `scripts/tla-expect.txt` | [docs/tla-checking.md](docs/tla-checking.md), and [docs/tla.md](docs/tla.md#rules-for-changing-the-target) |
@@ -25,46 +25,53 @@ Read the area's doc before changing it: it holds the rules that area's reviews k
 
 ## Build commands
 
-Automation is Taskfile.yml, not a Makefile:
+Automation is Taskfile.yml, not a Makefile; `task --list` shows every task. What to install for each:
+[CONTRIBUTING.md](CONTRIBUTING.md#requirements).
 ```sh
+# everyday
 task build        # dist/domainforge, CGO_ENABLED=0
 task gen          # regenerate CLI commands, MCP tools, the catalog and cliform from core.Operations
 task test         # go test -race ./...
 task test:update  # rewrite the golden files (cli, tui, gen, gen/evalrt: internal/goldentest's -update); a full go test fails on an orphan golden
+task check        # blobs (unstaged and untracked files too; warns at 80 % of the 512 KiB cap), fmt, tidy, gen:check (opgen's staleness test), vet (native + js), lint, build, wasm, test
+task check:static # task check less its test (the gates' check; their test and test-tui run task test's go test, split)
+task gate:fast    # scripts/gate.sh fast: the builder's gate, every round (its gates: Working in this repo, below)
+task gate:full    # scripts/gate.sh full: every gate on the final tree (the lead's; run it gate by gate with --only)
+task hooks        # use .githooks (pre-commit runs the blob check)
+# by area: the exit tests and the gates of their own
 task tutorials    # every sh block in docs/tutorials, in a fresh directory (scripts/tutorials.sh; gate checkout); `sh db` blocks
                   # only with DOMAINFORGE_TUTORIAL_DB=path/to/schemaorg-30.1.db (the gate sets it from the main checkout's data/v1)
-task wasm:smoke   # build GOOS=js and run `version --json` with no filesystem
 task tui:smoke    # the TUI journey in a pseudo-terminal (the TUI's exit test; CI job tui-smoke)
+task wasm:smoke   # build GOOS=js and run `version --json` with no filesystem
 task web:build    # the playground's wasm bundle and wasm_exec.js into dist/web (never committed)
 task web:serve    # build, then domainforge serve on http://127.0.0.1:8765
 task web:smoke    # the playground in headless Chrome (CI job web-smoke; task web:chrome fetches the pinned browser)
-task check        # blobs, fmt, tidy, gen:check (opgen's staleness test), vet (native + js), lint, build, wasm, test
-task check:static # task check less its test (the gates' check; their test and test-tui run task test's go test, split)
+task web:smoke:gate # web:smoke once with the flake rule (scripts/web-smoke.sh; flakes in the main checkout's dist/gates/flakes.log)
 task docs:diagrams # the docs target's Mermaid diagrams through the pinned Pele (node 22+; gate pele)
-task eval:ts      # the eval target's TypeScript runtime against the Go one (T2 corpus, scripts/eval-ts.mjs), each emitted
-                  # eval.test.ts under node --test, the pinned tsc on every emitted module (node 22.6+; gate and CI job eval-ts)
-task lint:openapi # Redocly on examples/checkout/gen/openapi.yaml (network; CI job)
-task tla:check    # TLC (pinned tla2tools.jar) on the tla target's output (checkout, hostile, condo, effects, locks, locks3, differential, spec/) and docs/specs/*.tla, against scripts/tla-expect.txt, verdicts and distinct-state counts (java; CI job tla; TLA_CHECKER=tlc|go|both picks the checker)
-task tla:check:both # the same through TLC and the Go checker (tools/tlacheck, issue #50): any disagreement fails (CI job tla: G and H)
-task tla:check:go # the Go checker alone (every core), against the expect file; no java (TLA_SCOPE=G|H|H-opfs|H-rest for one scope)
-                  # tla:check*: one-worker runs go TLA_JOBS at a time (TLA_XMX heap each), H's all-core runs after;
-                  # TLA_SCOPE=auto is G, plus H when the change touches what docs/specs model
+task eval:ts      # the TS runtime against the Go one (scripts/eval-ts.mjs), eval.test.ts, tsc (node 22.6+; gate eval-ts)
 task test:property # the full property tests; PROPERTY_PARALLEL=8 locally (CI keeps -parallel 2 and GOMEMLIMIT 3GiB)
 task test:eval:full # the eval target's random differential tests in full (DF_PROPERTY=full; in no gate)
-task web:smoke:gate # web:smoke once with the flake rule (scripts/web-smoke.sh; flakes in the main checkout's dist/gates/flakes.log)
-task gate:fast    # scripts/gate.sh fast: check (task check:static), test and test-tui (task test less and of internal/tui), the Go checker on G, go test of touched packages those did not cover (a cached pass counts), the scripts' own tests (the builder's gate)
-task gate:full    # scripts/gate.sh full: every gate on the final tree (the lead's; run it gate by gate with --only)
+task lint:openapi # Redocly on examples/checkout/gen/openapi.yaml (network; CI job)
+task tla:check    # TLC (pinned tla2tools.jar) on the tla target's output (the fixtures, spec/) and docs/specs/*.tla, against scripts/tla-expect.txt, verdicts and distinct-state counts (java; CI job tla; TLA_CHECKER=tlc|go|both picks the checker)
+task tla:check:both # the same through TLC and the Go checker (tools/tlacheck, issue #50): any disagreement fails (CI job tla: G and H)
+task tla:check:go # the Go checker alone (every core), against the expect file; no java (TLA_SCOPE, TLA_JOBS: docs/tla-checking.md#jobs-and-scopes)
+# maintainers
 task tla:update   # tla:check, then rewrite scripts/tla-expect.txt to what it found, comments kept (new/gone/flipped checks need TLA_REASONS)
-task db:release   # publish a database to the db-v1 GitHub release (scripts/db-release.sh, gh; MODEL= or FROM=DIR, FIRST=1)
-task hooks        # use .githooks (pre-commit runs the blob check)
+task db:release   # publish a database to the db-v1 GitHub release (scripts/db-release.sh, gh; MODEL= or FROM=DIR, FIRST=1); db:publish and data:* (R2) are dormant
 ```
-
-`task check` starts with `blobs`, which also checks unstaged and untracked files and warns at 80 % of the
-512 KiB cap.
 
 ## Architecture
 
 ```
+front ends   cli (Cobra; tui and serve are !js)   mcp (!js)   tui (!js)   bridge (the wasm worker's object)
+                │ each runs an op of core.Operations() in process; the cli commands and mcp tools are generated
+core         Operations, edit (every write), refs, Deps (the seams as interfaces); plain Go, builds for js
+                │
+model layer  model (load, plan, save, validate) · expr (CEL) · decimal · gen (the targets) · tlacheck · diff · config
+                ▲ contract (envelope, problems, exit codes) is beneath every layer
+seams        store (Files) · assets with schemadb and embed (Assets, Schema) · projects (Projects): what implements
+             Deps' interfaces; core never imports them, and cmd/domainforge wires them in (main.go, main_js.go)
+
 cmd/domainforge/      main.go (native, !js) and main_js.go (browser: exposes internal/bridge to the worker): wiring only
 web/                  the playground page (package web embeds it): the shell, the worker and its storage, the shared
                       layer, a module per workspace with its Simplified view; each file in docs/playground.md, The page's files
@@ -80,9 +87,8 @@ internal/
                       OpenProjects (roots, ids, the case probe), the token, the write lease and the slots, and a disk project's imports (!js)
   apiguard/           the guards serve's JSON APIs share: loopback Host, same origin, requests in flight, a deadline,
                       capped JSON POST bodies; plain Go
-  bridge/             the worker's domainforge object: requests and their caps, options, guard/stamp, read-only
-                      refusal, zip calls, one reply shape; plain Go, tested natively over store.MemBackend; the
-                      js.Value glue in js_js.go (not in jsbridge: store imports jsbridge)
+  bridge/             the worker's domainforge object: requests, caps, guard/stamp, read-only refusal, zip calls, one reply
+                      shape; plain Go, tested over store.MemBackend; js.Value glue in js_js.go (store imports jsbridge)
   jsbridge/           Await: block a goroutine on a JS promise (js only)
   mcp/                MCP server (!js); zz_tools_gen.go is generated
   tui/                Bubble Tea v2 TUI (!js): Projects, Domain, Schema, Flows, Rules and Generate workspaces, palette,
@@ -101,25 +107,20 @@ internal/
   model/modeltest/    the tests' writable file systems (MemFS with Links, LinkFS, DirFS, RootFS), CopyTree, HostileNames;
                       never imports model
   expr/               CEL (cel.dev/cel-go) behind model.Expressions: type checks, evaluation with cost limits, the exact
-                      decimal type (decimal*.go: the functions, the value, literal typing, the private-operator
-                      rewrite), rule traces (trace*.go: the walk, spans from exprlex.Scan, the why text, the bounded
-                      value writer); plain Go
+                      decimal type (decimal*.go), rule traces (trace*.go, spans from exprlex.Scan); plain Go
   decimal/            exact decimals: a decimal field's values in CEL, payloads and TLA+ (rounding modes); plain Go
   exprlex/            the expression editor's lexer, shared by the TUI and the playground (bridge's exprLex), on CEL's exact
                       scanner (Scan), which expr's traces use for their spans; plain Go
-  goldentest/         the tests' golden files: the -update flag, File (compare or rewrite), MaskLines, and Main/Orphans (a full
-                      run fails on a golden no test read; internal/tui's through gate.sh orphans)
+  goldentest/         the tests' golden files: -update, File, MaskLines, Main/Orphans (a full run fails on an unread golden)
   diff/               line-based unified diffs (Myers) plus the structured hunks; plain Go
   diagram/            a state machine's text layout (the TUI's Flows Diagram and the playground's, via the bridge's diagram); plain Go
   textsafe/           OneLine/Clean: model text made safe for a cell (the TUI's oneLine, the diagram); plain Go
   bundle/             the playground's zip export and import (caps, path checks, deterministic zips), Fingerprint
   gen/                OpenAPI 3.1, JSON Schema 2020-12, TLA+, Markdown docs and the eval evaluator (tla, docs and eval off unless enabled) generators, their trace, gen/.manifest; plain Go
   gen/evalrt/         the eval target's Go runtime (standard library only), written into the generated package with its clause replaced
-  gen/evalrt/ts/      the eval target's TypeScript runtime, a port of evalrt split by optional part (docs/eval.md maps each file; erasable syntax, no dependencies),
-                      written to gen/eval/ts/runtime; eval_ts.go writes index.ts, bundle.ts and eval.test.ts beside it
-  tlacheck/           the Go model checker for the TLA+ the tla target emits and docs/specs (issue #50): lexer, parser, .cfg,
-                      values, actions, a parallel level-synchronous BFS over a compact exact store, <>P under WF by SCC, caps;
-                      refuses what is outside its subset by name; plain Go, builds for js, no filesystem; behind gen check
+  gen/evalrt/ts/      the eval target's TypeScript runtime, a port of evalrt (docs/eval.md maps each file), into gen/eval/ts/runtime
+  tlacheck/           the Go model checker for the TLA+ the tla target emits and docs/specs (issue #50): a parallel BFS,
+                      <>P under WF by SCC, caps; refuses what is outside its subset by name; plain Go, no filesystem
   store/              native core.Files: os.Root, WriteFile makes parent dirs, Rename replaces (!js); Trust, the project
                       search's owner check (unix); Imports, the
                       import opener (import_roots, no links); Browser:
@@ -128,17 +129,16 @@ internal/
   projects/           native core.Projects: the list of projects, projects.json in the data directory (!js)
 tools/opgen/          generator: core.Operations to Cobra commands, MCP tools, the agent describe catalog and cliform
 tools/tlacheck/       internal/tlacheck as a command (tla:check's TLA_CHECKER=go|both): one line of JSON per run
-tools/tlarun/         task tla:check's runner (scripts/tla-check.sh builds and execs it): generation, the pool, TLC and the
-                      Go checker as execs with an argv, the expect-file comparison; its env (TLA_*) is the interface
+tools/tlarun/         task tla:check's runner (scripts/tla-check.sh execs it): the pool, TLC and the Go checker, the expect file
 tools/dbbuild/        builds dist/db/v1/{schemaorg-<v>-<sha12>.db.zst, manifest.json}
 deploy/data/          Worker serving the R2 bucket at domainforge.sandwichlabs.dev/data/
 spec/                 DomainForge modelled as a DomainForge project (dogfood); must stay valid; its TLA+ (tla off, as in the example) is generated and checked from a copy by tla:check
 docs/specs/           hand-written TLA+ of DomainForge's own protocols (OPFS projects, the TUI's and the page's session switch, disk projects' /api/files protocol)
-scripts/              gate.sh (the gates, fast and full), tla-check.sh (execs tools/tlarun) with tla-expect.txt (task tla:check), web-smoke.sh (web
-                      smoke with the flake rule), wasm-smoke.mjs, db-release.sh (task db:release), checkout.sh (the checkout example built from the edit
-                      commands), tutorials.sh (every docs/tutorials command run in a fresh directory; gate checkout), pele-check.mjs (task docs:diagrams), eval-ts.mjs (task eval:ts's T2 runner), check-blobs.sh, lint-openapi.sh with redocly.yaml,
-                      scripts-test.sh (task scripts:test), testdata/
+scripts/              each task's script (gate.sh, tla-check.sh with tla-expect.txt, web-smoke.sh, wasm-smoke.mjs, db-release.sh,
+                      checkout.sh, tutorials.sh, pele-check.mjs, eval-ts.mjs, check-blobs.sh, lint-openapi.sh), scripts-test.sh, testdata/
 ```
+One command end to end: `term add` is `runOp(cmd, a, core.TermAdd(), in)` in `internal/cli/zz_ops_gen.go`;
+TermAdd's closure goes to `edit`, which loads the project, runs it, `model.Plan`s the files and writes them.
 
 **Rules that keep the front ends honest**
 

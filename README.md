@@ -172,8 +172,8 @@ endpoint that says what it does:
 
 The `eval` target writes the evaluator: `domainforge gen enable eval`, then
 `domainforge gen all` again writes `gen/eval/ts` and `gen/eval/go`. In
-TypeScript (node 22.18+ runs `.ts` files as is; 22.6 to 22.17 need
-`--experimental-strip-types`):
+TypeScript (the node versions are in
+[CONTRIBUTING.md](CONTRIBUTING.md#requirements)):
 
 ```ts
 import { checkObject, schemas } from "./gen/eval/ts/index.ts";
@@ -194,9 +194,9 @@ contexts, a seven-state order lifecycle, decimal money, rules and a flow.
 
 ## Get started
 
-DomainForge builds from source. You need Go 1.27.4+ and
-[Task](https://taskfile.dev), on Linux or macOS. There are no release
-binaries yet.
+DomainForge builds from source, on Linux or macOS, with Go and
+[Task](https://taskfile.dev) ([the versions and the optional
+tools](CONTRIBUTING.md#requirements)). There are no release binaries yet.
 
 ```sh
 git clone https://github.com/SandwichLabs/domainforge.git
@@ -261,11 +261,13 @@ what each needs.
 
 ## Working on DomainForge
 
-`spec/` models DomainForge itself as a DomainForge project. Its
-requirements track every slice. [docs/README.md](docs/README.md) lists
-every doc with a reading order for contributors. [CLAUDE.md](CLAUDE.md)
-has the architecture, the conventions and the build commands. The main
-ones:
+Start with [CONTRIBUTING.md](CONTRIBUTING.md): what to install, the loop
+for one change and what a pull request needs.
+[docs/README.md](docs/README.md) lists every doc with a reading order for
+contributors, and [CLAUDE.md](CLAUDE.md) has the architecture, the rules
+and the build commands. `spec/` models DomainForge itself as a
+DomainForge project: its requirements track each change, and its
+glossary defines the project's terms. The main commands:
 
 ```sh
 task check        # blobs, fmt, tidy, gen, vet, lint, build, wasm and go test (CI's check job)
@@ -275,6 +277,6 @@ task example      # rebuild examples/checkout from the edit commands and compare
 
 ## Licences
 
-The code has no licence file yet. The schema.org vocabulary in the
-database is CC BY-SA 3.0. Each database records the attribution in its
+The code is under the [Apache License 2.0](LICENSE). The schema.org
+vocabulary in the database is CC BY-SA 3.0. Each database records the attribution in its
 `meta` table, and anything that publishes the database file must carry it.

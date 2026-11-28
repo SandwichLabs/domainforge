@@ -13,9 +13,9 @@ all of it into checks for CI.
 ## Prerequisites
 
 You need the `domainforge` binary on your `PATH`; see [the tutorials'
-index](README.md). Section 7 also uses Node.js 22.18 or later (22.6 to
-22.17 with `--experimental-strip-types`) and Go; you can read it without
-them. Start in a new empty directory, not inside tutorial 2's `library`:
+index](README.md). Section 7 also uses node and Go
+([the versions](../../CONTRIBUTING.md#requirements)); you can read it
+without them. Start in a new empty directory, not inside tutorial 2's `library`:
 section 1 recreates tutorial 2's end state there, so you can run this
 tutorial on its own.
 
