@@ -25,7 +25,10 @@
 #     output (stderr too, no subset match), `…` elides lines or characters,
 #     ULIDs, durations, blank runs and the scratch paths are masked, only
 #     that pairing is compared (nocheck, after a text, yaml or skipped db
-#     block is not), file= blocks are written, TUTORIALS_DUMP dumps.
+#     block is not), file= blocks are written, TUTORIALS_DUMP dumps; a
+#     block of `…` alone is refused, a trailing `…` hiding an error: or
+#     warning: line fails; a scratch directory reached through a link
+#     inside its own target's path still reads as /home/you.
 #   - db-release.sh on a stub gh (no network): uploads only the missing
 #     database files, never with --clobber, the manifest last; a missing
 #     release fails unless FIRST=1; a missing manifest fails; FROM dropping
@@ -36,10 +39,13 @@
 #     git write-tree's as before; status picks the tier run (fast unless a
 #     full-only gate has a result); a `skip (no TOOL)` fails the table
 #     unless GATE_ALLOW_SKIP=1, a nothing-to-do skip passes; a failed
-#     check's note names the failing task and its last line; only the
+#     check's note names the failing task and its last line, a failed
+#     tutorials gate's is tutorials.sh's reason; only the
 #     public commands are in the usage;
 #   - doctor.sh: --gnu tests what the commands do and says how on macOS;
-#     a missing required tool exits 1;
+#     a missing required tool exits 1, as does bash below 4.4; node's row
+#     names the gates an older node cannot run; a jar without the pin
+#     (cached or TLA2TOOLS_JAR) is never "cached ok";
 #   - tools-mirror.sh on a stub gh: a jar without the pin is refused before
 #     any gh call; a missing release fails unless FIRST=1, which creates it
 #     (not the latest) and uploads the cached jar as tla2tools.jar; an asset
@@ -380,6 +386,27 @@ expect_rc 0 "tutorials: TUTORIALS_DUMP writes the printed output" env TUTORIALS_
 if grep -q '^uri: df://x#01ARZ3NDEKTSV4RRFFQ69G5FAV$' "$T/tut/dump/10-masks.md.11.txt" && grep -q '^here: /home/you$' "$T/tut/dump/10-masks.md.11.txt"; then
 	ok "tutorials: the dump keeps identities and masks the paths"
 else bad "tutorials: the dump: $(ls "$T/tut/dump"; cat "$T/tut/dump"/* 2>&1)"; fi
+# The elision rules: a shown block of elisions alone is refused; a
+# trailing … may not hide an error: or warning: line (a middle one may,
+# and a trailing one may hide anything else).
+tut 15-only-elision.md '```sh\necho one\n```\n```text\n…\n```\n'
+expect_rc 1 "tutorials: a shown block of … alone is refused" "$ROOT/scripts/tutorials.sh" "$T/tut/df" "$T/tut/15-only-elision.md"
+has "tutorials: says it has no line but …" 'has no line but …'
+tut 16-hidden-error.md '```sh\necho head; echo body; echo "error: boom"; echo tail\n```\n```text\nhead\n…\n```\n'
+expect_rc 1 "tutorials: a trailing … may not hide an error: line" "$ROOT/scripts/tutorials.sh" "$T/tut/df" "$T/tut/16-hidden-error.md"
+has "tutorials: names the hidden line" 'hides a line that starts with error: or warning: \(error: boom\)'
+tut 17-hidden-warning.md '```sh\necho head; echo "warning: careful"\n```\n```text\nhead\n…\n```\n'
+expect_rc 1 "tutorials: nor a warning: line" "$ROOT/scripts/tutorials.sh" "$T/tut/df" "$T/tut/17-hidden-warning.md"
+tut 18-elision-ok.md '```sh\necho head; echo "error: shown"; echo "info: x"; echo "  error: indented"\n```\n```text\nhead\nerror: shown\n…\n```\n```sh\necho head; echo "error: in the middle"; echo tail\n```\n```text\nhead\n…\ntail\n```\n'
+expect_rc 0 "tutorials: a trailing … after the error lines, or a middle one, passes" "$ROOT/scripts/tutorials.sh" "$T/tut/df" "$T/tut/18-elision-ok.md"
+
+# The scratch directory through a link whose target's path holds the
+# link's own (macOS: /var/... is /private/var/...): each path reads as the
+# reader's, the resolved one too, never /private/home/you.
+mkdir -p "$T/p$T/v"
+ln -s "$T/p$T/v" "$T/v"
+tut 19-linked.md '```sh\necho "here: $(pwd -P)"\necho "as given: $PWD"\necho "config: $(cd "$XDG_CONFIG_HOME" && pwd -P)"\n```\n```text\nhere: /home/you\nas given: /home/you\nconfig: /home/you/.config\n```\n'
+expect_rc 0 "tutorials: a scratch directory through a link reads as the reader's paths" env TMPDIR="$T/v" "$ROOT/scripts/tutorials.sh" "$T/tut/df" "$T/tut/19-linked.md"
 
 # --- db-release.sh on a stub gh: a release's assets are files under
 # $GHS/assets, every call is logged to $GHS/calls.
@@ -655,6 +682,22 @@ expect_rc 1 "gate run: a failed check and a node skip fail" env -C "$G" PATH="$G
 has "gate run: the check note names the task and its reason" 'check +fail .*blobs: binary file in the working tree: tla2tools.jar'
 has "gate run: the tool skip" 'docs-diagrams +skip \(no node\) .*node 22.0 or later is not installed'
 expect_rc 0 "gate run: GATE_ALLOW_SKIP=1 passes a tool skip alone" env -C "$G" PATH="$G/stub:$PATH" GATE_ALLOW_SKIP=1 scripts/gate.sh full --only docs-diagrams
+# The tutorials gate's note is tutorials.sh's reason (its first
+# `tutorials: ` line, naming the tutorial and the block), with a node at
+# its minimum (22.18) and a stub binary.
+cp "$ROOT/scripts/tutorials.sh" "$G/scripts/"
+mkdir -p "$G/docs/tutorials" "$G/dist" "$G/node22"
+printf '#!/bin/sh\necho v22.18.0\n' >"$G/node22/node"
+printf '#!/bin/sh\necho "stub $*"\n' >"$G/dist/domainforge"
+chmod +x "$G/node22/node" "$G/dist/domainforge"
+: >"$G/README.md"
+printf '```sh\ndomainforge version\n```\n```text\nnot what it prints\n```\n' >"$G/docs/tutorials/01-drift.md"
+expect_rc 1 "gate run: a tutorial that drifts fails its gate" env -C "$G" PATH="$G/node22:$G/stub:$PATH" DOMAINFORGE_TUTORIAL_DB= scripts/gate.sh full --only tutorials
+has "gate run: the tutorials note is the reason, naming the block" 'tutorials +fail .*tutorials: docs/tutorials/01-drift.md:5: the output shown differs'
+printf '```sh\ndomainforge version\nfalse\n```\n' >"$G/docs/tutorials/01-drift.md"
+expect_rc 1 "gate run: a tutorial whose command fails fails its gate" env -C "$G" PATH="$G/node22:$G/stub:$PATH" DOMAINFORGE_TUTORIAL_DB= scripts/gate.sh full --only tutorials
+has "gate run: the note names the failed block, not the FAIL line" 'tutorials +fail .*tutorials: failed in the block at docs/tutorials/01-drift.md:2'
+rm -rf "$G/docs" "$G/README.md" "$G/node22" "$G/scripts/tutorials.sh"
 
 # doctor.sh: --gnu by what the commands do, a missing required tool fails.
 D=$T/doc
@@ -670,6 +713,30 @@ has "doctor: lists go as missing" '^go +[0-9.]+\+ +- +missing'
 has "doctor: says why it fails" 'a required tool, or one the fast tier needs, is missing'
 expect_rc 0 "doctor --gnu: passes quietly here" "$ROOT/scripts/doctor.sh" --gnu
 if [[ ! -s $T/out ]]; then ok "doctor --gnu: prints nothing when it passes"; else bad "doctor --gnu: printed $(cat "$T/out")"; fi
+# doctor.sh in a scratch root (its pins copied), with stub bash and node
+# first on PATH (doctor itself runs under this bash): bash 4.3 is old,
+# node's row names the gates a 22.10 cannot run, and a cached jar without
+# the pin is not "cached".
+DR=$D/root
+mkdir -p "$DR/scripts" "$DR/tools/tlarun" "$DR/.github/workflows" "$D/old" "$D/xdg"
+cp "$ROOT/scripts/doctor.sh" "$DR/scripts/"
+cp "$ROOT/go.mod" "$ROOT/.node-version" "$ROOT/Taskfile.yml" "$DR/"
+cp "$ROOT/.github/workflows/ci.yml" "$DR/.github/workflows/"
+cp "$ROOT/tools/tlarun/jar.go" "$DR/tools/tlarun/"
+printf '#!/bin/sh\necho 4.3\n' >"$D/old/bash"
+printf '#!/bin/sh\necho v22.4.0\n' >"$D/old/node"
+chmod +x "$D/old/bash" "$D/old/node"
+drpin=$(sed -n 's/^[[:space:]]*jarSHA256[[:space:]]*=[[:space:]]*"\([0-9a-f]\{64\}\)"$/\1/p' "$DR/tools/tlarun/jar.go")
+mkdir -p "$D/xdg/domainforge-tla/$drpin"
+echo "not the pinned jar" >"$D/xdg/domainforge-tla/$drpin/tla2tools.jar"
+expect_rc 1 "doctor: bash 4.3 fails" env PATH="$D/old:$PATH" XDG_CACHE_HOME="$D/xdg" TLA2TOOLS_JAR= "$BASH" "$DR/scripts/doctor.sh"
+has "doctor: bash below 4.4 is old" '^bash +4\.4\+ +4\.3 +old'
+has "doctor: node's row names what it cannot run" '^node .* old .*too old for tutorials, eval-ts$'
+has "doctor: a cached jar without the pin is not cached" '^tla2tools.jar +[0-9a-f]{12} +another SHA-256 +ok'
+hasnt "doctor: nor reads as cached" '^tla2tools.jar +[0-9a-f]{12} +cached'
+echo "a jar" >"$D/xdg/mine.jar"
+expect_rc 1 "doctor: TLA2TOOLS_JAR without the pin" env PATH="$D/old:$PATH" XDG_CACHE_HOME="$D/xdg" TLA2TOOLS_JAR="$D/xdg/mine.jar" "$BASH" "$DR/scripts/doctor.sh"
+has "doctor: says TLC refuses it" '^tla2tools.jar .*TLA2TOOLS_JAR, another SHA-256 +old +TLC refuses it'
 
 # --- tools-mirror.sh on a stub gh: the release tools-v1 of $TMS, its
 # assets files under $TMS/release, every call logged to $TMS/calls.

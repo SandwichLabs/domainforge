@@ -8,7 +8,7 @@
 #   old       installed below the version needed
 #   missing   not installed
 # Exits 1 when a required tool (go, task, git) or one the fast tier needs
-# (golangci-lint, jq, bash 4 or later, GNU coreutils and findutils) is
+# (golangci-lint, jq, bash 4.4 or later, GNU coreutils and findutils) is
 # missing or old; an optional tool (node, java, Chrome, gh) only disables
 # what it is listed for, and the gate that needs it reads `skip (no TOOL)`.
 #
@@ -103,12 +103,14 @@ if command -v jq >/dev/null; then
 	row jq any "$(jq --version 2>/dev/null | sed 's/^jq-//')" ok gates "scripts/gate.sh, task example, task scripts:test"
 else row jq any - missing gates "scripts/gate.sh, task example, task scripts:test"; fi
 
-# bash: the one on PATH, which the scripts' #!/usr/bin/env bash runs.
+# bash: the one on PATH, which the scripts' #!/usr/bin/env bash runs. 4.4:
+# gate.sh expands empty arrays ("${skip[@]}") under set -u, an unbound
+# variable before it.
 if command -v bash >/dev/null; then
 	have=$(bash -c 'echo "${BASH_VERSINFO[0]}.${BASH_VERSINFO[1]}"')
-	if vge "$have" 4; then st=ok; else st=old; fi
-	row bash 4+ "$have" "$st" gates "scripts/gate.sh, the scripts' tests"
-else row bash 4+ - missing gates "scripts/gate.sh, the scripts' tests"; fi
+	if vge "$have" 4.4; then st=ok; else st=old; fi
+	row bash 4.4+ "$have" "$st" gates "scripts/gate.sh, the scripts' tests"
+else row bash 4.4+ - missing gates "scripts/gate.sh, the scripts' tests"; fi
 
 miss=$(gnu_check)
 if [[ -z $miss ]]; then
@@ -117,13 +119,23 @@ else
 	row "GNU coreutils, findutils" any "no $(echo "$miss" | sed 's/ (.*//' | paste -sd, - | sed 's/,/, /g')" missing gates "scripts/gate.sh (timeout, find -printf, sort -V), task fetch:*"
 fi
 
-# node: .node-version is CI's; 22.6 runs the evaluator's TypeScript.
+# node: .node-version is CI's. Each gate has its own least version (as
+# gate.sh's node_check): tutorials 22.18 (.ts files with no flag), eval-ts
+# 22.6 (type stripping behind its flag), wasm-smoke and docs-diagrams 22.0.
 want=$(tr -d '[:space:]v' <"$ROOT/.node-version")
+needs="tutorials (22.18+), eval-ts (22.6+), wasm-smoke, docs-diagrams (22+)"
 if command -v node >/dev/null; then
 	have=$(node --version 2>/dev/null | sed 's/^v//')
-	if [[ $have == "$want" ]]; then st=ok; elif vge "$have" 22.6; then st=differs; else st=old; fi
-	row node "$want" "$have" "$st" optional "tutorials, eval-ts, wasm-smoke, docs-diagrams gates (22.6+)"
-else row node "$want" - missing optional "tutorials, eval-ts, wasm-smoke, docs-diagrams gates (22.6+)"; fi
+	if [[ $have == "$want" ]]; then st=ok; elif vge "$have" 22.18; then st=differs; else st=old; fi
+	if [[ $st == old ]]; then
+		cannot=
+		for g in tutorials:22.18 eval-ts:22.6 wasm-smoke:22.0 docs-diagrams:22.0; do
+			vge "$have" "${g#*:}" || cannot="$cannot${cannot:+, }${g%%:*}"
+		done
+		needs="$needs; too old for $cannot"
+	fi
+	row node "$want" "$have" "$st" optional "$needs"
+else row node "$want" - missing optional "$needs"; fi
 
 if command -v java >/dev/null; then
 	have=$(first java -version | sed -n 's/.*version "\([0-9][0-9.]*\).*/\1/p')
@@ -139,12 +151,26 @@ cache=${XDG_CACHE_HOME:-}
 if [[ -z $cache ]]; then
 	if [[ $(uname -s) == Darwin ]]; then cache=$HOME/Library/Caches; else cache=$HOME/.cache; fi
 fi
+# Each copy is hashed as tlarun's resolveJar would: TLA2TOOLS_JAR without
+# the pin is refused; a cache or data/tla copy without it is passed over.
+sha256() {
+	if command -v sha256sum >/dev/null; then sha256sum "$1" | cut -d' ' -f1; else shasum -a 256 "$1" | cut -d' ' -f1; fi
+}
+download="TLC: downloaded on first use (GH_TOKEN, GITHUB_TOKEN or gh signed in)"
 if [[ -n ${TLA2TOOLS_JAR:-} && -f $TLA2TOOLS_JAR ]]; then
-	row tla2tools.jar "${pin:0:12}" "TLA2TOOLS_JAR" ok optional "TLC (its SHA-256 is checked on use)"
+	if [[ $(sha256 "$TLA2TOOLS_JAR") == "$pin" ]]; then
+		row tla2tools.jar "${pin:0:12}" "TLA2TOOLS_JAR" ok optional "TLC"
+	else
+		row tla2tools.jar "${pin:0:12}" "TLA2TOOLS_JAR, another SHA-256" old optional "TLC refuses it: unset TLA2TOOLS_JAR, or point it at the pinned jar"
+	fi
+elif [[ -f $cache/domainforge-tla/$pin/tla2tools.jar && $(sha256 "$cache/domainforge-tla/$pin/tla2tools.jar") == "$pin" ]]; then
+	row tla2tools.jar "${pin:0:12}" cached ok optional "TLC"
+elif [[ -f $ROOT/data/tla/tla2tools.jar && $(sha256 "$ROOT/data/tla/tla2tools.jar") == "$pin" ]]; then
+	row tla2tools.jar "${pin:0:12}" "data/tla" ok optional "TLC (copied into the shared cache on first use)"
 elif [[ -f $cache/domainforge-tla/$pin/tla2tools.jar || -f $ROOT/data/tla/tla2tools.jar ]]; then
-	row tla2tools.jar "${pin:0:12}" cached ok optional "TLC (its SHA-256 is checked on use)"
+	row tla2tools.jar "${pin:0:12}" "another SHA-256" ok optional "$download; the copy found is not the pinned one"
 else
-	row tla2tools.jar "${pin:0:12}" "not yet" ok optional "TLC: downloaded on first use (GH_TOKEN, GITHUB_TOKEN or gh signed in)"
+	row tla2tools.jar "${pin:0:12}" "not yet" ok optional "$download"
 fi
 
 # Chrome: DOMAINFORGE_CHROME, else the pinned build task fetch:chrome

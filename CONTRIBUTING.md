@@ -21,9 +21,9 @@ missing.
 | git | any recent | The docs check, the gates' tree keys, `task check`'s blob check | required |
 | [golangci-lint](https://golangci-lint.run) | v2.14.0, the version CI pins | `task lint`, and so `task check` and the `check` gate | for the gates |
 | jq | any | `scripts/gate.sh`, `task example`, `task scripts:test` | for the gates |
-| bash | 4 or later (macOS ships 3.2) | `scripts/gate.sh` and the scripts' tests | for the gates |
+| bash | 4.4 or later (macOS ships 3.2) | `scripts/gate.sh` and the scripts' tests | for the gates |
 | GNU coreutils and findutils | any (on macOS: `brew install coreutils findutils`, their `gnubin` directories first on `PATH`) | `scripts/gate.sh` (`timeout`, `find -printf`, `sort -V`), the `fetch:*` tasks (`sha256sum`) | for the gates |
-| [node](https://nodejs.org) | 22.19.0 (`.node-version`); 22.18+ runs `.ts` files as is, 22.6 to 22.17 need `--experimental-strip-types` | Using the evaluator from TypeScript (tutorials 3 and 4), `task eval:ts`, `task wasm:smoke`, `task docs:diagrams` (22+), `task tutorials`' evaluator sections; the full tier's eval-ts, wasm-smoke, docs-diagrams and tutorials gates | optional |
+| [node](https://nodejs.org) | 22.19.0 (`.node-version`); 22.18+ runs `.ts` files as is, 22.6 to 22.17 need `--experimental-strip-types` | Using the evaluator from TypeScript (tutorials 3 and 4); `task tutorials` (22.18+: its blocks run `.ts` files with no flag), `task eval:ts` (22.6+), `task wasm:smoke` and `task docs:diagrams` (22+), and the full tier's gates of the same names | optional |
 | Java | 11 or later | TLC in `task tla:check` and the full tier's tla-g and tla-h gates (`task tla:check:go` needs none); the pinned `tla2tools.jar` comes from this repository's `tools-v1` release on first use, with `gh` or `GH_TOKEN` | optional |
 | Chrome (headless shell) | the pinned build; `task fetch:chrome` fetches it on linux64, elsewhere set `DOMAINFORGE_CHROME`. On Ubuntu 24.04 its sandbox needs `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0` | `task web:smoke` and the full tier's web-smoke gate | optional |
 | [gh](https://cli.github.com) | signed in | `db pull` from `github://`, `task db:release`, the `tla2tools.jar` download | optional |
@@ -110,9 +110,9 @@ fails the table unless `GATE_ALLOW_SKIP=1`; one with nothing to do reads
 | property | full | `task test:property` (`PROPERTY_PARALLEL`, default 8 here) | |
 | tui-smoke | full | `task tui:smoke` | |
 | web-smoke | full | `task web:smoke:gate`: one run with the flake rule | Chrome |
-| wasm-smoke | full | `task wasm:smoke` | node |
+| wasm-smoke | full | `task wasm:smoke` | node 22+ |
 | example | full | `task example`: `examples/checkout` rebuilt from the edit commands | jq |
-| tutorials | full | `task tutorials`: every tutorial's and README's commands, their output compared (the `sh db` blocks with the main checkout's `data/v1/schemaorg-30.1.db` when it exists) | node 22.6+ |
+| tutorials | full | `task tutorials`: every tutorial's and README's commands, their output compared (the `sh db` blocks with the main checkout's `data/v1/schemaorg-30.1.db` when it exists) | node 22.18+ (it runs `.ts` files with no flag) |
 | docs-diagrams | full | `task docs:diagrams` | node 22+ |
 | eval-ts | full | `task eval:ts` | node 22.6+ |
 | scripts | both | `task scripts:test`: the gate scripts' own tests | jq |

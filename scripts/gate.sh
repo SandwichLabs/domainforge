@@ -373,7 +373,8 @@ missing() {
 
 # node_check MIN is the node gates' one check. Node at .node-version
 # (CI's setup-node reads the same file) runs quietly. Any other node at
-# MIN (major.minor: 22.0 for pele, 22.6's type stripping for eval-ts) or
+# MIN (major.minor: 22.0 for pele and wasm-smoke, 22.6's type stripping
+# behind its flag for eval-ts, 22.18's without it for tutorials) or
 # later runs too, with a warning on stdout naming the pin (the gate's log
 # keeps it). Below MIN, or with no node, it fails and prints
 # why: the gate is then `skip (no node)` with that reason, never a silent
@@ -510,8 +511,9 @@ run_gate() {
 			;;
 		example) timeout -k 10 "$lim" scripts/checkout.sh dist/domainforge || rc=$? ;;
 		tutorials)
-			# The evaluator sections run TypeScript under node.
-			if why=$(node_check 22.6); then
+			# The evaluator sections run .ts files under plain node: type
+			# stripping without a flag is 22.18's.
+			if why=$(node_check 22.18); then
 				[[ -z $why ]] || echo "$why"
 				DOMAINFORGE_TUTORIAL_DB=$(tutorial_db) timeout -k 10 "$lim" scripts/tutorials.sh dist/domainforge || rc=$?
 			else
@@ -558,6 +560,12 @@ run_gate() {
 	124 | 137) result=fail note="over the ${lim}s limit" ;;
 	*) result=fail ;;
 	esac
+	if [[ $result == fail && -z $note && $g == tutorials ]]; then
+		# tutorials.sh's reason: its first `tutorials: ` line names the
+		# tutorial, the block and what failed (its FAIL line only the file).
+		note=$(grep -m1 '^tutorials: ' "$log" || grep -m1 '^FAIL ' "$log" || true)
+		note=$(echo "$note" | cut -c1-100)
+	fi
 	if [[ $result == fail && -z $note ]]; then
 		note=$(grep -m1 -E -- '--- FAIL: |^FAIL: |investigate a race|^tla:check: |^task: Failed|level=error' "$log" || true)
 		if [[ $note == "task: Failed"* ]]; then

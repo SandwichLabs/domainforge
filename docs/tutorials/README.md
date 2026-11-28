@@ -70,8 +70,9 @@ top-level README) in a fresh directory, with no configuration and no
 database, and fails if any command fails or exits with a code other than
 the one marked. It also checks the output: a `text` block right after an
 `sh` block (prose between is fine) must be what that block printed, line
-for line, with a lone `…` line standing for lines left out, `…` inside a
-line for characters, and identities, durations and the run's scratch paths
+for line, with a lone `…` line standing for lines left out (a block must
+show at least one real line, and a `…` at its end may not hide an `error:`
+or `warning:` line), `…` inside a line for characters, and identities, durations and the run's scratch paths
 (shown as `/home/you`) masked; the script's header has the rules. The
 `tutorials` gate runs it, so a change to DomainForge that breaks a
 tutorial, or changes what one shows, fails its gates.

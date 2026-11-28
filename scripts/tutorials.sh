@@ -35,7 +35,10 @@
 #
 # The masks, applied to both the shown and the printed lines:
 #   - a line that is `…` alone (indented or not) matches any number of
-#     lines, none included: an elision;
+#     lines, none included: an elision. A shown block must have a line
+#     that is not one (a block of elisions alone is refused), and the last
+#     line's elision may not hide a printed line that starts with `error:`
+#     or `warning:` (show it);
 #   - `…` inside a line matches any run of characters on that line;
 #   - every ULID (26 characters of Crockford's base 32, as in a meta URI)
 #     reads <ULID>, so any identity matches any other;
@@ -94,7 +97,7 @@ fi
 	exit 1
 }
 
-# extract FILE WANT prints the script: each `sh` block's lines, after a line
+# extract FILE WANT [NAME] prints the script (its places named NAME:line): each `sh` block's lines, after a line
 # that records where the block starts and sends what follows to the block's
 # own output file, and `# exit N` lines made to check N. A `sh db` block is
 # the same after a call that installs the database once when there is one
@@ -102,7 +105,7 @@ fi
 # becomes a heredoc into PATH. Each compared text block is written to
 # WANT/N (N: the sh block's number), its first line to WANT/N.line.
 extract() {
-	awk -v file="$1" -v want="$2" -v db="$([[ -n $DB ]] && echo 1)" '
+	awk -v file="${3:-$1}" -v want="$2" -v db="$([[ -n $DB ]] && echo 1)" '
 	function sq(s) { gsub(/\047/, "\047\\\047\047", s); return "\047" s "\047" }
 	function open_run(nr) { n++; print "__at=" sq(file ":" nr + 1); print "__blk " n; kind = "run" }
 	/^```/ {
@@ -206,6 +209,7 @@ compare() {
 		key = i "," j
 		if (key in memo) return memo[key]
 		if (i > np) r = (j > no)
+		else if (star[i] && i == np && strict) r = (j > lastbad)
 		else if (star[i]) r = m(i + 1, j) || (j <= no && m(i, j + 1))
 		else r = (j <= no && seg(P[i], O[j]) && m(i + 1, j + 1))
 		memo[key] = r
@@ -220,9 +224,22 @@ compare() {
 		for (i = 1; i <= np; i++) print P[i] > (WANT ".n")
 		for (j = 1; j <= no; j++) print O[j] > (GOT ".n")
 		close(WANT ".n"); close(GOT ".n")
-		exit !m(1, 1)
+		# A shown block of elisions alone checks nothing: refused.
+		lit = 0
+		for (i = 1; i <= np; i++) if (!star[i] && P[i] !~ /^[ \t]*$/) lit = 1
+		if (!lit) { print "the output shown has no line but …: show at least one line it prints"; exit 2 }
+		# A trailing … may not hide an error: or warning: line.
+		for (j = 1; j <= no; j++) if (O[j] ~ /^(error|warning):/) lastbad = j
+		strict = 1
+		if (m(1, 1)) exit 0
+		split("", memo); strict = 0
+		if (m(1, 1)) {
+			for (j = no; j > 0 && O[j] !~ /^(error|warning):/; j--) ;
+			print "the trailing … hides a line that starts with error: or warning: (" O[j] "): show it"
+		}
+		exit 1
 	}' || rc=$?
-	if ((rc != 0)); then
+	if ((rc == 1)); then
 		touch "$want.n" "$got.n"
 		diff -u --label shown --label printed "$want.n" "$got.n" | head -60 || true
 	fi
@@ -247,13 +264,14 @@ for f in "${files[@]}"; do
 	# acts on (docs/project-format.md, Finding the project).
 	mkdir "$work/.git"
 	ln -s "$BIN" "$work/bin/domainforge"
-	# The scratch paths and what they read as, longest first, each as given
-	# and as the kernel resolves it (macOS: /var is /private/var).
+	# The scratch paths and what they read as, each as given and as the
+	# kernel resolves it (macOS: /var is /private/var), longest first over
+	# both: the given path can be inside the resolved one (/var/x in
+	# /private/var/x), so replacing it first would leave /private/home/you.
 	real=$(cd "$work" && pwd -P)
-	PATHMAP=
-	for w in "$work" "$real"; do
-		PATHMAP+="$w/home"$'\n'"/home/you"$'\n'"$w/config"$'\n'"/home/you/.config"$'\n'"$w/data"$'\n'"/home/you/.local/share"$'\n'"$w/cache"$'\n'"/home/you/.cache"$'\n'"$w"$'\n'"/tmp/scratch"$'\n'
-	done
+	PATHMAP=$(for w in "$work" "$real"; do
+		printf '%s\t%s\n' "$w/home" /home/you "$w/config" /home/you/.config "$w/data" /home/you/.local/share "$w/cache" /home/you/.cache "$w" /tmp/scratch
+	done | awk -F'\t' '{ print length($1) "\t" $0 }' | sort -t"$(printf '\t')" -k1,1nr | cut -f2- | tr '\t' '\n')
 	{
 		echo 'set -euo pipefail'
 		# The runner's own messages go to fd 3, the run's log; each block's
@@ -271,7 +289,7 @@ for f in "${files[@]}"; do
 		echo '__dbpull() { [[ -z ${__dbdone:-} ]] || return 0; __dbdone=1; domainforge db pull --from "$__db" >"$__dblog" 2>&1 || { cat "$__dblog" >&3; __fail "$__at: db pull --from $__db failed"; exit 1; }; }'
 		echo "__db=$(printf %q "$DB") __dblog=$(printf %q "$work/dbpull.log") __got=$(printf %q "$work/got")"
 		echo '__at=start'
-		extract "$f" "$work/want"
+		extract "$f" "$work/want" "$name"
 	} >"$work/run.sh"
 	if (
 		cd "$work/home"

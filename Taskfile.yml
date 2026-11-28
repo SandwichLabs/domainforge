@@ -320,11 +320,11 @@ tasks:
       - scripts/checkout.sh dist/domainforge
 
   tutorials:
-    desc: "Run every tutorial's and README's commands and compare their output (node 22.6+)"
+    desc: "Run every tutorial's and README's commands and compare their output (node 22.18+)"
     summary: |
       scripts/tutorials.sh: every sh block in docs/tutorials and README.md, in a fresh
       directory, each text block after one compared with its output under the masks the
-      script's header lists (TUTORIALS_DUMP=DIR writes the output for pasting). node 22.6+ and
+      script's header lists (TUTORIALS_DUMP=DIR writes the output for pasting). node 22.18+ and
       go for the evaluator sections; `sh db` blocks only with DOMAINFORGE_TUTORIAL_DB set to a
       schema.org .db file. The tutorials gate.
     deps: [build]
