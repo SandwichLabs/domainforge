@@ -9,7 +9,7 @@ vars:
   DATE:
     sh: date -u +%Y-%m-%dT%H:%M:%SZ
   PKG: github.com/SandwichLabs/domainforge/internal/buildinfo
-  DB_URL: https://domainforge.sandwichlabs.dev/data  # the planned public db.url
+  DB_URL: https://domainforge.sandwichlabs.dev/data  # R2's db.url: dormant (the db-v1 release is the live source)
   BUCKET: domainforge-data
   # The db tasks take an optional EMBED_URL for dbbuild's embeddings server
   # (llama-server --embeddings -m MODEL --port 8080). Unset, it resolves like
@@ -19,7 +19,7 @@ vars:
   LDFLAGS: -s -w -X {{.PKG}}.version={{.VERSION}} -X {{.PKG}}.commit={{.COMMIT}} -X {{.PKG}}.date={{.DATE}}
   WASM_EXEC:
     sh: echo "$(go env GOROOT)/lib/wasm/wasm_exec.js"
-  # The browser exit test's pinned headless Chrome (task web:chrome), checked
+  # The browser exit test's pinned headless Chrome (task fetch:chrome), checked
   # by sha256 before it is unpacked. DOMAINFORGE_CHROME overrides it.
   CHROME_VERSION: 157.0.8103.78
   CHROME_SHA256: f90329720fb61e5a76da9b6b509b6ad12a484c9c5df0359403e935177c6d153a
@@ -27,14 +27,14 @@ vars:
     sh: echo "$HOME/.cache/domainforge-chrome"
   # Pele (github.com/obsidianmd/pele, MIT, no runtime dependencies), a
   # Mermaid renderer task docs:diagrams runs the docs target's diagrams
-  # through: the npm tarball, checked by sha256 before it is unpacked into
+  # through (task fetch:pele): the npm tarball, checked by sha256 before it is unpacked into
   # dist/ (never committed). 1.13.0 was published 2026-10-31.
   PELE_VERSION: 1.13.0
   PELE_SHA256: 00f879d86c5a6ece897ef70e18fd228a9952bba338a0cb1293b373900d7414bd
   PELE_DIR: dist/pele
   # TypeScript (github.com/microsoft/TypeScript, Apache-2.0, no
   # dependencies), the tsc task eval:ts checks the eval target's emitted
-  # modules with: the npm tarball, checked by sha256 before it is unpacked
+  # modules with (task fetch:tsc): the npm tarball, checked by sha256 before it is unpacked
   # into dist/ (never committed). 5.9.3 was published in 2025.
   TYPESCRIPT_VERSION: 5.9.3
   TYPESCRIPT_SHA256: 10e108c9cf7d5f2879053dff18515fb405abf2ccef63eaaf017d9c571687a1d3
@@ -45,10 +45,21 @@ vars:
     sh: if [ "$(uname -s)" = Linux ]; then echo "${DOMAINFORGE_CHROME:-{{.CHROME_DIR}}/{{.CHROME_VERSION}}/chrome-headless-shell-linux64/chrome-headless-shell}"; else echo "$DOMAINFORGE_CHROME"; fi
 
 tasks:
+  # Bare `task` lists the tasks; `task --summary NAME` gives one's detail.
   default:
-    desc: Same as task check
     cmds:
-      - task: check
+      - task --list
+    silent: true
+
+  doctor:
+    desc: "Check the tools the tasks and gates need, with versions (exits 1 on a missing required one)"
+    summary: |
+      scripts/doctor.sh: each tool against what the tasks and gates need (CONTRIBUTING.md,
+      Requirements), its version and what needs it. Exits 1 when go, task, git or a tool the
+      fast tier needs (golangci-lint, jq, bash 4+, GNU coreutils and findutils) is missing or
+      old; an optional tool (node, java, Chrome, gh) only disables the gates it is listed for.
+    cmds:
+      - scripts/doctor.sh
 
   build:
     desc: Build the native binary into dist/ (cgo-free)
@@ -63,12 +74,12 @@ tasks:
       - go install -trimpath -ldflags "{{.LDFLAGS}}" ./cmd/domainforge
 
   gen:
-    desc: Regenerate CLI commands, MCP tools, the agent catalog and the CLI-form renderers from core.Operations
+    desc: Regenerate the CLI commands, MCP tools, agent catalog and cliform from core.Operations
     cmds:
       - go run ./tools/opgen -root .
 
   gen:check:
-    desc: Fail if generated code is stale (compares opgen's output with the tree; rewrites nothing)
+    desc: Fail if the generated code is stale (rewrites nothing)
     cmds:
       - go test -count=1 -run '^TestGeneratedFilesAreCurrent$' ./tools/opgen
 
@@ -82,9 +93,10 @@ tasks:
 
   # The size line, measured once per tree: brotli -q 11 on the bundle takes
   # about 80 s, and check (task wasm), wasm:smoke and web:build each build
-  # it. The line is kept in dist/wasm-size by the tree's key (gate.sh key)
-  # and raw size, so a rebuild of the same tree prints it again at once;
-  # the newest 30 are kept.
+  # it. The line is kept in dist/wasm-size by the tree's key (gate.sh
+  # internal key, which writes nothing to the repository) and raw size, so
+  # a rebuild of the same tree prints it again at once; the newest 30 are
+  # kept.
   wasm:size:
     internal: true
     cmds:
@@ -107,7 +119,7 @@ tasks:
         fi
 
   web:build:
-    desc: Build the playground's wasm bundle and copy Go's wasm_exec.js into dist/web (domainforge serve --assets)
+    desc: Build the playground's wasm bundle and wasm_exec.js into dist/web (serve --assets)
     env: {GOOS: js, GOARCH: wasm}
     cmds:
       - mkdir -p dist/web
@@ -117,13 +129,14 @@ tasks:
         vars: {WASM: dist/web/domainforge.wasm}
 
   web:serve:
-    desc: "Build and serve the browser playground on http://127.0.0.1:8765 (CLI_ARGS go to serve: task web:serve -- --addr 127.0.0.1:9000)"
+    desc: "Build and serve the playground on http://127.0.0.1:8765 (task web:serve -- --addr ...)"
     deps: [build, web:build]
     cmds:
       - dist/domainforge serve {{.CLI_ARGS}}
 
-  web:chrome:
-    desc: "Download the pinned chrome-headless-shell for task web:smoke into ~/.cache/domainforge-chrome (linux64)"
+  fetch:chrome:
+    desc: "Download the pinned headless Chrome for web:smoke into ~/.cache (linux64)"
+    aliases: [web:chrome] # internal/playground's message names web:chrome
     status:
       - test -n "$DOMAINFORGE_CHROME" || test -x "{{.CHROME_DIR}}/{{.CHROME_VERSION}}/chrome-headless-shell-linux64/chrome-headless-shell"
     cmds:
@@ -133,8 +146,8 @@ tasks:
           SHA256: '{{.CHROME_SHA256}}'
           OUT: '{{.CHROME_DIR}}/{{.CHROME_VERSION}}'
 
-  docs:pele:
-    desc: "Download the pinned Pele (a Mermaid renderer) for task docs:diagrams into dist/pele"
+  fetch:pele:
+    desc: "Download the pinned Pele (a Mermaid renderer) for docs:diagrams into dist/pele"
     status:
       - test -f "{{.PELE_DIR}}/{{.PELE_VERSION}}/package/dist/pele.js"
     cmds:
@@ -144,8 +157,8 @@ tasks:
           SHA256: '{{.PELE_SHA256}}'
           OUT: '{{.PELE_DIR}}/{{.PELE_VERSION}}'
 
-  eval:typescript:
-    desc: "Download the pinned TypeScript (tsc) for task eval:ts into dist/typescript"
+  fetch:tsc:
+    desc: "Download the pinned TypeScript (tsc) for eval:ts into dist/typescript"
     status:
       - test -f "{{.TYPESCRIPT_DIR}}/{{.TYPESCRIPT_VERSION}}/package/lib/tsc.js"
     cmds:
@@ -157,7 +170,7 @@ tasks:
 
   fetch:pinned:
     internal: true
-    desc: "Download URL (a .zip or .tgz) into a scratch directory beside OUT, check it against SHA256 before anything is unpacked, then unpack it into OUT (web:chrome, docs:pele and eval:typescript; each caller's status says when it is there)"
+    desc: "Download URL (a .zip or .tgz) into a scratch directory beside OUT, check it against SHA256 before anything is unpacked, then unpack it into OUT (fetch:chrome, fetch:pele and fetch:tsc; each caller's status says when it is there)"
     requires:
       vars: [URL, SHA256, OUT]
     cmds:
@@ -177,8 +190,13 @@ tasks:
         rm -rf "$dl"
 
   eval:ts:
-    desc: "The eval target's TypeScript runtime against the Go one (the T2 corpus through scripts/eval-ts.mjs), every emitted eval.test.ts under node --test, and tsc --strict --erasableSyntaxOnly on every emitted module (node 22.6+, the pinned TypeScript); fails unless the corpus test ran and passed"
-    deps: [eval:typescript]
+    desc: "Check the eval target's TypeScript runtime against the Go one, and tsc on its output (node 22.6+)"
+    summary: |
+      The eval target's TypeScript runtime against the Go one (the T2 corpus through
+      scripts/eval-ts.mjs), every emitted eval.test.ts under node --test, and tsc --strict
+      --erasableSyntaxOnly on every emitted module (node 22.6+, the pinned TypeScript); fails
+      unless the corpus test ran and passed. The eval-ts gate and CI job.
+    deps: [fetch:tsc]
     env:
       DOMAINFORGE_TSC: "{{.ROOT_DIR}}/{{.TYPESCRIPT_DIR}}/{{.TYPESCRIPT_VERSION}}/package/lib/tsc.js"
       DOMAINFORGE_EVAL_TS: "1"
@@ -196,19 +214,30 @@ tasks:
         grep -q '^--- PASS: TestEvalTS_RuntimeAgreesWithGo ' "$log" || { echo "task eval:ts: TestEvalTS_RuntimeAgreesWithGo did not run and pass"; exit 1; }
 
   docs:diagrams:
-    desc: "Render every Mermaid diagram the docs target writes (checkout, spec/, the hostile fixture) with the pinned Pele under node 22+; fails on any parse or render error"
-    deps: [docs:pele]
+    desc: "Render every Mermaid diagram the docs target writes with the pinned Pele (node 22+)"
+    summary: |
+      Every Mermaid diagram the docs target writes (checkout, spec/, the hostile fixture),
+      through the pinned Pele under node 22+; fails on any parse or render error. The
+      docs-diagrams gate and CI job.
+    deps: [fetch:pele]
     env:
       DOMAINFORGE_PELE: "{{.ROOT_DIR}}/{{.PELE_DIR}}/{{.PELE_VERSION}}/package/dist/pele.js"
     cmds:
       - go test -tags pele -run '^TestPele' -count=1 ./internal/gen/ {{.CLI_ARGS}}
 
   web:smoke:
-    desc: "Playground browser tests: headless Chrome drives domainforge serve (projects, Domain, lifecycle, Schema, Generate, import, quick fixes, Log; CLI_ARGS go to go test)"
-    deps: [web:chrome]
-    preconditions:
+    desc: "The playground's exit test: headless Chrome drives domainforge serve"
+    summary: |
+      The playground's browser tests: headless Chrome drives domainforge serve (projects,
+      Domain, lifecycle, Schema, Generate, import, quick fixes, Log; CLI_ARGS go to go test).
+      Chrome's sandbox needs unprivileged user namespaces: on Ubuntu 24.04 run
+      sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 first (docs/playground.md).
+    deps: [fetch:chrome]
+    preconditions: &chrome
       - sh: '[ "$(uname -s)" = Linux ] || [ -n "$DOMAINFORGE_CHROME" ]'
         msg: "set DOMAINFORGE_CHROME to a Chrome/Chromium binary (the pinned chrome-headless-shell is linux64 only)"
+      - sh: '[ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null)" != 1 ]'
+        msg: "Chrome's sandbox needs unprivileged user namespaces, which AppArmor restricts here: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 (until reboot; docs/playground.md, The exit test)"
     env:
       # The one place the pinned browser's path is known: the test runs
       # whatever DOMAINFORGE_CHROME names (CI sets it the same way) and
@@ -219,31 +248,38 @@ tasks:
       - go test -tags browser -run '^TestBrowser' -count=1 -parallel 4 -timeout 10m ./internal/playground/ {{.CLI_ARGS}}
 
   web:smoke:gate:
-    desc: "web:smoke once with the flake rule (scripts/web-smoke.sh): failed tests rerun up to twice, a fail-then-pass recorded in the main checkout's dist/gates/flakes.log (one for every worktree); two flakes of one test in the last 20 runs fail (gate.sh full's web-smoke)"
-    deps: [web:chrome]
-    preconditions:
-      - sh: '[ "$(uname -s)" = Linux ] || [ -n "$DOMAINFORGE_CHROME" ]'
-        msg: "set DOMAINFORGE_CHROME to a Chrome/Chromium binary (the pinned chrome-headless-shell is linux64 only)"
+    desc: "web:smoke with the flake rule: failed tests rerun, flakes logged (the web-smoke gate)"
+    summary: |
+      web:smoke once with the flake rule (scripts/web-smoke.sh): failed tests rerun up to
+      twice, a fail-then-pass recorded in the main checkout's dist/gates/flakes.log (one for
+      every worktree); two flakes of one test in the last 20 runs fail.
+    deps: [fetch:chrome]
+    preconditions: *chrome
     env:
       DOMAINFORGE_CHROME: '{{.CHROME_BIN}}'
     cmds:
       - scripts/web-smoke.sh
 
   wasm:smoke:
-    desc: Run `version --json` in the wasm build with a browser-style (no fs) runtime
+    desc: Run `version --json` in the wasm build with a browser-style runtime (no filesystem)
     deps: [wasm]
     cmds:
       - node scripts/wasm-smoke.mjs "{{.WASM_EXEC}}" dist/domainforge.wasm
 
   test:
-    desc: Run the test suite with the race detector
+    desc: "Run every package's tests with the race detector (task test -- -run X for one)"
     cmds:
       - go test -race -timeout 10m {{.CLI_ARGS}} ./...
 
   test:property:
-    desc: "The generic property tests in full: every hostile input on every field, 24 random-edit seeds, links at every written file (PROPERTY_PARALLEL=8 locally; CI's -parallel 2)"
+    desc: "Run the generic property tests in full (PROPERTY_PARALLEL=8 locally; the property gate)"
+    summary: |
+      The generic property tests in full: every hostile input on every field, 24 random-edit
+      seeds, links at every written file. PROPERTY_PARALLEL=N runs N at once (CI's is 2).
+      DF_PROPERTY set to anything but full (CI's pull requests: DF_PROPERTY=subset) runs the
+      default subset instead.
     env:
-      DF_PROPERTY: full
+      DF_PROPERTY: full # an environment variable of the caller's wins
       # Hostile inputs allocate hundreds of MiB each; with full parallelism under
       # -race a CI runner ran out of memory and was shut down. Cap both: -parallel 2
       # and 3GiB are CI's. Locally PROPERTY_PARALLEL=N uses the machine; the limit
@@ -254,31 +290,41 @@ tasks:
       - go test -race -timeout 40m -parallel ${PROPERTY_PARALLEL:-2} -run 'TestProperty_' {{.CLI_ARGS}} ./internal/cli
 
   test:eval:full:
-    desc: "The eval target's random differential tests in their full modes (DF_PROPERTY=full: 1500 simulations a machine, 1500 runs a flow, 12 rounds of decimal and time expressions; task test runs a few of each); in no gate, minutes without -race"
+    desc: "Run the eval target's random differential tests in full (minutes; in no gate)"
+    summary: |
+      The eval target's random differential tests in their full modes (DF_PROPERTY=full: 1500
+      simulations a machine, 1500 runs a flow, 12 rounds of decimal and time expressions; task
+      test runs a few of each); in no gate, minutes without -race.
     env:
       DF_PROPERTY: full
     cmds:
       - go test -count=1 -timeout 40m -run '^TestEval_(SimulateAgreesWithModel|RunFlowAgreesWithModel|DecimalTimeFuzzAgreesWithCEL)$' {{.CLI_ARGS}} ./internal/gen
 
   tui:smoke:
-    desc: "The TUI's exit test: the real binary in a pseudo-terminal, driven keyboard-only through the TUI journey at 120x36 and 80x24"
+    desc: "The TUI's exit test: the real binary in a pseudo-terminal at 120x36 and 80x24"
     cmds:
       - go test -tags smoke -run '^TestSmoke' -count=1 -timeout 5m ./internal/tui/ {{.CLI_ARGS}}
 
   example:
-    desc: "The checkout example's exit check: build examples/checkout from scratch with CRUD commands only (needs jq)"
+    desc: "Rebuild examples/checkout from the edit commands and compare it (the example gate; jq)"
     deps: [build]
     cmds:
       - scripts/checkout.sh dist/domainforge
 
   tutorials:
-    desc: "Run every command in docs/tutorials in a fresh directory (scripts/tutorials.sh; node 22.6+ and go for the evaluator sections; gate checkout; `sh db` blocks only with DOMAINFORGE_TUTORIAL_DB set to a schema.org .db file)"
+    desc: "Run every tutorial's and README's commands and compare their output (node 22.6+)"
+    summary: |
+      scripts/tutorials.sh: every sh block in docs/tutorials and README.md, in a fresh
+      directory, each text block after one compared with its output under the masks the
+      script's header lists (TUTORIALS_DUMP=DIR writes the output for pasting). node 22.6+ and
+      go for the evaluator sections; `sh db` blocks only with DOMAINFORGE_TUTORIAL_DB set to a
+      schema.org .db file. The tutorials gate.
     deps: [build]
     cmds:
       - scripts/tutorials.sh dist/domainforge {{.CLI_ARGS}}
 
   test:update:
-    desc: Rewrite the golden files (CLI, TUI, the generators and the eval runtime, through internal/goldentest's -update)
+    desc: Rewrite the golden files (cli, tui, gen, gen/evalrt) to what the code now writes
     cmds:
       - go test ./internal/cli ./internal/tui ./internal/gen ./internal/gen/evalrt -update
 
@@ -288,30 +334,43 @@ tasks:
       - test -z "$(git ls-files -z '*.go' | xargs -0 gofmt -l)" || (git ls-files -z '*.go' | xargs -0 gofmt -l && exit 1)
 
   vet:
-    desc: go vet, natively (with the browser, smoke and pele tags, so the tagged tests compile even when they do not run) and for js/wasm
+    desc: go vet, natively (with the browser, smoke and pele tags) and for js/wasm
     cmds:
       - go vet -tags browser,smoke,pele ./... # no file is built only without these tags: a superset of the untagged vet
       - GOOS=js GOARCH=wasm go vet ./...
 
   lint:
-    desc: Run golangci-lint (v2 config in .golangci.yml)
+    desc: Run golangci-lint (.golangci.yml; CI's v2.14.0, task doctor checks it)
     cmds:
       - golangci-lint run ./...
 
   lint:openapi:
-    desc: "Lint the checkout example's generated OpenAPI, and each setting variant, with Redocly, a third-party linter (needs node and the network; not in check)"
+    desc: "Lint the checkout example's OpenAPI with Redocly (node and the network; not a gate)"
     deps: [build]
     cmds:
       - scripts/lint-openapi.sh dist/domainforge
 
   tla:check:
-    desc: "Run TLC on the tla target's output for the checkout example, a hostile fixture and spec/, and on docs/specs/*.tla, against scripts/tla-expect.txt, verdicts and distinct-state counts (TLA_CHECKER=tlc|go|both, TLA_SCOPE=all|G|H|auto, TLA_JOBS, TLA_XMX; needs java; downloads the pinned tla2tools.jar once; not in check)"
+    desc: "Model-check the generated TLA+ and docs/specs with TLC against scripts/tla-expect.txt (java)"
+    summary: |
+      TLC on the tla target's output for the checkout example, the fixtures and spec/, and on
+      docs/specs/*.tla, against scripts/tla-expect.txt, verdicts and distinct-state counts
+      (TLA_CHECKER=tlc|go|both, TLA_SCOPE=all|G|H|auto, TLA_JOBS, TLA_XMX; needs java). The
+      pinned tla2tools.jar is used from the shared cache (<user cache>/domainforge-tla/), or
+      TLA2TOOLS_JAR, or downloaded once from this repository's tools-v1 release (GH_TOKEN,
+      GITHUB_TOKEN or gh signed in).
     deps: [build]
     cmds:
       - scripts/tla-check.sh dist/domainforge
 
   tla:update:
-    desc: "tla:check, then rewrite scripts/tla-expect.txt in place to what the runs found, comments kept: a moved count is rewritten where it stands, a new, gone or flipped check needs its reason in TLA_REASONS=FILE (\"CFG NAME  # why\"); nothing is written when a run failed or a reason is missing (TLA_CHECKER, TLA_SCOPE as tla:check; docs/tla-checking.md, Updating the expect file)"
+    desc: "tla:check, then rewrite scripts/tla-expect.txt to what the runs found (TLA_REASONS)"
+    summary: |
+      tla:check, then rewrite scripts/tla-expect.txt in place to what the runs found, comments
+      kept: a moved count is rewritten where it stands, a new, gone or flipped check needs its
+      reason in TLA_REASONS=FILE ("CFG NAME  # why"); nothing is written when a run failed or a
+      reason is missing (TLA_CHECKER, TLA_SCOPE as tla:check; docs/tla-checking.md, Updating
+      the expect file).
     deps: [build]
     env:
       TLA_UPDATE: "1"
@@ -319,7 +378,11 @@ tasks:
       - scripts/tla-check.sh dist/domainforge
 
   tla:check:both:
-    desc: "tla:check through TLC and the Go checker (tools/tlacheck, or TLA_GO_CHECKER) on every run: any difference in verdict, whole state space's count or violated invariant's depth fails (issue #50; needs java; TLA_SCOPE=G|H for one scope; CI runs both scopes)"
+    desc: "tla:check through TLC and the Go checker: any disagreement fails (the tla-g and tla-h gates)"
+    summary: |
+      tla:check through TLC and the Go checker (tools/tlacheck, or TLA_GO_CHECKER) on every run:
+      any difference in verdict, whole state space's count or violated invariant's depth fails
+      (issue #50; needs java; TLA_SCOPE=G|H for one scope).
     deps: [build]
     env:
       TLA_CHECKER: both
@@ -327,7 +390,10 @@ tasks:
       - scripts/tla-check.sh dist/domainforge
 
   tla:check:go:
-    desc: "tla:check through the Go checker alone, on every core, against scripts/tla-expect.txt (a violated invariant's states= not compared); no Java (TLA_SCOPE=G|H for one scope)"
+    desc: "tla:check through the Go checker alone: no Java (the tla-g-go gate with TLA_SCOPE=G)"
+    summary: |
+      tla:check through the Go checker alone, on every core, against scripts/tla-expect.txt (a
+      violated invariant's states= not compared); no Java (TLA_SCOPE=G|H for one scope).
     deps: [build]
     env:
       TLA_CHECKER: go
@@ -335,28 +401,48 @@ tasks:
       - scripts/tla-check.sh dist/domainforge
 
   gate:fast:
-    desc: "The builder's gate, every round (scripts/gate.sh fast): check (check:static), test and test-tui (task test, split at internal/tui), the Go checker on G, go test -race of the touched packages those did not cover (a cached pass counts), the gate scripts' tests; one table in dist/gates/<tree>/"
+    desc: "Before you push: the static checks, the tests, the Go model checker, the scripts' tests"
+    summary: |
+      scripts/gate.sh fast: check (check:static), test and test-tui (task test, split at
+      internal/tui), tla-g-go (the Go checker on the generated modules), test-touched (go test
+      -race of the touched packages those did not cover; a cached pass counts) and scripts; one
+      table in dist/gates/<tree>/. CONTRIBUTING.md, The gates, lists what each runs.
     cmds:
       - scripts/gate.sh fast {{.CLI_ARGS}}
 
   gate:full:
-    desc: "The lead's gate, once on the final tree (scripts/gate.sh full; over 9 minutes in all: run it gate by gate with -- --only GATE, then scripts/gate.sh status)"
+    desc: "Before merge: every gate, on the final tree (task gate:full -- --only GATE for one)"
+    summary: |
+      scripts/gate.sh full: every gate (CONTRIBUTING.md, The gates). It needs node, java and
+      Chrome; a gate without its tool reads skip (no TOOL) and fails the table unless
+      GATE_ALLOW_SKIP=1. task gate:full -- --only GATE[,GATE] runs some, adding them to the
+      tree's table; task gate:status prints it.
     cmds:
       - scripts/gate.sh full {{.CLI_ARGS}}
 
+  gate:status:
+    desc: "Print the gate table for the current tree (the tier it was run at; -- full|fast for one)"
+    cmds:
+      - scripts/gate.sh status {{.CLI_ARGS}}
+
   scripts:test:
-    desc: "The gate scripts' own tests (scripts/scripts-test.sh): the blob check's working tree, web-smoke.sh's flake rule, gate.sh's test-touched filter, db-release.sh on a stub gh (the scripts gate in both tiers; CI's check job; tla-check.sh's runner, tools/tlarun, is go test's)"
+    desc: "Test the scripts themselves: gate.sh, tutorials.sh, doctor, the blob check, the releases"
+    summary: |
+      scripts/scripts-test.sh, the scripts gate: the blob check's working tree, web-smoke.sh's
+      flake rule, gate.sh (its key, table, notes and seams), tutorials.sh (runs and the output
+      check), doctor.sh, db-release.sh and tools-mirror.sh on a stub gh. tla-check.sh's
+      runner, tools/tlarun, is go test's.
     deps: [build]
     cmds:
       - scripts/scripts-test.sh
 
   tidy:
-    desc: Fail if go.mod/go.sum are not tidy
+    desc: Fail if go.mod and go.sum are not tidy
     cmds:
       - go mod tidy -diff
 
   blobs:
-    desc: Fail if git would carry a binary or a file over 512 KiB, staged or not (warns at 80 %; BASE=origin/main also checks the branch's commits)
+    desc: Fail if git would carry a binary or a file over 512 KiB (BASE=origin/main for the branch)
     cmds:
       - scripts/check-blobs.sh
 
@@ -366,13 +452,13 @@ tasks:
       - git config core.hooksPath .githooks
 
   check:
-    desc: "blobs, fmt, tidy, gen:check, vet, lint, build, wasm, test: the local gate (CI's check job, less govulncheck; the smoke tests are their own tasks)"
+    desc: "check:static, then task test in one process (gate:fast runs the same, faster, as gates)"
     cmds:
       - task: check:static
       - task: test
 
   check:static:
-    desc: "task check less its go test: blobs, fmt, tidy, gen:check, vet, lint, build, wasm (gate.sh's check gate; its test and test-tui gates run task test's go test, less and of internal/tui)"
+    desc: "blobs, fmt, tidy, gen:check, vet, lint, build, wasm: the check gate and CI job"
     cmds:
       - task: blobs
       - task: fmt
@@ -384,7 +470,7 @@ tasks:
       - task: wasm
 
   db:build:
-    desc: "Build the schema.org database into dist/db (MODEL=path/to/model.gguf served at embed.url, or KEYWORD_ONLY=1)"
+    desc: "Build the schema.org database into dist/db (MODEL=model.gguf at embed.url, or KEYWORD_ONLY=1)"
     cmds:
       - go run ./tools/dbbuild -out dist/db {{if .EMBED_URL}}-embed-url {{.EMBED_URL}}{{end}} {{if .KEYWORD_ONLY}}-keyword-only{{else}}-model "{{.MODEL}}"{{end}}
 
@@ -392,16 +478,23 @@ tasks:
   # (data/v1/manifest.json). Point clients at it with
   # DOMAINFORGE_DB_URL=file://$PWD/data. Its contents are git-ignored.
   db:data:
-    desc: "Build the database into ./data, keeping the releases already there (MODEL=path/to/model.gguf served at embed.url)"
+    desc: "Build the database into ./data, keeping the releases there (MODEL=model.gguf at embed.url)"
     requires:
       vars: [MODEL]
     cmds:
       - go run ./tools/dbbuild -out data {{if .EMBED_URL}}-embed-url {{.EMBED_URL}}{{end}} -model "{{.MODEL}}" -base-manifest data/v1/manifest.json
 
-  # Publishing. Credentials come from .env (CLOUDFLARE_ACCOUNT_ID,
-  # CLOUDFLARE_TOKEN), which is git-ignored; wrangler reads CLOUDFLARE_API_TOKEN.
+  # Publishing to R2: dormant. The live source is the db-v1 GitHub release
+  # (db:release); R2 distribution is deferred (docs/schema-db.md). These
+  # tasks need Cloudflare credentials from .env (CLOUDFLARE_ACCOUNT_ID,
+  # CLOUDFLARE_TOKEN), which is git-ignored; wrangler reads
+  # CLOUDFLARE_API_TOKEN.
   db:publish:
-    desc: "Build the database, merged with the published manifest, and upload it to the data bucket (MODEL=path/to/model.gguf; FIRST=1 for the very first release)"
+    desc: "(dormant: R2 is deferred; see db:release) Upload a database to the R2 bucket"
+    summary: |
+      Build the database, merged with the published manifest, and upload it to the R2 data
+      bucket (MODEL=path/to/model.gguf; FIRST=1 for the very first release). Not in use: the
+      database is published to the db-v1 GitHub release with task db:release.
     dotenv: [.env]
     requires:
       vars: [MODEL]
@@ -421,7 +514,11 @@ tasks:
   # scripts/db-release.sh, through gh signed in with write access. Never
   # reads .env.
   db:release:
-    desc: "Publish a database to the db-v1 GitHub release (MODEL=path/to/model.gguf to build, or FROM=DIR holding v1/manifest.json; FIRST=1 creates the release)"
+    desc: "Publish a database to the db-v1 GitHub release (MODEL=model.gguf or FROM=DIR; FIRST=1)"
+    summary: |
+      scripts/db-release.sh: publish a database to the db-v1 GitHub release (MODEL=path/to/model.gguf
+      to build, or FROM=DIR holding v1/manifest.json; FIRST=1 creates the release), through gh
+      signed in with write access.
     deps: [build]
     env:
       MODEL: "{{.MODEL}}"
@@ -432,18 +529,33 @@ tasks:
       - scripts/db-release.sh
 
   data:bucket:
-    desc: "Create the R2 bucket behind db.url (once)"
+    desc: "(dormant: R2 is deferred; see db:release) Create the R2 bucket behind db.url"
     dotenv: [.env]
     cmds:
       - '{{.WRANGLER}} r2 bucket create {{.BUCKET}}'
 
   data:deploy:
-    desc: "Deploy the Worker that serves the bucket at db.url"
+    desc: "(dormant: R2 is deferred; see db:release) Deploy the Worker serving the bucket"
     # A task-level dotenv resolves against the task's dir, so name the root .env.
     dotenv: ['{{.ROOT_DIR}}/.env']
     dir: deploy/data
     cmds:
       - '{{.WRANGLER}} deploy'
+
+  # The pinned build tools this repository mirrors (tools-v1): from the
+  # maintainer's machine, with gh signed in with write access.
+  tools:mirror:
+    desc: "Upload the pinned tla2tools.jar to the tools-v1 release (FIRST=1 creates it)"
+    summary: |
+      scripts/tools-mirror.sh: the jar with tools/tlarun's pinned SHA-256 (JAR=path, else the
+      shared cache, else data/tla/tla2tools.jar) uploaded to this repository's release tools-v1
+      as tla2tools.jar, which tlarun downloads (issue #117). FIRST=1 creates the release (not
+      the latest); an asset already there is left alone.
+    env:
+      FIRST: "{{.FIRST}}"
+      JAR: "{{.JAR}}"
+    cmds:
+      - scripts/tools-mirror.sh
 
   clean:
     desc: Remove dist/

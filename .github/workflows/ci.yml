@@ -1,19 +1,22 @@
 name: CI
 
-# The local gates (scripts/gate.sh full) run here, each in the job named
-# beside it, with the same tasks:
-#   check, test-noprop, test-tui, scripts   check
-#   property                                property (the default subset on PRs)
-#   checkout                                build-smoke
-#   tui-smoke, web-smoke, eval-ts, pele     their namesakes (web-smoke as plain
-#                                           task web:smoke: no reruns, so a CI
+# The local gates (scripts/gate.sh full) run here, each in the job of the
+# same name, through the same tasks:
+#   check, test-noprop, test-tui, scripts   check (task check:static; task
+#                                           test less TestProperty_ in one
+#                                           process; task scripts:test)
+#   property                                property (task test:property;
+#                                           DF_PROPERTY=subset on PRs)
+#   example, tutorials                      their namesakes (example also runs
+#                                           the binary's smoke checks)
+#   tui-smoke, web-smoke, wasm-smoke,       their namesakes (web-smoke as plain
+#   eval-ts, docs-diagrams                  task web:smoke: no reruns, so a CI
 #                                           flake fails and is seen; the runner's
 #                                           flakes.log would start empty)
-#   wasm-smoke                              wasm
-#   tla-g, tla-h-opfs, tla-h-rest           tla (G, then all of H)
-# CI only (scripts/gate.sh's header lists them too): govulncheck, the
-# OpenAPI lint (network), macOS (build-smoke, tui-smoke), and the property
-# tests' full seeds under -parallel 2. Node is .node-version's in every job.
+#   tla-g; tla-h-opfs and tla-h-rest        tla-g; tla-h (all of H in one job)
+# The fast tier's tla-g-go and test-touched are covered by tla-g and check.
+# CI only: govulncheck, the OpenAPI lint (network), macOS (example,
+# tutorials, tui-smoke). Node is .node-version's in every job.
 # macOS minutes cost 10x on a private repo, so (as in Slaw) the macOS legs
 # run on push to main and on manual dispatch, not on every PR.
 on:
@@ -54,18 +57,19 @@ jobs:
 
       - uses: go-task/setup-task@a00fbb05ce67b35648be3c78cbc9fd85354c757e # v2.2.0
 
-      - name: fmt, tidy, generated code, vet (native and wasm)
-        run: task fmt tidy gen:check vet
-
-      - name: golangci-lint
+      - name: golangci-lint (installed only; task lint runs it)
         uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
         with:
-          version: v2.14.0
+          version: v2.14.0 # golangci-lint: the pin task doctor reads
+          install-only: true
 
-      - name: test
+      - name: the static checks (the check gate)
+        run: task check:static
+
+      - name: test (the test-noprop and test-tui gates)
         env:
           CGO_ENABLED: "1" # the race detector needs cgo; the shipped binary does not
-        run: task test -- -skip 'TestProperty_' # the property tests have their own job
+        run: task test -- -skip '^TestProperty_' # the property job runs them
 
       - name: the gate scripts' own tests
         run: task scripts:test # builds dist/domainforge; needs jq and bash 4
@@ -97,7 +101,8 @@ jobs:
         if: github.event_name == 'pull_request'
         env:
           CGO_ENABLED: "1"
-        run: go test -race -timeout 30m -run 'TestProperty_' ./internal/cli
+          DF_PROPERTY: subset # anything but full: the default subset
+        run: task test:property
 
       - name: property tests (full)
         if: github.event_name != 'pull_request'
@@ -105,8 +110,10 @@ jobs:
           CGO_ENABLED: "1"
         run: task test:property
 
-  build-smoke:
-    name: build-smoke (${{ matrix.os }})
+  # The example gate (examples/checkout rebuilt from the edit commands),
+  # after the binary's own smoke checks.
+  example:
+    name: example (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
@@ -138,17 +145,8 @@ jobs:
           ./dist/domainforge bogus --json >/dev/null; test $? -eq 2 || exit 1
           ./dist/domainforge schema search order --json >/dev/null; test $? -eq 4 || exit 1
 
-      - name: checkout example from CRUD commands
-        shell: bash
-        run: scripts/checkout.sh dist/domainforge
-
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version-file: .node-version
-
-      - name: the tutorials' commands
-        shell: bash
-        run: scripts/tutorials.sh dist/domainforge
+      - name: checkout example from the edit commands
+        run: task example
 
       # spec/ models DomainForge itself; it must validate with no errors.
       # With no schema database here, model.schema_unchecked is expected.
@@ -164,10 +162,37 @@ jobs:
           ./dist/domainforge agent describe --json > catalog.json
           jq -e '.ok == true and (.data.operations | length) > 0 and (.data.exit_codes | length) == 7' catalog.json
 
+  # The tutorials gate: every sh block of docs/tutorials and README.md, each
+  # output block compared with what it printed (no schema database here:
+  # the `sh db` blocks are skipped).
+  tutorials:
+    name: tutorials (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ github.event_name == 'pull_request' && fromJSON('["ubuntu-24.04"]') || fromJSON('["ubuntu-24.04", "macos-15"]') }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+
+      - uses: go-task/setup-task@a00fbb05ce67b35648be3c78cbc9fd85354c757e # v2.2.0
+
+      - run: task tutorials
+
   # The TUI's exit test: the real binary in a pseudo-terminal, driven
   # keyboard-only through the TUI journey (with key bursts) at 120x36 and
   # 80x24, the screen read through a terminal emulator, and the model it
-  # wrote compared with a golden export. macOS runs as build-smoke does: on
+  # wrote compared with a golden export. macOS runs as example does: on
   # push to main and manual dispatch, not on PRs. The Linux leg keeps the
   # check name tui-smoke.
   tui-smoke:
@@ -194,7 +219,7 @@ jobs:
   # domainforge serve through the command bar, OPFS and the second-tab lock
   # (internal/playground/browser_test.go). It runs the pinned
   # chrome-headless-shell (Taskfile.yml's CHROME_VERSION and CHROME_SHA256,
-  # checked by task web:chrome), cached by version and sha256, never the
+  # checked by task fetch:chrome), cached by version and sha256, never the
   # runner's own google-chrome.
   web-smoke:
     name: web-smoke
@@ -224,11 +249,12 @@ jobs:
           path: ~/.cache/domainforge-chrome/${{ steps.chrome.outputs.version }}
           key: chrome-headless-shell-linux64-${{ steps.chrome.outputs.version }}-${{ steps.chrome.outputs.sha256 }}
 
-      - run: task web:chrome
+      - run: task fetch:chrome
 
       # Ubuntu 24.04 restricts unprivileged user namespaces through
       # AppArmor, and Chrome's sandbox needs them: allow them for this job
-      # rather than run Chrome with --no-sandbox.
+      # rather than run Chrome with --no-sandbox (task web:smoke's
+      # precondition asks the same of a local run).
       - name: allow Chrome's sandbox
         run: |
           if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
@@ -272,16 +298,19 @@ jobs:
         run: task lint:openapi
 
   # The tla generation target's exit test: TLC (SANY first) on every module
-  # the target generates for the checkout example and a hostile fixture,
-  # each run's violations compared with scripts/tla-expect.txt. The
-  # tla2tools.jar is the TLA+ v1.8.0 release asset, pinned by SHA-256 in
-  # tools/tlarun (scripts/tla-check.sh runs it). Every run, the generated modules (G) and
-  # docs/specs (H), also goes through the Go checker (tools/tlacheck,
-  # issue #50) on every core: any disagreement with TLC fails.
-  tla:
-    name: tla
+  # the target generates for the checkout example and the fixtures (tla-g),
+  # and on the hand-written specifications in docs/specs (tla-h), each
+  # run's results compared with scripts/tla-expect.txt, and every run also
+  # through the Go checker (tools/tlacheck, issue #50) on every core: any
+  # disagreement with TLC fails. tla2tools.jar is pinned by SHA-256 in
+  # tools/tlarun/jar.go and downloaded from this repository's tools-v1
+  # release (issue #117) with the job's token, then cached by that SHA.
+  tla-g:
+    name: tla-g
     runs-on: ubuntu-24.04
-    timeout-minutes: 75 # both checkers: about 9 min on 32 cores (TLC's docs/specs about 17 min on 4); the Go checker uses every core on every run
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }} # reads the tools-v1 release (contents: read)
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -297,15 +326,60 @@ jobs:
 
       - uses: go-task/setup-task@a00fbb05ce67b35648be3c78cbc9fd85354c757e # v2.2.0
 
+      - name: the pinned tla2tools.jar's SHA-256
+        id: jar
+        run: |
+          sha=$(sed -n 's/^[[:space:]]*jarSHA256[[:space:]]*=[[:space:]]*"\([0-9a-f]\{64\}\)"$/\1/p' tools/tlarun/jar.go)
+          test -n "$sha" || { echo "::error::no jarSHA256 in tools/tlarun/jar.go"; exit 1; }
+          echo "sha256=$sha" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/domainforge-tla/${{ steps.jar.outputs.sha256 }}
+          key: tla2tools-${{ steps.jar.outputs.sha256 }}
+
       - name: TLC and the Go checker on the generated TLA+ (G)
         run: TLA_SCOPE=G task tla:check:both
+
+  tla-h:
+    name: tla-h
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60 # TLC's docs/specs about 17 min on 4 cores; the Go checker uses every core
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - uses: go-task/setup-task@a00fbb05ce67b35648be3c78cbc9fd85354c757e # v2.2.0
+
+      - name: the pinned tla2tools.jar's SHA-256
+        id: jar
+        run: |
+          sha=$(sed -n 's/^[[:space:]]*jarSHA256[[:space:]]*=[[:space:]]*"\([0-9a-f]\{64\}\)"$/\1/p' tools/tlarun/jar.go)
+          test -n "$sha" || { echo "::error::no jarSHA256 in tools/tlarun/jar.go"; exit 1; }
+          echo "sha256=$sha" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/domainforge-tla/${{ steps.jar.outputs.sha256 }}
+          key: tla2tools-${{ steps.jar.outputs.sha256 }}
 
       - name: TLC and the Go checker on the hand-written specifications (H)
         run: TLA_SCOPE=H task tla:check:both
 
   # The eval target's TypeScript runtime: the T2 corpus against the Go
   # runtime, every emitted eval.test.ts under node --test, and the pinned
-  # tsc (task eval:typescript, checked by SHA-256) on every emitted module.
+  # tsc (task fetch:tsc, checked by SHA-256) on every emitted module.
   eval-ts:
     name: eval-ts
     runs-on: ubuntu-24.04
@@ -329,9 +403,9 @@ jobs:
 
   # The docs target's Mermaid diagrams (checkout, spec/, the hostile
   # fixture) through the pinned Pele (Taskfile.yml's PELE_VERSION and
-  # PELE_SHA256, checked by task docs:pele): the pele gate.
-  pele:
-    name: pele
+  # PELE_SHA256, checked by task fetch:pele): the docs-diagrams gate.
+  docs-diagrams:
+    name: docs-diagrams
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -351,8 +425,8 @@ jobs:
       - name: every Mermaid diagram the docs target writes, through Pele
         run: task docs:diagrams
 
-  wasm:
-    name: wasm
+  wasm-smoke:
+    name: wasm-smoke
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
