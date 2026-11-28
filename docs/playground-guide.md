@@ -313,7 +313,7 @@ pull` first) and your `embed.*` settings; the browser downloads nothing.
 `domainforge serve` listens on loopback only (`--addr 127.0.0.1:0` picks a
 port; anything else needs `--allow-remote`, and over plain http a remote
 page gets no storage). `task web:smoke` drives the page in headless Chrome
-(`task web:chrome` fetches the pinned build into `~/.cache`).
+(`task fetch:chrome` fetches the pinned build into `~/.cache`).
 
 ## Keys
 

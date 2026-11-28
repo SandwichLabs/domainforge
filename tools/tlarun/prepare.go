@@ -3,12 +3,9 @@ package main
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
 	"io"
 	"io/fs"
-	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -21,14 +18,7 @@ import (
 	"github.com/SandwichLabs/domainforge/internal/diff"
 )
 
-// tla2tools.jar of the TLA+ v1.8.0 release (TLC2 2026.11.19, rev bc1b506).
-const (
-	jarURL    = "https://github.com/tlaplus/tlaplus/releases/download/v1.8.0/tla2tools.jar"
-	jarSHA256 = "fdffef247f563ef6edbfd44958d2a82db79e7564e07cb673262d896353fa6713"
-)
-
-// runTimeout caps every checker run and every generation step, as the
-// shell script's `timeout 600`.
+// runTimeout caps every checker run and every generation step at 600 s.
 const runTimeout = 600 * time.Second
 
 // command is an exec of name with an argv (never a shell) in dir, with
@@ -42,81 +32,6 @@ func (r *runner) command(ctx context.Context, dir, name string, args ...string) 
 	}
 	cmd.WaitDelay = 5 * time.Second
 	return cmd
-}
-
-// ensureJar checks the jar against its pinned SHA-256 and downloads it
-// when it is missing or differs.
-func ensureJar(ctx context.Context, jar string, stdout io.Writer) error {
-	if sum, err := fileSHA256(jar); err == nil && sum == jarSHA256 {
-		return nil
-	}
-	if err := os.MkdirAll(filepath.Dir(jar), 0o755); err != nil {
-		return fmt.Errorf("cannot download tla2tools.jar: %w", err)
-	}
-	fmt.Fprintf(stdout, "tla:check: downloading %s\n", jarURL)
-	tmp, err := os.CreateTemp(filepath.Dir(jar), "tla2tools.")
-	if err != nil {
-		return fmt.Errorf("cannot download tla2tools.jar: %w", err)
-	}
-	defer os.Remove(tmp.Name())
-	var got error
-	for range 4 {
-		if got = download(ctx, tmp); got == nil {
-			break
-		}
-		if ctx.Err() != nil {
-			break
-		}
-	}
-	if err := tmp.Close(); got == nil {
-		got = err
-	}
-	if got != nil {
-		return fmt.Errorf("cannot download tla2tools.jar")
-	}
-	if sum, err := fileSHA256(tmp.Name()); err != nil || sum != jarSHA256 {
-		return fmt.Errorf("tla2tools.jar does not have the pinned SHA-256 %s", jarSHA256)
-	}
-	return os.Rename(tmp.Name(), jar)
-}
-
-func download(ctx context.Context, f *os.File) error {
-	if _, err := f.Seek(0, io.SeekStart); err != nil {
-		return err
-	}
-	if err := f.Truncate(0); err != nil {
-		return err
-	}
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
-	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, jarURL, nil)
-	if err != nil {
-		return err
-	}
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("%s: %s", jarURL, resp.Status)
-	}
-	// The jar is about 6 MiB: 64 MiB is a cap, not a guess.
-	_, err = io.Copy(f, io.LimitReader(resp.Body, 64<<20))
-	return err
-}
-
-func fileSHA256(path string) (string, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return "", err
-	}
-	defer f.Close()
-	h := sha256.New()
-	if _, err := io.Copy(h, f); err != nil {
-		return "", err
-	}
-	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
 // parseXmx reads TLA_XMX (a size in m or g, as java's -Xmx) as MiB.

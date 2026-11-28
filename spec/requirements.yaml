@@ -45,7 +45,7 @@ requirements:
     status: draft
     body: 'Phase 3: releases from native-matrix builds without GoReleaser, and the database published at a public db.url.'
     acceptance:
-      - 'Not yet met (draft): a tagged release publishes a static binary per OS and architecture, each built natively on its own runner with no GoReleaser, and each passes the checks CI''s build-smoke job runs today (version --json, exit codes, validate --project spec).'
+      - 'Not yet met (draft): a tagged release publishes a static binary per OS and architecture, each built natively on its own runner with no GoReleaser, and each passes the checks CI''s example job runs today (version --json, exit codes, validate --project spec).'
       - 'Not yet met (draft): db.url defaults to the public database''s URL, and db pull from a clean user config installs and verifies the published database, as TestPullFromManifest and TestPullRejectsBadChecksumAndLeavesNothing (internal/assets) check against a test server.'
   - id: REQ-007
     title: Lifecycles, rules and flows
@@ -298,7 +298,7 @@ requirements:
       - Every generated line traces to its element (gen trace, gen locate) and every action and operator carries a \* @df <element> comment; output is deterministic and holds no ULID or timestamp; with tla off, gen targets and gen trace do no tla work.
       - Hostile names become safe identifiers (escaped, reserved words prefixed, collisions numbered through one used-set); values TLA+ strings cannot hold are escaped and kept distinct; bounds settings are checked one by one and together (gen set tla int_max foo is refused); whatever output gen set accepts round-trips through the manifest.
       - 'An untranslatable or inexact construct over-approximates, never under-approximates: a differential module of CEL''s own results (ASSUMEs) passes TLC, including the reviewed repros.'
-      - 'task tla:check (CI job tla) runs pinned TLC (tla2tools.jar by SHA-256), each check alone, on every module of the checkout example, a hostile fixture and the differential module: every module parses, every run explores a state, and every check is violated or holds exactly as scripts/tla-expect.txt lists.'
+      - 'task tla:check (CI jobs tla-g and tla-h) runs pinned TLC (tla2tools.jar by SHA-256, mirrored in this repository''s tools-v1 release), each check alone, on every module of the checkout example, a hostile fixture and the differential module: every module parses, every run explores a state, and every check is violated or holds exactly as scripts/tla-expect.txt lists.'
   - id: REQ-038
     title: Verify DomainForge's own protocols with TLA+
     status: done
@@ -583,6 +583,6 @@ requirements:
   - id: REQ-064
     title: A tutorial on schema grounding with an agent, proven on a local model
     status: done
-    body: Tutorial 05 teaches the schema.org database, semantic search, the suggest and map loop and grounding with a coding agent over MCP; its database blocks run in the checkout gate when a local database is present. The agent guidance it relies on was tuned until a local 27B model grounded a model correctly one object per request.
+    body: Tutorial 05 teaches the schema.org database, semantic search, the suggest and map loop and grounding with a coding agent over MCP; its database blocks run in the tutorials gate when a local database is present. The agent guidance it relies on was tuned until a local 27B model grounded a model correctly one object per request.
     acceptance:
       - scripts/tutorials.sh runs tutorial 05's database blocks when DOMAINFORGE_TUTORIAL_DB names a database, and skips them otherwise.

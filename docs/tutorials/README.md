@@ -65,19 +65,32 @@ starts by installing it, and its `sh db` blocks need it
 
 ## Kept honest
 
-`scripts/tutorials.sh` runs every `sh` block of every tutorial in a fresh
-directory, with no configuration and no database, and fails if any command
-fails or exits with a code other than the one marked. The `checkout` gate
-runs it, so a change to DomainForge that breaks a tutorial fails its gates.
-`sh db` blocks run only when `DOMAINFORGE_TUTORIAL_DB` names a schema.org
-`.db` file: the check installs it once per tutorial (`db pull --from`)
-before the first such block, with no embedding server, so they see keyword
-search. Without it they are skipped, and the check says how many (`N db
-blocks skipped`). The `checkout` gate sets it to the main checkout's
+`scripts/tutorials.sh` runs every `sh` block of every tutorial (and of the
+top-level README) in a fresh directory, with no configuration and no
+database, and fails if any command fails or exits with a code other than
+the one marked. It also checks the output: a `text` block right after an
+`sh` block (prose between is fine) must be what that block printed, line
+for line, with a lone `…` line standing for lines left out (a block must
+show at least one real line, and a `…` at its end may not hide an `error:`
+or `warning:` line), `…` inside a line for characters, and identities,
+durations and the run's scratch paths (shown as `/home/you`) masked; the
+script's header has the rules.
+
+The `tutorials` gate runs it, so a change to DomainForge that breaks a
+tutorial, or changes what one shows, fails its gates.
+`TUTORIALS_DUMP=DIR task tutorials` writes what each block printed, to
+paste when a change was meant.
+
+`sh db` blocks run only when
+`DOMAINFORGE_TUTORIAL_DB` names a schema.org `.db` file: the check
+installs it once per tutorial (`db pull --from`) before the first such
+block, with no embedding server, so they see keyword search. Without it
+they are skipped, and the check says how many (`N db blocks skipped`).
+The `tutorials` gate sets it to the main checkout's
 `data/v1/schemaorg-30.1.db` when that exists; CI leaves it unset. Blocks
 that need something the check cannot provide (building, a download, an
 embedding server, an agent) are marked `sh norun` and are not run; their
-output is pasted from a real run.
+output is pasted from a real run and not compared.
 
 ## Reference
 

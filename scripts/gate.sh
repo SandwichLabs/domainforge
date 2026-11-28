@@ -1,46 +1,43 @@
 #!/usr/bin/env bash
-# The gates, in two tiers (CLAUDE.md, Working in this repo):
+# The gates: every check a change must pass, in two tiers. What each gate
+# runs, and the tool it needs, is the table in CONTRIBUTING.md, The gates.
 #
-#   scripts/gate.sh fast                 the builder's, every round: check,
-#                                        test, test-tui, tla-g-go,
-#                                        test-touched, scripts
-#   scripts/gate.sh full                 the lead's, once, on the final tree:
-#                                        check, test-noprop, test-tui, tla-g,
-#                                        tla-h-opfs, tla-h-rest, property,
-#                                        tui-smoke, web-smoke, wasm-smoke,
-#                                        checkout, pele, eval-ts, scripts
-#   scripts/gate.sh fast|full --only GATE[,GATE]   only those gates, added
-#                                        to the tree's table (each fits a
-#                                        9-minute tool call)
-#   scripts/gate.sh status [fast|full]   the table for the current tree
-#                                        (default full); exits 1 unless
-#                                        every gate of the tier passed
-#   scripts/gate.sh fresh DIR            the packages (./dir) DIR's test
-#                                        and test-tui ran (or found in the
-#                                        test cache): test-touched's
-#                                        filter, for scripts-test.sh
-#   scripts/gate.sh key                  the current tree's <key>
-#   scripts/gate.sh deal K TIMES         test-tui's dealing of the names on
-#                                        stdin to K shards, for
-#                                        scripts-test.sh
-#   scripts/gate.sh node MIN             the node gates' check (node_check):
-#                                        runs (warning off the pin) at MIN
-#                                        or later, exits 1 with the reason
-#                                        below it, for scripts-test.sh
-#   scripts/gate.sh orphans PKG JSON...  the goldens under PKG's
-#                                        testdata/golden that no go test
-#                                        -json output (JSON) says it read:
-#                                        test-tui's orphan check, for
-#                                        scripts-test.sh
+#   scripts/gate.sh fast                  before you push (a few minutes):
+#                                         check, test, test-tui, tla-g-go,
+#                                         test-touched, scripts
+#   scripts/gate.sh full                  before merge, on the final tree:
+#                                         check, test-noprop, test-tui,
+#                                         tla-g, tla-h-opfs, tla-h-rest,
+#                                         property, tui-smoke, web-smoke,
+#                                         wasm-smoke, example, tutorials,
+#                                         docs-diagrams, eval-ts, scripts
+#   scripts/gate.sh fast|full --only GATE[,GATE]
+#                                         only those gates, added to the
+#                                         tree's table
+#   scripts/gate.sh status [fast|full]    the table for the current tree
+#                                         (default: full when any gate only
+#                                         the full tier has run, else fast);
+#                                         exits 1 unless every gate of the
+#                                         tier passed
 #
-# Each gate runs as its own step under a time limit, logs to
-# dist/gates/<key>/<gate>.log and leaves its result in <gate>.result; the
-# script then prints one table (gate, result, seconds, log, note: the first
-# failing test, a FLAKY test, why a gate was skipped) and exits 1 if any
-# gate of the tier failed or has not run. <key> is HEAD's short SHA, plus
+# A gate is named for the task it runs, `:` read as `-` (docs-diagrams is
+# task docs:diagrams); CI's jobs carry the same names (ci.yml's header).
+#
+# Each gate runs under a time limit (limit below: hang protection, well
+# above a normal run), logs to dist/gates/<key>/<gate>.log and leaves its
+# result in <gate>.result; the script then prints one table (gate, result,
+# seconds, log, note: the first failing test, the failing task and its
+# last line, a FLAKY test, why a gate was skipped) and exits 1 if any gate
+# of the tier failed or has not run. A gate skipped for want of a tool
+# reads `skip (no TOOL)` and fails the table too, unless GATE_ALLOW_SKIP=1
+# (then it counts as passed, still shown); a gate with nothing to do (tla-h
+# when nothing it models changed, test-touched when test and test-tui
+# covered it all) reads `skip` and passes. <key> is HEAD's short SHA, plus
 # the working tree's hash when it differs from HEAD (staged, unstaged and
-# untracked files): a table is the tree's it was run on, never HEAD's alone.
-# Only the newest KEEP_TREES (default 30) tree directories are kept.
+# untracked files), computed without writing to the repository's objects:
+# a table is the tree's it was run on, never HEAD's alone. Only the newest
+# KEEP_TREES (default 30) tree directories are kept. The gates need GNU
+# coreutils and findutils (on macOS too; scripts/doctor.sh --gnu says how).
 #
 # The go test gates run go test -json: the log keeps the usual output, then
 # the 20 slowest tests and subtests; <gate>.times lists every one (seconds,
@@ -50,87 +47,31 @@
 # tui-times.txt, the TUI tests' last seconds that test-tui's shards are
 # dealt by.
 #
-# The gates:
-#   check         task check:static: task check less its test (blobs, fmt,
-#                 tidy, gen:check, vet, lint, build, wasm)
-#   test          task test's go test -race on every package but
-#                 internal/tui
-#   test-noprop   the full tier's test: the same less TestProperty_, which
-#                 the property gate runs in full (a superset); its own
-#                 result, so it never stands in for the fast tier's test
-#   test-tui      the same on internal/tui (serial tests, ~7 minutes in one
-#                 process), as TUI_SHARDS (default 4) go test -run
-#                 processes at once over go test -list's names, dealt by
-#                 their last seconds (tui-times.txt: the longest first, each
-#                 to the least loaded shard; unknown names count as the
-#                 mean); check, test and test-tui together are task check,
-#                 test for test, each gate with its own clock (task check in
-#                 one gate neared 540 s)
-#   tla-g-go      the Go checker on the generated modules (TLA_CHECKER=go
-#                 TLA_SCOPE=G)
-#   test-touched  go test -race on the packages the change against
-#                 GATE_BASE (default origin/main) touches, and their direct
-#                 importers, less those this tree's test or test-tui covered
-#                 (passed, and its log has an ok line for the package, run
-#                 or "(cached)": Go's test cache keys on the files and
-#                 environment a test reads, as task test and CI trust; it
-#                 does not track what a subprocess reads (node or tsc, sh,
-#                 the built binary): the gates that depend on those, eval-ts,
-#                 scripts, tui-smoke and web-smoke, run on their own with
-#                 -count=1 or no go test cache, so they are unaffected);
-#                 internal/tui through test-tui's shards; skipped when no Go
-#                 package changed or they covered them all
-#   tla-g         TLC and the Go checker on the generated modules
-#                 (TLA_CHECKER=both TLA_SCOPE=G)
-#   tla-h-opfs    the same on docs/specs/OpfsProjects.cfg (TLA_SCOPE=H-opfs),
-#                 when TLA_SCOPE=auto says the change touches what docs/specs
-#                 model; skipped (a pass) otherwise
-#   tla-h-rest    the same on every other .cfg (TLA_SCOPE=H-rest); together
-#                 they are tla-h, in two gates so neither nears its limit
-#   property      task test:property with PROPERTY_PARALLEL (default 8 here;
-#                 CI's 2 stays the task's default)
-#   tui-smoke     task tui:smoke
-#   web-smoke     task web:smoke:gate (one run, the flake rule, run alone)
-#   wasm-smoke    task wasm:smoke
-#   checkout      scripts/checkout.sh dist/domainforge, then
-#                 scripts/tutorials.sh dist/domainforge (every docs/tutorials
-#                 command; the evaluator sections need node 22.6+ and go;
-#                 the `sh db` blocks run with the main checkout's
-#                 data/v1/schemaorg-30.1.db when it exists, else are skipped)
-#   pele          task docs:diagrams: every Mermaid diagram the docs target
-#                 writes (checkout, spec/, the hostile fixture) through the
-#                 pinned Pele under node; skipped (a pass, the reason in
-#                 its note) without node 22+; another node than
-#                 .node-version's runs with a warning
-#   eval-ts       task eval:ts: the eval target's TypeScript runtime against
-#                 the Go one (the T2 corpus, scripts/eval-ts.mjs), every
-#                 emitted eval.test.ts under node --test, and the pinned tsc
-#                 on every emitted module; as pele, from node 22.6
-#   scripts       scripts/scripts-test.sh (task scripts:test without its
-#                 build): the gate scripts' own tests
+# The binary is built once (task build) before the gates; the TLA+,
+# example and tutorials gates use it, never a task with build as a
+# dependency. Without --only, gates that do not contend run together
+# (wasm-smoke, example, tutorials, docs-diagrams, eval-ts and scripts beside
+# tla-g; test (test-noprop) beside test-tui, after check, as task check
+# runs them; tla-g-go and scripts beside test-touched, which follows test
+# and test-tui: it reads their logs); check, tla-h-opfs, tla-h-rest,
+# property, tui-smoke and web-smoke each run alone.
 #
-# CI (.github/workflows/ci.yml) runs the full tier's gates as its jobs (the
-# map is in its header) and these, which no gate runs: govulncheck, task
-# lint:openapi (network), the macOS legs of build-smoke and tui-smoke, and
-# the property tests' default subset on pull requests. Node is the one
-# .node-version pins, there (setup-node) and here (node_check: another node
-# runs with a warning).
-#
-# The binary is built once (task build) before the gates; the TLA+ and
-# checkout gates use it, never a task with build as a dependency. Without
-# --only, gates that do not contend run together (wasm-smoke, checkout,
-# pele, eval-ts and scripts beside tla-g; test (test-noprop) beside
-# test-tui, after check, as task check runs them; tla-g-go and scripts
-# beside test-touched, which follows test and test-tui: it reads their
-# logs); check, tla-h-opfs, tla-h-rest, property, tui-smoke and web-smoke
-# each run alone.
+# `scripts/gate.sh internal SUB` holds the seams other scripts call:
+#   key                   the current tree's <key> (task wasm's size memo)
+#   fresh DIR             the packages (./dir) DIR's test and test-tui ran
+#                         or found in the test cache: test-touched's filter
+#   deal K TIMES          test-tui's dealing of the names on stdin to K shards
+#   node MIN              the node gates' check (node_check)
+#   orphans PKG JSON...   the goldens under PKG's testdata/golden that no go
+#                         test -json output (JSON) says it read
+# scripts/scripts-test.sh tests each of them.
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 cd "$ROOT"
 
 FAST="check test test-tui tla-g-go test-touched scripts"
-FULL="check test-noprop test-tui tla-g tla-h-opfs tla-h-rest property tui-smoke web-smoke wasm-smoke checkout pele eval-ts scripts"
+FULL="check test-noprop test-tui tla-g tla-h-opfs tla-h-rest property tui-smoke web-smoke wasm-smoke example tutorials docs-diagrams eval-ts scripts"
 BASE=${GATE_BASE:-origin/main}
 KEEP_TREES=${KEEP_TREES:-30}
 
@@ -165,27 +106,37 @@ tutorial_db() {
 }
 
 usage() {
-	echo "usage: scripts/gate.sh fast|full [--only GATE[,GATE]] | status [fast|full] | fresh DIR | key | deal K TIMES | node MIN | orphans PKG JSON..." >&2
+	echo "usage: scripts/gate.sh fast|full [--only GATE[,GATE]] | status [fast|full]" >&2
 	exit 2
 }
 
-# limit GATE prints its time limit in seconds.
+# limit GATE prints its time limit in seconds: hang protection, well
+# above a normal run's time.
 limit() {
 	case $1 in
-	tla-g-go | wasm-smoke | checkout | pele | eval-ts | scripts) echo 300 ;;
+	tla-g-go | wasm-smoke | example | tutorials | docs-diagrams | eval-ts | scripts) echo 300 ;;
 	tui-smoke) echo 360 ;;
 	*) echo 540 ;;
 	esac
 }
 
-# key prints the directory name of the current tree's results.
+# key prints the directory name of the current tree's results. The tree's
+# hash is the one git add -A and git write-tree give, on a copy of the
+# index, their new objects written to a scratch object directory that
+# reads the repository's own as an alternate: computing a key writes
+# nothing to .git/objects.
 key() {
-	local sha tree idx
+	local sha tree idx objs real
 	sha=$(git rev-parse --short=12 HEAD)
+	real=$(git rev-parse --path-format=absolute --git-path objects)
 	idx=$(mktemp)
+	objs=$(mktemp -d)
 	cp "$(git rev-parse --git-path index)" "$idx"
-	tree=$(GIT_INDEX_FILE=$idx git add -A . >/dev/null 2>&1 && GIT_INDEX_FILE=$idx git write-tree)
-	rm -f "$idx"
+	tree=$(
+		export GIT_INDEX_FILE=$idx GIT_OBJECT_DIRECTORY=$objs GIT_ALTERNATE_OBJECT_DIRECTORIES=$real
+		git add -A . >/dev/null 2>&1 && git write-tree
+	)
+	rm -rf "$idx" "$objs"
 	if [[ $tree == "$(git rev-parse 'HEAD^{tree}')" ]]; then
 		echo "$sha"
 	else
@@ -411,12 +362,23 @@ test_tui() {
 	return "$bad"
 }
 
+# missing TOOL WHY: the gate cannot run without TOOL (say why, and the
+# way on); the result is `skip (no TOOL)`, which fails the table unless
+# GATE_ALLOW_SKIP=1. Called inside run_gate's log group.
+missing() {
+	echo "missing: $2"
+	tool=$1
+	rc=missing
+}
+
 # node_check MIN is the node gates' one check. Node at .node-version
 # (CI's setup-node reads the same file) runs quietly. Any other node at
-# MIN (major.minor: 22.0 for pele, 22.6's type stripping for eval-ts) or
+# MIN (major.minor: 22.0 for pele and wasm-smoke, 22.6's type stripping
+# behind its flag for eval-ts, 22.18's without it for tutorials) or
 # later runs too, with a warning on stdout naming the pin (the gate's log
 # keeps it). Below MIN, or with no node, it fails and prints
-# why: the gate is then skip with that reason, never a silent pass.
+# why: the gate is then `skip (no node)` with that reason, never a silent
+# pass.
 node_check() {
 	local min=$1 want have
 	want=$(tr -d '[:space:]v' <"$ROOT/.node-version")
@@ -431,9 +393,22 @@ node_check() {
 	return 0
 }
 
+# task_failure LOG names the task that failed (the innermost in task's
+# first "task: Failed to run task" line) and the last line of output before
+# it: what that task said (a gate running task check:static fails with
+# "blobs: binary file in the working tree: x.jar", not with task's own
+# wrapper line).
+task_failure() {
+	awk '/^task: Failed to run task/ {
+			n = split($0, a, "task \""); t = a[n]; sub(/".*/, "", t)
+			print t ": " (last == "" ? $0 : last); exit
+		}
+		NF && !/^task: \[/ && !/^== / { last = $0 }' "$1"
+}
+
 # run_gate GATE runs one gate and writes its .log and .result.
 run_gate() {
-	local g=$1 dir=$2 log rc=0 start end secs note=
+	local g=$1 dir=$2 log rc=0 start end secs note= tool=
 	log="$dir/$g.log"
 	local lim
 	lim=$(limit "$g")
@@ -457,12 +432,20 @@ run_gate() {
 			;;
 		test-tui) test_tui "$lim" "$g" || rc=$? ;;
 		tla-g-go) TLA_TIMES=1 TLA_CHECKER=go TLA_SCOPE=G timeout -k 10 "$lim" scripts/tla-check.sh dist/domainforge || rc=$? ;;
-		tla-g) TLA_TIMES=1 TLA_CHECKER=both TLA_SCOPE=G timeout -k 10 "$lim" scripts/tla-check.sh dist/domainforge || rc=$? ;;
+		tla-g)
+			if ! command -v java >/dev/null; then
+				missing java "java is not installed (TLC needs Java 11 or later; task tla:check:go needs none)"
+			else
+				TLA_TIMES=1 TLA_CHECKER=both TLA_SCOPE=G timeout -k 10 "$lim" scripts/tla-check.sh dist/domainforge || rc=$?
+			fi
+			;;
 		tla-h-opfs | tla-h-rest)
 			scope=$(TLA_BASE=$BASE scripts/tla-check.sh --resolve-scope dist/domainforge) || scope=all
 			if [[ $scope == G ]]; then
 				echo "skipped: TLA_SCOPE=auto: nothing H models changed against $BASE"
 				rc=skip
+			elif ! command -v java >/dev/null; then
+				missing java "java is not installed (TLC needs Java 11 or later; task tla:check:go needs none)"
 			else
 				TLA_TIMES=1 TLA_CHECKER=both TLA_SCOPE=H-${g#tla-h-} timeout -k 10 "$lim" scripts/tla-check.sh dist/domainforge || rc=$?
 			fi
@@ -511,17 +494,39 @@ run_gate() {
 			rm -f "$dir/$g.json"
 			;;
 		tui-smoke) timeout -k 10 "$lim" task tui:smoke || rc=$? ;;
-		web-smoke) timeout -k 10 "$lim" task web:smoke:gate || rc=$? ;;
-		wasm-smoke) timeout -k 10 "$lim" task wasm:smoke || rc=$? ;;
-		checkout) { timeout -k 10 "$lim" scripts/checkout.sh dist/domainforge && DOMAINFORGE_TUTORIAL_DB=$(tutorial_db) timeout -k 10 "$lim" scripts/tutorials.sh dist/domainforge; } || rc=$? ;;
+		web-smoke)
+			if [[ $(uname -s) != Linux && -z ${DOMAINFORGE_CHROME:-} ]]; then
+				missing chrome "no Chrome: the pinned chrome-headless-shell is linux64 only; set DOMAINFORGE_CHROME to a Chrome or Chromium binary"
+			else
+				timeout -k 10 "$lim" task web:smoke:gate || rc=$?
+			fi
+			;;
+		wasm-smoke)
+			if why=$(node_check 22.0); then
+				[[ -z $why ]] || echo "$why"
+				timeout -k 10 "$lim" task wasm:smoke || rc=$?
+			else
+				missing node "$why"
+			fi
+			;;
+		example) timeout -k 10 "$lim" scripts/checkout.sh dist/domainforge || rc=$? ;;
+		tutorials)
+			# The evaluator sections run .ts files under plain node: type
+			# stripping without a flag is 22.18's.
+			if why=$(node_check 22.18); then
+				[[ -z $why ]] || echo "$why"
+				DOMAINFORGE_TUTORIAL_DB=$(tutorial_db) timeout -k 10 "$lim" scripts/tutorials.sh dist/domainforge || rc=$?
+			else
+				missing node "$why"
+			fi
+			;;
 		scripts) timeout -k 10 "$lim" scripts/scripts-test.sh || rc=$? ;;
-		pele)
+		docs-diagrams)
 			if why=$(node_check 22.0); then
 				[[ -z $why ]] || echo "$why"
 				timeout -k 10 "$lim" task docs:diagrams || rc=$?
 			else
-				echo "skipped: $why"
-				rc=skip
+				missing node "$why"
 			fi
 			;;
 		eval-ts)
@@ -529,8 +534,7 @@ run_gate() {
 				[[ -z $why ]] || echo "$why"
 				timeout -k 10 "$lim" task eval:ts || rc=$?
 			else
-				echo "skipped: $why"
-				rc=skip
+				missing node "$why"
 			fi
 			;;
 		*)
@@ -549,11 +553,25 @@ run_gate() {
 		result=skip
 		note=$(grep -m1 '^skipped: ' "$log" | sed 's/^skipped: //')
 		;;
+	missing)
+		result="skip (no $tool)"
+		note=$(grep -m1 '^missing: ' "$log" | sed 's/^missing: //')
+		;;
 	124 | 137) result=fail note="over the ${lim}s limit" ;;
 	*) result=fail ;;
 	esac
+	if [[ $result == fail && -z $note && $g == tutorials ]]; then
+		# tutorials.sh's reason: its first `tutorials: ` line names the
+		# tutorial, the block and what failed (its FAIL line only the file).
+		note=$(grep -m1 '^tutorials: ' "$log" || grep -m1 '^FAIL ' "$log" || true)
+		note=$(echo "$note" | cut -c1-100)
+	fi
 	if [[ $result == fail && -z $note ]]; then
-		note=$(grep -m1 -E -- '--- FAIL: |^FAIL: |investigate a race|^tla:check: |^task: Failed|level=error' "$log" | cut -c1-100 || true)
+		note=$(grep -m1 -E -- '--- FAIL: |^FAIL: |investigate a race|^tla:check: |^task: Failed|level=error' "$log" || true)
+		if [[ $note == "task: Failed"* ]]; then
+			note=$(task_failure "$log")
+		fi
+		note=$(echo "$note" | cut -c1-100)
 	fi
 	if [[ $g == web-smoke ]]; then
 		local fl
@@ -564,10 +582,11 @@ run_gate() {
 }
 
 # table TIER DIR [GATES] prints the tier's table and returns 1 unless every
-# gate passed. With GATES (a --only run), its exit is those gates' alone;
-# the table still shows the whole tier.
+# gate passed (a `skip (no TOOL)` passes only with GATE_ALLOW_SKIP=1). With
+# GATES (a --only run), its exit is those gates' alone; the table still
+# shows the whole tier.
 table() {
-	local tier=$1 dir=$2 ran=${3:-} gates bad=0
+	local tier=$1 dir=$2 ran=${3:-} gates bad=0 noTool=0
 	if [[ $tier == fast ]]; then gates=$FAST; else gates=$FULL; fi
 	echo "gates ($tier) for $(basename "$dir") on $(git rev-parse --short=12 HEAD)"
 	local rows g counts
@@ -577,13 +596,25 @@ table() {
 		[[ -z $ran || " $ran " == *" $g "* ]] || counts=
 		if [[ -f $dir/$g.result ]]; then
 			rows+=$'\n'$(cat "$dir/$g.result")
-			case $(cut -f2 "$dir/$g.result") in pass | skip) ;; *) [[ -z $counts ]] || bad=1 ;; esac
+				case $(cut -f2 "$dir/$g.result") in
+			pass | skip) ;;
+			"skip (no "*)
+				if [[ -n $counts && ${GATE_ALLOW_SKIP:-} != 1 ]]; then
+					bad=1
+					noTool=$((noTool + 1))
+				fi
+				;;
+			*) [[ -z $counts ]] || bad=1 ;;
+			esac
 		else
 			rows+=$'\n'$(printf '%s\tnot run\t-\t-\t' "$g")
 			[[ -z $counts ]] || bad=1
 		fi
 	done
 	echo "$rows" | column -t -s $'\t'
+	if ((noTool > 0)); then
+		echo "gate.sh: $noTool gate(s) skipped for want of a tool fail the table: install it (task doctor says what is missing), or set GATE_ALLOW_SKIP=1 to count them as passed"
+	fi
 	return $bad
 }
 
@@ -592,41 +623,57 @@ cmd=$1
 shift
 case $cmd in
 status)
-	tier=${1:-full}
-	[[ $tier == fast || $tier == full ]] || usage
+	[[ $# -le 1 ]] || usage
 	dir="$ROOT/dist/gates/$(key)"
+	tier=${1:-}
+	if [[ -z $tier ]]; then
+		# The tier this tree was run at: full once any gate only it has
+		# a result, else fast.
+		tier=fast
+		for g in $FULL; do
+			if [[ " $FAST " != *" $g "* && -f $dir/$g.result ]]; then tier=full; fi
+		done
+	fi
+	[[ $tier == fast || $tier == full ]] || usage
 	table "$tier" "$dir"
 	exit $?
 	;;
-fresh)
-	[[ $# -eq 1 ]] || usage
-	fresh "$1"
-	exit 0
-	;;
-key)
-	[[ $# -eq 0 ]] || usage
-	key
-	exit 0
-	;;
-deal)
-	[[ $# -eq 2 ]] || usage
-	deal "$1" "$2"
-	exit 0
-	;;
-node)
-	[[ $# -eq 1 ]] || usage
-	node_check "$1"
-	exit $?
-	;;
-orphans)
-	[[ $# -ge 1 ]] || usage
-	pkg=$1
-	shift
-	reads=$(mktemp)
-	for j in "$@"; do golden_reads "$j"; done >"$reads"
-	golden_orphans "$pkg" "$reads"
-	rm -f "$reads"
-	exit 0
+internal)
+	sub=${1:-}
+	[[ $# -eq 0 ]] || shift
+	case $sub in
+	fresh)
+		[[ $# -eq 1 ]] || usage
+		fresh "$1"
+		exit 0
+		;;
+	key)
+		[[ $# -eq 0 ]] || usage
+		key
+		exit 0
+		;;
+	deal)
+		[[ $# -eq 2 ]] || usage
+		deal "$1" "$2"
+		exit 0
+		;;
+	node)
+		[[ $# -eq 1 ]] || usage
+		node_check "$1"
+		exit $?
+		;;
+	orphans)
+		[[ $# -ge 1 ]] || usage
+		pkg=$1
+		shift
+		reads=$(mktemp)
+		for j in "$@"; do golden_reads "$j"; done >"$reads"
+		golden_orphans "$pkg" "$reads"
+		rm -f "$reads"
+		exit 0
+		;;
+	*) usage ;;
+	esac
 	;;
 fast) all=$FAST ;;
 full) all=$FULL ;;
@@ -648,9 +695,10 @@ elif [[ $# -gt 0 ]]; then
 fi
 
 command -v jq >/dev/null || {
-	echo "gate.sh: needs jq (the go test gates read go test -json)" >&2
+	echo "gate.sh: needs jq (the go test gates read go test -json); task doctor lists every tool" >&2
 	exit 2
 }
+"$ROOT/scripts/doctor.sh" --gnu >&2 || exit 2
 dir="$ROOT/dist/gates/$(key)"
 mkdir -p "$dir"
 prune_trees "$dir"
@@ -685,7 +733,7 @@ if [[ $cmd == fast ]]; then
 else
 	step check
 	step test-noprop test-tui
-	step tla-g wasm-smoke checkout pele eval-ts scripts
+	step tla-g wasm-smoke example tutorials docs-diagrams eval-ts scripts
 	step tla-h-opfs
 	step tla-h-rest
 	step property

@@ -19,10 +19,10 @@
 // Usage: tlarun [-root DIR] [--resolve-scope] [path/to/domainforge]
 // (default DIR/dist/domainforge; DIR, the repository, defaults to the
 // nearest directory above the working one holding scripts/tla-expect.txt).
-// scripts/tla-check.sh builds it into dist/ and runs it with -root, so
-// `task tla:check`, scripts/gate.sh and CI call the script as before.
+// scripts/tla-check.sh builds it into dist/ and runs it with -root;
+// `task tla:check`, scripts/gate.sh and CI call that script.
 //
-// The interface is the environment, as the shell script's was:
+// The interface is the environment:
 //
 //	TLA_CHECKER=tlc|go|both    the checker (default tlc, the oracle)
 //	TLA_SCOPE=all|G|H|auto     the modules (H-opfs and H-rest: H in two
@@ -41,7 +41,12 @@
 //	                           gone or flipped check ("CFG NAME  # why")
 //	TLA_TIMES=1                print every run's time (TLC's and the Go
 //	                           checker's), slowest first, on stderr
-//	TLA2TOOLS_JAR              the jar's path (default data/tla/tla2tools.jar)
+//	TLA2TOOLS_JAR              the jar's path; by default the shared cache,
+//	                           <user cache dir>/domainforge-tla/<sha256>/,
+//	                           seeded from data/tla/tla2tools.jar when that
+//	                           has the pinned SHA-256, else downloaded from
+//	                           this repository's release tools-v1 (jar.go;
+//	                           GH_TOKEN, GITHUB_TOKEN or gh's login)
 //
 // Exit codes: 0 every run as listed (or java missing under tlc: skipped),
 // 1 a failure, 2 a bad setting, 130 interrupted.
@@ -66,8 +71,8 @@ func main() {
 	os.Exit(code)
 }
 
-// say prints one of the tool's messages, all prefixed as the shell
-// script's were (scripts/gate.sh's note greps for "tla:check: ").
+// say prints one of the tool's messages, each prefixed "tla:check: "
+// (scripts/gate.sh's note greps for it).
 func say(w io.Writer, format string, args ...any) {
 	fmt.Fprintf(w, "tla:check: "+format+"\n", args...)
 }
@@ -164,11 +169,15 @@ func run(ctx context.Context, args []string, getenv func(string) string, lookPat
 		return 2
 	}
 
-	jar := or(getenv("TLA2TOOLS_JAR"), filepath.Join(root, "data", "tla", "tla2tools.jar"))
+	var jar string
 	if checker != "go" {
-		if err := ensureJar(ctx, jar, stdout); err != nil {
+		cache, err := jarCache(getenv, jarSHA256)
+		if err == nil {
+			jar, err = resolveJar(ctx, jarSHA256, getenv("TLA2TOOLS_JAR"), cache, root, defaultJarSource(getenv), stdout)
+		}
+		if err != nil {
 			say(stderr, "%v", err)
-			return 1
+			return exitFor(ctx, 1)
 		}
 	}
 

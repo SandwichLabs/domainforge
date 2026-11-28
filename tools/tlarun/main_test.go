@@ -553,7 +553,7 @@ func TestResolveAuto(t *testing.T) {
 	assert.Contains(t, msg, "cannot find the merge base of no/such/ref and HEAD: all")
 }
 
-// The settings: what the shell script refused (exit 2), and java missing.
+// The settings: the bad ones (exit 2), and java missing.
 func TestRun_Settings(t *testing.T) {
 	root, err := filepath.Abs(filepath.Join("..", ".."))
 	require.NoError(t, err)

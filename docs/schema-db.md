@@ -43,7 +43,8 @@ of: `GH_TOKEN`, `GITHUB_TOKEN`, then `gh auth token --hostname github.com`
 when the GitHub CLI is installed and signed in. With none, it asks without
 a token, which only a public repository answers.
 
-The rules (`internal/assets/github.go`):
+The rules (`internal/assets/github.go`, on the client `internal/ghrelease`
+it shares with `tools/tlarun`'s jar download):
 
 - **The form.** `github://OWNER/REPO` exactly: OWNER and REPO are GitHub
   names (letters, digits, `-`, `_`, `.`; at most 100 each; not `.` or `..`), with no path,

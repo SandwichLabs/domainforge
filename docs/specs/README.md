@@ -74,7 +74,8 @@ count must both match, and a violation's trace length (generation.md,
 
 ```
 cd docs/specs
-java -cp ../../data/tla/tla2tools.jar tlc2.TLC -metadir /tmp/tlc -config OpfsProjects.cfg OpfsProjects.tla
+JAR=~/.cache/domainforge-tla/fdffef247f563ef6edbfd44958d2a82db79e7564e07cb673262d896353fa6713/tla2tools.jar  # the one task tla:check uses (Linux)
+java -cp "$JAR" tlc2.TLC -metadir /tmp/tlc -config OpfsProjects.cfg OpfsProjects.tla
 ```
 
 (TLC writes `*_TTrace_*.tla` next to the module on a violation: delete it.)

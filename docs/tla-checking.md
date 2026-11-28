@@ -202,8 +202,25 @@ worker. `TLA_ACTUAL=FILE` writes what the runs found to `FILE`, in the
 file's format, to update the numbers after a change made on purpose (with
 `go`, its own violated invariants' counts), sorted in byte order (the
 shell script's `sort -u` followed the locale; the comparison never
-depended on the order). The pinned `tla2tools.jar` (URL and SHA-256) is in
-`tools/tlarun/prepare.go`; `TLA2TOOLS_JAR` overrides its path.
+depended on the order). The pinned `tla2tools.jar` (its SHA-256 and where
+it comes from) is in `tools/tlarun/jar.go`: `TLA2TOOLS_JAR` names a copy
+(which must have that SHA-256); otherwise the shared cache,
+`<user cache dir>/domainforge-tla/<sha256>/tla2tools.jar` (every checkout
+and worktree uses the one copy), seeded from `data/tla/tla2tools.jar` when
+that copy has the SHA-256, else downloaded once from this repository's
+release `tools-v1` (issue #117: upstream's v1.8.0 is a prerelease whose
+asset is replaced in place) through the GitHub API with `GH_TOKEN`,
+`GITHUB_TOKEN` or `gh`'s login (the client, `internal/ghrelease`, is the
+database's `github://` source's: the token stays on the API's origin, and
+a rate limit, a bad token, a missing one and one that cannot read the
+repository read as in [schema-db.md, From a GitHub
+release](schema-db.md#from-a-github-release)). The copy is hashed as it is
+written, a seed from `data/tla` too, and renamed into place only with the
+pinned SHA-256. Every failure names its cause and the two ways on:
+`TLA2TOOLS_JAR`, or `task tla:check:go`, which needs no Java. `task
+tools:mirror` uploads the pinned jar to that release (`FIRST=1` creates
+the release); until it has, CI's tla-g and tla-h jobs fail on a cache miss
+at a step that says so and names that command.
 
 ### Updating the expect file
 
@@ -500,9 +517,9 @@ The checkout example leaves `tla` off, so its committed `gen/` and
 `domainforge.yaml` are what every other test reads; its TLA+ with `gen
 enable tla` and `gen set tla decimal_scale 2` is the reference output,
 `internal/gen/testdata/tla/checkout/`, a golden (`go test ./internal/gen
--update` rewrites it). `task tla:check` (`scripts/tla-check.sh`, CI job
-`tla`) downloads the pinned `tla2tools.jar` (TLA+ v1.8.0, by SHA-256, into
-`data/tla/`) and runs TLC on:
+-update` rewrites it). `task tla:check` (`scripts/tla-check.sh`, CI jobs
+`tla-g` and `tla-h`) uses the pinned `tla2tools.jar` (TLA+ v1.8.0's build,
+by SHA-256, from the shared cache or this repository's `tools-v1` release, as `task tla:check` and the checker seam says) and runs TLC on:
 
 - the example, generated that way (checked to be the golden byte for
   byte);
