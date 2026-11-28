@@ -440,11 +440,11 @@ run_gate() {
 			;;
 		tla-h-opfs | tla-h-rest)
 			scope=$(TLA_BASE=$BASE scripts/tla-check.sh --resolve-scope dist/domainforge) || scope=all
-			if ! command -v java >/dev/null; then
-				missing java "java is not installed (TLC needs Java 11 or later; task tla:check:go needs none)"
-			elif [[ $scope == G ]]; then
+			if [[ $scope == G ]]; then
 				echo "skipped: TLA_SCOPE=auto: nothing H models changed against $BASE"
 				rc=skip
+			elif ! command -v java >/dev/null; then
+				missing java "java is not installed (TLC needs Java 11 or later; task tla:check:go needs none)"
 			else
 				TLA_TIMES=1 TLA_CHECKER=both TLA_SCOPE=H-${g#tla-h-} timeout -k 10 "$lim" scripts/tla-check.sh dist/domainforge || rc=$?
 			fi
