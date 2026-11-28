@@ -103,12 +103,6 @@ func newEvalOracle(t *testing.T, p *model.Project) *evalOracle {
 	return &evalOracle{p: p, r: r, sc: sc}
 }
 
-// skipped reports an oracle result that is not authoritative: past
-// DomainForge's cost or time limit.
-func skipped(msg string) bool {
-	return strings.Contains(msg, "too costly") || strings.Contains(msg, "took too long")
-}
-
 // Every rule case of every fixture, through TestRule and RunTest: the same
 // result, or the evaluator says unsupported.
 func TestEval_RuleCasesAgreeWithRunTest(t *testing.T) {
@@ -133,7 +127,7 @@ func TestEval_RuleCasesAgreeWithRunTest(t *testing.T) {
 								continue
 							}
 							want := model.RunTest(context.Background(), chk, tc)
-							if got.Result == evalrt.ResultUnsupported || skipped(want.Error) {
+							if got.Result == evalrt.ResultUnsupported || want.Limit {
 								unsupported++
 								continue
 							}

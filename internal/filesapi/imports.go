@@ -159,37 +159,37 @@ func (p *Project) readProjectFile(info os.FileInfo) ([]byte, bool) {
 // on disk, its domainforge.yaml setting no user-only key (natively that is
 // a config error for every command) and naming the path in an imports:
 // entry, then the opener's, then a regular domainforge.yaml in the import.
-func (h *handler) openImport(r *http.Request) (*Project, string, *os.Root, error) {
+func (h *handler) openImport(r *http.Request) (string, *os.Root, error) {
 	p, err := h.project(r)
 	if err != nil {
-		return nil, "", nil, err
+		return "", nil, err
 	}
 	ip, err := importPath(r)
 	if err != nil {
-		return nil, "", nil, err
+		return "", nil, err
 	}
 	cfg, missing := p.importConfig()
 	switch {
 	case missing:
-		return nil, "", nil, gone(p.Name())
+		return "", nil, gone(p.Name())
 	case cfg.userOnly != "":
-		return nil, "", nil, contract.Fail(contract.ExitUsage, config.CodeInvalid,
+		return "", nil, contract.Fail(contract.ExitUsage, config.CodeInvalid,
 			cfg.userOnly+" cannot be set in a project file ("+model.ProjectFile+"); set it in your user config or as "+config.EnvVar(cfg.userOnly),
 			"domainforge config path")
 	case !cfg.paths[ip]:
-		return nil, "", nil, notListed()
+		return "", nil, notListed()
 	case h.imports == nil:
-		return nil, "", nil, notAllowed(ip, "is outside the directories import_roots allows")
+		return "", nil, notAllowed(ip, "is outside the directories import_roots allows")
 	}
 	root, err := h.imports.OpenRoot(p.Dir, ip)
 	if err != nil {
-		return nil, "", nil, err
+		return "", nil, err
 	}
 	if err := projectFileIn(root, ip); err != nil {
 		_ = root.Close()
-		return nil, "", nil, err
+		return "", nil, err
 	}
-	return p, ip, root, nil
+	return ip, root, nil
 }
 
 // projectFileIn refuses an import whose directory holds no regular
@@ -219,7 +219,7 @@ func importErr(path string, err error) error {
 	}
 	pr := probs[0]
 	switch pr.Code {
-	case "project.too_large":
+	case model.CodeProjectTooLarge:
 		return contract.Fail(contract.ExitUsage, model.CodeImportTooLarge,
 			"import path "+path+" is over the playground's caps for one tree: "+afterColon(pr.Message), pr.Hint)
 	case model.CodeUnreadable:
@@ -241,7 +241,7 @@ func afterColon(msg string) string {
 // It takes the encode slot as a tree does (a tree's bytes are large), and
 // neither the project's mutex nor its lease: an import is never written.
 func (h *handler) importTree(w http.ResponseWriter, r *http.Request) {
-	_, ip, root, err := h.openImport(r)
+	ip, root, err := h.openImport(r)
 	if err != nil {
 		h.fail(w, err)
 		return
@@ -272,7 +272,7 @@ func (h *handler) importTree(w http.ResponseWriter, r *http.Request) {
 // importStamp is GET /{id}/import/stamp?path=P: the import's stamp, so
 // the page sees an outside edit to it (Changes on disk).
 func (h *handler) importStamp(w http.ResponseWriter, r *http.Request) {
-	_, ip, root, err := h.openImport(r)
+	ip, root, err := h.openImport(r)
 	if err != nil {
 		h.fail(w, err)
 		return

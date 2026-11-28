@@ -157,7 +157,7 @@ func mentionsDecimal(a *ast.AST) bool {
 }
 
 func holdsDecimal(t *types.Type, depth int) bool {
-	if t == nil || depth > maxEqualDepth {
+	if t == nil || depth > MaxEqualDepth {
 		return false
 	}
 	if t.IsExactType(DecimalType) {
@@ -233,7 +233,7 @@ func (rd doubleReader) comprehension(c ast.ComprehensionExpr, binders map[string
 }
 
 func holdsDouble(t *types.Type, depth int) bool {
-	if t == nil || depth > maxEqualDepth {
+	if t == nil || depth > MaxEqualDepth {
 		return false
 	}
 	if t.IsExactType(types.DoubleType) {
@@ -338,7 +338,7 @@ func decOrDyn(t *types.Type) bool {
 }
 
 func decOrDynAt(t *types.Type, depth int) bool {
-	if t == nil || depth > maxEqualDepth {
+	if t == nil || depth > MaxEqualDepth {
 		return false
 	}
 	switch t.Kind() {

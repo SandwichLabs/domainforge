@@ -65,9 +65,9 @@ func mSortByOv(rng, x, k, ov string) string {
 
 func gt(a, b string) string { return call("_>_", "greater_int64", a, b) }
 
-// e3Vectors are the comprehensions and the extensions' charges, for the
+// extVectors are the comprehensions and the extensions' charges, for the
 // golden step vectors (and so the TypeScript runtime).
-func e3Vectors() [][2]string {
+func extVectors() [][2]string {
 	x := vr("x")
 	long := strings.Repeat("héllo wörld ", 8) // 112 bytes
 	mp := `{"k":"map","keys":[` + litS("a") + `,` + litS("b") + `],"args":[` + litI(0) + `,` + litI(1) + `]}`

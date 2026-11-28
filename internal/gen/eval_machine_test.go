@@ -248,12 +248,12 @@ func evalStepUnsure(ws model.SimStep, gs evalrt.StepResult) bool {
 		}
 	}
 	for _, c := range ws.Candidates {
-		if skipped(c.Error) {
+		if c.Limit {
 			return true
 		}
 	}
 	for _, r := range ws.Rules {
-		if skipped(r.Error) {
+		if r.Limit {
 			return true
 		}
 	}
@@ -304,10 +304,6 @@ func TestEval_SimulateAgreesWithModel(t *testing.T) {
 						if errors.Is(werr, errEvaluatorOnly) {
 							require.Error(t, gerr, "%s %+v", o.Name, sc)
 							evalOnly++
-							continue
-						}
-						if werr != nil && skipped(werr.Error()) {
-							unsure++
 							continue
 						}
 						runs++

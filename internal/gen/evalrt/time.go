@@ -230,31 +230,32 @@ func zoneIn(t time.Time, off int) time.Time {
 	return t.In(time.FixedZone("", off))
 }
 
-// getter is a timestamp getter by its overload ID's base.
-func getter(id string, t time.Time) (int64, bool) {
+// getter is a timestamp getter by its overload ID's base (0 for an ID it
+// does not know: callers pass only known ones).
+func getter(id string, t time.Time) int64 {
 	switch id {
 	case "timestamp_to_year":
-		return int64(t.Year()), true
+		return int64(t.Year())
 	case "timestamp_to_month":
-		return int64(t.Month() - 1), true
+		return int64(t.Month() - 1)
 	case "timestamp_to_day_of_year":
-		return int64(t.YearDay() - 1), true
+		return int64(t.YearDay() - 1)
 	case "timestamp_to_day_of_month":
-		return int64(t.Day() - 1), true
+		return int64(t.Day() - 1)
 	case "timestamp_to_day_of_month_1_based":
-		return int64(t.Day()), true
+		return int64(t.Day())
 	case "timestamp_to_day_of_week":
-		return int64(t.Weekday()), true
+		return int64(t.Weekday())
 	case "timestamp_to_hours":
-		return int64(t.Hour()), true
+		return int64(t.Hour())
 	case "timestamp_to_minutes":
-		return int64(t.Minute()), true
+		return int64(t.Minute())
 	case "timestamp_to_seconds":
-		return int64(t.Second()), true
+		return int64(t.Second())
 	case "timestamp_to_milliseconds":
-		return int64(t.Nanosecond() / 1000000), true
+		return int64(t.Nanosecond() / 1000000)
 	}
-	return 0, false
+	return 0
 }
 
 // zonedGetters maps each getter with a zone to its base.
@@ -283,7 +284,7 @@ func addTime(single singleFn, guarded guardedFn, guardedM guardedMFn) {
 	single(2, opSub, "subtract_timestamp_timestamp", "subtract_timestamp_duration", "subtract_duration_duration")
 	for base := range getterBases() {
 		guarded(base, func(a []Value) Value {
-			v, _ := getter(base, as[time.Time](a[0]).UTC())
+			v := getter(base, as[time.Time](a[0]).UTC())
 			return v
 		}, "timestamp")
 	}
@@ -363,6 +364,6 @@ func zoned(id string, z *Zone, args []Value) Value {
 	if z.Err != "" {
 		return errorf(KindBadValue, "%s", z.Err)
 	}
-	v, _ := getter(zonedGetters[id], zoneIn(t, z.Off))
+	v := getter(zonedGetters[id], zoneIn(t, z.Off))
 	return v
 }

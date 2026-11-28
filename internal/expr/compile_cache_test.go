@@ -147,7 +147,7 @@ func objectCacheCases(r *model.Resolution, c *model.Context, o *model.Object) []
 }
 
 // costCases are expressions at the edge of the cost limit (internal/gen's
-// budgetE3 corpus), on inputs either side of it, so a memo that changed a
+// budgetExt corpus), on inputs either side of it, so a memo that changed a
 // cost would flip a verdict.
 func costCases() []cacheCase {
 	vars := []model.ExprVar{{Name: "xs", Type: model.ExprType{Kind: model.ExprList, Elem: &model.ExprType{Kind: model.ExprInt}}}, {Name: "s", Type: model.ExprType{Kind: model.ExprString}}}

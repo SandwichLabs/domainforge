@@ -312,11 +312,11 @@ func (ic *instanceCheck) object(o *object, m map[string]any, prefix, top string)
 			}
 			continue
 		}
-		ic.field(o, f, x, path, t)
+		ic.field(f, x, path, t)
 	}
 }
 
-func (ic *instanceCheck) field(o *object, f *field, x any, path, top string) {
+func (ic *instanceCheck) field(f *field, x any, path, top string) {
 	if x == nil {
 		ic.add(path, "null", "%s is null: null is no value; leave the field out", path)
 		return
@@ -337,7 +337,7 @@ func (ic *instanceCheck) field(o *object, f *field, x any, path, top string) {
 		converted = ic.value(f, f.typ, x, path, top)
 	}
 	if converted {
-		ic.constraints(o, f, x, path)
+		ic.constraints(f, x, path)
 	}
 }
 
@@ -391,9 +391,9 @@ func (ic *instanceCheck) typeIssue(t *docType, x any, path, top string) {
 }
 
 // constraints evaluates f's constraints, one at a time, on {f: x} as an
-// instance of o: each a constraint's CEL, holding when the field is
-// absent.
-func (ic *instanceCheck) constraints(o *object, f *field, x any, path string) {
+// instance of f's object: each a constraint's CEL, holding when the field
+// is absent.
+func (ic *instanceCheck) constraints(f *field, x any, path string) {
 	for _, c := range f.constraints {
 		switch {
 		case c.ex.typeError != "":

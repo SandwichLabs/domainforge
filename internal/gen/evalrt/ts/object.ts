@@ -301,11 +301,11 @@ class InstanceCheck {
         }
         continue;
       }
-      this.field(o, f, m.get(f.name) as P, path, at, t);
+      this.field(f, m.get(f.name) as P, path, at, t);
     }
   }
 
-  field(o: Obj, f: Field, x: P, path: string, at: Seg, top: string): void {
+  field(f: Field, x: P, path: string, at: Seg, top: string): void {
     if (x === null) {
       this.add(path, at, "null", `${path} is null: null is no value; leave the field out`);
       return;
@@ -320,7 +320,7 @@ class InstanceCheck {
         if (!this.value(f, f.typ.elem as DocType, el, `${path}[${i}]`, { up: at, key: i }, top)) converted = false;
       });
     } else converted = this.value(f, f.typ, x, path, at, top);
-    if (converted) this.constraints(o, f, x, path, at);
+    if (converted) this.constraints(f, x, path, at);
   }
 
   value(f: Field, t: DocType, x: P, path: string, at: Seg, top: string): boolean {
@@ -364,7 +364,7 @@ class InstanceCheck {
     this.bads++;
   }
 
-  constraints(_o: Obj, f: Field, x: P, path: string, at: Seg): void {
+  constraints(f: Field, x: P, path: string, at: Seg): void {
     for (const c of f.constraints) {
       if (c.ex.typeError !== "") {
         this.add(path, at, "constraint", `${path}: its ${c.kind} constraint cannot be checked: ${c.ex.typeError}`, c.kind);

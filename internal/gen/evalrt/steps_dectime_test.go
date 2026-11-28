@@ -5,12 +5,12 @@ import (
 	"strings"
 )
 
-// e4Vectors are the step vectors of E4's charges (docs/project-behaviour.md,
+// decTimeVectors are the step vectors of the decimal and time charges (docs/project-behaviour.md,
 // Limits and errors): the scan of a conversion from a string (bytes ÷ 16),
 // decimal and time operations (their node), string() of a decimal, a
 // timestamp and a duration (the bytes returned), the decimal sum (one per
 // element) and the sorts of timestamps and durations (one per comparison).
-func e4Vectors() [][2]string {
+func decTimeVectors() [][2]string {
 	str := func(s string) string { return `{"k":"lit","t":"string","v":` + fmt.Sprintf("%q", s) + `}` }
 	dec := func(s string) string { return `{"k":"lit","t":"decimal","v":"` + s + `"}` }
 	lit := func(n int) string { return fmt.Sprintf(`{"k":"lit","t":"int","v":"%d"}`, n) }

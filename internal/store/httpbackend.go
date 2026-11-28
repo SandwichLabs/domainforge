@@ -414,25 +414,49 @@ func (h *HTTPBackend) callCtx(parent context.Context, id, route string, in, out 
 	if err != nil {
 		return unavailable("bad API address")
 	}
-	req.Header.Set(filesapi.TokenHeader, h.Token)
 	req.Header.Set("Content-Type", "application/json")
 	if l := h.state(id).lease; l != "" {
 		// The lease's own calls take no request slot (filesapi's limit).
 		req.Header.Set(filesapi.LeaseHeader, l)
 	}
-	resp, err := h.client().Do(req)
+	c := httpCall{client: h.client(), token: h.Token, parent: parent, ctx: ctx, timeout: timeout}
+	resp, raw, err := c.do(req, filesapi.MaxBody, "a write call's response is over "+strconv.Itoa(filesapi.MaxBody>>10)+" KiB")
 	if err != nil {
-		return failedIn(parent, ctx, timeout, "the request failed")
-	}
-	defer func() { _ = resp.Body.Close() }()
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, filesapi.MaxBody+1))
-	switch {
-	case err != nil:
-		return failedIn(parent, ctx, timeout, "reading the response failed")
-	case len(raw) > filesapi.MaxBody:
-		return unavailable("a write call's response is over " + strconv.Itoa(filesapi.MaxBody>>10) + " KiB")
+		return err
 	}
 	return decode(resp, raw, out)
+}
+
+// httpCall is one request to serve under its deadline: ctx is parent with
+// timeout.
+type httpCall struct {
+	client      *http.Client
+	token       string
+	parent, ctx context.Context
+	timeout     time.Duration
+}
+
+// do sends req with the token and reads at most max bytes of the response
+// (a 304's body is not read): a failed request or read is failedIn's
+// error, a longer response unavailable, saying over.
+func (c httpCall) do(req *http.Request, max int, over string) (*http.Response, []byte, error) {
+	req.Header.Set(filesapi.TokenHeader, c.token)
+	resp, err := c.client.Do(req)
+	if err != nil {
+		return nil, nil, failedIn(c.parent, c.ctx, c.timeout, "the request failed")
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode == http.StatusNotModified {
+		return resp, nil, nil
+	}
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, int64(max)+1))
+	switch {
+	case err != nil:
+		return nil, nil, failedIn(c.parent, c.ctx, c.timeout, "reading the response failed")
+	case len(raw) > max:
+		return nil, nil, unavailable(over)
+	}
+	return resp, raw, nil
 }
 
 func (h *HTTPBackend) client() *http.Client {
@@ -508,7 +532,6 @@ func (h *HTTPBackend) LoadTree(dir string) (Tree, error) {
 	if err != nil {
 		return Tree{}, unavailable("bad API address")
 	}
-	req.Header.Set(filesapi.TokenHeader, h.Token)
 	if st.lease != "" {
 		// A second open in a command that has written: its own lease does
 		// not make it wait.
@@ -517,11 +540,11 @@ func (h *HTTPBackend) LoadTree(dir string) (Tree, error) {
 	if haveKept {
 		req.Header.Set("If-None-Match", `"`+kept.stamp+`"`)
 	}
-	resp, err := h.client().Do(req)
+	c := httpCall{client: h.client(), token: h.Token, parent: parent, ctx: ctx, timeout: h.timeout()}
+	resp, raw, err := c.do(req, filesapi.MaxResponse, "the response is over "+strconv.Itoa(filesapi.MaxResponse>>20)+" MiB")
 	if err != nil {
-		return Tree{}, h.failed(parent, ctx, "the request failed")
+		return Tree{}, err
 	}
-	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode == http.StatusNotModified {
 		if !haveKept {
 			return Tree{}, unavailable("a 304 for a tree this session does not hold")
@@ -530,13 +553,6 @@ func (h *HTTPBackend) LoadTree(dir string) (Tree, error) {
 			return Tree{}, err
 		}
 		return kept.tree, nil
-	}
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, filesapi.MaxResponse+1))
-	switch {
-	case err != nil:
-		return Tree{}, h.failed(parent, ctx, "reading the response failed")
-	case len(raw) > filesapi.MaxResponse:
-		return Tree{}, unavailable("the response is over " + strconv.Itoa(filesapi.MaxResponse>>20) + " MiB")
 	}
 	var out filesapi.TreeOut
 	if err := decode(resp, raw, &out); err != nil {
@@ -561,11 +577,6 @@ func (h *HTTPBackend) LoadTree(dir string) (Tree, error) {
 		}
 	}
 	return t, nil
-}
-
-// failed is a tree call's transport error (failedIn).
-func (h *HTTPBackend) failed(parent, ctx context.Context, what string) error {
-	return failedIn(parent, ctx, h.timeout(), what)
 }
 
 // failedIn is a transport error: the caller's own cancellation as it is,

@@ -129,7 +129,7 @@ func walkWith(ctx context.Context, root *os.Root, name string, mode walkMode, af
 }
 
 func (w *walker) tooLarge(why string) error {
-	return contract.Fail(contract.ExitUsage, "project.too_large", "project "+w.name+" is too large: "+why,
+	return contract.Fail(contract.ExitUsage, model.CodeProjectTooLarge, "project "+w.name+" is too large: "+why,
 		"the playground loads at most "+strconv.Itoa(MaxEntries)+" files and directories, "+
 			strconv.Itoa(MaxDepth)+" deep, "+strconv.Itoa(MaxTree>>20)+" MiB, "+
 			strconv.Itoa(MaxNames>>20)+" MiB of names")

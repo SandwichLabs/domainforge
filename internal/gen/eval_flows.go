@@ -12,7 +12,6 @@ import (
 	"encoding/json"
 	"slices"
 	"strconv"
-	"strings"
 	"unicode/utf8"
 
 	"github.com/SandwichLabs/domainforge/internal/model"
@@ -407,9 +406,5 @@ func (b *evalBuild) flowExamples(c *model.Context, f *model.Flow) []evalFlowExam
 const evalMaxInterruptExamples = 8
 
 // evalRunNotAuthoritative reports a run DomainForge decided past a cost
-// or time limit somewhere.
-func evalRunNotAuthoritative(res model.FlowRunOutput) bool {
-	data, _ := json.Marshal(res)
-	s := string(data)
-	return strings.Contains(s, "too costly") || strings.Contains(s, "took too long")
-}
+// or time limit somewhere (model.FlowRunOutput.Limited).
+func evalRunNotAuthoritative(res model.FlowRunOutput) bool { return res.Limited }

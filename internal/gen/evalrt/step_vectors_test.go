@@ -61,7 +61,7 @@ func stepVectors() [][2]string {
 		{"dec.eq of null", call("@dec.eq", "@dec.eq", list(null), list(null))},
 		{"size of a map", call("size", "size_map", m1)},
 		{"equality in && settles", call("_&&_", "", call("_==_", "", ints(1), ints(2)), call("_==_", "", nested, nested))},
-	}, append(e3Vectors(), e4Vectors()...)...)
+	}, append(extVectors(), decTimeVectors()...)...)
 }
 
 func showValue(v Value) string {

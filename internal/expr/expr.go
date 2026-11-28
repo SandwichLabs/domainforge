@@ -423,14 +423,23 @@ func (c *compiled) Eval(ctx context.Context, vars map[string]any) (bool, error) 
 	return b, nil
 }
 
-// evalError rewords CEL's runtime errors for people.
+// limitError is an evaluation stopped at the cost or time limit: its
+// message is for people, and it is model.ErrEvalLimit (errors.Is), which
+// is how the model and the eval target tell it from any other error.
+type limitError struct{ msg string }
+
+func (e *limitError) Error() string        { return e.msg }
+func (e *limitError) Is(target error) bool { return target == model.ErrEvalLimit }
+
+// evalError rewords CEL's runtime errors for people. It alone matches
+// cel-go's wording; a limit comes out as a limitError.
 func evalError(err error) error {
 	msg := err.Error()
 	switch {
 	case strings.Contains(msg, "actual cost limit exceeded"):
-		return errors.New("it is too costly to evaluate (cost limit exceeded); simplify it")
+		return &limitError{"it is too costly to evaluate (cost limit exceeded); simplify it"}
 	case strings.Contains(msg, "operation interrupted"), errors.Is(err, context.DeadlineExceeded):
-		return errors.New("it took too long to evaluate; simplify it")
+		return &limitError{"it took too long to evaluate; simplify it"}
 	case strings.HasPrefix(msg, "no such attribute"), strings.HasPrefix(msg, "no such key"):
 		return fmt.Errorf("the payload does not set a value it reads (CEL: %s)", msg)
 	}

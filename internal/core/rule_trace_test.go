@@ -294,7 +294,7 @@ func TestRuleReport_TraceBudgetIsNoVerdict(t *testing.T) {
 	t.Parallel()
 	d := dirDeps(t, failingCaseDir(t))
 	d.Expressions = slowTraces{expr.New()}
-	d.TraceBudget = time.Nanosecond // spent before the first trace; the verdicts keep theirs
+	d.traceBudget = time.Nanosecond // spent before the first trace; the verdicts keep theirs
 	ctx := context.Background()
 	plain, err := RuleReport().Run(ctx, d, RuleReportIn{})
 	require.NoError(t, err)

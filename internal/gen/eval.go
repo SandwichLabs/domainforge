@@ -257,7 +257,7 @@ func genEval(g *generator, cfg *Config) []*File {
 	if evalWants(cfg, "ts") && cfg.Get("tests") == "true" {
 		b.emptyOK = evalEmptyOK(ev, objs)
 	}
-	out := []*File{b.file("bundle.json", data, objs)}
+	out := []*File{b.file("bundle.json", data)}
 	if evalWants(cfg, "ts") {
 		out = append(out, b.tsPackage(data, objs)...)
 	}
@@ -299,7 +299,7 @@ func (b *evalBuild) objects() []*evalObject {
 		}
 		seen[name] = true
 		eo := &evalObject{Name: name, Kind: o.Kind, Fields: []evalField{}, Rules: []evalRule{}, src: src, c: c, o: o}
-		vars := evalInstanceVars(g.r, o)
+		vars := model.InstanceVars(g.r, o)
 		for _, f := range o.Fields {
 			eo.Fields = append(eo.Fields, b.field(eo, o, f, vars))
 		}
@@ -320,17 +320,6 @@ func (b *evalBuild) objects() []*evalObject {
 		add(nil, o, g.r.ExprName(o), g.src.project, false)
 	}
 	return out
-}
-
-// evalInstanceVars are the variables a constraint of o's fields sees: the
-// fields only (model's instanceVars: CheckInstance compiles the bare
-// constraint).
-func evalInstanceVars(r *model.Resolution, o *model.Object) []model.ExprVar {
-	vars := make([]model.ExprVar, 0, len(o.Fields))
-	for _, f := range o.Fields {
-		vars = append(vars, model.ExprVar{Name: f.Name, Type: model.FieldExpr(r, o, f)})
-	}
-	return vars
 }
 
 func (b *evalBuild) field(eo *evalObject, o *model.Object, f *model.Field, vars []model.ExprVar) evalField {
@@ -354,42 +343,31 @@ func (b *evalBuild) field(eo *evalObject, o *model.Object, f *model.Field, vars 
 }
 
 // evalEnumValues are the enum's values read as t's type, by the parsers
-// CheckInstance compares with (enumEqual): a value that does not read is
-// left out, as it matches nothing.
+// CheckInstance compares with (model.EnumValue): a value that does not
+// read is left out, as it matches nothing.
 func evalEnumValues(t model.ExprType, enum []string) []evalLit {
 	out := []evalLit{}
 	str := func(s string) json.RawMessage { b, _ := json.Marshal(s); return b }
 	for _, e := range enum {
-		switch t.Kind {
-		case model.ExprString:
-			out = append(out, evalLit{T: "string", V: str(e)})
-		case model.ExprInt:
-			if n, err := strconv.ParseInt(e, 10, 64); err == nil {
-				out = append(out, evalLit{T: "int", V: str(strconv.FormatInt(n, 10))})
-			}
-		case model.ExprDouble:
-			if f, err := strconv.ParseFloat(e, 64); err == nil && model.EnumValueFits("number", e) {
-				out = append(out, evalLit{T: "double", V: evalDouble(f)})
-			}
-		case model.ExprDecimal:
-			if !model.EnumValueFits("decimal", e) {
-				continue
-			}
-			if d, err := decimal.Parse(e); err == nil {
-				out = append(out, evalLit{T: "decimal", V: str(d.String())})
-			}
-		case model.ExprBool:
-			if v, err := strconv.ParseBool(e); err == nil {
-				out = append(out, evalLit{T: "bool", V: json.RawMessage(strconv.FormatBool(v))})
-			}
-		case model.ExprTimestamp:
-			if ts, err := model.ParseTime(e); err == nil {
-				out = append(out, evalLit{T: "timestamp", V: str(ts.Format(time.RFC3339Nano))})
-			}
-		case model.ExprDuration:
-			if d, err := time.ParseDuration(e); err == nil {
-				out = append(out, evalLit{T: "duration", V: str(strconv.FormatInt(int64(d), 10))})
-			}
+		v, ok := model.EnumValue(t, e)
+		if !ok {
+			continue
+		}
+		switch x := v.(type) {
+		case string:
+			out = append(out, evalLit{T: "string", V: str(x)})
+		case int64:
+			out = append(out, evalLit{T: "int", V: str(strconv.FormatInt(x, 10))})
+		case float64:
+			out = append(out, evalLit{T: "double", V: evalDouble(x)})
+		case decimal.Decimal:
+			out = append(out, evalLit{T: "decimal", V: str(x.String())})
+		case bool:
+			out = append(out, evalLit{T: "bool", V: json.RawMessage(strconv.FormatBool(x))})
+		case time.Time:
+			out = append(out, evalLit{T: "timestamp", V: str(x.Format(time.RFC3339Nano))})
+		case time.Duration:
+			out = append(out, evalLit{T: "duration", V: str(strconv.FormatInt(int64(x), 10))})
 		}
 	}
 	return out
@@ -600,7 +578,7 @@ func evalJSON(v any) []byte {
 
 // file is one of the target's files, each line traced: bundle.json's
 // object lines to their objects, everything else to the project.
-func (b *evalBuild) file(name string, data []byte, objs []*evalObject) *File {
+func (b *evalBuild) file(name string, data []byte) *File {
 	e := newEmitter()
 	lines := strings.Split(strings.TrimSuffix(string(data), "\n"), "\n")
 	for i, l := range lines {
@@ -634,13 +612,13 @@ func evalSafe(s string) string {
 // test.
 func (b *evalBuild) goPackage(data []byte, objs []*evalObject) []*File {
 	pkg := b.cfg.Get("go_package")
-	out := []*File{b.file("go/bundle.json", data, objs)}
+	out := []*File{b.file("go/bundle.json", data)}
 	for _, rf := range evalRuntimeFiles() {
-		out = append(out, b.file("go/"+rf.name, []byte(b.goHeader()+"\n\n"+evalRename(rf.src, pkg)), objs))
+		out = append(out, b.file("go/"+rf.name, []byte(b.goHeader()+"\n\n"+evalRename(rf.src, pkg))))
 	}
-	out = append(out, b.file("go/bundle.go", b.bundleGo(pkg, objs), objs))
+	out = append(out, b.file("go/bundle.go", b.bundleGo(pkg, objs)))
 	if b.cfg.Get("tests") == "true" {
-		out = append(out, b.file("go/eval_test.go", []byte(b.goHeader()+"\n\npackage "+pkg+evalTestBody), objs))
+		out = append(out, b.file("go/eval_test.go", []byte(b.goHeader()+"\n\npackage "+pkg+evalTestBody)))
 	}
 	return out
 }

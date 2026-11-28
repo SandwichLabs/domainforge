@@ -2,6 +2,7 @@ package model
 
 import (
 	"context"
+	"errors"
 	"slices"
 )
 
@@ -57,6 +58,12 @@ type ExprIssue struct {
 	Line    int
 	Column  int
 }
+
+// ErrEvalLimit is what an evaluation that stopped at the engine's cost or
+// time limit is (errors.Is): its result is not the expression's, so a
+// simulation marks the candidate, rule or run it decided (Limit,
+// Limited) and the eval target writes no example from it.
+var ErrEvalLimit = errors.New("evaluation limit reached")
 
 // Expressions compiles and evaluates expressions. NewScope is called once
 // per validation with every object type in the project.

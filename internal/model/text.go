@@ -153,3 +153,22 @@ func QuoteArg(s string) string {
 	}
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
+
+// A project tree's caps, wherever one is read whole: its entries (files
+// and directories together), the directories along a path, and the bytes
+// of its files together. The playground's store (store.MaxBrowser*), the
+// files API (filesapi.MaxEntries, MaxDepth; its MaxTree is smaller on
+// purpose) and an operation's imports (core.MaxImport*) are these.
+const (
+	MaxTreeEntries = 10000
+	MaxTreeDepth   = 32
+	MaxTreeBytes   = 256 << 20
+)
+
+// Problem codes shared with the front ends' stores and core.
+const (
+	// CodeProjectTooLarge is a project tree past its caps.
+	CodeProjectTooLarge = "project.too_large"
+	// CodeBadValue is a value outside its vocabulary (exit 2).
+	CodeBadValue = "model.bad_value"
+)

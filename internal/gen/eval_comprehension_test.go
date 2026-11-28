@@ -367,12 +367,12 @@ contexts:
 	}
 }
 
-// budgetE3: at the edge of the step budget, the comprehensions, the
+// budgetExt: at the edge of the step budget, the comprehensions, the
 // extensions' charges, matches' charge (the threads its VM adds), sorts by
 // long strings and long map keys must give too_costly in both runtimes
 // alike: for each rule, the list length (or string repeat) where
 // Go turns too costly, found by bisection, and its neighbours.
-func (c *tsCorpus) budgetE3(t *testing.T) {
+func (c *tsCorpus) budgetExt(t *testing.T) {
 	p := projectFrom(t, evalFuzzObject)
 	o := p.Contexts[0].Objects[1]
 	rules := [][2]string{

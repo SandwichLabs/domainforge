@@ -90,10 +90,7 @@ func runRules(ctx context.Context, d Deps, p *model.Project, only *model.Rule, k
 	if err != nil {
 		return RuleReportOut{}, nil, err
 	}
-	budget := d.RuleBudget
-	if budget <= 0 {
-		budget = model.ValidateTimeout
-	}
+	budget := d.rulesBudget()
 	parent := ctx
 	ctx, cancel := context.WithTimeout(ctx, budget)
 	defer cancel()

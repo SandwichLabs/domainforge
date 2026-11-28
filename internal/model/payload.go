@@ -33,8 +33,8 @@ func (d decoder) payloadAt(n *yaml.Node, what string, depth int) any {
 	if n == nil {
 		return nil
 	}
-	if depth > maxPayloadDepth {
-		d.fail(n, "%s nests more than %d levels deep", what, maxPayloadDepth)
+	if depth > MaxPayloadDepth {
+		d.fail(n, "%s nests more than %d levels deep", what, MaxPayloadDepth)
 		return nil
 	}
 	switch n.Kind {

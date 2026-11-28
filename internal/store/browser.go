@@ -83,9 +83,9 @@ const (
 // Caps on a project the playground loads: entries are files and
 // directories together, depth the directories along a path.
 const (
-	MaxBrowserEntries = 10000
-	MaxBrowserDepth   = 32
-	MaxBrowserBytes   = 256 << 20
+	MaxBrowserEntries = model.MaxTreeEntries
+	MaxBrowserDepth   = model.MaxTreeDepth
+	MaxBrowserBytes   = model.MaxTreeBytes
 )
 
 // CodeLocked is the problem code of a write in a tab that does not hold the
@@ -263,7 +263,7 @@ func depth(name string) int { return strings.Count(name, "/") }
 
 // TooLarge is a project over the caps (exit 2).
 func TooLarge(dir, why string) error {
-	return contract.Fail(contract.ExitUsage, "project.too_large", "project "+dir+" is too large: "+why,
+	return contract.Fail(contract.ExitUsage, model.CodeProjectTooLarge, "project "+dir+" is too large: "+why,
 		"the playground loads at most "+strconv.Itoa(MaxBrowserEntries)+" files and directories, "+
 			strconv.Itoa(MaxBrowserDepth)+" deep, "+strconv.Itoa(MaxBrowserBytes>>20)+" MiB")
 }

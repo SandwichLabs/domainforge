@@ -137,9 +137,10 @@ type Options struct {
 	// are counted in one rule.unchecked warning.
 	RuleBudget time.Duration
 	// WithBudget bounds evaluating the constraints of the flow instances'
-	// with: values, from the first one: zero is RuleBudget's budget (its
-	// own clock), negative one already spent. A value it does not reach
-	// is a flow.with_value error that says it was not checked.
+	// with: values, from the first one: zero (every front end) is
+	// RuleBudget's budget on its own clock; tests set it, negative for one
+	// already spent. A value it does not reach is a flow.with_value error
+	// that says it was not checked.
 	WithBudget time.Duration
 	// Cases, when set, remembers rule case outcomes (not run included)
 	// and with: value outcomes (checked to the end only) across
