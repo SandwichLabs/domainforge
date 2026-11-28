@@ -14,6 +14,9 @@
 #     least loaded shard, unknown names as the mean.
 #   - gate.sh orphans, test-tui's orphan check: a golden no shard's output
 #     names is listed, one some shard read is not.
+#   - gate.sh node, the node gates' check: .node-version's node or a later
+#     one of its major runs; an older one, another major or none refuses,
+#     saying why.
 # tla-check.sh's runner (its pool, scopes and self-test) is tools/tlarun,
 # tested by go test ./tools/tlarun. Needs jq and go.
 set -euo pipefail
@@ -234,6 +237,30 @@ printf '%s\n' '{"Action":"output","Package":"p","Output":"goldentest reads: test
 printf '%s\n' 'not json' '{"Action":"output","Package":"p","Output":"goldentest reads: testdata/golden/sub/b.txt\n"}' >"$T/s1.json"
 "$ROOT/scripts/gate.sh" orphans "$T/pkg" "$T/s0.json" "$T/s1.json" >"$T/out" 2>&1
 if [[ $(paste -sd' ' "$T/out") == "testdata/golden/orphan.txt" ]]; then ok "gate orphans: the golden no shard read, only it"; else bad "gate orphans: got $(paste -sd' ' "$T/out")"; fi
+
+# --- gate.sh node: the pele and eval-ts gates' node check, a stub node.
+mkdir -p "$T/nodebin"
+want=$(tr -d '[:space:]v' <"$ROOT/.node-version")
+for c in "v$want:0" "v${want%%.*}.99.0:0" "v${want%%.*}.5.0:1" "v$((${want%%.*} + 2)).1.0:1" "none:1"; do
+	v=${c%:*}
+	rm -f "$T/nodebin/node"
+	if [[ $v != none ]]; then
+		printf '#!/bin/sh\necho %s\n' "$v" >"$T/nodebin/node"
+		chmod +x "$T/nodebin/node"
+	fi
+	# PATH holds only the stub (and what bash, sed, sort and tr need): no
+	# other node.
+	rc=0
+	PATH="$T/nodebin:/usr/bin:/bin" "$ROOT/scripts/gate.sh" node >"$T/out" 2>&1 || rc=$?
+	if [[ $v == none ]] && { [[ -x /usr/bin/node ]] || [[ -x /bin/node ]]; }; then
+		continue # a system node would answer: the case cannot be set up here
+	fi
+	if [[ $rc == "${c##*:}" ]] && { [[ $rc == 0 ]] || grep -q ".node-version" "$T/out"; }; then
+		ok "gate node: $v exits $rc"
+	else
+		bad "gate node: $v exits $rc, want ${c##*:}: $(cat "$T/out")"
+	fi
+done
 
 echo "scripts-test: $pass passed, $fail failed"
 [[ $fail == 0 ]]

@@ -23,6 +23,10 @@
 #   scripts/gate.sh deal K TIMES         test-tui's dealing of the names on
 #                                        stdin to K shards, for
 #                                        scripts-test.sh
+#   scripts/gate.sh node                 the node gates' check (node_pinned):
+#                                        exits 1 with the reason unless node
+#                                        is .node-version's, for
+#                                        scripts-test.sh
 #   scripts/gate.sh orphans PKG JSON...  the goldens under PKG's
 #                                        testdata/golden that no go test
 #                                        -json output (JSON) says it read:
@@ -139,7 +143,7 @@ shared_dir() {
 SHARED=$(shared_dir)
 
 usage() {
-	echo "usage: scripts/gate.sh fast|full [--only GATE[,GATE]] | status [fast|full] | fresh DIR | key | deal K TIMES | orphans PKG JSON..." >&2
+	echo "usage: scripts/gate.sh fast|full [--only GATE[,GATE]] | status [fast|full] | fresh DIR | key | deal K TIMES | node | orphans PKG JSON..." >&2
 	exit 2
 }
 
@@ -580,6 +584,11 @@ deal)
 	[[ $# -eq 2 ]] || usage
 	deal "$1" "$2"
 	exit 0
+	;;
+node)
+	[[ $# -eq 0 ]] || usage
+	node_pinned
+	exit $?
 	;;
 orphans)
 	[[ $# -ge 1 ]] || usage

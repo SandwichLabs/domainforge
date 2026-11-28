@@ -79,17 +79,34 @@ func MaskLines(s string) string {
 
 // compared is the golden paths File was given in this test binary: what
 // Main's orphan check counts as read.
-var compared = &pathSet{set: map[string]bool{}}
+var compared = &pathSet{set: map[string]bool{}, listed: map[string]bool{}}
 
 type pathSet struct {
-	mu  sync.Mutex
-	set map[string]bool
+	mu     sync.Mutex
+	set    map[string]bool
+	listed map[string]bool // directories add has listed
 }
 
 func (s *pathSet) add(path string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if len(s.set) == 0 {
+		// Read here, inside m.Run, so Go's test cache records it: a run
+		// cached without the variable must not stand in for one with it.
+		_ = os.Getenv(ReadsEnv)
+	}
 	s.set[filepath.ToSlash(filepath.Clean(path))] = true
+	// List the golden's directory and its parents up to testdata, once
+	// each, inside m.Run: Go's test cache keys on what a test reads while
+	// it runs, and Main's walk comes after, so without this a file added
+	// to a golden directory would leave the cached pass standing.
+	for d := filepath.Dir(path); !s.listed[d]; d = filepath.Dir(d) {
+		s.listed[d] = true
+		_, _ = os.ReadDir(d)
+		if filepath.Base(d) == "testdata" || filepath.Dir(d) == d || d == "." {
+			break
+		}
+	}
 }
 
 func (s *pathSet) sorted() []string {
