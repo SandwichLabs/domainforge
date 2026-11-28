@@ -217,6 +217,10 @@ type genRequest struct {
 	again     string // the command that runs it for real
 }
 
+// diffs is whether the run reports diffs: a dry run, unless --stat (the
+// counts only).
+func (req genRequest) diffs() bool { return req.dryRun && !req.stat }
+
 // named is the run's overrides, with an empty one for each target it
 // names: a target the run names counts as writing (one off unless enabled
 // is checked for overlaps only then), and gen diff --target names it
@@ -327,12 +331,7 @@ func runGen(ctx context.Context, d Deps, req genRequest) (Result[GenOut], error)
 	for _, c := range run {
 		res.Targets = append(res.Targets, GenRun{Name: c.Target.Name, Output: c.Output, Settings: c.Settings})
 	}
-	res.addFiles(pl, req.dryRun)
-	if req.stat {
-		for i := range res.Files {
-			res.Files[i].Diff, res.Files[i].Truncated, res.Files[i].FullDiff = "", false, ""
-		}
-	}
+	res.addFiles(pl, req.diffs())
 	// A target whose run failed (eval under strict) is never up to date,
 	// whatever is on disk: its error findings say why.
 	res.UpToDate = res.Totals.New+res.Totals.Changed+res.Totals.Removed == 0 && len(out.Failed) == 0
@@ -344,10 +343,7 @@ func runGen(ctx context.Context, d Deps, req genRequest) (Result[GenOut], error)
 		b.Severity = contract.SeverityError
 		return Result[GenOut]{}, checkFailed(res, []contract.Problem{b}, nil)
 	}
-	findings := out.Findings
-	if left := sourcesLeftOut(p, run); left != nil {
-		findings = append(slices.Clone(findings), *left) // the run's last problem
-	}
+	findings := withSourcesLeftOut(out.Findings, p, run)
 	if req.check && (blocked != nil || !res.UpToDate) {
 		return Result[GenOut]{}, genCheckFailed(res, blocked, req.again, append(probs, append(pl.Problems, findings...)...))
 	}
@@ -366,6 +362,15 @@ func runGen(ctx context.Context, d Deps, req genRequest) (Result[GenOut], error)
 		next = []string{req.again}
 	}
 	return Result[GenOut]{Data: res, Problems: probs, Next: next}, nil
+}
+
+// withSourcesLeftOut is findings, then the run's gen.sources_left_out
+// when it has one: the run's last problem.
+func withSourcesLeftOut(findings []contract.Problem, p *model.Project, run []*gen.Config) []contract.Problem {
+	if left := sourcesLeftOut(p, run); left != nil {
+		return append(slices.Clone(findings), *left)
+	}
+	return findings
 }
 
 // addFiles lists the plan's files, with their diffs on a dry run, and
