@@ -108,6 +108,28 @@ terms:
     definition: The eval target's document, gen/eval/bundle.json, that the Go and TypeScript runtimes interpret with no CEL or DomainForge dependency.
   - name: Rule trace
     definition: 'Why a rule gave its result: its sub-expressions'' values from a second evaluation that never changes a verdict (rule test --trace).'
+  - name: Gate
+    definition: A named check that a change must pass before it merges (check, test, tla-g, web-smoke ...), run by scripts/gate.sh, which keeps each gate's result for the tree it ran on.
+  - name: Gate tier
+    definition: 'Which gates a run covers: fast (check, test, test-tui, the Go checker on the generated modules, the touched packages, the scripts) on every change, and full (every gate, the browser, TUI and TLC runs among them) once on the final tree before a merge.'
+  - name: Slice
+    definition: One reviewable unit of work on DomainForge itself - a branch and pull request with its own requirement in spec/, its gates and its review.
+  - name: Phase
+    definition: A numbered stage of the original project plan, made of slices (the reviews of phases 2 to 5 and the TUI shaped the checks in CLAUDE.md); the docs name a phase only as history.
+  - name: Lead
+    definition: In the agent workflow, the agent that plans the slices, reviews them and runs the full gate tier on the final tree before a merge.
+  - name: Builder
+    definition: In the agent workflow, the agent that builds one slice, running the fast gate tier every round; a fix agent is a fresh builder that fixes a review's findings.
+  - name: Seam
+    definition: 'A platform difference behind an interface in core.Deps (Files, Schema, Assets, Projects, ...): each front end wires its own implementation, and tests a fake, so core stays plain Go for the CLI and the browser alike.'
+  - name: Stamp
+    definition: The fingerprint of a project's files as one run loaded them. A write that carries the stamp its dry run (or the page or TUI that showed the element) saw is refused when the files have changed since (gen.changed_since_dry_run, page.changed_since_shown).
+  - name: Unknown
+    definition: In the tla target, a guard, rule or effect that has no exact TLA+ translation, modelled as an independent free choice so the module over-approximates the model; a holds is trusted only in a module with none.
+  - name: Optimistic
+    definition: 'A witness or holds the TLA+ checker found in a module with unknowns (or inexact effects outside InBounds): possibly only because an unknown allowed it, so a hint to check, not a proof.'
+  - name: Golden file
+    definition: A test's expected output kept under testdata/golden and compared exactly (the CLI's through goldentest.MaskLines, so line numbers read <n>); task test:update rewrites them, and the diff is reviewed like code.
 meta: # written by DomainForge; do not edit
   terms:
     DomainForge: df://dev.sandwichlabs.domainforge/glossary/DomainForge#01M7NJCZBBDTVJ88XEZZS04VM3
@@ -160,3 +182,14 @@ meta: # written by DomainForge; do not edit
     Lease: df://dev.sandwichlabs.domainforge/glossary/Lease#01M8FRWR20CWWCHFS75NS34EDB
     EvalBundle: df://dev.sandwichlabs.domainforge/glossary/EvalBundle#01M8FRWR20M1YK97SZQ63DFBRD
     Rule trace: df://dev.sandwichlabs.domainforge/glossary/Rule%20trace#01M8FRWR20Q6VN8HVDFFJ0NV98
+    Gate: df://dev.sandwichlabs.domainforge/glossary/Gate#01M8HYDY13J8Q6WVRAG50H9G7M
+    Gate tier: df://dev.sandwichlabs.domainforge/glossary/Gate%20tier#01M8HYF2WV0FRTH5Z1ZB6JDDBG
+    Slice: df://dev.sandwichlabs.domainforge/glossary/Slice#01M8HYF2ZH6QMCCY5JB7RD922Z
+    Phase: df://dev.sandwichlabs.domainforge/glossary/Phase#01M8HYF325ZQ7JMZSCA21A8M11
+    Lead: df://dev.sandwichlabs.domainforge/glossary/Lead#01M8HYF34V6X6ATP3T6KEH5WHE
+    Builder: df://dev.sandwichlabs.domainforge/glossary/Builder#01M8HYF37HD229QTTKQ8PWGEQA
+    Seam: df://dev.sandwichlabs.domainforge/glossary/Seam#01M8HYF3A9C0TJBW2NGVZM911Q
+    Stamp: df://dev.sandwichlabs.domainforge/glossary/Stamp#01M8HYF3D1DQZJ154W8PDSMRB3
+    Unknown: df://dev.sandwichlabs.domainforge/glossary/Unknown#01M8HYF3FPAFV6GN7SRZD5QM09
+    Optimistic: df://dev.sandwichlabs.domainforge/glossary/Optimistic#01M8HYF3JA2TMDCCH8387KJH7E
+    Golden file: df://dev.sandwichlabs.domainforge/glossary/Golden%20file#01M8HYF3N3N903K1XFCD5XY32W

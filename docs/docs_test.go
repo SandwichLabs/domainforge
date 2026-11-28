@@ -2,7 +2,18 @@
 // docs anchor and every prose citation of a docs section, in the docs and
 // in the code, names a heading that exists, and a doc with a table of
 // contents lists every ## and ### heading. A split of a doc that leaves a
-// citation behind fails here, not in a review.
+// citation behind fails here, not in a review. It also keeps the word
+// counts docs/README.md states within wordSlack of the docs' own.
+//
+// What it reads: the files git tracks (git ls-files) and, of the
+// untracked files git does not ignore (git ls-files --others
+// --exclude-standard), the docs (README.md, CONTRIBUTING.md, CLAUDE.md,
+// docs/**/*.md), so a new doc is checked, and can be linked to, before it
+// is added; any other untracked file, and every ignored one (dist/,
+// scratch), is not read. Without git it walks the tree, less skipDirs.
+// The go test cache does not see the git subprocesses: adding a doc does
+// not invalidate a cached pass (run go test -count=1 ./docs/ to be sure;
+// a change to a doc the test already reads does invalidate it).
 package docs_test
 
 import (
@@ -14,6 +25,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"unicode"
@@ -40,7 +52,7 @@ var (
 	// A link or reference to a doc's anchor: x.md#a, ../x.md#a, docs/x.md#a.
 	anchorRef = regexp.MustCompile(`([A-Za-z0-9_./-]*[A-Za-z0-9_-]\.md)#([\p{L}\p{N}_%-]+)`)
 	// A prose citation: x.md, Section (the file named as the docs name it).
-	citeRef = regexp.MustCompile(`((?:docs/)?(?:specs/)?(?:[a-z][a-z-]*|README|CLAUDE)\.md), +`)
+	citeRef = regexp.MustCompile(`((?:docs/)?(?:specs/)?(?:[a-z][a-z-]*|README|CLAUDE|CONTRIBUTING)\.md), +`)
 	// A link to a file with no anchor: [x](file.md), [x](../x.md).
 	fileLink = regexp.MustCompile(`\]\(([^)\s#:]+\.md)\)`)
 	// A heading's trailing parenthetical, which a citation may leave out:
@@ -334,11 +346,11 @@ func repoFiles(t *testing.T, dir string) []string {
 
 // isDoc is whether p is a doc the checks read.
 func isDoc(p string) bool {
-	return p == "README.md" || p == "CLAUDE.md" || (strings.HasPrefix(p, "docs/") && strings.HasSuffix(p, ".md"))
+	return p == "README.md" || p == "CLAUDE.md" || p == "CONTRIBUTING.md" || (strings.HasPrefix(p, "docs/") && strings.HasSuffix(p, ".md"))
 }
 
 // readDocs reads every doc of files in the tree at dir: docs/**/*.md,
-// README.md and CLAUDE.md, by slash path from it.
+// README.md, CONTRIBUTING.md and CLAUDE.md, by slash path from it.
 func readDocs(t *testing.T, dir string, files []string) map[string]string {
 	t.Helper()
 	out := map[string]string{}
@@ -490,5 +502,106 @@ func TestDocs_CheckerFindsBreaks(t *testing.T) {
 		c.check("docs/b.md", docs["docs/b.md"])
 		assert.Empty(t, c.findings)
 		assert.Equal(t, 2, c.links)
+	})
+}
+
+// wordSlack is how far a stated word count may be from the doc's: a
+// count is a reading budget, not a pin, so an edit of a few paragraphs
+// moves no index line, and a doc that grows by a sixth does.
+const wordSlack = 0.15
+
+var (
+	// A stated count, wrapped or not: [x](doc.md) (1,900 words).
+	wordCount = regexp.MustCompile(`\]\(([^)\s#]+\.md)\)\s+\(([\d,]+)\s+words\)`)
+	// The reading order's total: about 15,000 words in all.
+	wordTotal = regexp.MustCompile(`about\s+([\d,]+)\s+words\s+in\s+all`)
+)
+
+// checkWordCounts checks index (docs/README.md's text) against words, a
+// doc's word count by its slash path from the root (false: no such doc):
+// every stated count is within wordSlack of the doc's, and the reading
+// order's total within wordSlack of the sum of its docs' counts. It
+// returns the findings and how many counts it checked.
+func checkWordCounts(index string, words func(string) (int, bool)) (findings []string, checked int) {
+	near := func(stated, real int) bool {
+		return float64(stated) >= float64(real)*(1-wordSlack) && float64(stated) <= float64(real)*(1+wordSlack)
+	}
+	num := func(s string) int { n, _ := strconv.Atoi(strings.ReplaceAll(s, ",", "")); return n }
+	order := index
+	if _, after, ok := strings.Cut(index, "\n## Reading order\n"); ok {
+		order, _, _ = strings.Cut(after, "\n## ")
+	} else {
+		findings = append(findings, "no ## Reading order section")
+	}
+	sum := 0
+	for _, m := range wordCount.FindAllStringSubmatch(index, -1) {
+		p := path.Clean(path.Join("docs", m[1]))
+		real, ok := words(p)
+		if !ok {
+			findings = append(findings, "a word count for no doc: "+m[1])
+			continue
+		}
+		checked++
+		if stated := num(m[2]); !near(stated, real) {
+			findings = append(findings, fmt.Sprintf("%s: stated %d words, has %d (state about %d)", p, stated, real, (real+50)/100*100))
+		}
+	}
+	for _, m := range wordCount.FindAllStringSubmatch(order, -1) {
+		if real, ok := words(path.Clean(path.Join("docs", m[1]))); ok {
+			sum += real
+		}
+	}
+	if m := wordTotal.FindStringSubmatch(order); m == nil {
+		findings = append(findings, "the reading order states no total (about N words in all)")
+	} else if stated := num(m[1]); !near(stated, sum) {
+		findings = append(findings, fmt.Sprintf("the reading order: stated %d words in all, its docs have %d (state about %d)", stated, sum, (sum+500)/1000*1000))
+	}
+	return findings, checked
+}
+
+// The word counts docs/README.md states, against the docs as they are
+// (strings.Fields, as wc -w counts).
+func TestDocs_WordCounts(t *testing.T) {
+	docs := readDocs(t, root, repoFiles(t, root))
+	findings, checked := checkWordCounts(docs["docs/README.md"], func(p string) (int, bool) {
+		text, ok := docs[p]
+		return len(strings.Fields(text)), ok
+	})
+	for _, f := range findings {
+		t.Errorf("docs/README.md: %s", f)
+	}
+	assert.GreaterOrEqual(t, checked, 15, "word counts checked")
+}
+
+func TestDocs_WordCountsFindDrift(t *testing.T) {
+	words := func(p string) (int, bool) {
+		n, ok := map[string]int{"README.md": 1000, "docs/a.md": 2000, "docs/b.md": 10000}[p]
+		return n, ok
+	}
+	const order = "# Docs\n\n## Reading order\n\n1. [R](../README.md) (%s words)\n2. [A](a.md) (2,000\n   words)\n\nAbout that: about %s words in all.\n\n## By area\n\n- [B](b.md) (%s words)\n"
+	cases := []struct {
+		name, readme, total, b string
+		bad                    int
+	}{
+		{"all near", "1,000", "3,000", "10,000", 0},
+		{"within the slack", "1,140", "3,400", "8,600", 0},
+		{"a count too low", "800", "3,000", "10,000", 1},
+		{"a count too high", "1,000", "3,000", "11,600", 1},
+		{"a total that counts the by-area docs", "1,000", "13,000", "10,000", 1},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			f, checked := checkWordCounts(fmt.Sprintf(order, tc.readme, tc.total, tc.b), words)
+			assert.Len(t, f, tc.bad, "%v", f)
+			assert.Equal(t, 3, checked)
+		})
+	}
+	t.Run("a count for a missing doc", func(t *testing.T) {
+		f, _ := checkWordCounts("# D\n\n## Reading order\n\n[G](gone.md) (10 words), about 0 words in all\n", words)
+		assert.Equal(t, []string{"a word count for no doc: gone.md"}, f)
+	})
+	t.Run("no total", func(t *testing.T) {
+		f, _ := checkWordCounts("# D\n\n## Reading order\n\n[A](a.md) (2,000 words)\n", words)
+		assert.Len(t, f, 1)
 	})
 }

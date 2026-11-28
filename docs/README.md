@@ -5,50 +5,51 @@ spec: what a doc says is what the code does, and a change to one changes
 the other. [CLAUDE.md](../CLAUDE.md#required-reading-by-area) maps each
 area of the code to the docs to read before changing it.
 
-## Using DomainForge
-
-Start with the [README](../README.md), then the [tutorials](tutorials/README.md):
-your first model, behaviour, generating and using the output, adding
-DomainForge to an existing codebase, and grounding a model in schema.org
-by hand and with an agent. Every command in them is run by
-`task tutorials`.
-
 ## Reading order
 
-For a new contributor, about 50,000 words before going by area:
+For a user, the [README](../README.md) and then [the
+tutorials](tutorials/README.md); every command in them is run by `task
+tutorials`. For a new contributor, about 14,000 words in all before going
+by area:
 
-1. [README.md](../README.md) (1,700 words): what DomainForge is, what it
-   is for and how it works, then [the tutorials](tutorials/README.md)
-   (about 17,000 words with their output) to use it.
-2. [project-format.md](project-format.md) (15,400): the project's files.
-   Skim [Commands](project-format.md#commands) and
-   [validate](project-format.md#validate).
-3. [project-behaviour.md](project-behaviour.md) up to [Analysis and
-   simulation](project-behaviour.md#analysis-and-simulation) (about
-   10,500 of 14,500): machines, rules, exact decimals and flows.
-4. [CLAUDE.md](../CLAUDE.md) (3,300): the architecture and the
+1. [README.md](../README.md) (1,900 words): what DomainForge is, what it
+   is for and how it works.
+2. [Your first model](tutorials/01-first-model.md) (3,600 words) and
+   [Behaviour](tutorials/02-behaviour.md) (4,300 words): the model and
+   its behaviour, used from the CLI.
+3. [CONTRIBUTING.md](../CONTRIBUTING.md) (900 words): the tools to
+   install, the loop for one change, the gates and the glossary
+   ([spec/glossary.yaml](../spec/glossary.yaml): slice, gate, seam,
+   golden file and the product's own terms).
+4. [CLAUDE.md](../CLAUDE.md) (3,600 words): the architecture and the
    rules that keep the front ends honest.
-5. [model-internals.md](model-internals.md) (4,500): the edit pipeline
-   and the core's seams.
-6. [contract.md](contract.md) (15,200): read
-   [Output](contract.md#output), [Problems](contract.md#problems),
-   [Exit codes](contract.md#exit-codes), [Checks](contract.md#checks) and
-   [MCP](contract.md#mcp); the rest when you need it.
 
-Then by area, the guide before the internals:
+## By area
 
-- Generation: [generation.md](generation.md) (10,100), then a target's
-  own page: [tla.md](tla.md) (11,700) and
-  [tla-checking.md](tla-checking.md) (5,900) for TLA+, or
-  [eval.md](eval.md) (23,100) for the evaluator.
-- The TUI: [tui-guide.md](tui-guide.md) (4,000), then [tui.md](tui.md)
-  (10,000).
-- The playground: [playground-guide.md](playground-guide.md) (4,800),
-  then [playground.md](playground.md) (37,500).
-- Imports: [project-federation.md](project-federation.md) (4,300).
-- The protocols in TLA+: [specs/README.md](specs/README.md) (3,200).
+[CLAUDE.md](../CLAUDE.md#required-reading-by-area) maps each package to
+the docs to read before changing it. The guide comes before the
+internals:
+
+- The model: [project-format.md](project-format.md) (19,000 words), the
+  spec of the project's files and commands;
+  [project-behaviour.md](project-behaviour.md) (16,700 words);
+  [model-internals.md](model-internals.md) (5,400 words), the edit
+  pipeline and the core's seams; imports in
+  [project-federation.md](project-federation.md) (4,300 words).
+- The contract: [contract.md](contract.md) (18,300 words); read Output,
+  Problems, Exit codes, Checks and MCP first.
+- Generation: [generation.md](generation.md) (10,700 words), then a
+  target's own page: [tla.md](tla.md) (11,800 words) and
+  [tla-checking.md](tla-checking.md) (6,200 words) for TLA+, or
+  [eval.md](eval.md) (23,900 words) for the evaluator.
+- The TUI: [tui-guide.md](tui-guide.md) (4,000 words), then
+  [tui.md](tui.md) (10,400 words).
+- The playground: [playground-guide.md](playground-guide.md) (4,900
+  words), then [playground.md](playground.md) (38,700 words).
+- The protocols in TLA+: [specs/README.md](specs/README.md) (3,200
+  words).
 - The schema database, embeddings and configuration:
-  [schema-db.md](schema-db.md) (1,300).
+  [schema-db.md](schema-db.md) (2,500 words).
 
 ## Every doc
 
@@ -74,19 +75,8 @@ Then by area, the guide before the internals:
 
 ## Checking the docs
 
-`go test ./docs/` (`docs/docs_test.go`, part of `task test`) checks the
-docs' cross-references: every link to a doc's anchor and every prose
-citation (`x.md, Section`), in the docs and in the code, names a heading
-that exists, and a doc with a table of contents lists every `##` and
-`###` heading. It reads the files git tracks (`git ls-files`) and, of
-the untracked files git does not ignore (`git ls-files --others
---exclude-standard`), the docs it checks (`README.md`, `CLAUDE.md`,
-`docs/**/*.md`), so a new doc is checked, and can be linked to, before it
-is added. This reverses the old rule that a stray file in a working tree
-fails nothing: a stray untracked doc with a broken link now fails, which
-is what an unadded doc needs; any other untracked file, and every ignored
-one (`dist/`, scratch), is still not read. Without git it walks the
-tree, less the directories it skips. The go test cache does not see the
-`git ls-files` subprocess: adding a doc does not invalidate a cached pass
-of a test whose files did not change otherwise (run with `-count=1` to be
-sure; a change to a doc the test already reads does invalidate it).
+`go test ./docs/` (part of `task test`) checks every link, prose citation
+(`x.md` then a section's name) and table of contents in the docs and the
+code, and keeps the word counts above within 15 % of the docs' own; run it
+with `-count=1` after adding a doc. `docs/docs_test.go`'s package comment
+says what it reads.
