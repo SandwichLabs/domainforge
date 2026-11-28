@@ -141,7 +141,7 @@ func TestParentDirs(t *testing.T) {
 // link replaced by a regular file.
 func TestWriteAtomic_LinkWrittenThroughOnEveryFS(t *testing.T) {
 	eachFS(t, func(t *testing.T, fsys FS) {
-		require.NoError(t, writeAtomic(fsys, "file.yaml", []byte("new")))
+		require.NoError(t, writeModelFile(fsys, "file.yaml", []byte("new")))
 		info, err := Lstat(fsys, "file.yaml")
 		require.NoError(t, err)
 		assert.NotZero(t, info.Mode()&fs.ModeSymlink, "still a link")

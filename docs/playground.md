@@ -283,7 +283,7 @@ A `Backend` that is also a `store.TreeLoader` reports, beside the files and dire
 
 ### Writes and conflicts
 
-Every write the engine makes on a disk project is `WriteNew` of a temp file then `Rename` of it over its target (`model/apply.go` `writeAtomic`, `gen/plan.go`), a `Remove` of a file, or a `Remove` of an empty directory; `WriteFile` (non-exclusive) is only `writeAtomic`'s write through a link, refused above. So the wire has no truncating write.
+Every write the engine makes on a disk project is `WriteNew` of a temp file then `Rename` of it over its target (`model/apply.go` `writeModelFile`, `gen/plan.go` `writeGenerated`), a `Remove` of a file, or a `Remove` of an empty directory; `WriteFile` (non-exclusive) is only `writeModelFile`'s write through a link, refused above. So the wire has no truncating write.
 
 - **The lease.** A command's first write sends `POST /{id}/begin {stamp}` with the stamp of the tree it loaded: verified against a fresh walk under the mutex (else `files.changed`), answered with a lease (16 random bytes, 30 s, renewed by each call).
   One lease per project: another `begin` is `files.busy` (a second tab, a second browser, a retry), and `tree` and `stamp` wait for it, so an export or another tab never reads one file of a command's write and not the other.

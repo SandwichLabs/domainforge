@@ -26,7 +26,7 @@ func Apply(fsys FS, ch *Changes) (*Changes, error) {
 		if c.Op == OpDelete {
 			continue
 		}
-		if err := writeAtomic(fsys, c.Path, c.Data); err != nil {
+		if err := writeModelFile(fsys, c.Path, c.Data); err != nil {
 			return done, WriteFailed(c.Path, err)
 		}
 		if c.Op == OpMove {
@@ -68,11 +68,13 @@ func Apply(fsys FS, ch *Changes) (*Changes, error) {
 	return done, nil
 }
 
-// writeAtomic writes data to a temporary file beside name and renames it
-// over name. A symbolic link at name (Lstat: the FS's own, else its
+// writeModelFile writes a model file: data to a temporary file beside name,
+// renamed over name. It is the one write that goes through a link
+// (docs/project-format.md, Only changed files are written): a symbolic link
+// at name (Lstat: the FS's own, else its
 // directory's listing) is written through in place instead, so it stays a link; where it can also
 // change modes (Chmod), the replacement keeps the old file's permissions.
-func writeAtomic(fsys FS, name string, data []byte) error {
+func writeModelFile(fsys FS, name string, data []byte) error {
 	var mode fs.FileMode
 	if info, err := Lstat(fsys, name); err == nil {
 		if info.Mode()&fs.ModeSymlink != 0 {

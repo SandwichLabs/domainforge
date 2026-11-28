@@ -1,12 +1,14 @@
-// Command opgen generates the CLI commands and MCP tool registrations from
-// the core operation table (core.Operations). Run it with `task gen`; a test
-// in this package fails if its output is not committed.
+// Command opgen generates the CLI commands, the MCP tool registrations,
+// the agent describe catalog and cliform from the core operation table
+// (core.Operations). Run it with `task gen`; a test in this package fails
+// if its output is not committed.
 //
-// It writes:
+// It writes (outputs, below, is the list):
 //
-//	internal/cli/zz_ops_gen.go   one typed cobra.Command per operation
-//	internal/mcp/zz_tools_gen.go one typed mcp.AddTool call per exposed operation
-//	internal/cliform/zz_cliform_gen.go per operation, its input rendered as a command line
+//	internal/cli/zz_ops_gen.go          one typed cobra.Command per operation
+//	internal/mcp/zz_tools_gen.go        one typed mcp.AddTool call per exposed operation
+//	internal/core/zz_catalog_gen.json   the agent describe catalog
+//	internal/cliform/zz_cliform_gen.go  per operation, its input rendered as a command line
 package main
 
 import (

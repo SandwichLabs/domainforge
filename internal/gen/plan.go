@@ -532,7 +532,7 @@ func Apply(fsys model.FS, pl *Plan) error {
 			continue
 		}
 		if f.Status == StatusNew || f.Status == StatusChanged {
-			if err := writeAtomic(fsys, f.Path, f.New); err != nil {
+			if err := writeGenerated(fsys, f.Path, f.New); err != nil {
 				return err
 			}
 		}
@@ -548,7 +548,7 @@ func Apply(fsys model.FS, pl *Plan) error {
 		}
 	}
 	if manifest != nil && manifest.Status != StatusUnchanged {
-		if err := writeAtomic(fsys, manifest.Path, manifest.New); err != nil {
+		if err := writeGenerated(fsys, manifest.Path, manifest.New); err != nil {
 			return err
 		}
 	}
@@ -581,12 +581,13 @@ func (pl *Plan) removeDirs(fsys model.FS) {
 	pl.Dirs = removed
 }
 
-// writeAtomic writes data to a new, randomly named temporary file beside
+// writeGenerated writes a generated file (docs/generation.md, Files edited by hand),
+// never through a link: data to a new, randomly named temporary file beside
 // name (created exclusively, so a planted file or link there is never
 // written through) and renames it over name; a symbolic link at name is
 // replaced, not followed. A directory on the way that is a symbolic link
 // is refused: it would carry the write out of the output directory.
-func writeAtomic(fsys model.FS, name string, data []byte) error {
+func writeGenerated(fsys model.FS, name string, data []byte) error {
 	if err := linkedDir(fsys, name); err != nil {
 		return model.WriteFailed(name, err)
 	}
