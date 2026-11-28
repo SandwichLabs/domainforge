@@ -1,6 +1,6 @@
 # What changed in the tla fixtures
 
-History, moved from [tla.md](../tla.md#what-changed-in-the-fixtures): kept for the
+History, moved from [tla.md](../tla.md): kept for the
 record, not required reading.
 
 What changed in the fixtures (`scripts/tla-expect.txt`; TLC and the Go

@@ -19,7 +19,7 @@ type Code struct {
 
 // Codes is every problem code, by code. A code is wire contract
 // (docs/contract.md, Problems): renaming one changes the contract, and
-// contract.md's Renamed codes lists every rename. Names follow its
+// CHANGELOG.md records every rename (contract.md, Renamed codes). Names follow its
 // conventions (bad_ for a malformed value, never invalid_; cancelled).
 var Codes = []Code{
 	{Code: "agent.bad_dir", Area: "agent", Severities: []Severity{SeverityError}, Doc: "contract.md#problems"},

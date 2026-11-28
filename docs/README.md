@@ -71,7 +71,7 @@ internals:
 | [playground.md](playground.md) | The playground's internals: the wasm build, the worker, OPFS, disk projects, each workspace, the exit test |
 | [schema-db.md](schema-db.md) | Installing the schema.org database, the embedding server, configuration (keys, sources, user-only keys); then what the database and server must agree on, and what is easy to get wrong |
 | [specs/README.md](specs/README.md) | The hand-written TLA+ of DomainForge's own protocols, how they run and what they found |
-| [archive/](archive/tla-native-feasibility.md) | History kept for the record, not required reading: the Go checker's feasibility study ([tla-native-feasibility.md](archive/tla-native-feasibility.md)) and how it was built ([tla-checker-build.md](archive/tla-checker-build.md)), what changed in the tla fixtures ([tla-fixtures.md](archive/tla-fixtures.md)), the migration to exact decimals ([decimal-migration.md](archive/decimal-migration.md)) |
+| [archive/](archive/tla-native-feasibility.md) | History kept for the record, not required reading: the Go checker's feasibility study ([tla-native-feasibility.md](archive/tla-native-feasibility.md)) and how it was built ([tla-checker-build.md](archive/tla-checker-build.md)), what changed in the tla fixtures ([tla-fixtures.md](archive/tla-fixtures.md)), the tla target's pilot ([tla-pilot.md](archive/tla-pilot.md)), the migration to exact decimals ([decimal-migration.md](archive/decimal-migration.md)) |
 
 ## Checking the docs
 
@@ -79,4 +79,8 @@ internals:
 (`x.md` then a section's name) and table of contents in the docs and the
 code, and keeps the word counts above within 15 % of the docs' own; run it
 with `-count=1` after adding a doc. `docs/docs_test.go`'s package comment
-says what it reads.
+says what it reads. `docs/lint_test.go` adds two lints: no paragraph or
+list item over 200 words (tables and code exempt; the docs that still
+have some are budgeted in `overlongBudget`, which only goes down), and a
+backticked member of `core.Deps`, `FindIn`, `SearchFS`, `ProjectSearch`
+or `cli.Options` must exist in the Go source.

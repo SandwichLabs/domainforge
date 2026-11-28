@@ -12,7 +12,6 @@ DomainForge's own protocols are in [specs/README.md](specs/README.md).
   - [Updating the expect file](#updating-the-expect-file)
   - [Jobs and scopes](#jobs-and-scopes)
 - [The Go checker (`internal/tlacheck`)](#the-go-checker-internaltlacheck)
-  - [How it was built, and measured](#how-it-was-built-and-measured)
 - [Reading a counterexample](#reading-a-counterexample)
 - [Cost while off](#cost-while-off)
 - [The checkout example](#the-checkout-example)
@@ -463,10 +462,6 @@ action's definition.
   `tla.parse`, `tla.config`, `tla.extends_not_found`, `tla.assume_false`,
   `tla.eval` (an error TLC would stop on), `tla.deadlock`,
   `tla.no_initial_state` (a check would hold vacuously).
-
-### How it was built, and measured
-
-History, kept in [archive/tla-checker-build.md](archive/tla-checker-build.md).
 
 ## Reading a counterexample
 

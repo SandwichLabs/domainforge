@@ -31,19 +31,16 @@ modules are checked (`gen check`, TLC, `task tla:check`, the Go checker) in
   - [The state space is one part per group](#the-state-space-is-one-part-per-group)
   - [Narrowed integers](#narrowed-integers)
   - [Narrowing's caps](#narrowings-caps)
-  - [The pilot](#the-pilot)
 - [CEL to TLA+](#cel-to-tla)
 - [Exact decimals and time ticks](#exact-decimals-and-time-ticks)
   - [Exact decimals in TLA+](#exact-decimals-in-tla)
   - [The over-cap fallback](#the-over-cap-fallback)
   - [Time ticks](#time-ticks)
-  - [What changed in the fixtures](#what-changed-in-the-fixtures)
-  - [Rejected, for the record](#rejected-for-the-record)
 
 ## Rules for changing the target
 
-The rules every change to the target keeps (they were CLAUDE.md's; the
-sections below give the detail):
+The rules every change to the target keeps (the sections below give the
+detail):
 
 - **Off unless enabled** (`Target.Off`): while off and not enabled
   (`Config.Idle`), `gen targets`, `gen locate` and `project delete` do not
@@ -831,22 +828,6 @@ the Go checker agreeing; no verdict changed, counts are distinct states):
 | condo `Condo_CondominiumProject_rules` (the pilot, new) | {R-001, R-002, R-003}, {R-004}, {R-005} | `unitCount`, `reportChargeCents`, `daysBeforeFirstOffering` | 13,045,760 records (past the checker's set cap) → `TypeOK` 10,262, trustworthy |
 | spec `Modelling_Field_rules`, `Tooling_ProjectRename_rules`; effects; differential; every machine and flow module | | | none |
 
-### The pilot
-
-The pilot (issue #59; reduced copies in `internal/gen/testdata/tla/`,
-`condo.yaml` and `condo-relocation.yaml`, statute text cut to citations).
-`CondominiumProject` as the pilot first wrote it, five rules over one
-record, now checks in 10,262 states (`TestTLA_CondoPilot`, and
-`tla:check`). `RelocationClaim`, three rules over one record, stays past
-the cap: R-008 multiplies incomes (`householdIncomeDollars * 100 <=
-pmsaMedianIncomeDollars * 120`) and R-010 subtracts rent from the fee, so
-the money fields' classes are wide, and its one group (`isQualifiedTenant`
-and `grossFeeDollars` join the rules) still ranges over 8.2 × 10^10
-records (from 1.5 × 10^12 as one product): every check of it is a
-`tla.check_fail` in `gen check`. That is the measurement the over-cap
-fallback waits for; the pilot's split into child entities remains the way
-to check it today.
-
 *Future work.* **Strings per class**: equality is the only thing a string
 meets, so the same argument narrows `Strings` per class (its literals, its
 enum values and fresh symbolic strings), with one requirement the integers
@@ -1109,16 +1090,4 @@ Schema keep `format: date`, `date-time`, `duration`). With a unit:
   results as ASSUMEs, under `hour`, `second` and `day`, checked by the Go
   checker (a leap day, the turn of a year and of a century, dates before
   the epoch and before 1970).
-
-### What changed in the fixtures
-
-History, kept in [archive/tla-fixtures.md](archive/tla-fixtures.md).
-
-### Rejected, for the record
-
-Rejected, for the record: per-field places (each field at its own
-units) would make every comparison between fields of different scales a
-rescaling, hence wide for narrowing; one module scale keeps them
-narrowable at the cost of a finer grid for the coarser fields, which their
-multiples restore.
 
