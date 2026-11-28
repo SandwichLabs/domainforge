@@ -80,25 +80,28 @@ func (cs *constScan) learn(fset *token.FileSet, f *ast.File, dir string, build c
 			continue
 		}
 		for _, spec := range gd.Specs {
-			v, ok := spec.(*ast.ValueSpec)
-			if !ok {
-				continue
+			if v, ok := spec.(*ast.ValueSpec); ok {
+				cs.learnSpec(fset, v, dir, build)
 			}
-			for i, name := range v.Names {
-				if i >= len(v.Values) || !isCodeName(name.Name) {
-					continue
-				}
-				at := fset.Position(name.Pos()).String()
-				if c, ok := stringConst(v.Values[i]); ok {
-					if strings.Contains(c, ".") && codeShape.MatchString(c) {
-						cs.defs[c] = append(cs.defs[c], constDef{name: name.Name, dir: dir, at: at, build: build})
-					}
-					continue
-				}
-				if namesCodeConst(v.Values[i]) {
-					cs.reexports = append(cs.reexports, name.Name+" ("+at+")")
-				}
+		}
+	}
+}
+
+// learnSpec records one package-level declaration's code constants.
+func (cs *constScan) learnSpec(fset *token.FileSet, v *ast.ValueSpec, dir string, build constraint.Expr) {
+	for i, name := range v.Names {
+		if i >= len(v.Values) || !isCodeName(name.Name) {
+			continue
+		}
+		at := fset.Position(name.Pos()).String()
+		if c, ok := stringConst(v.Values[i]); ok {
+			if strings.Contains(c, ".") && codeShape.MatchString(c) {
+				cs.defs[c] = append(cs.defs[c], constDef{name: name.Name, dir: dir, at: at, build: build})
 			}
+			continue
+		}
+		if namesCodeConst(v.Values[i]) {
+			cs.reexports = append(cs.reexports, name.Name+" ("+at+")")
 		}
 	}
 }
