@@ -18,7 +18,9 @@
 #     quietly, any other at the gate's minimum or later runs with a warning,
 #     an older one or none refuses, saying why.
 #   - tutorials.sh on a stub binary: sh blocks share one shell, sh norun and
-#     text blocks never run, `# exit N` must be met, a failure names its block.
+#     text blocks never run, `# exit N` must be met, a failure names its block;
+#     `sh db` blocks are skipped and counted without DOMAINFORGE_TUTORIAL_DB,
+#     and with it run after one `db pull --from`, before the first of them.
 #   - db-release.sh on a stub gh (no network): uploads only the missing
 #     database files, never with --clobber, the manifest last; a missing
 #     release fails unless FIRST=1; a missing manifest fails; FROM dropping
@@ -293,6 +295,40 @@ tut 03-fails.md '```sh\ndomainforge version\n```\n\n```sh\ndomainforge missing\n
 expect_rc 1 "tutorials: a failing command fails the tutorial" "$ROOT/scripts/tutorials.sh" "$T/tut/df" "$T/tut/03-fails.md"
 has "tutorials: names the block that failed" '03-fails.md:6'
 hasnt "tutorials: stops at the failure" '^after$'
+
+# `sh db` blocks: skipped (and counted) without DOMAINFORGE_TUTORIAL_DB;
+# with it, the database is pulled once, just before the first of them, and
+# they run. The stub logs every call.
+printf '#!/bin/sh\necho "$*" >>%q\n' "$T/tut/calls" >"$T/tut/dflog"
+chmod +x "$T/tut/dflog"
+tut 04-db.md '```sh\ndomainforge first\n```\n```sh db\ndomainforge search one\n```\n```text\nout\n```\n```sh\ndomainforge middle\n```\n```sh db\ndomainforge search two\n```\n'
+: >"$T/tut/calls"
+expect_rc 0 "tutorials: db blocks are skipped without the variable" env -u DOMAINFORGE_TUTORIAL_DB "$ROOT/scripts/tutorials.sh" "$T/tut/dflog" "$T/tut/04-db.md"
+has "tutorials: says how many db blocks it skipped" '04-db.md \(2 blocks, 2 db blocks skipped'
+if [[ $(cat "$T/tut/calls") == $'first\nmiddle' ]]; then ok "tutorials: no pull and no db block without the variable"; else
+	bad "tutorials: calls without the variable: $(cat "$T/tut/calls")"
+fi
+: >"$T/tut/schema.db"
+: >"$T/tut/calls"
+expect_rc 0 "tutorials: db blocks run with the variable" env DOMAINFORGE_TUTORIAL_DB="$T/tut/schema.db" "$ROOT/scripts/tutorials.sh" "$T/tut/dflog" "$T/tut/04-db.md"
+has "tutorials: counts the db blocks it ran" '04-db.md \(4 blocks\)'
+want=$(printf 'first\ndb pull --from %s\nsearch one\nmiddle\nsearch two' "$T/tut/schema.db")
+if [[ $(cat "$T/tut/calls") == "$want" ]]; then ok "tutorials: the database is pulled once, before the first db block"; else
+	bad "tutorials: calls with the variable: $(cat "$T/tut/calls")"
+fi
+expect_rc 1 "tutorials: a variable that names no .db file fails" env DOMAINFORGE_TUTORIAL_DB="$T/tut/missing.db" "$ROOT/scripts/tutorials.sh" "$T/tut/dflog" "$T/tut/04-db.md"
+has "tutorials: says the variable is wrong" 'DOMAINFORGE_TUTORIAL_DB is not a readable .db file'
+# A db pull that fails fails the tutorial before its first db block, with
+# the pull's own output and the database it was given.
+printf '#!/bin/sh\necho "$*" >>%q\n[ "$1 $2" != "db pull" ] || { echo "stub: pull refused"; exit 4; }\n' "$T/tut/calls" >"$T/tut/dfpullfail"
+chmod +x "$T/tut/dfpullfail"
+: >"$T/tut/calls"
+expect_rc 1 "tutorials: a failing db pull fails the tutorial" env DOMAINFORGE_TUTORIAL_DB="$T/tut/schema.db" "$ROOT/scripts/tutorials.sh" "$T/tut/dfpullfail" "$T/tut/04-db.md"
+has "tutorials: says the pull failed, naming the database" "db pull --from $T/tut/schema.db failed"
+has "tutorials: shows the pull's output" 'stub: pull refused'
+if [[ $(cat "$T/tut/calls") == "$(printf 'first\ndb pull --from %s' "$T/tut/schema.db")" ]]; then ok "tutorials: no db block runs after a failed pull"; else
+	bad "tutorials: calls after a failed pull: $(cat "$T/tut/calls")"
+fi
 
 # --- db-release.sh on a stub gh: a release's assets are files under
 # $GHS/assets, every call is logged to $GHS/calls.

@@ -155,8 +155,8 @@ type SchemaMapIn struct {
 	Term   string `json:"term" arg:"term" jsonschema:"the schema.org term: a type for an object (schema:Order), a property for a field (schema:orderDate)"`
 	// Field maps the object's fields too, in the same write: all or none
 	// (the playground's Map N to Object is one write, one undo step).
-	Field  []string `json:"field,omitempty" flag:"field" jsonschema:"also map a field of the object, in the same write (repeat the flag): FIELD=PROPERTY (lines=schema:orderedItem); only with an object target; all or none"`
-	DryRun bool     `json:"dry_run,omitempty" flag:"dry-run" jsonschema:"show the changes without writing"`
+	Field  []string `json:"field,omitempty" flag:"field" jsonschema:"also map fields of the object in the same write, one FIELD=PROPERTY each (lines=schema:orderedItem); only with an object target; all or none"`
+	DryRun bool     `json:"dry_run,omitempty" flag:"dry-run" jsonschema:"show the changes without writing; without it the mapping is written"`
 }
 
 // MaxMapFields caps schema map's --field pairs (an object rarely has
@@ -305,7 +305,7 @@ func resolveMappable(p *model.Project, ref string) (element, error) {
 type SchemaUnmapIn struct {
 	Target string `json:"target" arg:"target" jsonschema:"the object (Context.Object) or field (Context.Object.field) to unmap"`
 	Custom bool   `json:"custom,omitempty" flag:"custom" jsonschema:"fields: also mark the field custom, deliberately unmapped"`
-	DryRun bool   `json:"dry_run,omitempty" flag:"dry-run" jsonschema:"show the changes without writing"`
+	DryRun bool   `json:"dry_run,omitempty" flag:"dry-run" jsonschema:"show the changes without writing; without it the change is written"`
 }
 
 // SchemaUnmap removes an object's or field's schema.org mapping.

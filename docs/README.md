@@ -8,8 +8,9 @@ area of the code to the docs to read before changing it.
 ## Using DomainForge
 
 Start with the [README](../README.md), then the [tutorials](tutorials/README.md):
-your first model, behaviour, generating and using the output, and adding
-DomainForge to an existing codebase. Every command in them is run by
+your first model, behaviour, generating and using the output, adding
+DomainForge to an existing codebase, and grounding a model in schema.org
+by hand and with an agent. Every command in them is run by
 `task tutorials`.
 
 ## Reading order
@@ -53,7 +54,7 @@ Then by area, the guide before the internals:
 
 | Doc | What it holds |
 |---|---|
-| [tutorials/](tutorials/README.md) | Step-by-step guides for a new user: a first model, behaviour, generating and using the output, an existing codebase; `task tutorials` runs every command |
+| [tutorials/](tutorials/README.md) | Step-by-step guides for a new user: a first model, behaviour, generating and using the output, an existing codebase, grounding a model in schema.org with an agent; `task tutorials` runs every command (`sh db` blocks with DOMAINFORGE_TUTORIAL_DB) |
 | [project-format.md](project-format.md) | The project's files, identity and references, `apply` and `export`, the commands, validation |
 | [project-behaviour.md](project-behaviour.md) | Machines, rules (CEL, traces), exact decimals, flows and what a flow means, analysis and simulation, checking an instance |
 | [project-federation.md](project-federation.md) | Imports: the entry, who allows the read, qualified names, read-only, caps |

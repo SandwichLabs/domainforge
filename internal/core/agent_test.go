@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -80,6 +81,50 @@ func TestAgentSection(t *testing.T) {
 		assert.Contains(t, s, "| "+strconv.Itoa(e.Code)+" | "+e.Meaning+" |")
 	}
 	assert.NotContains(t, s, "{{")
+}
+
+// TestAgentSection_NamesRealTools: every MCP tool the guidance names (the
+// tool list, "MCP: `tool`", and every "MCP: " starts with one) is one the
+// server serves, and every argument it
+// gives a tool ("MCP: `schema_map` with `field` ...") is one of that tool's
+// input properties, so the guidance never sends an agent to a tool or an
+// argument that does not exist.
+func TestAgentSection_NamesRealTools(t *testing.T) {
+	t.Parallel()
+	inputs := map[string]map[string]bool{}
+	for _, op := range Operations() {
+		d := op.Describe()
+		if d.Tool == "" {
+			continue
+		}
+		props := map[string]bool{}
+		for i := range d.In.NumField() {
+			name, _, _ := strings.Cut(d.In.Field(i).Tag.Get("json"), ",")
+			props[name] = true
+		}
+		inputs[d.Tool] = props
+	}
+	s := agentSection(".")
+	_, list, ok := strings.Cut(s, "the model operations are tools: ")
+	require.True(t, ok)
+	list, _, _ = strings.Cut(list, "\n")
+	for _, m := range regexp.MustCompile("`([a-z_]+)`").FindAllStringSubmatch(list, -1) {
+		assert.Contains(t, inputs, m[1], "the tool list names %s", m[1])
+	}
+	mentions := regexp.MustCompile("MCP: `([a-z_]+)`(?: with ([^)]*))?").FindAllStringSubmatch(s, -1)
+	require.GreaterOrEqual(t, len(mentions), 5)
+	// Every "MCP: ..." starts with the tool's name, so none escapes the
+	// checks below ("MCP: `all: true`" or "MCP: add `type`" would).
+	assert.Len(t, mentions, strings.Count(s, "MCP: "), "an MCP mention that does not start with a tool's name")
+	arg := regexp.MustCompile("`([a-z_]+)(?::[^`]*)?`")
+	for _, m := range mentions {
+		props, isTool := inputs[m[1]]
+		require.True(t, isTool, "the guidance names a tool %s", m[1])
+		head, _, _ := strings.Cut(m[2], ";")
+		for _, a := range arg.FindAllStringSubmatch(head, -1) {
+			assert.True(t, props[a[1]], "the guidance gives %s an argument %s it does not take", m[1], a[1])
+		}
+	}
 }
 
 func TestAgentDescribe(t *testing.T) {
