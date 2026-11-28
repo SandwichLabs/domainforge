@@ -195,7 +195,9 @@ func TestAgentExample_Applies(t *testing.T) {
 	assert.Empty(t, envelope(t, r).Problems)
 }
 
-// Every command, flag and tool the AGENTS.md guidance names exists, and its
+// Every command, flag and tool the AGENTS.md guidance names exists (each
+// --flag after a domainforge command is one of that command's or a global
+// flag), and its
 // claims about dry runs and --if-not-exists hold for the catalog.
 func TestAgentGuide_ClaimsMatchTheCatalog(t *testing.T) {
 	r := run(t, nil, "agent", "describe", "--json")
@@ -221,6 +223,12 @@ func TestAgentGuide_ClaimsMatchTheCatalog(t *testing.T) {
 	commands := 0
 	for _, m := range spans {
 		span := m[1]
+		// A command form names its command in full, so the checks below
+		// hold its flags to that command's (a bare `schema suggest --all`
+		// would escape them); a lone flag (`--dry-run`) is not a form.
+		if !strings.HasPrefix(span, "-") && regexp.MustCompile(` --?[a-z]`).MatchString(span) {
+			assert.True(t, strings.HasPrefix(span, "domainforge "), "%q: a command form without domainforge, whose flags are unchecked", span)
+		}
 		if !strings.HasPrefix(span, "domainforge ") {
 			if regexp.MustCompile(`^(model|schema|db|project)_[a-z_]+$`).MatchString(span) {
 				assert.True(t, tools[span], "the guide names the MCP tool %q, which does not exist", span)

@@ -733,43 +733,19 @@ section on grounding in schema.org (the loop of sections 5 and 6, the MCP
 arguments for each step, and what to check before trusting a score), and
 `--skill` also writes it as a Claude Code skill
 ([contract.md, Agents](../contract.md#agents)). Most agents read
-`AGENTS.md` by themselves; Crush and Claude Code also load the skill:
+`AGENTS.md` by themselves; Crush and Claude Code also load the skill.
+After the files, it prints the snippets that connect an MCP client,
+which [tutorial 4, section 8](04-existing-codebase.md#8-work-with-a-coding-agent)
+showed in full; here, the head of it:
 
 ```sh
-domainforge agent init --skill --quiet
+domainforge agent init --skill --quiet | sed -n 1,3p
 ```
 
 ```text
 Wrote 2 files:
   create  .claude/skills/domainforge/SKILL.md  +132 -0
   create  AGENTS.md                            +129 -0
-
-Connect an MCP client:
-  Claude Code:
-    claude mcp add domainforge -- domainforge mcp
-  mcpServers JSON (Claude Desktop, Cursor, Windsurf, and others) (the client's MCP config, e.g. .cursor/mcp.json):
-    {
-      "mcpServers": {
-        "domainforge": {
-          "command": "domainforge",
-          "args": ["mcp"]
-        }
-      }
-    }
-  VS Code (.vscode/mcp.json):
-    {
-      "servers": {
-        "domainforge": {
-          "type": "stdio",
-          "command": "domainforge",
-          "args": ["mcp"]
-        }
-      }
-    }
-  Codex (~/.codex/config.toml):
-    [mcp_servers.domainforge]
-    command = "domainforge"
-    args = ["mcp"]
 ```
 
 `domainforge mcp` serves DomainForge's operations to the agent as MCP
@@ -938,8 +914,9 @@ might change is a judgement the agent made differently from you: it
 mapped every `id` to `schema:identifier`, where section 6 left the
 society's own keys unmapped and gave the booking `reservationId`. Both
 are defensible. To keep yours, `domainforge schema map
-Programme.Booking.id schema:reservationId` and `domainforge schema unmap
-Programme.Event.id` change them.
+Programme.Booking.id schema:reservationId`, `domainforge schema unmap
+Programme.Event.id` and `domainforge schema unmap Programme.Venue.id`
+change them.
 
 Then the checks that catch what reading misses:
 
@@ -996,8 +973,9 @@ Would generate: 0 new, 6 changed, 0 unchanged, 0 removed.
 +          x-schema-org: "https://schema.org/postalCode"
 ```
 
-Every added line is an `x-schema-org` annotation (the `-` lines in the
-JSON Schemas are commas moving), and nothing else in the API changed: a
+Every line added to the schemas is an `x-schema-org` annotation (the `-`
+lines in the JSON Schemas are commas moving; `gen/.manifest` records the
+files' new hashes), and nothing else in the API changed: a
 mapping documents, it never changes what a payload may hold. `gen all`
 writes it when you are satisfied. A wrong write is undone like any edit:
 `git checkout -- contexts/`, or `schema unmap` for one mapping.
@@ -1011,7 +989,8 @@ New objects can arrive with their mappings already on them, through
 crush run -q "Add an aggregate Programme.Speaker to the DomainForge model: a person who gives talks, with a name, an email address, a short biography and a website. Ground it in schema.org as you add it: find its type and its fields' properties with the domainforge tools, then add it with model_apply, dry run first, then validate."
 ```
 
-This one took the model past one three-minute turn, so it ran as two
+This one took the model past one turn (`timeout 170`, just under three
+minutes), so it ran as two
 (`crush run -C "Continue where you left off."` continues the session).
 Trimmed as before:
 
@@ -1019,7 +998,7 @@ Trimmed as before:
 model_get {}
 db_status {}
 schema_search {"query": "a person who gives talks at events", "scope": "type", "for": "Programme.Speaker"}
-  -> error model.not_found: object Programme.Speaker is not in this project
+  -> error model.not_found: Programme.Speaker is not in this project
 schema_search {"query": "a person who gives talks at events", "scope": "type"}
   -> schema:Event, schema:PublicationEvent, schema:OnDemandEvent, ...
 schema_search {"query": "speaker, a person who presents a talk", "scope": "type"}
@@ -1096,8 +1075,9 @@ would use.
 Each request ran several times, each time from the unmapped model with no
 memory of the last. "Right" means every mapping is one a reviewer would
 keep and `validate` passes; an `id` mapped to `schema:identifier` or
-marked custom both count. Each turn had three minutes (`timeout 170`), and
-a request that ran past one continued in the same session. The
+marked custom both count. Each turn had just under three minutes
+(`timeout 170`, 170 seconds), and a request that ran past one continued in
+the same session. The
 whole-model runs were made before `agent init`'s guidance had its
 schema.org section; the others with this version.
 
@@ -1106,7 +1086,7 @@ schema.org section; the others with this version.
 | One object per request, four requests (above) | 4 | 4 | 32 to 43 for the four | once a type was written without its dry run; once a session ran out of time before its last `validate` |
 | Add `Speaker` with `model_apply` | 3 | 2 | 8 to 10 | once it marked `website` custom, judging that `schema:url` does not mean a person's own site |
 | The whole model in one request | 2 | 1 | 16 to 23 | once it was still reading candidates, with nothing written, after four turns |
-| "Find the best schema.org type for Programme.Booking and map it. Use a dry run first." | 3 | 3 chose `EventReservation`, dry run first; 2 wrote it in one turn | 5 to 10 | it went on to map the fields too, as the guidance describes, and once ran out of its three-minute turn after the dry run |
+| "Find the best schema.org type for Programme.Booking and map it. Use a dry run first." | 3 | 3 chose `EventReservation`, dry run first; 2 wrote it in one turn | 5 to 10 | it went on to map the fields too, as the guidance describes, and once ran out of its turn after the dry run |
 
 What a model this size needs, from those runs:
 
@@ -1119,7 +1099,8 @@ What a model this size needs, from those runs:
   `Venue` before `Event` means each object's field suggestions already
   know what its fields hold.
 - **The guidance `agent init` writes.** It read the skill in most
-  sessions, and every grounding run followed its loop: `schema_suggest`,
+  sessions, and every grounding run made after the guidance gained its
+  schema.org section followed its loop: `schema_suggest`,
   then `schema_map` with `field` and `dry_run: true`, then `validate`. It also follows the
   guidance's view of identity fields, which is why some runs left the
   `id` fields custom.

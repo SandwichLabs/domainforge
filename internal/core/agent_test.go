@@ -84,7 +84,8 @@ func TestAgentSection(t *testing.T) {
 }
 
 // TestAgentSection_NamesRealTools: every MCP tool the guidance names (the
-// tool list, "MCP: `tool`") is one the server serves, and every argument it
+// tool list, "MCP: `tool`", and every "MCP: " starts with one) is one the
+// server serves, and every argument it
 // gives a tool ("MCP: `schema_map` with `field` ...") is one of that tool's
 // input properties, so the guidance never sends an agent to a tool or an
 // argument that does not exist.
@@ -112,6 +113,9 @@ func TestAgentSection_NamesRealTools(t *testing.T) {
 	}
 	mentions := regexp.MustCompile("MCP: `([a-z_]+)`(?: with ([^)]*))?").FindAllStringSubmatch(s, -1)
 	require.GreaterOrEqual(t, len(mentions), 5)
+	// Every "MCP: ..." starts with the tool's name, so none escapes the
+	// checks below ("MCP: `all: true`" or "MCP: add `type`" would).
+	assert.Len(t, mentions, strings.Count(s, "MCP: "), "an MCP mention that does not start with a tool's name")
 	arg := regexp.MustCompile("`([a-z_]+)(?::[^`]*)?`")
 	for _, m := range mentions {
 		props, isTool := inputs[m[1]]

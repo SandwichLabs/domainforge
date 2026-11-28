@@ -318,6 +318,17 @@ if [[ $(cat "$T/tut/calls") == "$want" ]]; then ok "tutorials: the database is p
 fi
 expect_rc 1 "tutorials: a variable that names no .db file fails" env DOMAINFORGE_TUTORIAL_DB="$T/tut/missing.db" "$ROOT/scripts/tutorials.sh" "$T/tut/dflog" "$T/tut/04-db.md"
 has "tutorials: says the variable is wrong" 'DOMAINFORGE_TUTORIAL_DB is not a readable .db file'
+# A db pull that fails fails the tutorial before its first db block, with
+# the pull's own output and the database it was given.
+printf '#!/bin/sh\necho "$*" >>%q\n[ "$1 $2" != "db pull" ] || { echo "stub: pull refused"; exit 4; }\n' "$T/tut/calls" >"$T/tut/dfpullfail"
+chmod +x "$T/tut/dfpullfail"
+: >"$T/tut/calls"
+expect_rc 1 "tutorials: a failing db pull fails the tutorial" env DOMAINFORGE_TUTORIAL_DB="$T/tut/schema.db" "$ROOT/scripts/tutorials.sh" "$T/tut/dfpullfail" "$T/tut/04-db.md"
+has "tutorials: says the pull failed, naming the database" "db pull --from $T/tut/schema.db failed"
+has "tutorials: shows the pull's output" 'stub: pull refused'
+if [[ $(cat "$T/tut/calls") == "$(printf 'first\ndb pull --from %s' "$T/tut/schema.db")" ]]; then ok "tutorials: no db block runs after a failed pull"; else
+	bad "tutorials: calls after a failed pull: $(cat "$T/tut/calls")"
+fi
 
 # --- db-release.sh on a stub gh: a release's assets are files under
 # $GHS/assets, every call is logged to $GHS/calls.
