@@ -203,10 +203,10 @@ payload; each step shows which transition fired and every guard's pass or
 fail, what the object's other machines did with the event (they take it
 together), what its effects changed (`set total.amount: 10 → 15`, `(absent)`
 for a field that was not set; a long value is cut, marked `(truncated)`) and
-the object's rules whose result changed with it (fails now, or holds again:
-a report, not a stop), then the object as it ends; above the steps, the
-rules that fail from the start and those not checked because the object
-leaves out what they read; an effect that cannot be
+the object's rules whose result changed with it (fails now, holds again,
+now holds after it was not checked, or is no longer checked: a report, not a stop), then the object as it ends; above the steps, the
+rules that fail from the start and those not checked because evaluating them
+needed a field the object leaves out; an effect that cannot be
 evaluated blocks the step and says which. Nothing is written; the Log keeps one entry per simulation. `o` opens
 the machine, state or transition in Domain's Lifecycle tab, and `esc` comes
 back.

@@ -191,7 +191,7 @@ Codes in use (the registry is `contract.Codes` in `internal/contract/codes.go`, 
 
 - `machine.event_rejected`, `machine.event_unknown` and `machine.event_blocked` (info from `machine simulate`: an event no transition takes from the state; one that is no event object and fires nothing; one whose guards all fail or one of which, or an effect of the transition that would fire, cannot be evaluated)
 - `machine.rule_failed` (info from `machine simulate`: a rule of the object that comes to fail, or not to be evaluable, with a step, said once per rule; a report, never a stop)
-- `machine.rule_unchecked` (info from `machine simulate`, at most one: the rules not checked because the object leaves out a field they read)
+- `machine.rule_unchecked` (info from `machine simulate`, at most one: the rules not checked because evaluating them needed a field the object leaves out: [project-behaviour.md, A rule on an object](project-behaviour.md#a-rule-on-an-object-evalrule))
 
 ### Machines, rules, flows: flow simulate
 
