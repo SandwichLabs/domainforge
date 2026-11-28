@@ -105,8 +105,28 @@ func TestPayloadFile_KeyedStdinOnceAndTotal(t *testing.T) {
 	err = r.list("case", vals, false)
 	require.Error(t, err)
 	assert.Equal(t, model.CodeTooLarge, contract.ProblemsOf(err)[0].Code)
-	assert.Equal(t, "@full.txt", vals[len(vals)-1], "the one past the total is not read")
+	assert.Equal(t, "@full.txt", vals[len(vals)-1], "the one past the total is not taken")
 	assert.Equal(t, full, vals[len(vals)-2])
+	assert.Equal(t, core.MaxDocumentBytes, r.total, "the total never counts past the cap")
+
+	// The total is compared after each read: a short read that fits is
+	// taken at the cap's edge, one that would pass it is refused.
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "one.txt"), []byte("a"), 0o644))
+	r = payloadReader(t, dir, "")
+	r.total = core.MaxDocumentBytes - 1
+	v := "@one.txt"
+	require.NoError(t, r.value("case", &v))
+	assert.Equal(t, "a", v)
+	v = "@one.txt"
+	err = r.value("case", &v)
+	require.Error(t, err)
+	assert.Equal(t, model.CodeTooLarge, contract.ProblemsOf(err)[0].Code)
+	r = payloadReader(t, dir, "")
+	r.total = core.MaxDocumentBytes - 1
+	v = "@full.txt"
+	err = r.value("case", &v)
+	require.Error(t, err, "a read past the total is refused, not taken because the total was under the cap before it")
+	assert.Equal(t, model.CodeTooLarge, contract.ProblemsOf(err)[0].Code)
 }
 
 // The browser's opener (Options.ReadFile, the playground's run files)

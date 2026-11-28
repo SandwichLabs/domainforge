@@ -192,3 +192,31 @@ func TestBrowser_RulesFilterBusy(t *testing.T) {
 	assert.Equal(t, "R-00", one.rw().Filter["rules"])
 	assert.Len(t, one.rw().Rules, 2)
 }
+
+// A form's payload that the payload flag would read as a reference (@FILE,
+// or - for stdin) is refused inline in core's wording, nothing sent: never
+// the run's "does not exist" or "stdin is empty".
+func TestBrowser_RulesCasePayloadRef(t *testing.T) {
+	t.Parallel()
+	s := newSession(t)
+	one := s.tab(t, nil)
+	one.applied("rw-ref", spaceDoc)
+	one.rules()
+	one.toSet("Shop.Order")
+	one.toRule("R-001")
+	one.rTab("Tests")
+	n := one.actions()
+	for _, tc := range []struct{ payload, want string }{
+		{"@order.json", "payload starts with @: a payload flag reads @FILE; give the payload's JSON or YAML itself"},
+		{"  @-", "payload starts with @: a payload flag reads @FILE"},
+		{"-", "payload is -: a payload flag reads - as stdin"},
+	} {
+		one.rkeys("c")
+		one.dialog("New test case of R-001")
+		one.typeIn("payload", tc.payload, true)
+		one.submit()
+		assert.Contains(t, one.formError(), tc.want, tc.payload)
+		one.escForm()
+	}
+	assert.Equal(t, n, one.actions(), "nothing sent")
+}

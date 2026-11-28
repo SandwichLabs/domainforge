@@ -36,14 +36,17 @@ func readFileFlag(cmd *cobra.Command, a *app, flag, path string, dst *string) er
 		if a.opts.ReadFile != nil {
 			f, err = a.opts.ReadFile(path)
 		} else {
-			f, err = os.Open(path)
+			f, err = openRegular(flag, path)
 		}
 		if err == nil {
 			data, err = readCapped(f)
 			_ = f.Close()
 		}
 	}
+	var ce *contract.Error
 	switch {
+	case errors.As(err, &ce):
+		return err
 	case errors.Is(err, fs.ErrNotExist):
 		return contract.Fail(contract.ExitNotFound, "file.not_found",
 			"--"+flag+": "+path+" does not exist", "")
@@ -122,10 +125,6 @@ func (r *payloadReads) value(flag string, dst *string) error {
 	if v == "@" {
 		return contract.Fail(contract.ExitUsage, core.CodeBadValue, "--"+flag+": @ needs a file: @PATH, or - for stdin", "")
 	}
-	if r.total >= core.MaxDocumentBytes {
-		return contract.Fail(contract.ExitUsage, model.CodeTooLarge,
-			fmt.Sprintf("--%s: the payloads read from files and stdin pass %d bytes in all", flag, core.MaxDocumentBytes), "")
-	}
 	var data []byte
 	var err error
 	what := "stdin"
@@ -143,13 +142,20 @@ func (r *payloadReads) value(flag string, dst *string) error {
 	if err != nil {
 		return err
 	}
-	r.total += len(data)
 	if len(data) > model.MaxPayloadText {
 		// Read one byte past the cap: refused here, as core refuses such
 		// text inline, whatever the text is (all blank included).
 		return contract.Fail(contract.ExitUsage, model.CodeTooLarge,
 			fmt.Sprintf("--%s %s is too large: more than %d bytes of text", flag, v, model.MaxPayloadText), "")
 	}
+	// The total counts what was read, so it never passes the cap: a read
+	// that would take it past is refused (and is the most read past it, at
+	// most one value's cap).
+	if r.total+len(data) > core.MaxDocumentBytes {
+		return contract.Fail(contract.ExitUsage, model.CodeTooLarge,
+			fmt.Sprintf("--%s: the payloads read from files and stdin pass %d bytes in all", flag, core.MaxDocumentBytes), "")
+	}
+	r.total += len(data)
 	if strings.TrimSpace(string(data)) == "" {
 		msg := "--" + flag + " " + v + ": the file is empty"
 		if what == "stdin" {
@@ -162,34 +168,54 @@ func (r *payloadReads) value(flag string, dst *string) error {
 }
 
 // readFile reads a payload file through the opener a file flag uses: the
-// OS (a regular file only, after links, so a FIFO never blocks), or
-// Options.ReadFile where there is no OS filesystem.
+// OS (a regular file only, after links: openRegular), or Options.ReadFile
+// where there is no OS filesystem.
 func (r *payloadReads) readFile(flag, path string) ([]byte, error) {
 	var f io.ReadCloser
 	var err error
 	if r.a.opts.ReadFile != nil {
 		f, err = r.a.opts.ReadFile(path)
 	} else {
-		var info os.FileInfo
-		if info, err = os.Stat(path); err == nil && !info.Mode().IsRegular() {
-			return nil, unreadable(flag, path, path+" is not a regular file; pipe it to - instead")
-		}
-		if err == nil {
-			f, err = os.Open(path)
-		}
+		f, err = openRegular(flag, path)
 	}
 	var data []byte
 	if err == nil {
 		data, err = io.ReadAll(io.LimitReader(f, model.MaxPayloadText+1))
 		_ = f.Close()
 	}
+	var ce *contract.Error
 	switch {
+	case errors.As(err, &ce):
+		return nil, err
 	case errors.Is(err, fs.ErrNotExist):
 		return nil, contract.Fail(contract.ExitNotFound, "file.not_found", "--"+flag+": "+path+" does not exist", "")
 	case err != nil:
 		return nil, unreadable(flag, path, "cannot read "+path+": "+err.Error())
 	}
 	return data, nil
+}
+
+// openRegular opens path (after links) for reading when it is a regular
+// file, and refuses anything else (a directory, a FIFO, a device, a
+// socket) as file.unreadable. The open is non-blocking (oNonblock), so a
+// FIFO with no writer, even one swapped in for the path a moment before,
+// never blocks open(2); the check is of the handle opened, never of the
+// path again, so what is checked is what is read. A regular file ignores
+// the flag: its reads block as ever.
+func openRegular(flag, path string) (*os.File, error) {
+	f, err := os.OpenFile(path, os.O_RDONLY|oNonblock, 0)
+	if err != nil {
+		return nil, err
+	}
+	info, err := f.Stat()
+	if err == nil && !info.Mode().IsRegular() {
+		err = unreadable(flag, path, path+" is not a regular file; pipe it to - instead")
+	}
+	if err != nil {
+		_ = f.Close()
+		return nil, err
+	}
+	return f, nil
 }
 
 func unreadable(flag, path, msg string) error {

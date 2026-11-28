@@ -283,7 +283,8 @@ func firstWords(s string) string {
 	return strings.Join(f[:min(len(f), 6)], " ")
 }
 
-// repoFiles lists the repository's files by slash path from the root:
+// repoFiles lists the files of the repository at dir (root for the
+// checks) by slash path from it:
 // the tracked ones (git ls-files), and of the untracked files git does not
 // ignore (git ls-files --others --exclude-standard) the docs readDocs
 // reads, so a new doc is checked and can be linked to before it is added
@@ -292,38 +293,38 @@ func firstWords(s string) string {
 //
 // The go test cache does not see these git subprocesses: a new untracked
 // doc does not invalidate a cached pass (go test -count=1 ./docs/).
-func repoFiles(t *testing.T) []string {
+func repoFiles(t *testing.T, dir string) []string {
 	t.Helper()
-	if out, err := exec.Command("git", "-C", root, "ls-files", "-z").Output(); err == nil && len(out) > 0 {
+	if out, err := exec.Command("git", "-C", dir, "ls-files", "-z").Output(); err == nil && len(out) > 0 {
 		var files []string
 		add := func(out []byte, keep func(string) bool) {
 			for f := range strings.SplitSeq(strings.TrimRight(string(out), "\x00"), "\x00") {
 				if f == "" || !keep(f) {
 					continue
 				}
-				if info, err := os.Lstat(filepath.Join(root, f)); err == nil && info.Mode().IsRegular() {
+				if info, err := os.Lstat(filepath.Join(dir, f)); err == nil && info.Mode().IsRegular() {
 					files = append(files, f) // a tracked file removed in the tree is gone
 				}
 			}
 		}
 		add(out, func(string) bool { return true })
-		others, err := exec.Command("git", "-C", root, "ls-files", "-z", "--others", "--exclude-standard").Output()
+		others, err := exec.Command("git", "-C", dir, "ls-files", "-z", "--others", "--exclude-standard").Output()
 		require.NoError(t, err)
 		add(others, isDoc)
 		return files
 	}
 	var files []string
-	err := filepath.WalkDir(root, func(p string, e fs.DirEntry, err error) error {
+	err := filepath.WalkDir(dir, func(p string, e fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
 		if e.IsDir() {
-			if p != root && (skipDirs[e.Name()] || strings.HasPrefix(e.Name(), ".")) {
+			if p != dir && (skipDirs[e.Name()] || strings.HasPrefix(e.Name(), ".")) {
 				return filepath.SkipDir
 			}
 			return nil
 		}
-		rel, _ := filepath.Rel(root, p)
+		rel, _ := filepath.Rel(dir, p)
 		files = append(files, filepath.ToSlash(rel))
 		return nil
 	})
@@ -336,14 +337,14 @@ func isDoc(p string) bool {
 	return p == "README.md" || p == "CLAUDE.md" || (strings.HasPrefix(p, "docs/") && strings.HasSuffix(p, ".md"))
 }
 
-// readDocs reads every doc: docs/**/*.md, README.md and CLAUDE.md, by
-// slash path from the root.
-func readDocs(t *testing.T, files []string) map[string]string {
+// readDocs reads every doc of files in the tree at dir: docs/**/*.md,
+// README.md and CLAUDE.md, by slash path from it.
+func readDocs(t *testing.T, dir string, files []string) map[string]string {
 	t.Helper()
 	out := map[string]string{}
 	for _, p := range files {
 		if isDoc(p) {
-			b, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(p)))
+			b, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(p)))
 			require.NoError(t, err)
 			out[p] = string(b)
 		}
@@ -352,9 +353,45 @@ func readDocs(t *testing.T, files []string) map[string]string {
 	return out
 }
 
+// repoFiles in a working tree: of the untracked files, a doc is listed
+// (and readDocs reads it), so it is checked before it is added; any other
+// untracked file, and an ignored doc, are not.
+func TestDocs_RepoFilesUntracked(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("no git")
+	}
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	dir := t.TempDir()
+	git := func(args ...string) {
+		t.Helper()
+		out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput()
+		require.NoError(t, err, string(out))
+	}
+	write := func(p, s string) {
+		t.Helper()
+		full := filepath.Join(dir, filepath.FromSlash(p))
+		require.NoError(t, os.MkdirAll(filepath.Dir(full), 0o755))
+		require.NoError(t, os.WriteFile(full, []byte(s), 0o644))
+	}
+	git("init", "-q")
+	write("CLAUDE.md", "# tracked\n")
+	git("add", "CLAUDE.md")
+	write("docs/new.md", "# untracked doc\n")
+	write("notes.txt", "untracked, not a doc\n")
+	write("docs/ignored.md", "# ignored\n")
+	write(".git/info/exclude", "docs/ignored.md\n")
+
+	files := repoFiles(t, dir)
+	assert.ElementsMatch(t, []string{"CLAUDE.md", "docs/new.md"}, files)
+	docs := readDocs(t, dir, files)
+	assert.Equal(t, "# untracked doc\n", docs["docs/new.md"])
+	assert.NotContains(t, docs, "notes.txt")
+}
+
 func TestDocs_ReferencesResolve(t *testing.T) {
-	files := repoFiles(t)
-	docs := readDocs(t, files)
+	files := repoFiles(t, root)
+	docs := readDocs(t, root, files)
 	c := newChecker(docs)
 	all := map[string]bool{}
 	for _, f := range files {

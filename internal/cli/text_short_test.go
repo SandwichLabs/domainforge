@@ -3,6 +3,7 @@
 package cli
 
 import (
+	"bytes"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -11,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/SandwichLabs/domainforge/internal/contract"
+	"github.com/SandwichLabs/domainforge/internal/gen"
 )
 
 // Text mode is short by default and --verbose prints it in full
@@ -60,4 +62,25 @@ func TestText_ShortUnlessVerbose(t *testing.T) {
 	sim := p.run("machine", "simulate", "Ordering.Order#lifecycle", "--event", "OrderShipped", "--event", "OrderShipped")
 	require.Equal(t, contract.ExitOK, sim.code, sim.stderr)
 	assert.Equal(t, 2, strings.Count(sim.stderr, "info: OrderShipped in Draft"), "a simulation's findings are one per step: %s", sim.stderr)
+}
+
+// Only infos fold: a warning sharing an advisory code (first or later)
+// prints, and neither hides an info nor takes the count line from them.
+func TestText_FoldsOnlyInfos(t *testing.T) {
+	code := gen.CodeRuleExtension
+	ps := []contract.Problem{
+		{Code: code, Severity: contract.SeverityWarning, Message: "w1"},
+		{Code: code, Severity: contract.SeverityInfo, Message: "i1"},
+		{Code: code, Severity: contract.SeverityInfo, Message: "i2"},
+		{Code: code, Severity: contract.SeverityWarning, Message: "w2"},
+		{Code: code, Severity: contract.SeverityInfo, Message: "i3"},
+	}
+	var b bytes.Buffer
+	writeProblemsFolded(&b, ps, "", true)
+	assert.Equal(t, "warning: w1\ninfo: i1\n  … and 2 more "+code+" (--verbose lists them)\nwarning: w2\n", b.String())
+
+	// One info beside a warning: nothing to fold, no count line.
+	b.Reset()
+	writeProblemsFolded(&b, ps[:2], "", true)
+	assert.Equal(t, "warning: w1\ninfo: i1\n", b.String())
 }

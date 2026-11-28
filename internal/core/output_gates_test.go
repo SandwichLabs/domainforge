@@ -217,7 +217,8 @@ func TestGenTargets_OnDisk(t *testing.T) {
 }
 
 // A payload starting with @ (after white space) is a file reference only
-// the command line reads: core refuses it, saying so, over any front end.
+// a payload flag reads: core refuses it, saying so, over any front end,
+// and so for a value that is no payload flag's (--with).
 func TestPayload_AtIsRefused(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -227,6 +228,10 @@ func TestPayload_AtIsRefused(t *testing.T) {
 		require.Error(t, err, v)
 		assert.Equal(t, contract.ExitUsage, contract.ExitCode(err))
 		assert.Equal(t, model.CodePayload, contract.ProblemsOf(err)[0].Code)
-		assert.Contains(t, contract.ProblemsOf(err)[0].Message, "@FILE is read by the command line")
+		assert.Contains(t, contract.ProblemsOf(err)[0].Message, "starts with @: a payload flag reads @FILE")
 	}
+	_, err := parseWith([]string{"note=@x"})
+	require.Error(t, err)
+	assert.Equal(t, model.CodePayload, contract.ProblemsOf(err)[0].Code)
+	assert.Equal(t, "the value of note starts with @: a payload flag reads @FILE; give the payload's JSON or YAML itself", contract.ProblemsOf(err)[0].Message)
 }

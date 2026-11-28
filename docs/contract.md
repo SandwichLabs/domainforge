@@ -158,8 +158,12 @@ core never reads a file or stdin (as for `apply -f`).
   the operation runs. `@PATH` reads only a regular file (after the link
   is followed): a directory, a FIFO (`@<(jq …)`), a device or a socket is
   `file.unreadable` ("--payload: x is not a regular file; pipe it to - instead"),
-  checked before anything is read, so a FIFO with no writer never blocks
-  the command. Stdin (`-`) may be a pipe.
+  checked before anything is read on the handle opened (opened
+  non-blocking, so a FIFO with no writer, even one swapped in for the path,
+  never blocks the command, and what is checked is what is read). A file
+  flag (`-f PATH`) reads only a regular file the same way, with the same
+  refusal ("--file: x is not a regular file; pipe it to - instead"). Stdin
+  (`-`) may be a pipe.
 - **Caps.** Each value read is at most 256 KiB of text, the payload text
   cap (`model.ParsePayload`: four times `MaxPayloadBytes`), and is read
   one byte past it, so an oversized file is refused (`model.too_large`,
@@ -167,8 +171,8 @@ core never reads a file or stdin (as for `apply -f`).
   whatever the text is, blank included) without being read whole; the
   parsed payload then has the payload limits (64 KiB, 1024 items, 32
   levels). One command reads at most 16 MiB in all through `@` and `-`
-  (`MaxDocumentBytes`; past it, `model.too_large`, exit 2, before reading
-  the next), whatever the counts allow (1000 payloads). A file flag's
+  (`MaxDocumentBytes`; a read that would take the total past it is
+  `model.too_large`, exit 2, so the total never passes it), whatever the counts allow (1000 payloads). A file flag's
   read (`-f`) has its own 16 MiB cap and does not count toward it (no
   command has both today). Stdin is read at
   most once per command: a second `-` (or `@-`, or `-f -` beside one) is
@@ -232,7 +236,7 @@ Codes in use (the registry is `contract.Codes` in `internal/contract/codes.go`, 
 - `usage`, `internal`, `config.invalid` (exit 2; hint `domainforge config path`)
 - `project.not_found`, `project.unavailable` (no project storage on this platform)
 - `offline`, `file.not_found` (exit 3)
-- `file.unreadable` (exit 4): a file named by `-f`
+- `file.unreadable` (exit 4): a file named by `-f` that does not read, or is not a regular file
 
 ### Schema
 
@@ -280,7 +284,7 @@ Codes in use (the registry is `contract.Codes` in `internal/contract/codes.go`, 
 
 ### Machines, rules, flows: payloads and rule IDs
 
-- `model.bad_payload` (exit 2: a `--payload`, `--object` or `--event Name=…` payload that does not read, or is not a mapping; one whose first character that is not white space is `@`, a file reference only the command line reads: [Payloads from a file](#payloads-from-a-file))
+- `model.bad_payload` (exit 2: a `--payload`, `--object` or `--event Name=…` payload that does not read, or is not a mapping; one whose first character that is not white space is `@`, a file reference only a payload flag reads ("… starts with @: a payload flag reads @FILE; give the payload's JSON or YAML itself", also for `--with`'s values and for a value with space before its `@`, which no flag reads): [Payloads from a file](#payloads-from-a-file))
 - from the command line's `@PATH` and `-` ([Payloads from a file](#payloads-from-a-file)): `file.not_found` (exit 3), `file.unreadable` (exit 4), `model.bad_value` (exit 2: `@` with no path, stdin read twice), `model.too_large` (exit 2: more than 16 MiB read in all; one file over the payload text cap is refused as its text would be)
 - `model.too_large` (exit 2: a payload over 64 KiB, 1024 items in a list or mapping, or 32 levels; a simulation of more than 1000 events or ten seconds)
 - `model.unknown_payload_key` (a warning: a payload key the object does not declare)

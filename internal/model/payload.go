@@ -281,10 +281,10 @@ func ParsePayload(text, what string) (any, error) {
 	}
 	if t := strings.TrimLeft(text, " \t\r\n\ufeff"); t != "" && t[0] == '@' {
 		// No JSON or YAML value starts with @ (YAML reserves it): this is a
-		// file reference, which only the command line reads
-		// (docs/contract.md, Payloads from a file).
+		// file reference, which only a payload flag reads, and only with
+		// the @ first (docs/contract.md, Payloads from a file).
 		return nil, contract.Fail(contract.ExitUsage, CodePayload,
-			what+" starts with @: @FILE is read by the command line; give the payload's JSON or YAML itself", "")
+			what+" starts with @: a payload flag reads @FILE; give the payload's JSON or YAML itself", "")
 	}
 	var probs []contract.Problem
 	d := decoder{file: what, probs: &probs}

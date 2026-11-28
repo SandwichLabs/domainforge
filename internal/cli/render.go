@@ -98,13 +98,17 @@ func writeProblemsFolded(w io.Writer, ps []contract.Problem, yes string, fold bo
 			}
 		}
 	}
+	// Only infos fold and only they mark their code seen: a warning (or
+	// error) sharing an advisory code always prints and hides no info.
 	seen := map[string]bool{}
 	for _, p := range ps {
 		folds := counts[p.Code] > 1 && p.Severity == contract.SeverityInfo
-		if folds && seen[p.Code] {
-			continue
+		if folds {
+			if seen[p.Code] {
+				continue
+			}
+			seen[p.Code] = true
 		}
-		seen[p.Code] = true
 		writeProblem(w, p, yes)
 		if folds {
 			_, _ = fmt.Fprintf(w, "  … and %d more %s (--verbose lists them)\n", counts[p.Code]-1, p.Code)

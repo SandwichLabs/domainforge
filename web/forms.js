@@ -169,6 +169,20 @@ export function openForm({ title, fields, submitLabel = "Save", note = "", onSub
   return handle;
 }
 
+// payloadRef is the refusal of a payload a form would send whose value
+// the command line reads as a reference instead (docs/contract.md,
+// Payloads from a file): a leading @ (once the form trims it) is @FILE and
+// a bare - is stdin, which a form never gives, so its user would see "x
+// does not exist" or "stdin is empty" for what they typed. Refused in the
+// form with core's wording (model.bad_payload over MCP); "" when the
+// payload is text the command line passes on as it is.
+export function payloadRef(text, what = "payload") {
+  const t = String(text || "").replace(/^[ \t\r\n\ufeff]+/, "").trimEnd();
+  if (t.startsWith("@")) return what + " starts with @: a payload flag reads @FILE; give the payload's JSON or YAML itself";
+  if (t === "-") return what + " is -: a payload flag reads - as stdin; give the payload's JSON or YAML itself";
+  return "";
+}
+
 // problemText is a failed envelope's problems as one inline message: the
 // errors, else the first problem.
 export function problemText(problems) {
