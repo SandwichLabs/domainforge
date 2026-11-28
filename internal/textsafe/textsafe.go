@@ -1,8 +1,11 @@
 // Package textsafe makes model, disk and operation text safe to draw in a
 // fixed cell (the TUI's frames, the playground's diagram): no line
 // breaks, no terminal controls, and format characters shown escaped so a
-// hand-written name never reads as something else. Plain Go: it builds
-// for js.
+// hand-written name never reads as something else. It also holds the one
+// way each of these is done: Echo, user text as a message repeats it
+// (escaped, quoted, cut on a rune boundary); ShellQuote, a word of a
+// command line DomainForge shows; Plural. It imports nothing of
+// DomainForge's. Plain Go: it builds for js.
 package textsafe
 
 import (

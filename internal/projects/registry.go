@@ -571,7 +571,7 @@ func (r *Registry) Touch(ctx context.Context, dir, name string) (core.ProjectEnt
 			rec.Path = p // by its canonical name from now on
 			st.recs = slices.Delete(st.recs, i, i+1)
 		}
-		rec.Name = clip(name)
+		rec.Name = storedName(name)
 		rec.LastOpened = r.now().UTC().Format(timeLayout)
 		st.recs = append([]record{rec}, st.recs...)
 		out = rec.ProjectEntry
@@ -600,7 +600,7 @@ func (r *Registry) Update(ctx context.Context, dir string, change func(e *core.P
 		before := st.recs[i].ProjectEntry
 		e := before
 		change(&e)
-		e.Path, e.LastOpened, e.Name = before.Path, before.LastOpened, clip(e.Name)
+		e.Path, e.LastOpened, e.Name = before.Path, before.LastOpened, storedName(e.Name)
 		out = e
 		if e == before {
 			return false, "", nil // nothing to write
@@ -636,8 +636,11 @@ func (r *Registry) Forget(ctx context.Context, dir string) (bool, error) {
 	return found, nil
 }
 
-// clip keeps a cached name to one line of at most maxField bytes.
-func clip(s string) string {
+// storedName keeps a cached name to one line of at most maxField bytes,
+// cut on a rune boundary with no ellipsis. It is a stored value, not an
+// echo (so not textsafe.Echo): cutting it again changes nothing, which
+// Update's "nothing to write" check relies on.
+func storedName(s string) string {
 	s = strings.Map(func(r rune) rune {
 		if r < 0x20 || r == 0x7f {
 			return -1

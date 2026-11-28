@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/SandwichLabs/domainforge/internal/model"
+	"github.com/SandwichLabs/domainforge/internal/textsafe"
 )
 
 // Sources in the generated output (docs/generation.md, Sources): the
@@ -32,7 +33,7 @@ func checkSourceKeys(v string) error {
 		k = strings.TrimSpace(k)
 		switch {
 		case !slices.Contains(model.SourceKeys(), k):
-			return fmt.Errorf("%s is not a source key: give a comma-separated list of %s", Quoted(k), strings.Join(model.SourceKeys(), ", "))
+			return fmt.Errorf("%s is not a source key: give a comma-separated list of %s", textsafe.Echo(k, MaxEcho), strings.Join(model.SourceKeys(), ", "))
 		case seen[k]:
 			return fmt.Errorf("%s is given twice", k)
 		}

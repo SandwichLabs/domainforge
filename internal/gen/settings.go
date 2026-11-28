@@ -13,6 +13,7 @@ import (
 
 	"github.com/SandwichLabs/domainforge/internal/contract"
 	"github.com/SandwichLabs/domainforge/internal/model"
+	"github.com/SandwichLabs/domainforge/internal/textsafe"
 )
 
 // Target names.
@@ -156,7 +157,7 @@ func (t *Target) KeyNames() string {
 func (t *Target) Check(key, v string) string {
 	s, ok := t.Key(key)
 	if !ok {
-		return fmt.Sprintf("%s has no setting %s; its settings: %s", t.Name, Quoted(key), t.KeyNames())
+		return fmt.Sprintf("%s has no setting %s; its settings: %s", t.Name, textsafe.Echo(key, MaxEcho), t.KeyNames())
 	}
 	what := fmt.Sprintf("%s setting %s", t.Name, s.Key)
 	if s.path {
@@ -172,7 +173,7 @@ func (t *Target) Check(key, v string) string {
 	}
 	if s.path {
 		if msg := t.checkOutput(v); msg != "" {
-			return fmt.Sprintf("%s %s %s", what, Quoted(v), msg)
+			return fmt.Sprintf("%s %s %s", what, textsafe.Echo(v, MaxEcho), msg)
 		}
 		return ""
 	}
@@ -183,27 +184,13 @@ func (t *Target) Check(key, v string) string {
 }
 
 // MaxSettingKeys caps the keys a target's settings: may have; MaxEcho the
-// bytes of a value an error message repeats; MaxText the bytes of a short
+// bytes of a value an error message repeats (textsafe.Echo); MaxText the bytes of a short
 // text setting (checkText: api_version).
 const (
 	MaxSettingKeys = 64
 	MaxEcho        = 64
 	MaxText        = 64
 )
-
-// Quoted is v as a message repeats it: quoted (escapes shown), cut at
-// MaxEcho bytes with an ellipsis.
-func Quoted(v string) string {
-	if len(v) <= MaxEcho {
-		return strconv.Quote(v)
-	}
-	cut := MaxEcho
-	for cut > 0 && !utf8.RuneStart(v[cut]) {
-		cut--
-	}
-	q := strconv.Quote(v[:cut])
-	return q[:len(q)-1] + "…\""
-}
 
 // Targets lists every target, in the order they run.
 func Targets() []*Target {
@@ -325,12 +312,12 @@ func Resolve(p *model.Project, overrides map[string]Override) ([]*Config, error)
 		byName[t.Name] = t
 		if TargetNamed(t.Name) == nil {
 			r.bad(CodeUnknownTarget, posLoc(t.Pos), fmt.Sprintf("gen: has an entry for %s, which is not a target; targets: %s",
-				Quoted(t.Name), strings.Join(TargetNames(), ", ")))
+				textsafe.Echo(t.Name, MaxEcho), strings.Join(TargetNames(), ", ")))
 		}
 	}
 	for name := range overrides {
 		if TargetNamed(name) == nil {
-			r.bad(CodeUnknownTarget, "", fmt.Sprintf("there is no target %s; targets: %s", Quoted(name), strings.Join(TargetNames(), ", ")))
+			r.bad(CodeUnknownTarget, "", fmt.Sprintf("there is no target %s; targets: %s", textsafe.Echo(name, MaxEcho), strings.Join(TargetNames(), ", ")))
 		}
 	}
 	var out []*Config
@@ -383,7 +370,7 @@ func (r *resolver) target(t *Target, pt *model.GenTarget, ov Override) *Config {
 		cfg.Output, cfg.OutputSource = ov.Output, FromFlag
 	}
 	if msg := t.checkOutput(cfg.Output); msg != "" {
-		r.bad(CodeBadConfig, locFor(cfg.OutputSource, loc), fmt.Sprintf("%s output %s %s", t.Name, Quoted(cfg.Output), msg))
+		r.bad(CodeBadConfig, locFor(cfg.OutputSource, loc), fmt.Sprintf("%s output %s %s", t.Name, textsafe.Echo(cfg.Output, MaxEcho), msg))
 	}
 	for _, s := range t.Settings {
 		v, src := s.Default(r.p), FromDefault
@@ -438,7 +425,7 @@ func (r *resolver) unknownKeys(t *Target, set map[string]string, src, loc string
 	}
 	slices.Sort(keys)
 	for _, k := range keys {
-		r.bad(CodeBadConfig, locFor(src, loc), fmt.Sprintf("%s has no setting %s; its settings: %s", t.Name, Quoted(k), settingKeys(t)))
+		r.bad(CodeBadConfig, locFor(src, loc), fmt.Sprintf("%s has no setting %s; its settings: %s", t.Name, textsafe.Echo(k, MaxEcho), settingKeys(t)))
 	}
 }
 
@@ -467,13 +454,13 @@ func locFor(src, loc string) string {
 func checkSetting(s Setting, v string) string {
 	if s.Values != nil {
 		if !slices.Contains(s.Values, v) {
-			return fmt.Sprintf("is %s, not one of %s", Quoted(v), strings.Join(s.Values, ", "))
+			return fmt.Sprintf("is %s, not one of %s", textsafe.Echo(v, MaxEcho), strings.Join(s.Values, ", "))
 		}
 		return ""
 	}
 	if s.check != nil {
 		if err := s.check(v); err != nil {
-			return fmt.Sprintf("is %s: %v", Quoted(v), err)
+			return fmt.Sprintf("is %s: %v", textsafe.Echo(v, MaxEcho), err)
 		}
 	}
 	return ""
@@ -584,7 +571,7 @@ func overlaps(cfgs []*Config) []contract.Problem {
 			if strings.EqualFold(a.Output, b.Output) || inside(a, b) || inside(b, a) {
 				out = append(out, contract.Problem{Code: CodeBadConfig, Severity: contract.SeverityError,
 					Message: fmt.Sprintf("the %s output %s and the %s output %s overlap; give each its own place",
-						a.Target.Name, Quoted(a.Output), b.Target.Name, Quoted(b.Output)),
+						a.Target.Name, textsafe.Echo(a.Output, MaxEcho), b.Target.Name, textsafe.Echo(b.Output, MaxEcho)),
 					Hint: "domainforge gen targets"})
 			}
 		}

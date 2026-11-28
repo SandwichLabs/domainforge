@@ -992,6 +992,6 @@ gen/schemas/Order.json:20  "lines": {
   `enabled` is not a `gen set` key.
   A run lists a manifest file of a target that ran, outside where its configured output writes now, as `stale` (one `gen.stale_output` per target): never written or removed; a one-off `--output` run's files are `one_off` in the manifest and are never stale, nor does such a run make the configured files stale.
   `gen set|unset` generate only for a real change that resolves (`genChangeProblems`; the "before" plan only when the change's plan fails); tests count generations (`Deps.generations`).
-  A target's `settings:` over 64 keys is one problem; error messages echo at most 64 bytes of a value (`gen.Quoted`).
+  A target's `settings:` over 64 keys is one problem; error messages echo at most 64 bytes of a value (`textsafe.Echo` with `gen.MaxEcho`).
   The TUI's `oneLine`/`clean` and the CLI's `printable` escape Cf characters.
 - `task lint:openapi` runs Redocly (pinned) on the example's `openapi.yaml`; it needs the network, so it is a CI job, not part of `task check`. Rules turned off are in `scripts/redocly.yaml` with reasons.

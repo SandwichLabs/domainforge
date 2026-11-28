@@ -123,7 +123,7 @@ internal/
   goldentest/         the tests' golden files: -update, File, MaskLines, Main/Orphans (a full run fails on an unread golden)
   diff/               line-based unified diffs (Myers) plus the structured hunks; plain Go
   diagram/            a state machine's text layout (the TUI's Flows Diagram and the playground's, via the bridge's diagram); plain Go
-  textsafe/           OneLine/Clean: model text made safe for a cell (the TUI's oneLine, the diagram); plain Go
+  textsafe/           OneLine/Clean: model text made safe for a cell (the TUI's oneLine, the diagram); Echo (user text in a message), ShellQuote (the one shell quoter), Plural; plain Go
   bundle/             the playground's zip export and import (caps, path checks, deterministic zips), Fingerprint
   gen/                OpenAPI 3.1, JSON Schema 2020-12, TLA+, Markdown docs and the eval evaluator (tla, docs and eval off unless enabled) generators, their trace, gen/.manifest; plain Go
   gen/evalrt/         the eval target's Go runtime (standard library only), written into the generated package with its clause replaced

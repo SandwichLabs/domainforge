@@ -253,26 +253,17 @@ func renderRuleTrace(w io.Writer, t *model.Trace) {
 			one = strings.Join(strings.Fields(n.Text), " ")
 		}
 		text := glyph + " " + strings.Repeat("  ", n.Depth) + one
-		text = clipText(printable(text), traceText)
+		text = textsafe.ClipRunes(printable(text), traceText)
 		col = max(col, utf8.RuneCountInString(text))
 		lines = append(lines, line{text, printable(value)})
 	}
 	for _, l := range lines {
 		pad := strings.Repeat(" ", col-utf8.RuneCountInString(l.text))
-		_, _ = fmt.Fprintln(w, clipText("    "+l.text+pad+"   "+l.value, traceWidth))
+		_, _ = fmt.Fprintln(w, textsafe.ClipRunes("    "+l.text+pad+"   "+l.value, traceWidth))
 	}
 	if t.Truncated != "" {
 		_, _ = fmt.Fprintf(w, "    (the trace is cut: %s)\n", t.Truncated)
 	}
-}
-
-// clipText cuts s to n code points, the last one ….
-func clipText(s string, n int) string {
-	if utf8.RuneCountInString(s) <= n {
-		return s
-	}
-	r := []rune(s)
-	return string(r[:n-1]) + "…"
 }
 
 // renderRuleResults writes one rule's (or payload's) results.

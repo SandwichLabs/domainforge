@@ -23,6 +23,7 @@ import (
 	"github.com/SandwichLabs/domainforge/internal/apiguard"
 	"github.com/SandwichLabs/domainforge/internal/contract"
 	"github.com/SandwichLabs/domainforge/internal/model"
+	"github.com/SandwichLabs/domainforge/internal/textsafe"
 )
 
 // lease is a project's write lease (docs/playground.md, Writes and
@@ -233,17 +234,18 @@ func writeFailed(p string, err error) error {
 		"fix it on disk, then run the command again")
 }
 
-// shown is a path as a message shows it: quoted when it is not plain,
-// and cut short.
+// shown is a path as a message shows it: as it is when it is plain (at
+// most maxShown bytes, nothing a quote would escape), else quoted and cut
+// (textsafe.Echo).
 func shown(p string) string {
-	if len(p) > 200 {
-		p = p[:200] + "…"
+	if textsafe.Plain(p, maxShown) {
+		return p
 	}
-	if !utf8.ValidString(p) || strings.ContainsFunc(p, func(r rune) bool { return r < 0x20 || r == '"' }) {
-		return strconv.Quote(p)
-	}
-	return p
+	return textsafe.Echo(p, maxShown)
 }
+
+// maxShown caps the bytes of a path a message repeats.
+const maxShown = 200
 
 // pathKind is what a write call may name.
 type pathKind int

@@ -12,13 +12,13 @@ import (
 	"io/fs"
 	"path"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/SandwichLabs/domainforge/internal/contract"
 	"github.com/SandwichLabs/domainforge/internal/core"
 	"github.com/SandwichLabs/domainforge/internal/gen"
 	"github.com/SandwichLabs/domainforge/internal/model"
+	"github.com/SandwichLabs/domainforge/internal/textsafe"
 )
 
 // File is one file an import writes.
@@ -48,13 +48,8 @@ func refuse(code, msg, hint string) *contract.Error {
 }
 
 // shown quotes an entry's name for a message: escaped (no control or
-// invalid bytes reach the page) and cut.
-func shown(name string) string {
-	if len(name) > 120 {
-		name = name[:120] + "…"
-	}
-	return strconv.QuoteToGraphic(name)
-}
+// invalid bytes reach the page) and cut at 120 bytes (textsafe.Echo).
+func shown(name string) string { return textsafe.Echo(name, 120) }
 
 const notZipHint = "import a .zip made by Export .zip (or zip -r), or a single .yaml or .json apply document"
 

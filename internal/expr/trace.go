@@ -25,6 +25,7 @@ import (
 
 	"github.com/SandwichLabs/domainforge/internal/exprlex"
 	"github.com/SandwichLabs/domainforge/internal/model"
+	"github.com/SandwichLabs/domainforge/internal/textsafe"
 )
 
 // Limits of the value writer.
@@ -170,7 +171,7 @@ func (w *walker) push(e ast.Expr, parent, depth int, v ref.Val) int {
 		n.state = model.TraceSkipped
 	case types.IsError(v):
 		n.state, n.val = model.TraceError, v
-		n.err = clipRunes(errorText(v), maxTraceError)
+		n.err = textsafe.ClipRunes(errorText(v), maxTraceError)
 	default:
 		n.state, n.val = model.TraceValue, v
 	}
