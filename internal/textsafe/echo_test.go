@@ -81,4 +81,6 @@ func TestClipRunes(t *testing.T) {
 	assert.Equal(t, "abc", ClipRunes("abc", 3))
 	assert.Equal(t, "ab…", ClipRunes("abcd", 3))
 	assert.Equal(t, "éé…", ClipRunes("éééé", 3), "code points, not bytes")
+	assert.Equal(t, "…", ClipRunes("abc", 0), "n is at least 1")
+	assert.Equal(t, "…", ClipRunes("abc", -5))
 }

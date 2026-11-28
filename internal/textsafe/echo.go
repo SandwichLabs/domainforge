@@ -65,11 +65,15 @@ func cut(s string, n int) string {
 }
 
 // ClipRunes cuts s to at most n code points, the last one "…" when it is
-// cut (a trace's text, a cell; it neither quotes nor escapes).
+// cut (a trace's text, a cell; it neither quotes nor escapes). n is at
+// least 1 (a smaller n is 1, so the result never exceeds it). It counts
+// code points as range does: an invalid byte is one, and a cut text
+// shows it as U+FFFD; text that fits is returned as it is.
 func ClipRunes(s string, n int) string {
+	n = max(n, 1)
 	if utf8.RuneCountInString(s) <= n {
 		return s
 	}
 	r := []rune(s)
-	return string(r[:max(n-1, 0)]) + "…"
+	return string(r[:n-1]) + "…"
 }

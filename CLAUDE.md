@@ -76,7 +76,7 @@ core         Operations, edit (every write), refs, Deps (the seams as interfaces
                 │
 model layer  model (load, plan, save, validate) · expr (CEL) · decimal · gen (the targets) · tlacheck · diff · config
                 ▲ contract (envelope, problems, exit codes) is beneath every layer
-seams        store (Files) · assets with schemadb and embed (Assets, Schema) · projects (Projects): what implements
+seams        store (Files) · assets with schemadb and embedding (Assets, Schema) · projects (Projects): what implements
              Deps' interfaces; core never imports them, and cmd/domainforge wires them in (main.go, main_js.go)
 
 cmd/domainforge/      main.go (native, !js) and main_js.go (browser: exposes internal/bridge to the worker): wiring only
@@ -84,6 +84,7 @@ web/                  the playground page (package web embeds it): the shell, th
                       layer, a module per workspace with its Simplified view; each file in docs/playground.md, The page's files
 internal/
   contract/           envelope, problems, exit codes: the wire contract (docs/contract.md)
+  contract/contracttest/ the tests' CodesOf
   core/               the service layer and the operation table; plain Go, builds for js
   config/             Viper resolution: flag > env > domainforge.yaml > user config > default
   cli/                Cobra front end; zz_ops_gen.go is generated; tui.go opens the TUI (!js)
@@ -104,7 +105,8 @@ internal/
   schemaorg/          parse a schema.org JSON-LD release into terms; plain Go
   schemadb/           build, open and search the SQLite database (!js), MatchProperties, manifest format, Unavailable
   schemadb/schemadbtest/ the tests' embedded checkout fixture vocabulary and BuildCheckout
-  embedding/          Embedder seam, prompt formats (embeddingtest.Fake for tests)
+  embedding/          Embedder seam, prompt formats
+  embedding/embeddingtest/ the tests' Fake embedder (bag of words, no model)
   embedding/openai/   OpenAI-compatible /embeddings client (llama-server, Ollama, Workers AI); plain Go
   assets/             native core.Assets: download, verify, install db/model; lazy SchemaDB; github.go, the
                       github://OWNER/REPO source (the db-v1 release, the token, the redirect policy) (!js)
@@ -118,12 +120,14 @@ internal/
   expr/               CEL (cel.dev/cel-go) behind model.Expressions: type checks, evaluation with cost limits, the exact
                       decimal type (decimal*.go), rule traces (trace*.go, spans from exprlex.Scan); plain Go
   decimal/            exact decimals: a decimal field's values in CEL, payloads and TLA+ (rounding modes); plain Go
+  decimal/decimaltest/ the tests' MustParse
   exprlex/            the expression editor's lexer, shared by the TUI and the playground (bridge's exprLex), on CEL's exact
                       scanner (Scan), which expr's traces use for their spans; plain Go
   goldentest/         the tests' golden files: -update, File, MaskLines, Main/Orphans (a full run fails on an unread golden)
   diff/               line-based unified diffs (Myers) plus the structured hunks; plain Go
   diagram/            a state machine's text layout (the TUI's Flows Diagram and the playground's, via the bridge's diagram); plain Go
   textsafe/           OneLine/Clean: model text made safe for a cell (the TUI's oneLine, the diagram); Echo (user text in a message), ShellQuote (the one shell quoter), Plural; plain Go
+  textsafe/textsafetest/ the echo sites' fuzz seeds and CheckEcho
   bundle/             the playground's zip export and import (caps, path checks, deterministic zips), Fingerprint
   gen/                OpenAPI 3.1, JSON Schema 2020-12, TLA+, Markdown docs and the eval evaluator (tla, docs and eval off unless enabled) generators, their trace, gen/.manifest; plain Go
   gen/evalrt/         the eval target's Go runtime (standard library only), written into the generated package with its clause replaced
@@ -135,6 +139,7 @@ internal/
                       import opener (import_roots, no links); Browser:
                       the playground's core.Files over a Backend (OPFS in opfs_js.go, storetest.MemBackend in tests, HTTPBackend
                       for a /disk/<id> project over filesapi); plain Go
+  store/storetest/    the tests' MemBackend: OPFS's semantics in memory, or a disk (Fold, links, skipped entries)
   projects/           native core.Projects: the list of projects, projects.json in the data directory (!js)
 tools/opgen/          generator: core.Operations to Cobra commands, MCP tools, the agent describe catalog and cliform
 tools/tlacheck/       internal/tlacheck as a command (tla:check's TLA_CHECKER=go|both): one line of JSON per run

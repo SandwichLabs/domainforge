@@ -423,7 +423,7 @@ func namesItsDir(op string, in any) bool {
 // logLine appends a command to the log; with coalesce, it replaces the
 // last entry when that is the same command (a search refined as you type).
 func (m *Model) logLine(line string, failed bool, coalesce string) {
-	if n := len(m.log); n > 0 && coalesce != "" && strings.HasPrefix(m.log[n-1].line, coalesce) {
+	if n := len(m.log); n > 0 && coalesce != "" && sameCommand(m.log[n-1].line, coalesce) {
 		m.log[n-1] = logEntry{line: line, failed: failed}
 		return
 	}
@@ -431,6 +431,14 @@ func (m *Model) logLine(line string, failed bool, coalesce string) {
 	if len(m.log) > 50 {
 		m.log = m.log[len(m.log)-50:]
 	}
+}
+
+// sameCommand reports whether line runs the command key names: key whole,
+// or key then a space and more. A key ends on a word: domainforge flow
+// simulate Sales.Order is not a prefix of a Sales.OrderLine run.
+func sameCommand(line, key string) bool {
+	key = strings.TrimRight(key, " ")
+	return line == key || strings.HasPrefix(line, key+" ")
 }
 
 // safeRun runs op, turning a panic into an error: the TUI never crashes on
