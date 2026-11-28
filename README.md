@@ -76,7 +76,7 @@ task build                 # dist/domainforge (cgo-free)
 task wasm:smoke            # dist/domainforge.wasm, run as a browser would
 task tui:smoke             # the TUI journey, keyboard only, in a pseudo-terminal
 task web:smoke             # the playground in headless Chrome (task web:chrome fetches it)
-task check                 # everything CI runs
+task check                 # CI's check job: blobs, fmt, tidy, gen, vet, lint, build, wasm, test (every gate: scripts/gate.sh)
 ```
 
 ## Try it
