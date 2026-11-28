@@ -5,6 +5,7 @@ package expr
 import (
 	"cel.dev/cel-go/common/ast"
 	"cel.dev/cel-go/common/operators"
+	"github.com/SandwichLabs/domainforge/internal/exprlex"
 )
 
 // span is e's text in the source, [start, end) in code points: built from
@@ -18,7 +19,7 @@ func (w *walker) span(e ast.Expr) (int, int) {
 		}
 		return 0, 0
 	}
-	return w.tp.toks[lo].start, w.tp.toks[hi].end
+	return w.tp.toks[lo].Start, w.tp.toks[hi].End
 }
 
 // anchor is the index of the token at e's recorded offset, or -1.
@@ -27,7 +28,7 @@ func (w *walker) anchor(id int64) int {
 	if !ok {
 		return -1
 	}
-	return tokenAt(w.tp.toks, int(r.Start))
+	return exprlex.TokenAt(w.tp.toks, int(r.Start))
 }
 
 func (w *walker) tokSpan(e ast.Expr) (int, int) { //nolint:gocognit // one flat case per kind of expression
@@ -49,8 +50,8 @@ func (w *walker) tokSpan(e ast.Expr) (int, int) { //nolint:gocognit // one flat 
 	toks := w.tp.toks
 	a := w.anchor(e.ID())
 	closer := func(i int) int {
-		if i >= 0 && toks[i].kind == tokOpen && toks[i].match >= 0 {
-			return toks[i].match
+		if i >= 0 && toks[i].Kind == exprlex.TokOpen && toks[i].Match >= 0 {
+			return toks[i].Match
 		}
 		return i
 	}
@@ -68,13 +69,13 @@ func (w *walker) tokSpan(e ast.Expr) (int, int) { //nolint:gocognit // one flat 
 			join(a, a)
 		case ast.LiteralKind:
 			join(a, a)
-			if a >= 0 && toks[a].kind == tokMinus && a+1 < len(toks) && toks[a+1].kind == tokNumber {
+			if a >= 0 && toks[a].Kind == exprlex.TokMinus && a+1 < len(toks) && toks[a+1].Kind == exprlex.TokNumber {
 				join(a+1, a+1) // -1: one literal
 			}
 		case ast.SelectKind:
 			join(w.tokSpan(e.AsSelect().Operand()))
 			join(a, a)
-			if a >= 0 && toks[a].kind == tokDot && a+1 < len(toks) && toks[a+1].kind == tokIdent {
+			if a >= 0 && toks[a].Kind == exprlex.TokDot && a+1 < len(toks) && toks[a+1].Kind == exprlex.TokIdent {
 				join(a+1, a+1)
 			}
 		case ast.CallKind:
@@ -83,7 +84,7 @@ func (w *walker) tokSpan(e ast.Expr) (int, int) { //nolint:gocognit // one flat 
 			}
 			call := e.AsCall()
 			switch {
-			case a >= 0 && toks[a].kind == tokOpen && !call.IsMemberFunction() && call.FunctionName() != operators.Index:
+			case a >= 0 && toks[a].Kind == exprlex.TokOpen && !call.IsMemberFunction() && call.FunctionName() != operators.Index:
 				join(w.nameStart(a), closer(a)) // size(…), math.abs(…)
 			default:
 				join(a, closer(a))
@@ -116,9 +117,9 @@ func (w *walker) nameStart(a int) int {
 		return a
 	}
 	j := a
-	for j-1 >= 0 && toks[j-1].kind == tokIdent {
+	for j-1 >= 0 && toks[j-1].Kind == exprlex.TokIdent {
 		j--
-		if j-2 >= 0 && toks[j-1].kind == tokDot && toks[j-2].kind == tokIdent {
+		if j-2 >= 0 && toks[j-1].Kind == exprlex.TokDot && toks[j-2].Kind == exprlex.TokIdent {
 			j--
 			continue
 		}
@@ -130,14 +131,14 @@ func (w *walker) nameStart(a int) int {
 // balance widens [lo, hi] until every bracket in it has its match in it:
 // a closer whose opener is before lo ((a + b) * c) pulls lo back, an
 // opener whose closer is after hi pushes hi on.
-func balance(toks []token, lo, hi int) (int, int) {
+func balance(toks []exprlex.Token, lo, hi int) (int, int) {
 	if lo < 0 {
 		return lo, hi
 	}
 	for changed := true; changed; {
 		changed = false
 		for i := lo; i <= hi; i++ {
-			m := toks[i].match
+			m := toks[i].Match
 			switch {
 			case m < 0:
 			case m < lo:

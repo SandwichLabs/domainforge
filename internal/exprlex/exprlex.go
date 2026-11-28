@@ -1,15 +1,16 @@
 // Package exprlex is the expression editor's lexer, shared by the TUI and
 // the browser playground (through the wasm bridge): it gives each rune of a
 // CEL expression a highlight role and finds the field path before a cursor
-// for completion. It is pure and approximate (it never parses):
-// identifiers, functions and macros (an identifier before "("), operators
-// and punctuation, string and number literals and the literal keywords.
-// Plain Go; builds for js.
+// for completion. It is pure and exact about tokens (Scan reads them as CEL
+// does: // comments, raw and byte strings, triple quotes, ASCII
+// identifiers) but never parses: identifiers, functions and macros (an
+// identifier before "("), operators and punctuation, string and number
+// literals and the literal keywords. The spans of a trace's nodes
+// (internal/expr) come from the same scanner. Plain Go; builds for js.
 package exprlex
 
 import (
 	"strings"
-	"unicode"
 	"unicode/utf16"
 )
 
@@ -23,74 +24,62 @@ const (
 	Number
 )
 
-// IsIdentStart and IsIdentPart are the runes an identifier starts with
-// and continues with.
-func IsIdentStart(r rune) bool { return r == '_' || unicode.IsLetter(r) }
-func IsIdentPart(r rune) bool  { return r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r) }
+// IsIdentStart and IsIdentPart are the runes a CEL identifier starts with
+// and continues with: ASCII letters and _, then digits too.
+func IsIdentStart(r rune) bool { return r == '_' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' }
+func IsIdentPart(r rune) bool  { return IsIdentStart(r) || isDigit(r) }
 
-// Roles gives each rune of s its role.
+// Roles gives each rune of s its role, from Scan's tokens: an identifier
+// is a literal keyword (Number), the in operator (Op), a function before
+// "(" (Func) or an Ident; numbers and strings (with their prefixes) keep
+// theirs; every other token is an Op; whitespace and // comments are
+// Plain.
 func Roles(s []rune) []uint8 {
 	roles := make([]uint8, len(s))
-	for i := 0; i < len(s); {
-		r := s[i]
-		var j int
-		var role uint8
-		switch {
-		case r == '"' || r == '\'':
-			j, role = stringEnd(s, i), String
-		case unicode.IsDigit(r) || (r == '.' && i+1 < len(s) && unicode.IsDigit(s[i+1]) && (i == 0 || !IsIdentPart(s[i-1]))):
-			j, role = numberEnd(s, i), Number
-		case IsIdentStart(r):
-			j, role = identEnd(s, i)
-		case r == ' ':
-			i++
-			continue
-		default:
-			j, role = i+1, Op
+	toks := Scan(s)
+	for i, t := range toks {
+		role := Op
+		switch t.Kind {
+		case TokIdent:
+			role = identRole(s, toks, i)
+		case TokNumber:
+			role = Number
+		case TokString:
+			role = String
 		}
-		for k := i; k < j; k++ {
+		for k := t.Start; k < t.End; k++ {
 			roles[k] = role
 		}
-		i = j
 	}
 	return roles
 }
 
-// stringEnd is where the string literal at i ends (after its closing
-// quote, or at the end of s).
-func stringEnd(s []rune, i int) int {
-	q, j := s[i], i+1
-	for j < len(s) && s[j] != q {
-		if s[j] == '\\' && j+1 < len(s) {
-			j++
-		}
-		j++
+// identRole is the role of identifier token i: a literal keyword, the in
+// operator, a function (the next token is "("), else an identifier.
+func identRole(s []rune, toks []Token, i int) uint8 {
+	switch string(s[toks[i].Start:toks[i].End]) {
+	case "true", "false", "null":
+		return Number
+	case "in":
+		return Op
 	}
-	return min(j+1, len(s))
+	if i+1 < len(toks) && toks[i+1].Kind == TokOpen && s[toks[i+1].Start] == '(' {
+		return Func
+	}
+	return Ident
 }
 
 // InString reports whether the end of r (the cursor) is inside a string
-// literal, as the lexer reads them: a quote opens one that only the same
-// quote closes, a backslash escapes the next rune, so "it's" and 'a\'b'
-// are closed.
+// literal, as CEL reads them (Scan): the last token is a string still
+// open at the end, so "it's", 'a\'b' and r"\" are closed, and ''' opens
+// a triple-quoted string that only ''' closes.
 func InString(r []rune) bool {
-	for i := 0; i < len(r); i++ {
-		if r[i] != '"' && r[i] != '\'' {
-			continue
-		}
-		q, j := r[i], i+1
-		for j < len(r) && r[j] != q {
-			if r[j] == '\\' {
-				j++
-			}
-			j++
-		}
-		if j >= len(r) {
-			return true // no closing quote before the cursor
-		}
-		i = j
+	toks := Scan(r)
+	if len(toks) == 0 {
+		return false
 	}
-	return false
+	last := toks[len(toks)-1]
+	return last.Kind == TokString && last.Unclosed && last.End == len(r)
 }
 
 // TokenStart is where the field path that ends at pos starts (letters,
@@ -101,50 +90,6 @@ func TokenStart(r []rune, pos int) int {
 		i--
 	}
 	return i
-}
-
-// numberEnd is where the number literal at i ends: digits, a point, an
-// exponent with its sign, a u suffix, hex digits after 0x.
-func numberEnd(s []rune, i int) int {
-	j := i
-	hex := false
-	for j < len(s) {
-		c := s[j]
-		switch {
-		case unicode.IsDigit(c) || c == '.' || c == 'u':
-		case c == 'x' && j == i+1 && s[i] == '0':
-			hex = true
-		case c == 'e' || c == 'E':
-		case (c == '+' || c == '-') && j > i && (s[j-1] == 'e' || s[j-1] == 'E') && !hex:
-		case hex && strings.ContainsRune("abcdefABCDEF", c):
-		default:
-			return j
-		}
-		j++
-	}
-	return j
-}
-
-// identEnd is where the identifier at i ends, and its role: a literal
-// keyword, the in operator, a function (before "("), else an identifier.
-func identEnd(s []rune, i int) (int, uint8) {
-	j := i
-	for j < len(s) && IsIdentPart(s[j]) {
-		j++
-	}
-	k := j
-	for k < len(s) && s[k] == ' ' {
-		k++
-	}
-	switch word := string(s[i:j]); {
-	case word == "true" || word == "false" || word == "null":
-		return j, Number
-	case word == "in":
-		return j, Op
-	case k < len(s) && s[k] == '(':
-		return j, Func
-	}
-	return j, Ident
 }
 
 // Lexed is an expression lexed for an editor that counts in UTF-16 units

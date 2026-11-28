@@ -380,6 +380,11 @@ func TestSplitLineExprLex(t *testing.T) {
 
 	l := ExprLex(args("self.total > 0", 4.0))
 	assert.Equal(t, "11113111110305", l["roles"])
+	// The exact rules reach the page: a raw string's backslash escapes
+	// nothing, so the cursor after it is outside the string.
+	l = ExprLex(args(`r"\" + x`, 8.0))
+	assert.Equal(t, "44440301", l["roles"])
+	assert.Equal(t, false, l["in_string"])
 	assert.Equal(t, Reply{"error": "too_large"}, ExprLex(args(strings.Repeat("x", core.MaxCheckExpr+1))))
 	assert.Contains(t, ExprLex(args()), "error")
 }

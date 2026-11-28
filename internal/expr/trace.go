@@ -23,6 +23,7 @@ import (
 	"cel.dev/cel-go/common/types/traits"
 	"cel.dev/cel-go/interpreter"
 
+	"github.com/SandwichLabs/domainforge/internal/exprlex"
 	"github.com/SandwichLabs/domainforge/internal/model"
 )
 
@@ -47,7 +48,7 @@ type traceProg struct {
 	prg   cel.Program
 	a     *ast.AST
 	src   []rune
-	toks  []token
+	toks  []exprlex.Token
 	err   error
 }
 
@@ -60,7 +61,7 @@ func (tp *traceProg) make() {
 	tp.prg, tp.err = env.Program(checked, append(programOptions(), cel.EvalOptions(cel.OptTrackState))...)
 	tp.a = checked.NativeRep()
 	tp.src = []rune(checked.Source().Content())
-	tp.toks = scanTokens(tp.src)
+	tp.toks = exprlex.Scan(tp.src)
 }
 
 // traceEnv is env(vars) over a base that records macro calls, for the

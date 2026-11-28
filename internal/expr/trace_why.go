@@ -7,6 +7,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/SandwichLabs/domainforge/internal/exprlex"
 	"github.com/SandwichLabs/domainforge/internal/model"
 )
 
@@ -15,7 +16,7 @@ import (
 // one space; inside a string literal nothing is collapsed, and a line
 // break or tab is written escaped (\n, \t), so two strings that differ
 // only in their spaces never read alike.
-func oneLine(src []rune, toks []token, lo, hi int) string {
+func oneLine(src []rune, toks []exprlex.Token, lo, hi int) string {
 	var b strings.Builder
 	space := false
 	i := lo
@@ -26,10 +27,10 @@ func oneLine(src []rune, toks []token, lo, hi int) string {
 		space = false
 	}
 	for _, t := range toks {
-		if t.end <= lo || t.start >= hi {
+		if t.End <= lo || t.Start >= hi {
 			continue
 		}
-		for ; i < t.start; i++ { // between tokens: whitespace and comments
+		for ; i < t.Start; i++ { // between tokens: whitespace and comments
 			if src[i] == ' ' || src[i] == '\t' || src[i] == '\n' || src[i] == '\r' || src[i] == '\f' || src[i] == '\v' {
 				space = true
 				continue
@@ -38,13 +39,13 @@ func oneLine(src []rune, toks []token, lo, hi int) string {
 			b.WriteRune(src[i])
 		}
 		flush()
-		for i = max(t.start, lo); i < min(t.end, hi); i++ {
+		for i = max(t.Start, lo); i < min(t.End, hi); i++ {
 			switch c := src[i]; {
-			case t.kind == tokString && c == '\n':
+			case t.Kind == exprlex.TokString && c == '\n':
 				b.WriteString(`\n`)
-			case t.kind == tokString && c == '\r':
+			case t.Kind == exprlex.TokString && c == '\r':
 				b.WriteString(`\r`)
-			case t.kind == tokString && c == '\t':
+			case t.Kind == exprlex.TokString && c == '\t':
 				b.WriteString(`\t`)
 			default:
 				b.WriteRune(c)

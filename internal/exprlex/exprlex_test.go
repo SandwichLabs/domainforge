@@ -33,6 +33,62 @@ func TestInStringAndToken(t *testing.T) {
 	assert.Equal(t, 0, TokenStart(r, -3))
 }
 
+// The cases where the editors' lexer used to differ from CEL (and from
+// the trace's scanner): the roles, as one digit per rune, and InString at
+// the end of the text.
+func TestExactRules(t *testing.T) {
+	roles := func(s string) string {
+		var b strings.Builder
+		for _, r := range Roles([]rune(s)) {
+			b.WriteByte('0' + r)
+		}
+		return b.String()
+	}
+	for _, c := range []struct {
+		name, src, roles string
+		in               bool
+	}{
+		{"a raw string's backslash escapes nothing", `r"\" + x`, "44440301", false},
+		{"a raw string closes at its quote", `r"\"`, "4444", false},
+		{"a backslash escapes outside raw strings", `"\" + x`, "4444444", true},
+		{"a triple quote holds single quotes", `'''a'b''' == x`, "44444444403301", false},
+		{"an open triple quote is a string", `'''a'`, "44444", true},
+		{"a // comment is plain", `x // "y`, "1000000", false},
+		{"a quote after a comment's line ends opens a string", "x // c\n'y", "100000044", true},
+		{"byte and raw-byte prefixes are part of the string", `b"x" + rb'y'`, "444403044444", false},
+		{"a backquoted name is one identifier", "a.`b-c`", "1311111", false},
+		{"identifiers are ASCII", "é == 1", "303305", false},
+		{"a function name with a space before (", "size (x)", "22220313", false},
+		{"a dot after a closer selects", "(x).5", "31335", false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			assert.Equal(t, c.roles, roles(c.src))
+			assert.Equal(t, c.in, InString([]rune(c.src)))
+		})
+	}
+	r := []rune("x && é")
+	assert.Equal(t, len(r), TokenStart(r, len(r)), "é is not an identifier rune")
+}
+
+// The scanner's tokens: spans in code points, brackets paired, an unclosed
+// string marked.
+func TestScan(t *testing.T) {
+	toks := Scan([]rune(`f(a[0], "é) // x`))
+	kinds := make([]Kind, len(toks))
+	for i, tk := range toks {
+		kinds[i] = tk.Kind
+	}
+	assert.Equal(t, []Kind{TokIdent, TokOpen, TokIdent, TokOpen, TokNumber, TokClose, TokOther, TokString}, kinds)
+	assert.Equal(t, -1, toks[1].Match, "the ( is never closed")
+	assert.Equal(t, 5, toks[3].Match)
+	assert.Equal(t, 3, toks[5].Match)
+	assert.True(t, toks[7].Unclosed)
+	assert.Equal(t, Token{Start: 8, End: 16, Kind: TokString, Match: -1, Unclosed: true}, toks[7])
+	assert.Equal(t, 2, TokenAt(toks, 2))
+	assert.Equal(t, -1, TokenAt(toks, 7), "between tokens")
+	assert.Empty(t, Scan(nil))
+}
+
 // LexUTF16 counts in UTF-16 units: a rune past the BMP takes two, and the
 // cursor and the token start are units too.
 func TestLexUTF16(t *testing.T) {
