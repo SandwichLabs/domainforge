@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/spf13/viper"
@@ -73,6 +74,23 @@ func TestExplain_ReportsBrokenFiles(t *testing.T) {
 	assert.Equal(t, SourceDefault, settingOf(t, ss, "output").Source)
 }
 
+// A bad github:// value is refused without repeating it: user info in it
+// could be a credential.
+func TestParseGitHub(t *testing.T) {
+	o, r, err := ParseGitHub("github://SandwichLabs/domainforge")
+	require.NoError(t, err)
+	assert.Equal(t, [2]string{"SandwichLabs", "domainforge"}, [2]string{o, r})
+	_, _, err = ParseGitHub("github://user:s3cr3t@SandwichLabs/domainforge")
+	require.Error(t, err)
+	assert.Equal(t, contract.ExitUsage, contract.ExitCode(err))
+	for _, p := range contract.ProblemsOf(err) {
+		assert.NotContains(t, p.Message+p.Hint, "s3cr3t")
+	}
+	assert.True(t, IsGitHub("GitHub://x"))
+	assert.False(t, IsGitHub("https://github.com/x/y"))
+	assert.False(t, IsGitHub("git"))
+}
+
 func TestCheckValue(t *testing.T) {
 	cases := []struct {
 		key, raw string
@@ -89,6 +107,22 @@ func TestCheckValue(t *testing.T) {
 		{"embed.url", "ftp://host/x", nil, "config.invalid"},
 		{"embed.url", "http:///v1", nil, "config.invalid"},
 		{"embed.api_key_env", "MY_KEY_2", "MY_KEY_2", ""},
+		{"db.url", "github://SandwichLabs/domainforge", "github://SandwichLabs/domainforge", ""},
+		{"db.url", "github://a-b_c.d/r.e-p_o", "github://a-b_c.d/r.e-p_o", ""},
+		{"db.url", "https://example.com/data", "https://example.com/data", ""},
+		{"db.url", "github://SandwichLabs", nil, "config.invalid"},
+		{"db.url", "github://SandwichLabs/domainforge/", nil, "config.invalid"},
+		{"db.url", "github://SandwichLabs/domainforge/x", nil, "config.invalid"},
+		{"db.url", "github://SandwichLabs/domainforge?x=1", nil, "config.invalid"},
+		{"db.url", "github://SandwichLabs/domainforge#x", nil, "config.invalid"},
+		{"db.url", "github://user:secret@SandwichLabs/domainforge", nil, "config.invalid"},
+		{"db.url", "github://./domainforge", nil, "config.invalid"},
+		{"db.url", "github://SandwichLabs/..", nil, "config.invalid"},
+		{"db.url", "github://Sand box/domainforge", nil, "config.invalid"},
+		{"db.url", "GITHUB://SandwichLabs/domainforge", nil, "config.invalid"},
+		{"db.url", "github:SandwichLabs/domainforge", nil, "config.invalid"},
+		{"db.url", "github:///domainforge", nil, "config.invalid"},
+		{"db.url", "github://" + strings.Repeat("a", 101) + "/r", nil, "config.invalid"},
 		{"embed.api_key_env", "2KEY", nil, "config.invalid"},
 		{"embed.api_key_env", "A-B", nil, "config.invalid"},
 	}

@@ -40,6 +40,7 @@ type Manager struct {
 	client   *http.Client
 	progress func(format string, args ...any)
 	getenv   func(string) string
+	gh       gitHub
 	// pulls counts installs, so an open lazy database can see it is stale.
 	pulls atomic.Uint64
 }
@@ -54,6 +55,17 @@ type Options struct {
 	// Getenv reads the embedding API key from the variable embed.api_key_env
 	// names; nil means os.Getenv.
 	Getenv func(string) string
+	// GitHubAPI is the GitHub REST API base a github:// db.url is read
+	// from; empty means https://api.github.com. Tests set it.
+	GitHubAPI string
+	// GitHubTransport carries github:// requests; nil means
+	// http.DefaultTransport. Tests pass an httptest TLS server's.
+	GitHubTransport http.RoundTripper
+	// GitHubToken returns the token for a github:// source, "" for none. It
+	// runs only when a pull reads a github:// db.url. Nil means GH_TOKEN,
+	// then GITHUB_TOKEN, then gh auth token --hostname github.com; tests
+	// set it, so none reads the real variables or runs gh.
+	GitHubToken func(context.Context) string
 }
 
 // New returns a Manager for the resolved configuration.
@@ -67,7 +79,7 @@ func New(cfg config.Config, log *slog.Logger, opts Options) *Manager {
 		getenv = os.Getenv
 	}
 	return &Manager{cfg: cfg, log: log, build: opts.Version, progress: p, getenv: getenv,
-		client: &http.Client{Timeout: 30 * time.Minute}}
+		client: &http.Client{Timeout: 30 * time.Minute}, gh: newGitHub(opts)}
 }
 
 func (m *Manager) dbDir() string {
@@ -127,13 +139,13 @@ func (m *Manager) DBStatus(context.Context) (core.DBInfo, error) {
 
 // DBPull implements core.Assets.
 func (m *Manager) DBPull(ctx context.Context, q core.DBPullQuery) (core.DBInfo, error) {
-	src, sha := q.From, ""
-	if src == "" {
-		rel, base, err := m.release(ctx, q.Version)
+	src, sha := m.pathSource(q.From), ""
+	if q.From == "" {
+		rel, s, err := m.release(ctx, q.Version)
 		if err != nil {
 			return core.DBInfo{}, err
 		}
-		src, sha = base+"/"+rel.Path, rel.SHA256
+		src, sha = s, rel.SHA256
 	}
 	if err := os.MkdirAll(m.dbDir(), 0o755); err != nil {
 		return core.DBInfo{}, fmt.Errorf("create %s: %w", m.dbDir(), err)
@@ -144,7 +156,7 @@ func (m *Manager) DBPull(ctx context.Context, q core.DBPullQuery) (core.DBInfo, 
 	}
 	_ = tmp.Close()
 	defer func() { _ = os.Remove(tmp.Name()) }()
-	if err := m.fetch(ctx, src, tmp.Name(), sha, "the schema.org database"); err != nil {
+	if err := m.fetchSource(ctx, src, tmp.Name(), sha, "the schema.org database"); err != nil {
 		return core.DBInfo{}, err
 	}
 
@@ -174,34 +186,47 @@ func (m *Manager) DBPull(ctx context.Context, q core.DBPullQuery) (core.DBInfo, 
 	return m.DBStatus(ctx)
 }
 
-// release reads the manifest and finds a version in it.
-func (m *Manager) release(ctx context.Context, version string) (schemadb.Release, string, error) {
+// release reads the manifest at db.url (a mirror, a file:// URL or a
+// github:// repository) and finds a version in it.
+func (m *Manager) release(ctx context.Context, version string) (schemadb.Release, source, error) {
 	if m.cfg.DB.URL == "" {
-		return schemadb.Release{}, "", contract.Fail(contract.ExitUnavailable, "db.no_source",
+		return schemadb.Release{}, source{}, contract.Fail(contract.ExitUnavailable, "db.no_source",
 			"no database download location is configured (db.url) yet",
-			"domainforge db pull --from <schemaorg-VERSION.db>")
+			"domainforge config set db.url github://OWNER/REPO, or domainforge db pull --from FILE")
+	}
+	if config.IsGitHub(m.cfg.DB.URL) {
+		return m.gitHubRelease(ctx, version)
 	}
 	base := strings.TrimSuffix(m.cfg.DB.URL, "/") + "/v" + strconv.Itoa(schemadb.FormatVersion)
 	r, _, err := m.open(ctx, base+"/"+schemadb.ManifestName)
 	if err != nil {
-		return schemadb.Release{}, "", err
+		return schemadb.Release{}, source{}, err
 	}
 	defer func() { _ = r.Close() }()
 	var man schemadb.Manifest
 	if err := json.NewDecoder(io.LimitReader(r, 1<<20)).Decode(&man); err != nil {
-		return schemadb.Release{}, "", contract.Fail(contract.ExitUnavailable, "db.bad_manifest",
+		return schemadb.Release{}, source{}, contract.Fail(contract.ExitUnavailable, "db.bad_manifest",
 			"cannot read the database manifest: "+err.Error(), "")
 	}
-	rel, ok := man.Find(version)
-	if !ok {
-		return schemadb.Release{}, "", contract.Fail(contract.ExitNotFound, "db.version_not_found",
-			fmt.Sprintf("schema.org %q is not published (latest is %s)", version, man.Latest), "domainforge db pull")
+	rel, err := find(man, version)
+	if err != nil {
+		return schemadb.Release{}, source{}, err
 	}
 	if path.IsAbs(rel.Path) || strings.Contains(rel.Path, "..") {
-		return schemadb.Release{}, "", contract.Fail(contract.ExitUnavailable, "db.bad_manifest",
+		return schemadb.Release{}, source{}, contract.Fail(contract.ExitUnavailable, "db.bad_manifest",
 			"the manifest has an unsafe path: "+rel.Path, "")
 	}
-	return rel, base, nil
+	return rel, m.pathSource(base + "/" + rel.Path), nil
+}
+
+// find is the manifest's release for a version ("" means its latest).
+func find(man schemadb.Manifest, version string) (schemadb.Release, error) {
+	rel, ok := man.Find(version)
+	if !ok {
+		return schemadb.Release{}, contract.Fail(contract.ExitNotFound, "db.version_not_found",
+			fmt.Sprintf("schema.org %q is not published (latest is %s)", version, man.Latest), "domainforge db pull")
+	}
+	return rel, nil
 }
 
 // modelFile is the model the active database needs and where embed pull

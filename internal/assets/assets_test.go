@@ -89,7 +89,8 @@ func manager(t *testing.T, mutate func(*config.Config)) *Manager {
 	if mutate != nil {
 		mutate(&cfg)
 	}
-	return New(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)), Options{Version: "test"})
+	return New(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)), Options{Version: "test",
+		GitHubToken: func(context.Context) string { t.Error("the GitHub token lookup ran"); return "" }})
 }
 
 func code(err error) string {
@@ -149,6 +150,7 @@ func TestPullErrors(t *testing.T) {
 		exit int
 	}{
 		"no source":   {nil, core.DBPullQuery{}, "db.no_source", contract.ExitUnavailable},
+		"bad github":  {func(c *config.Config) { c.DB.URL = "github://owner/repo/extra" }, core.DBPullQuery{}, "config.invalid", contract.ExitUsage},
 		"offline":     {func(c *config.Config) { c.Offline = true }, core.DBPullQuery{From: "https://example.invalid/x.db"}, "offline", contract.ExitUnavailable},
 		"missing":     {nil, core.DBPullQuery{From: "/nonexistent/x.db"}, "file.not_found", contract.ExitNotFound},
 		"not a db":    {nil, core.DBPullQuery{From: "../schemaorg/testdata/mini.jsonld"}, "db.invalid", contract.ExitInvalid},

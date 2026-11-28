@@ -345,7 +345,7 @@ tasks:
       - scripts/gate.sh full {{.CLI_ARGS}}
 
   scripts:test:
-    desc: "The gate scripts' own tests (scripts/scripts-test.sh): the blob check's working tree, web-smoke.sh's flake rule, gate.sh's test-touched filter (the scripts gate in both tiers; CI's check job; tla-check.sh's runner, tools/tlarun, is go test's)"
+    desc: "The gate scripts' own tests (scripts/scripts-test.sh): the blob check's working tree, web-smoke.sh's flake rule, gate.sh's test-touched filter, db-release.sh on a stub gh (the scripts gate in both tiers; CI's check job; tla-check.sh's runner, tools/tlarun, is go test's)"
     deps: [build]
     cmds:
       - scripts/scripts-test.sh
@@ -416,6 +416,20 @@ tasks:
       - for f in {{.OUT}}/v1/*.db.zst; do {{.WRANGLER}} r2 object put "{{.BUCKET}}/v1/$(basename "$f")" --file "$f" --content-type application/zstd --remote; done
       - '{{.WRANGLER}} r2 object put "{{.BUCKET}}/v1/manifest.json" --file {{.OUT}}/v1/manifest.json --content-type application/json --remote'
       - curl -fsS {{.DB_URL}}/v1/manifest.json
+
+  # The GitHub release db-v1 (db.url github://SandwichLabs/domainforge):
+  # scripts/db-release.sh, through gh signed in with write access. Never
+  # reads .env.
+  db:release:
+    desc: "Publish a database to the db-v1 GitHub release (MODEL=path/to/model.gguf to build, or FROM=DIR holding v1/manifest.json; FIRST=1 creates the release)"
+    deps: [build]
+    env:
+      MODEL: "{{.MODEL}}"
+      FROM: "{{.FROM}}"
+      FIRST: "{{.FIRST}}"
+      EMBED_URL: "{{.EMBED_URL}}"
+    cmds:
+      - scripts/db-release.sh
 
   data:bucket:
     desc: "Create the R2 bucket behind db.url (once)"

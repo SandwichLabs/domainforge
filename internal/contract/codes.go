@@ -55,6 +55,7 @@ var Codes = []Code{
 	{Code: "db.bad_manifest", Area: "db", Severities: []Severity{SeverityError}, Doc: "contract.md#problems"},
 	{Code: "db.invalid", Area: "db", Severities: []Severity{SeverityError}, Doc: "contract.md#problems"},
 	{Code: "db.no_source", Area: "db", Severities: []Severity{SeverityError}, Doc: "contract.md#problems"},
+	{Code: "db.unauthorized", Area: "db", Severities: []Severity{SeverityError}, Doc: "contract.md#downloads"},
 	{Code: "db.unavailable", Area: "db", Severities: []Severity{SeverityError}, Doc: "contract.md#problems"},
 	{Code: "db.version_not_found", Area: "db", Severities: []Severity{SeverityError}, Doc: "contract.md#problems"},
 	{Code: "ddd.aggregate_by_value", Area: "ddd", Severities: []Severity{SeverityWarning}, Doc: "project-format.md#validate"},

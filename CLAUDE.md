@@ -54,6 +54,7 @@ task web:smoke:gate # web:smoke once with the flake rule (scripts/web-smoke.sh; 
 task gate:fast    # scripts/gate.sh fast: check (task check:static), test and test-tui (task test less and of internal/tui), the Go checker on G, go test of touched packages those did not cover (a cached pass counts), the scripts' own tests (the builder's gate)
 task gate:full    # scripts/gate.sh full: every gate on the final tree (the lead's; run it gate by gate with --only)
 task tla:update   # tla:check, then rewrite scripts/tla-expect.txt to what it found, comments kept (new/gone/flipped checks need TLA_REASONS)
+task db:release   # publish a database to the db-v1 GitHub release (scripts/db-release.sh, gh; MODEL= or FROM=DIR, FIRST=1)
 task hooks        # use .githooks (pre-commit runs the blob check)
 ```
 
@@ -91,7 +92,8 @@ internal/
   schemadb/schemadbtest/ the tests' embedded checkout fixture vocabulary and BuildCheckout
   embed/              Embedder seam, prompt formats, Fake for tests
   embed/openai/       OpenAI-compatible /embeddings client (llama-server, Ollama, Workers AI); plain Go
-  assets/             native core.Assets: download, verify, install db/model; lazy SchemaDB (!js)
+  assets/             native core.Assets: download, verify, install db/model; lazy SchemaDB; github.go, the
+                      github://OWNER/REPO source (the db-v1 release, the token, the redirect policy) (!js)
   model/              project model: types, ULIDs, meta URIs, load/save (save.go, render.go, plan.go, apply.go, narrow.go),
                       resolve, validate, the apply/export document (document*.go), machines, rules, flows (behaviour*.go),
                       the expression seam (expr.go), payloads; plain Go
@@ -131,7 +133,7 @@ deploy/data/          Worker serving the R2 bucket at domainforge.sandwichlabs.d
 spec/                 DomainForge modelled as a DomainForge project (dogfood); must stay valid; its TLA+ (tla off, as in the example) is generated and checked from a copy by tla:check
 docs/specs/           hand-written TLA+ of DomainForge's own protocols (OPFS projects, the TUI's and the page's session switch, disk projects' /api/files protocol)
 scripts/              gate.sh (the gates, fast and full), tla-check.sh (execs tools/tlarun) with tla-expect.txt (task tla:check), web-smoke.sh (web
-                      smoke with the flake rule), wasm-smoke.mjs, checkout.sh (the checkout example built from the edit
+                      smoke with the flake rule), wasm-smoke.mjs, db-release.sh (task db:release), checkout.sh (the checkout example built from the edit
                       commands), tutorials.sh (every docs/tutorials command run in a fresh directory; gate checkout), pele-check.mjs (task docs:diagrams), eval-ts.mjs (task eval:ts's T2 runner), check-blobs.sh, lint-openapi.sh with redocly.yaml,
                       scripts-test.sh (task scripts:test), testdata/
 ```
