@@ -348,13 +348,13 @@ func TestEval_SimulateAgreesWithModel(t *testing.T) {
 }
 
 // evalRuleRow is a rule result as the comparison sees it.
-type evalRuleRow struct{ id, result, was string }
+type evalRuleRow struct{ id, result, was, missing string }
 
 func evalWantRules(rs []model.SimRuleResult, unsup map[string]bool) []evalRuleRow {
 	var out []evalRuleRow
 	for _, r := range rs {
 		if !unsup[r.Rule] {
-			out = append(out, evalRuleRow{r.Rule, r.Result, r.Was})
+			out = append(out, evalRuleRow{r.Rule, r.Result, r.Was, strings.Join(r.Missing, ",")})
 		}
 	}
 	return out
@@ -363,12 +363,8 @@ func evalWantRules(rs []model.SimRuleResult, unsup map[string]bool) []evalRuleRo
 func evalGotRules(rs []evalrt.RuleChange, unsup map[string]bool) []evalRuleRow {
 	var out []evalRuleRow
 	for _, r := range rs {
-		was := r.Was
-		if was == evalrt.ResultUnchecked {
-			was = "" // machine simulate leaves was out
-		}
 		if !unsup[r.ID] {
-			out = append(out, evalRuleRow{r.ID, r.Result, was})
+			out = append(out, evalRuleRow{r.ID, r.Result, r.Was, strings.Join(r.Missing, ",")})
 		}
 	}
 	return out

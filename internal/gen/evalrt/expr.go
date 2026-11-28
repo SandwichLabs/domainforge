@@ -243,7 +243,9 @@ func (r *run) eval(n *enode) Value {
 		}
 		v, ok := r.vars[n.name]
 		if !ok {
-			return errorf(KindAbsent, "no such attribute: %s", n.name)
+			e := errorf(KindAbsent, "no such attribute: %s", n.name)
+			e.absent = n.name
+			return e
 		}
 		return v
 	case nSel:
@@ -251,7 +253,14 @@ func (r *run) eval(n *enode) Value {
 		if isErr(x) {
 			return x
 		}
-		return selectField(x, n.name, n.test)
+		v := selectField(x, n.name, n.test)
+		if _, isMap := x.(*Map); isMap && !n.test && n.x.k == nVar && n.x.name == selfVar {
+			e, _ := v.(*Error)
+			if _, local := r.local(selfVar); !local && e != nil && e.Kind == KindNoSuchKey {
+				e.absent = n.name // self.f with f absent: an absent-field error
+			}
+		}
+		return v
 	case nList:
 		out := make([]Value, 0, len(n.args))
 		for _, a := range n.args {

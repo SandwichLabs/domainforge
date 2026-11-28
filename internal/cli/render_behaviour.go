@@ -132,6 +132,11 @@ func ruleLine(rr model.SimRuleResult) string {
 		line = fmt.Sprintf("rule %s cannot be evaluated: %s", printable(rr.Rule), printable(rr.Error))
 	case model.ResultPass:
 		line = fmt.Sprintf("rule %s holds again", printable(rr.Rule))
+		if rr.Was == model.ResultUnchecked {
+			line = fmt.Sprintf("rule %s now holds", printable(rr.Rule))
+		}
+	case model.ResultUnchecked:
+		line = fmt.Sprintf("rule %s is not checked: the object leaves out %s", printable(rr.Rule), printable(strings.Join(rr.Missing, ", ")))
 	default:
 		line = fmt.Sprintf("rule %s fails", printable(rr.Rule))
 	}
@@ -159,6 +164,15 @@ func renderRuleTest(w io.Writer, d core.RuleTestOut) error {
 		return renderRuleRuns(w, d.Rules, d.Passed, d.Failed)
 	}
 	if err := renderRuleResults(w, d.Rule, d.Expression, d.Results); err != nil {
+		return err
+	}
+	if d.Evaluated > 0 && len(d.Results) == 1 && d.Results[0].Expect == "" {
+		// A payload with no expectation: nothing was checked.
+		what := "it holds"
+		if d.Results[0].Result != model.ResultPass {
+			what = "it does not hold"
+		}
+		_, err := fmt.Fprintf(w, "No expectation: %s (--expect pass or fail makes it a check).\n", what)
 		return err
 	}
 	_, err := fmt.Fprintf(w, "%d passed, %d failed.\n", d.Passed, d.Failed)

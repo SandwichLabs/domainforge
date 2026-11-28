@@ -1249,7 +1249,12 @@ one attribute whose error is labelled at the chain's outermost node, with
 the same message whether its root or a deeper key is missing; so the
 chain is what is classified, and it is an absent-field error exactly
 when its root field is absent (`xs[0] > 0` with `xs` absent is
-`unchecked`, missing `xs`).
+`unchecked`, missing `xs`). cel-go fuses a conditional (`c ? a : b`) the
+same way, labelled at the `?:`: its condition's and branches' roots are
+all candidates, and the one the error is is the absent one cel-go's
+message names ("no such attribute(s): f", or "no such key: f" for
+`self.f`), so `(x > 0 ? y : 1 / zero) > 0` with `x: 0`, `zero: 0` and `y`
+absent is `error` (the division), not `unchecked`.
 Everything else that errs stays `error`, as it does today:
 
 - a field of an embedded object the value leaves out (`total.amount`

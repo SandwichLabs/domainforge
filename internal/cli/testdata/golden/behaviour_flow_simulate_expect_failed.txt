@@ -7,6 +7,6 @@ Ordering.PlaceOrder:
       failure path 1: The order has no lines (Keep the order in Draft)
 Ended failed at step 1 (PlaceOrder).
   order: lifecycle Draft {"status":"draft"}
-      rule R-001 not checked: the object leaves out lines, total
-      rule R-002 not checked: the object leaves out lines, total
+      rule R-001 not checked: the object leaves out total
+      rule R-002 not checked: the object leaves out lines
   payment: lifecycle Pending {"status":"pending"}

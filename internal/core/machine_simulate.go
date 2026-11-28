@@ -185,7 +185,7 @@ func simProblems(el element, out model.SimOutput) []contract.Problem {
 				Message: fmt.Sprintf("%s in %s: %s", s.Event, s.From, s.Note), Location: at})
 		}
 		for _, rr := range s.Rules {
-			if reported[rr.Rule] || rr.Result == model.ResultPass {
+			if reported[rr.Rule] || rr.Result == model.ResultPass || rr.Result == model.ResultUnchecked {
 				continue // the steps list every change; a problem says a failure once
 			}
 			reported[rr.Rule] = true

@@ -576,17 +576,16 @@ Lending.BorrowCopy:
       lifecycle: Active -> Returned
           guard of Active:CopyReturned:Returned: event.returnedOn >= borrowedOn: pass
       set returnedOn: (absent) → "2026-03-20T00:00:00Z"
-      rule R-002 holds again (A copy cannot come back before it was borrowed.)
 Ended done.
   Lending.Loan: lifecycle Returned (terminal) {"borrowedOn":"2026-03-02T00:00:00Z","dueOn":"2026-03-23T00:00:00Z","returnedOn":"2026-03-20T00:00:00Z","status":"Returned"}
 ```
 
-The run ended `done`, and the effect set `returnedOn`. R-002 reads
-`returnedOn`, so it was not checked until the effect set the field; from
-then on it holds. A rule that reads a field the object leaves out is
-reported as not checked, even when it asks `has()` first. That is how
-DomainForge behaves today, and it is a known issue ([#110](https://github.com/SandwichLabs/domainforge/issues/110)), not a mistake in your
-rule. Now the failure path: the copy is handed out on another day, so the
+The run ended `done`, and the effect set `returnedOn`. R-002 held all
+along, so no step lists it: before the return, `!has(self.returnedOn)` is
+true and the rule never needs `returnedOn`; after it, the dates compare
+and the rule still holds. A rule is reported as not checked only when
+evaluating it actually needs a field the object leaves out. Now the
+failure path: the copy is handed out on another day, so the
 guard blocks `HandOut`. `--expect` turns a run into a check that exits 1 when the run
 ends any other way, so each path can be a line in CI:
 
@@ -597,8 +596,6 @@ domainforge flow simulate BorrowCopy --object 'Loan={"borrowedOn": "2026-03-02",
 ```text
 info: step 1 (HandOut) is blocked: lifecycle blocked in Requested: no guard passed; it takes the failure path 'The copy is handed out on another day than the loan says'
   at:  contexts/lending/flows/borrow-copy.yaml
-info: the instance Lending.Loan: 1 rule not checked (R-002): the object leaves out returnedOn; give them in its object
-  at:  contexts/lending/flows/borrow-copy.yaml
 Lending.BorrowCopy:
   Lending.Loan (implicit) starts lifecycle Requested
   1 HandOut: CopyHandedOut to Lending.Loan: blocked (lifecycle blocked in Requested: no guard passed)
@@ -607,7 +604,6 @@ Lending.BorrowCopy:
       failure path 1: The copy is handed out on another day than the loan says (Correct the loan's borrow date and hand the copy out again)
 Ended failed at step 1 (HandOut).
   Lending.Loan: lifecycle Requested {"borrowedOn":"2026-03-02T00:00:00Z","dueOn":"2026-03-23T00:00:00Z","status":"Requested"}
-      rule R-002 not checked: the object leaves out returnedOn
 ```
 
 What if a return is dated before the loan began? The guard on
@@ -623,8 +619,6 @@ error: flow Lending.BorrowCopy ended stuck at step 2 (ReturnCopy), not done
   fix: domainforge flow show Lending.BorrowCopy
 info: step 2 (ReturnCopy) is blocked: lifecycle blocked in Active: no guard passed; the flow is stuck
   at:  contexts/lending/flows/borrow-copy.yaml
-info: the instance Lending.Loan: 1 rule not checked (R-002): the object leaves out returnedOn; give them in its object
-  at:  contexts/lending/flows/borrow-copy.yaml
 Lending.BorrowCopy:
   Lending.Loan (implicit) starts lifecycle Requested
   1 HandOut: CopyHandedOut to Lending.Loan: fired
@@ -635,7 +629,6 @@ Lending.BorrowCopy:
           guard of Active:CopyReturned:Returned: event.returnedOn >= borrowedOn: fail
 Ended stuck at step 2 (ReturnCopy).
   Lending.Loan: lifecycle Active {"borrowedOn":"2026-03-02T00:00:00Z","dueOn":"2026-03-23T00:00:00Z","status":"Active"}
-      rule R-002 not checked: the object leaves out returnedOn
 ```
 
 A `stuck` flow is a dead end a real run can reach: the system would leave
@@ -653,8 +646,6 @@ Wrote 1 file:
   update  contexts/lending/flows/borrow-copy.yaml  +3 -0
 info: step 2 (ReturnCopy) is blocked: lifecycle blocked in Active: no guard passed; it takes the failure path 'The return is dated before the loan began'
   at:  contexts/lending/flows/borrow-copy.yaml
-info: the instance Lending.Loan: 1 rule not checked (R-002): the object leaves out returnedOn; give them in its object
-  at:  contexts/lending/flows/borrow-copy.yaml
 Lending.BorrowCopy:
   Lending.Loan (implicit) starts lifecycle Requested
   1 HandOut: CopyHandedOut to Lending.Loan: fired
@@ -666,7 +657,6 @@ Lending.BorrowCopy:
       failure path 1: The return is dated before the loan began (Check the date stamp and record the return again)
 Ended failed at step 2 (ReturnCopy).
   Lending.Loan: lifecycle Active {"borrowedOn":"2026-03-02T00:00:00Z","dueOn":"2026-03-23T00:00:00Z","status":"Active"}
-      rule R-002 not checked: the object leaves out returnedOn
 ```
 
 One simulated run shows one path. Tutorial 3's `gen check` explores every

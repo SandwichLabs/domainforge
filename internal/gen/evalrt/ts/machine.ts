@@ -31,8 +31,8 @@ export type Outcome = "fired" | "rejected" | "blocked" | "unknown";
 /** Reason is the stable code for a machine's outcome (docs/eval.md, Machine results); in a flow run a machine whose instance's step did not take the event together is instance_refused. */
 export type Reason = "fired" | "no_transition" | "unknown_event" | "no_guard_passed" | "guard_error" | "effect_error" | "unsupported" | "machine_refused" | "too_large" | "instance_refused";
 
-/** RuleNow is a rule's result after a step, or at the start: one that is unchecked is never listed. */
-export type RuleNow = "pass" | "fail" | "error" | "unsupported";
+/** RuleNow is a rule's result after a step, or at the start (a rule with an expression is never prose). */
+export type RuleNow = "pass" | "fail" | "error" | "unsupported" | "unchecked";
 
 /** Candidate is one transition that could take an event, with its guard's result (or its effects' error). */
 export type Candidate = { transition: string; to: string; result: "pass" | "fail" | "error"; error?: ErrorInfo };
@@ -53,9 +53,9 @@ export type MachineStep = {
 export type Change = { path: string; before: unknown; after: unknown; truncated?: boolean; clipped?: { before?: string; after?: string } };
 
 /** RuleChange is a rule whose result changed with a step, or one that does not hold at the start. */
-export type RuleChange = { id: string; result: RuleNow; was?: RuleNow | "unchecked"; error?: ErrorInfo };
+export type RuleChange = { id: string; result: RuleNow; was?: RuleNow; missing?: string[]; error?: ErrorInfo };
 
-/** Unchecked is a rule not checked: the object leaves out a field it reads. */
+/** Unchecked is a rule not checked: evaluating it needed a field the object leaves out. */
 export type Unchecked = { id: string; missing: string[] };
 
 /** StepResult is what one event did. */
@@ -174,7 +174,7 @@ export class Engine {
   readonly states = new Map<Machine, string>();
   obj: CelMap = new CelMap();
   readonly budget: Budget;
-  readonly ruleWas = new Map<Rule, RuleNow | "">();
+  readonly ruleWas = new Map<Rule, RuleNow>();
   readonly unchecked = new Map<Rule, string[]>();
   /** evErr is why the event being delivered does not bind to its object: each guard and effect evaluated on it errs so. */
   private evErr: EvalErr | undefined;
@@ -211,10 +211,10 @@ export class Engine {
   }
 
   evalRule(rl: Rule): RuleResult {
-    const [res, n] = baselineSteps(rl, this.obj);
+    const [res, n] = baselineSteps(rl, this.obj, null);
     this.spend(n);
     if (res.result === "unchecked") this.unchecked.set(rl, res.missing ?? []);
-    else if ((rl.ex as Expression).typeError === "") this.unchecked.delete(rl);
+    else this.unchecked.delete(rl);
     return res;
   }
 
@@ -322,11 +322,11 @@ export class Engine {
       const ex = rl.ex as Expression;
       if (ex.typeError === "" && !ex.reads.some((f) => changed.has(f)) && !(ex.deep && ex.reads.length === 0)) continue;
       const res = this.evalRule(rl);
-      const before = this.ruleWas.get(rl) ?? "";
+      const before = this.ruleWas.get(rl) as RuleNow;
       const now = was(res.result);
       this.ruleWas.set(rl, now);
-      if (now === "" || now === before) continue;
-      out.push(ruleChange(rl.id, now, before === "" ? "unchecked" : before, res.error));
+      if (now === before) continue;
+      out.push(ruleChange(rl.id, now, before, res.error, res.missing));
     }
     return out;
   }
@@ -537,16 +537,17 @@ class Sim extends Engine {
   }
 }
 
-export function ruleChange(id: string, result: RuleNow, was0: RuleNow | "unchecked" | "", error: ErrorInfo | undefined): RuleChange {
+export function ruleChange(id: string, result: RuleNow, was0: RuleNow | "", error: ErrorInfo | undefined, missing?: string[]): RuleChange {
   const r: RuleChange = { id, result };
   if (was0 !== "") r.was = was0;
+  if (missing !== undefined && missing.length > 0) r.missing = [...missing];
   if (error !== undefined) r.error = error;
   return r;
 }
 
-/** was is a rule's result as a step compares it: "" when unchecked (a rule with an expression is never prose). */
-export function was(res: RuleOutcome): RuleNow | "" {
-  return res === "unchecked" || res === "prose" ? "" : res;
+/** was is a rule's result as a step compares it (a rule with an expression is never prose). */
+export function was(res: RuleOutcome): RuleNow {
+  return res as RuleNow;
 }
 
 export function block(parts: MPart[], reason: Reason, by: string): void {

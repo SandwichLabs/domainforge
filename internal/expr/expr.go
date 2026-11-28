@@ -239,6 +239,7 @@ func (s *scope) compile(vars []model.ExprVar, src string, check func(*types.Type
 	}
 	c := &compiled{prg: prg, doubleEq: doubleEquality(checked.NativeRep()), trace: newTraceProg(s, vars, src, check, what, rootWant)}
 	c.fields, c.deep = analyse(checked.NativeRep(), types)
+	c.roots = absentRoots(checked.NativeRep(), types)
 	if root := checked.NativeRep().Expr(); root.Kind() == ast.LiteralKind {
 		if v, err := native(root.AsLiteral()); err == nil {
 			c.constant, c.isConst = v, true
@@ -320,6 +321,8 @@ type compiled struct {
 	isConst  bool
 	doubleEq bool
 	trace    *traceProg // built on the first Trace
+	// roots are the read chains' root fields by node ID (absentRoots).
+	roots map[int64][]absentRoot
 }
 
 // DoubleEquality reports whether the expression compares doubles (a
@@ -414,7 +417,7 @@ func (c *compiled) Eval(ctx context.Context, vars map[string]any) (bool, error) 
 	defer cancel()
 	out, _, err := c.prg.ContextEval(ctx, vars)
 	if err != nil {
-		return false, evalError(err)
+		return false, c.absentField(err, evalError(err), vars)
 	}
 	b, ok := out.Value().(bool)
 	if !ok {

@@ -282,14 +282,15 @@ type Clipped struct {
 // RuleChange is a rule whose result changed with a step, or one that
 // does not hold at the start.
 type RuleChange struct {
-	ID     string `json:"id"`
-	Result string `json:"result"`
-	Was    string `json:"was,omitempty"`
-	Error  *Error `json:"error,omitempty"`
+	ID      string   `json:"id"`
+	Result  string   `json:"result"`
+	Was     string   `json:"was,omitempty"`
+	Missing []string `json:"missing,omitempty"`
+	Error   *Error   `json:"error,omitempty"`
 }
 
-// Unchecked is a rule not checked: the object leaves out a field it
-// reads.
+// Unchecked is a rule not checked: evaluating it needed a field the
+// object leaves out.
 type Unchecked struct {
 	ID      string   `json:"id"`
 	Missing []string `json:"missing"`
@@ -638,20 +639,13 @@ func (s *sim) exprRules() []*rule {
 // evalRule is a rule's result on the object (unchecked recorded), as the
 // simulator's evalRule.
 func (s *sim) evalRule(rl *rule) RuleResult {
-	res, n := s.e.baselineSteps(rl, s.obj)
+	res, n := s.e.baselineSteps(rl, s.obj, nil)
 	s.spend(n)
 	switch {
 	case res.Result == ResultUnchecked:
 		s.unchecked[rl] = res.Missing
-	case rl.ex.typeError == "":
+	default:
 		delete(s.unchecked, rl)
-	}
-	return res
-}
-
-func was(res string) string {
-	if res == ResultUnchecked {
-		return ""
 	}
 	return res
 }
@@ -661,7 +655,7 @@ func (s *sim) run() SimResult {
 	out := SimResult{Machine: s.m.name, Start: s.states[s.m], StartRules: []RuleChange{}, Steps: []StepResult{}}
 	for _, rl := range s.exprRules() {
 		res := s.evalRule(rl)
-		s.ruleWas[rl] = was(res.Result)
+		s.ruleWas[rl] = res.Result
 		if res.Result == ResultFail || res.Result == ResultError || res.Result == ResultUnsupported {
 			out.StartRules = append(out.StartRules, RuleChange{ID: rl.id, Result: res.Result, Error: res.Error})
 		}
@@ -1082,15 +1076,11 @@ func (s *sim) ruleChanges(changed map[string]bool) []RuleChange {
 		}
 		res := s.evalRule(rl)
 		before := s.ruleWas[rl]
-		now := was(res.Result)
-		s.ruleWas[rl] = now
-		if now == "" || now == before {
+		s.ruleWas[rl] = res.Result
+		if res.Result == before {
 			continue
 		}
-		if before == "" {
-			before = ResultUnchecked
-		}
-		out = append(out, RuleChange{ID: rl.id, Result: res.Result, Was: before, Error: res.Error})
+		out = append(out, RuleChange{ID: rl.id, Result: res.Result, Was: before, Missing: slices.Clone(res.Missing), Error: res.Error})
 	}
 	return out
 }

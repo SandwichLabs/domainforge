@@ -588,16 +588,16 @@ node check-loan.ts
 ```text
 ok: false
 R-001 fail
-R-002 unchecked
+R-002 pass
 R-001 on three weeks: pass
 [ { message: 'A loan is due after the day it was borrowed.' } ]
 flow: failed at ReturnCopy
 ```
 
-`R-002 unchecked` is the evaluator agreeing with tutorial 2's simulation:
-the loan leaves out `returnedOn`, which R-002 reads, so R-002 is not
-evaluated even though it asks `has()` first. That is current behaviour
-and a known issue ([#110](https://github.com/SandwichLabs/domainforge/issues/110)), as tutorial 2 says. `schemas` holds a
+`R-002 pass` is the evaluator agreeing with tutorial 2's simulation: the
+loan leaves out `returnedOn`, so `!has(self.returnedOn)` is true and R-002
+holds without needing it. A rule is `unchecked` only when evaluating it
+needs a field the state leaves out. `schemas` holds a
 [Standard Schema](https://standardschema.dev) validator per object, so any
 library that takes one can use the model's checks unchanged. The Go
 package has the same API (`CheckObject`, `TestRule`, `Simulate`,

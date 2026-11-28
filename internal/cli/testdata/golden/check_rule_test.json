@@ -6,6 +6,7 @@
     "results": [],
     "passed": 4,
     "failed": 0,
+    "evaluated": 0,
     "rules": [
       {
         "rule": "R-001",

@@ -29,15 +29,13 @@
       {
         "rule": "R-001",
         "missing": [
-          "lines",
           "total"
         ]
       },
       {
         "rule": "R-002",
         "missing": [
-          "lines",
-          "total"
+          "lines"
         ]
       }
     ],
@@ -54,7 +52,7 @@
     {
       "code": "machine.rule_unchecked",
       "severity": "info",
-      "message": "2 rules not checked (R-001, R-002): the object leaves out lines, total; give them in the object's payload",
+      "message": "2 rules not checked (R-001, R-002): the object leaves out total, lines; give them in the object's payload",
       "location": "contexts/ordering/objects/order.yaml"
     }
   ],

@@ -271,7 +271,7 @@ func TestEval_ExpressionFuzzAgreesWithCEL(t *testing.T) {
 		rounds = 2
 	}
 	compared, unsupported, typeErrors, natives := 0, 0, 0, 0
-	results, why := map[string]int{}, map[string]int{}
+	results, why, baselines := map[string]int{}, map[string]int{}, map[string]int{}
 	for round := range rounds {
 		p := projectFrom(t, evalFuzzObject)
 		c, o := p.Contexts[0], p.Contexts[0].Objects[1]
@@ -318,6 +318,35 @@ func TestEval_ExpressionFuzzAgreesWithCEL(t *testing.T) {
 				require.Equal(t, want.Result, got.Result, "%s\npayload %v\nDomainForge: %s\nevaluator: %v", rl.Expression, pl, want.Error, got.Error)
 			}
 		}
+		// The same rules through evalRule (checkObject against
+		// InstanceRules): unchecked and its missing field agree, so an
+		// absent-field error is told from any other identically.
+		for range 24 {
+			pl := evalFuzzPayload(rnd)
+			if _, big := pl["big"]; big {
+				continue
+			}
+			mp := evalWireModel(t, pl)
+			got, gerr := ev.CheckObject(c.Name+"."+o.Name, evalWire(t, pl))
+			fields, werr := model.CheckInstance(context.Background(), p, or.sc, o, mp)
+			var rules []model.InstanceRule
+			if werr == nil {
+				rules, werr = model.InstanceRules(context.Background(), p, or.sc, c, o, mp, fields.Unconverted)
+			}
+			require.Equal(t, werr != nil, gerr != nil, "%v: %v / %v", pl, werr, gerr)
+			if werr != nil {
+				continue
+			}
+			for i, r := range rules {
+				g := got.Rules[i]
+				if g.Result == evalrt.ResultUnsupported || r.Limit || r.Result == model.ResultProse {
+					continue
+				}
+				baselines[r.Result]++
+				require.Equal(t, r.Result, g.Result, "%s\npayload %v\nDomainForge: %s\nevaluator: %v", o.Rules[i].Expression, pl, r.Error, g.Error)
+				require.Equal(t, r.Missing, g.Missing, "%s\npayload %v", o.Rules[i].Expression, pl)
+			}
+		}
 	}
 	t.Logf("%d compared %v (%d of Go values), %d unsupported %v, %d expressions that do not type-check", compared, results, natives, unsupported, why, typeErrors)
 	assert.Positive(t, natives)
@@ -325,6 +354,10 @@ func TestEval_ExpressionFuzzAgreesWithCEL(t *testing.T) {
 		assert.Positive(t, results[r], r)
 	}
 	assert.Greater(t, compared, unsupported, "most expressions lower")
+	t.Logf("evalRule: %v", baselines)
+	for _, r := range []string{model.ResultPass, model.ResultFail, model.ResultError, model.ResultUnchecked} {
+		assert.Positive(t, baselines[r], "evalRule "+r)
+	}
 }
 
 // The extensions and comprehensions: the strings, math and lists

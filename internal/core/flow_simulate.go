@@ -597,7 +597,7 @@ type runProblems struct {
 // rules reports each rule of inst that came to fail or err, once.
 func (rp *runProblems) rules(inst, after string, rs []model.SimRuleResult) {
 	for _, rr := range rs {
-		if rr.Result == model.ResultPass || rp.reported[inst+"\x00"+rr.Rule] {
+		if rr.Result == model.ResultPass || rr.Result == model.ResultUnchecked || rp.reported[inst+"\x00"+rr.Rule] {
 			continue
 		}
 		rp.reported[inst+"\x00"+rr.Rule] = true

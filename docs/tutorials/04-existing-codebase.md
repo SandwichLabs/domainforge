@@ -408,16 +408,16 @@ domainforge validate
 OK: 10 files checked, 0 warnings, 0 info.
 ```
 
-Why `assignee` is `""` rather than absent: when `object check`, a
-simulation or the generated evaluator checks a state that leaves out a
-field a rule reads, the rule is not evaluated (it is *unchecked*), and an
-unchecked rule does not fail the check. So a rule cannot catch a missing
-optional field there; only `required` can
-([project-behaviour.md, Rules in a
-simulation](../project-behaviour.md#rules-in-a-simulation)). If your code
-uses `undefined` for "nobody", model the field as required anyway and
-decide what the empty value is, or accept that the rule is unchecked
-there.
+Why `assignee` is `""` rather than absent: that is what this codebase
+stores for "nobody". If your code leaves the field out instead, write the
+rule with `has()`: `!(status in ['in_progress', 'resolved']) ||
+has(self.assignee)`. `object check`, a simulation and the generated
+evaluator evaluate it on a state that leaves `assignee` out (`has()` is
+false there, so a resolved ticket with nobody fails). A rule is
+*unchecked*, and does not fail the check, only when evaluating it needs a
+field the state leaves out, as `assignee != ''` does on a resolved ticket without one
+([project-behaviour.md, A rule on an
+object](../project-behaviour.md#a-rule-on-an-object-evalrule)).
 
 ## 5. Link the model to the code
 

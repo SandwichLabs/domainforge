@@ -276,7 +276,7 @@ export function simOf(host) {
         ...d.start_rules.flatMap((rr, i) => [i ? h("span", { class: "dim" }, ", ") : null, cell(rr.rule, "strong", 80), " ", h("span", { class: "err-t" }, rr.result === "error" ? "cannot be evaluated" : "fails")])));
     }
     if (d && (d.unchecked || []).length) {
-      out.push(h("p", { class: "mono small muted", id: "fw-sim-unchecked" }, plural(d.unchecked.length, "rule") + " not checked (the object leaves out what they read): ",
+      out.push(h("p", { class: "mono small muted", id: "fw-sim-unchecked" }, plural(d.unchecked.length, "rule") + " not checked (the object leaves out a field they need): ",
         ...d.unchecked.slice(0, 20).flatMap((u, i) => [i ? ", " : "", cell(u.rule, "strong", 80), cell(" (" + (u.missing || []).join(", ") + ")", "dim", 120)]), d.unchecked.length > 20 ? " …" : ""));
     }
     if (!sim.events.length) {
@@ -340,13 +340,18 @@ export function simOf(host) {
   }
   const didFire = (step) => step.outcome === "fired";
   // ruleLine is a rule whose result changed with a step: it fails now,
-  // cannot be evaluated, or holds again (was: its result before).
+  // cannot be evaluated, holds again (after a fail or an error), now holds
+  // (after unchecked) or is not checked (was: its result before).
   const ruleLine = (rr) => {
+    if (rr.result === "unchecked") {
+      return h("li", { role: "presentation", class: "cand rule-unchecked mono small" },
+        h("span", { class: "dim", "aria-label": rr.result }, "· "), cell(rr.rule, "strong", 80), " ", h("span", { class: "dim" }, "is not checked: the object leaves out "), cell((rr.missing || []).join(", "), "", 120));
+    }
     const again = rr.result === "pass";
-    const what = again ? "holds again" : rr.result === "error" ? "cannot be evaluated" : "fails";
+    const what = again ? (rr.was === "unchecked" ? "now holds" : "holds again") : rr.result === "error" ? "cannot be evaluated" : "fails";
     return h("li", { role: "presentation", class: "cand rule-" + (again ? "pass" : "failed") + " mono small" },
       h("span", { class: again ? "good" : "warn-t", "aria-label": rr.result }, again ? "✓ " : "⚠ "), cell(rr.rule, "strong", 80), " ", h("span", { class: again ? "good" : "err-t" }, what),
-      rr.was && !again ? h("span", { class: "dim" }, " (was " + (rr.was === "pass" ? "holding" : rr.was === "error" ? "an error" : "failing") + ")") : null,
+      rr.was && !again ? h("span", { class: "dim" }, " (was " + (rr.was === "pass" ? "holding" : rr.was === "error" ? "an error" : rr.was === "unchecked" ? "not checked" : "failing") + ")") : null,
       rr.message && !again ? [h("span", { class: "dim" }, ": "), cell(rr.message, "", 300)] : null, rr.result === "error" && rr.error ? h("div", { class: "err-t" }, oneLine(rr.error, 1000)) : null);
   };
   // valueText is a payload value as one line of JSON (core writes them as

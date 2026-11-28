@@ -37,6 +37,8 @@ export function costly(): EvalErr {
 export class EvalErr {
   readonly kind: string;
   readonly message: string;
+  /** absent is the top-level field this error arose reading, absent from the state (by name or as self.f): not on the wire. */
+  absent = "";
   constructor(kind: string, message: string) {
     this.kind = kind;
     this.message = message;

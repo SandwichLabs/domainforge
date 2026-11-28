@@ -9,8 +9,9 @@
         "ok": true
       }
     ],
-    "passed": 1,
-    "failed": 0
+    "passed": 0,
+    "failed": 0,
+    "evaluated": 1
   },
   "problems": [],
   "next": [
