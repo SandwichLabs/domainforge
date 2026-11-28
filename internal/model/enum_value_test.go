@@ -36,9 +36,11 @@ func TestEnumValue(t *testing.T) {
 			continue
 		}
 		if d, isDec := c.want.(decimal.Decimal); isDec {
-			assert.Zero(t, d.Cmp(v.(decimal.Decimal)))
+			got, isDec := v.(decimal.Decimal)
+			assert.True(t, isDec && d.Cmp(got) == 0, "%s %q", c.kind, c.e)
 		} else if ts, isTime := c.want.(time.Time); isTime {
-			assert.True(t, ts.Equal(v.(time.Time)))
+			got, isTime := v.(time.Time)
+			assert.True(t, isTime && ts.Equal(got), "%s %q", c.kind, c.e)
 		} else {
 			assert.Equal(t, c.want, v)
 		}
