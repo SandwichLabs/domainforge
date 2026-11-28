@@ -100,6 +100,12 @@ func CheckValue(key, raw string) (any, error) {
 		if u, err := url.Parse(raw); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 			return nil, bad("embed.url must be an http or https URL with a host, like http://127.0.0.1:8080/v1", "http://127.0.0.1:8080/v1")
 		}
+	case "db.url":
+		if IsGitHub(raw) {
+			if _, _, err := ParseGitHub(raw); err != nil {
+				return nil, err
+			}
+		}
 	case "import_roots":
 		if why := importRootsFault(raw); why != "" {
 			return nil, bad(why, "/home/me/projects")

@@ -7,6 +7,9 @@ semantic search needs, and configure DomainForge; then the rules for
 easy to get wrong. The configuration commands are in [contract.md](contract.md#configuration-commands).
 
 - [Installing the database](#installing-the-database)
+  - [From a GitHub release](#from-a-github-release)
+  - [Publishing a database](#publishing-a-database)
+  - [Building one yourself](#building-one-yourself)
 - [Semantic search: the embedding server](#semantic-search-the-embedding-server)
 - [Configuration](#configuration)
 - [The database](#the-database)
@@ -43,7 +46,7 @@ a token, which only a public repository answers.
 The rules (`internal/assets/github.go`):
 
 - **The form.** `github://OWNER/REPO` exactly: OWNER and REPO are GitHub
-  names (letters, digits, `-`, `_`, `.`; not `.` or `..`), with no path,
+  names (letters, digits, `-`, `_`, `.`; at most 100 each; not `.` or `..`), with no path,
   query, fragment or user info. Anything else is `config.invalid` (exit 2)
   when a pull reads it, and `config set db.url` refuses it. It means
   github.com only (no Enterprise hosts). `db.url` stays user-only, so a
@@ -55,8 +58,12 @@ The rules (`internal/assets/github.go`):
 - **Resolution.** One API call reads the release:
   `GET {api}/repos/OWNER/REPO/releases/tags/db-v1` (`{api}` is
   `https://api.github.com`; tests set it through `Options`), its body
-  capped at 4 MiB. Of its assets only those with `state: uploaded` count
-  (a failed upload leaves a `starter` asset). The manifest is the asset
+  capped at 4 MiB and its assets at 1000 (over either, or a body that does
+  not read, is `db.bad_manifest`). Of its assets only those with
+  `state: uploaded` count (a failed upload leaves a `starter` asset), and a
+  name over 255 bytes never matches. A release with no uploaded
+  `manifest.json` is `db.bad_manifest` (retry: a publish deletes it before
+  uploading the new one). The manifest is the asset
   named `manifest.json`; each database's `path` in it must be a plain asset
   name (no `/`, no `..`) of an uploaded asset of the same release, or the
   manifest is `db.bad_manifest`. Each asset is downloaded from
@@ -92,6 +99,10 @@ The rules (`internal/assets/github.go`):
      read OWNER/REPO (fine-grained tokens need Contents: read; SAML SSO
      needs the token authorised), or the repository has no release db-v1`;
   5. anything else not 200: `download.failed` with the status, as today.
+
+  Rules 2–4 apply to an answer from `{api}`'s origin; a storage host's
+  error after a redirect is rule 5 (its token was never sent). A
+  rate-limit time that does not read, or is out of range, is not repeated.
 - **No source.** With `db.url` empty, `db.no_source`'s hint becomes
   `domainforge config set db.url github://OWNER/REPO, or domainforge db
   pull --from FILE`.
@@ -113,13 +124,17 @@ publishes those as they are). It:
    download`) and keeps a copy. A missing release fails unless `FIRST=1`,
    which creates it (not marked latest, so binary releases keep that). A
    missing manifest on an existing release fails, so a publish never drops
-   published databases;
+   published databases (so a `FIRST=1` run that stops after creating the
+   release, before its manifest, leaves one to fix by hand: delete the
+   empty release, then run `FIRST=1` again). Only a 404 means missing: any
+   other `gh` failure stops the task;
 2. with `MODEL`, builds with `tools/dbbuild -base-manifest`, as `db:publish`
    does for the bucket. With `FROM`, the new manifest is FROM's, and it must
    list every database the base lists (same path and SHA-256), or the
    publish stops;
 3. lists the release's uploaded assets and uploads only the `.db.zst` files
-   the new manifest names that are missing (`gh release upload` without
+   the new manifest names that are missing, after checking each file's
+   SHA-256 against the manifest (`gh release upload` without
    `--clobber` fails on an existing name; it never skips). The names are
    content hashes, so an existing asset holds the same bytes. A published
    file is never replaced or deleted; a rebuilt version's old files stay as
@@ -132,7 +147,9 @@ publishes those as they are). It:
    manifest; if that fails too, it prints the `gh release upload` line to
    run by hand;
 5. checks the result by pulling `--version` of the database it published
-   into a temporary data directory, with `db.url=github://…`.
+   into a temporary data directory, with `db.url=github://…` (the token is
+   resolved first and passed as `GH_TOKEN`: under the scratch
+   `XDG_CONFIG_HOME`, `gh` would not find its login).
 
 The release is published, not a draft, because clients cannot read a
 draft. Running the task is the review.

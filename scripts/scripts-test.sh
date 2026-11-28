@@ -19,6 +19,12 @@
 #     an older one or none refuses, saying why.
 #   - tutorials.sh on a stub binary: sh blocks share one shell, sh norun and
 #     text blocks never run, `# exit N` must be met, a failure names its block.
+#   - db-release.sh on a stub gh (no network): uploads only the missing
+#     database files, never with --clobber, the manifest last; a missing
+#     release fails unless FIRST=1; a missing manifest fails; FROM dropping
+#     a database fails; a manifest changed meanwhile stops it; a failed
+#     manifest upload restores the base; a failed database upload stops
+#     before the manifest; any non-404 gh failure is not "missing".
 # tla-check.sh's runner (its pool, scopes and self-test) is tools/tlarun,
 # tested by go test ./tools/tlarun. Needs jq and go.
 set -euo pipefail
@@ -287,6 +293,183 @@ tut 03-fails.md '```sh\ndomainforge version\n```\n\n```sh\ndomainforge missing\n
 expect_rc 1 "tutorials: a failing command fails the tutorial" "$ROOT/scripts/tutorials.sh" "$T/tut/df" "$T/tut/03-fails.md"
 has "tutorials: names the block that failed" '03-fails.md:6'
 hasnt "tutorials: stops at the failure" '^after$'
+
+# --- db-release.sh on a stub gh: a release's assets are files under
+# $GHS/assets, every call is logged to $GHS/calls.
+mkdir -p "$T/ghbin"
+cat >"$T/ghbin/gh" <<'EOF'
+#!/usr/bin/env bash
+# A stub gh for db-release.sh: the release db-v1 of $GHS.
+set -euo pipefail
+echo "$*" >>"$GHS/calls"
+case "$1 ${2:-}" in
+"api repos/O/r/releases/tags/db-v1")
+	if [[ -n ${STUB_API_FAIL:-} ]]; then echo "gh: Server Error (HTTP $STUB_API_FAIL)" >&2; exit 1; fi
+	[[ -f $GHS/release ]] || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
+	echo '{"id":7,"tag_name":"db-v1"}' ;;
+"api --paginate")
+	[[ $3 == repos/O/r/releases/7/assets ]] || exit 98
+	# Two pages, as --paginate prints them: one array after another.
+	names=$(ls "$GHS/assets" 2>/dev/null || true)
+	starters=$(ls "$GHS/starter" 2>/dev/null || true)
+	{ for n in $names; do jq -n --arg n "$n" '{name: $n, state: "uploaded"}'; done
+	  for n in $starters; do jq -n --arg n "$n" '{name: $n, state: "starter"}'; done; } | jq -s '.[0:1]'
+	{ for n in $names; do jq -n --arg n "$n" '{name: $n, state: "uploaded"}'; done
+	  for n in $starters; do jq -n --arg n "$n" '{name: $n, state: "starter"}'; done; } | jq -s '.[1:]' ;;
+"release create")
+	[[ " $* " == *" --latest=false "* ]] || exit 97
+	touch "$GHS/release"; mkdir -p "$GHS/assets" ;;
+"release download")
+	dir=${@: -1}
+	[[ -f $GHS/assets/manifest.json ]] || { echo "no assets match the file pattern" >&2; exit 1; }
+	[[ ! -e $dir/manifest.json ]] || { echo "file exists" >&2; exit 1; }
+	cp "$GHS/assets/manifest.json" "$dir/manifest.json"
+	n=$(($(cat "$GHS/downloads" 2>/dev/null || echo 0) + 1)); echo $n >"$GHS/downloads"
+	if [[ -n ${STUB_RACE:-} && $n == 1 ]]; then echo ' ' >>"$GHS/assets/manifest.json"; fi ;;
+"release upload")
+	f=$6; name=$(basename "$f"); clobber=0
+	[[ " $* " == *" --clobber "* ]] && clobber=1
+	if [[ -e $GHS/assets/$name || -e $GHS/starter/$name ]]; then
+		[[ $clobber == 1 ]] || { echo "asset under the same name already exists" >&2; exit 1; }
+		rm -f "$GHS/assets/$name" # --clobber deletes first
+	fi
+	if [[ ,${STUB_FAIL_UPLOAD:-}, == *",$name,"* ]]; then
+		[[ $name != manifest.json || -z ${STUB_RESTORE_OK:-} || ! -e $GHS/failed-once ]] || { cp "$f" "$GHS/assets/$name"; exit 0; }
+		touch "$GHS/failed-once"; echo "upload failed" >&2; exit 1
+	fi
+	cp "$f" "$GHS/assets/$name" ;;
+"auth token")
+	echo stub-token ;;
+*)
+	echo "UNKNOWN gh $*" >&2; exit 99 ;;
+esac
+EOF
+chmod +x "$T/ghbin/gh"
+printf '#!/bin/sh\necho "pull $* url=$DOMAINFORGE_DB_URL token=${GH_TOKEN:+set} cfg=$XDG_CONFIG_HOME" >>"$GHS/pulls"\n' >"$T/ghbin/domainforge"
+chmod +x "$T/ghbin/domainforge"
+# man DIR VERSION:PATH:SHA...: write DIR/manifest.json.
+man() {
+	local dir=$1 latest="" args=()
+	shift
+	for e in "$@"; do args+=("$e"); latest=${e%%:*}; done
+	printf '%s\n' "${args[@]}" | jq -R 'split(":") | {schemaorg_version: .[0], path: .[1], sha256: .[2]}' |
+		jq -s --arg l "$latest" '{format: 1, latest: $l, databases: .}' >"$dir/manifest.json"
+}
+# dbfile DIR NAME: a fake database file; prints its SHA-256.
+dbfile() {
+	echo "db $2" >"$1/$2"
+	sha256sum "$1/$2" | cut -d' ' -f1
+}
+GHS=$T/ghs
+export GHS
+rel() { # a fresh release with database A published, and FROM with A and B
+	rm -rf "$GHS" "$T/from"
+	mkdir -p "$GHS/assets" "$T/from/v1"
+	touch "$GHS/release"
+	shaA=$(dbfile "$GHS/assets" a.db.zst)
+	cp "$GHS/assets/a.db.zst" "$T/from/v1/"
+	shaB=$(dbfile "$T/from/v1" b.db.zst)
+	man "$GHS/assets" "29.0:a.db.zst:$shaA"
+	man "$T/from/v1" "29.0:a.db.zst:$shaA" "30.1:b.db.zst:$shaB"
+}
+dbr() { # run db-release.sh on the stub
+	env PATH="$T/ghbin:$PATH" GH="$T/ghbin/gh" DOMAINFORGE="$T/ghbin/domainforge" REPO=O/r OUT="$T/out-rel" \
+		GH_TOKEN= GITHUB_TOKEN= "$@" "$ROOT/scripts/db-release.sh"
+}
+calls() { cat "$GHS/calls" 2>/dev/null || true; }
+uploads() { calls | grep '^release upload' | awk '{print $6 " " ($7 == "" ? "-" : $7)}' | sed "s|.*/||" | paste -sd' '; }
+
+rel
+expect_rc 0 "db-release: FROM publishes" dbr FROM="$T/from"
+if [[ $(uploads) == "b.db.zst - manifest.json --clobber" ]]; then
+	ok "db-release: uploads only the missing database, without --clobber, then the manifest with it"
+else bad "db-release: uploads were [$(uploads)]"; fi
+if cmp -s "$GHS/assets/manifest.json" "$T/from/v1/manifest.json"; then ok "db-release: the new manifest is published"; else bad "db-release: the manifest is not FROM's"; fi
+if grep -Eqx "pull db pull --version 30.1 url=github://O/r token=set cfg=/.+/config" "$GHS/pulls" && [[ $(wc -l <"$GHS/pulls") == 1 ]] &&
+	! grep -q "cfg=${XDG_CONFIG_HOME:-$HOME/.config}\$" "$GHS/pulls"; then
+	ok "db-release: checks by pulling the published version through github:// with a token, in a scratch config"
+else bad "db-release: the check pull was [$(cat "$GHS/pulls" 2>/dev/null)]"; fi
+if calls | grep -Eq 'delete|UNKNOWN'; then bad "db-release: a delete or unknown gh call: $(calls)"; else ok "db-release: deletes nothing"; fi
+expect_rc 0 "db-release: a second run passes" dbr FROM="$T/from"
+if [[ $(uploads) == "b.db.zst - manifest.json --clobber manifest.json --clobber" ]]; then
+	ok "db-release: a second run uploads no database again"
+else bad "db-release: second run uploads [$(uploads)]"; fi
+
+rel
+rm -rf "$GHS/release" "$GHS/assets"
+expect_rc 1 "db-release: a missing release fails" dbr FROM="$T/from"
+has "db-release: saying FIRST=1 creates it" 'FIRST=1 creates it'
+if calls | grep -q '^release \(create\|upload\)'; then bad "db-release: created or uploaded without FIRST"; else ok "db-release: creates and uploads nothing"; fi
+rm -f "$GHS/calls"
+expect_rc 0 "db-release: FIRST=1 creates the release" dbr FROM="$T/from" FIRST=1
+if calls | grep -q '^release create db-v1 .*--latest=false' && [[ $(uploads) == "a.db.zst - b.db.zst - manifest.json --clobber" ]]; then
+	ok "db-release: not marked latest, every database then the manifest"
+else bad "db-release: FIRST=1 calls [$(calls | paste -sd'|')]"; fi
+
+rel
+rm "$GHS/assets/manifest.json"
+expect_rc 1 "db-release: a release without a manifest fails" dbr FROM="$T/from" FIRST=1
+has "db-release: saying it would drop databases" 'no uploaded manifest.json'
+if [[ -z $(uploads) ]]; then ok "db-release: and uploads nothing"; else bad "db-release: uploaded [$(uploads)]"; fi
+
+rel
+man "$T/from/v1" "30.1:b.db.zst:$shaB"
+expect_rc 1 "db-release: FROM dropping a published database fails" dbr FROM="$T/from"
+has "db-release: naming it" 'missing: 29.0 a.db.zst'
+rel
+man "$T/from/v1" "29.0:a.db.zst:${shaB}" "30.1:b.db.zst:$shaB"
+expect_rc 1 "db-release: FROM changing a published database's SHA-256 fails" dbr FROM="$T/from"
+if [[ -z $(uploads) ]]; then ok "db-release: before any upload"; else bad "db-release: uploaded [$(uploads)]"; fi
+
+rel
+expect_rc 1 "db-release: a manifest changed meanwhile stops it" dbr FROM="$T/from" STUB_RACE=1
+has "db-release: saying another publish ran" 'another publish ran meanwhile'
+if [[ $(uploads) == "b.db.zst -" ]]; then ok "db-release: the manifest is not uploaded"; else bad "db-release: uploads [$(uploads)]"; fi
+
+rel
+cp "$GHS/assets/manifest.json" "$T/base-copy.json"
+expect_rc 1 "db-release: a failed manifest upload fails" dbr FROM="$T/from" STUB_FAIL_UPLOAD=manifest.json STUB_RESTORE_OK=1
+has "db-release: restoring the base" 'restoring the base manifest'
+if cmp -s "$GHS/assets/manifest.json" "$T/base-copy.json"; then ok "db-release: the base manifest is back"; else bad "db-release: the base manifest was not restored"; fi
+rel
+expect_rc 1 "db-release: a failed restore fails" dbr FROM="$T/from" STUB_FAIL_UPLOAD=manifest.json
+has "db-release: printing the line to run by hand" "release upload db-v1 --repo O/r .*/base/manifest.json --clobber"
+if [[ -f $T/out-rel/base/manifest.json ]]; then ok "db-release: keeping the saved base"; else bad "db-release: the saved base is gone"; fi
+
+rel
+expect_rc 1 "db-release: a failed database upload fails" dbr FROM="$T/from" STUB_FAIL_UPLOAD=b.db.zst
+if calls | grep -q 'upload .*manifest.json'; then bad "db-release: the manifest was uploaded after a failed database"; else ok "db-release: before the manifest"; fi
+rel
+mkdir -p "$GHS/starter" && mv "$GHS/assets/a.db.zst" "$GHS/starter/"
+expect_rc 1 "db-release: a starter asset of the same name is not skipped" dbr FROM="$T/from"
+rel
+echo tampered >"$T/from/v1/b.db.zst"
+expect_rc 1 "db-release: a local file that does not match its SHA-256 fails" dbr FROM="$T/from"
+
+rel
+expect_rc 1 "db-release: a gh failure other than 404 is not missing" dbr FROM="$T/from" FIRST=1 STUB_API_FAIL=500
+if calls | grep -q '^release create'; then bad "db-release: created a release on a 500"; else ok "db-release: creates nothing on a 500"; fi
+expect_rc 1 "db-release: MODEL and FROM together are refused" dbr FROM="$T/from" MODEL=x.gguf
+
+# MODEL builds with dbbuild against the base manifest (a stub dbbuild).
+rel
+cat >"$T/ghbin/dbbuild" <<'EOF'
+#!/usr/bin/env bash
+# A stub dbbuild: -out DIR ... -base-manifest FILE; adds 31.0 to the base.
+set -euo pipefail
+echo "dbbuild $*" >>"$GHS/calls"
+while [[ $# -gt 0 ]]; do case $1 in -out) out=$2; shift 2 ;; -base-manifest) base=$2; shift 2 ;; *) shift ;; esac; done
+mkdir -p "$out/v1"
+echo "db c" >"$out/v1/c.db.zst"
+sha=$(sha256sum "$out/v1/c.db.zst" | cut -d' ' -f1)
+jq --arg s "$sha" '.latest = "31.0" | .databases += [{schemaorg_version: "31.0", path: "c.db.zst", sha256: $s}]' "$base" >"$out/v1/manifest.json"
+EOF
+chmod +x "$T/ghbin/dbbuild"
+expect_rc 0 "db-release: MODEL builds and publishes" dbr MODEL=/m.gguf DBBUILD="$T/ghbin/dbbuild"
+if calls | grep -q "^dbbuild -out .* -model /m.gguf -base-manifest .*/base/manifest.json" && [[ $(uploads) == "c.db.zst - manifest.json --clobber" ]] &&
+	grep -q 'version 31.0' "$GHS/pulls"; then
+	ok "db-release: MODEL passes -base-manifest and uploads only the new file"
+else bad "db-release: MODEL calls [$(calls | paste -sd'|')]"; fi
 
 echo "scripts-test: $pass passed, $fail failed"
 [[ $fail == 0 ]]

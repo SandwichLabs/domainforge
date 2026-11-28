@@ -66,16 +66,40 @@ func (m *Manager) open(ctx context.Context, src string) (io.ReadCloser, int64, e
 	return f, size, nil
 }
 
+// source is what a download reads: how to open it, how to name it in
+// messages (never with credentials) and whether it is zstd.
+type source struct {
+	open  func(context.Context) (io.ReadCloser, int64, error)
+	shown string
+	zst   bool
+}
+
+// pathSource is a local path, a file:// URL or an http(s) URL; it is zstd
+// when it ends in .zst.
+func (m *Manager) pathSource(src string) source {
+	return source{
+		open:  func(ctx context.Context) (io.ReadCloser, int64, error) { return m.open(ctx, src) },
+		shown: config.RedactURL(src), // db.url can carry credentials
+		zst:   strings.HasSuffix(src, ".zst"),
+	}
+}
+
 // fetch copies src to dst, checking its SHA-256 when wantSHA is set and
-// decompressing zstd when src ends in .zst (the checksum is of the
+// decompressing zstd when src ends in .zst.
+func (m *Manager) fetch(ctx context.Context, src, dst, wantSHA, what string) error {
+	return m.fetchSource(ctx, m.pathSource(src), dst, wantSHA, what)
+}
+
+// fetchSource copies a source to dst, checking its SHA-256 when wantSHA is
+// set and decompressing zstd when the source is (the checksum is of the
 // compressed bytes, as published). dst is removed on any error.
-func (m *Manager) fetch(ctx context.Context, src, dst, wantSHA, what string) (err error) {
-	r, size, err := m.open(ctx, src)
+func (m *Manager) fetchSource(ctx context.Context, s source, dst, wantSHA, what string) (err error) {
+	r, size, err := s.open(ctx)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = r.Close() }()
-	shown := config.RedactURL(src)
+	shown := s.shown
 	if size > 0 {
 		m.progress("downloading %s (%.1f MB) from %s", what, float64(size)/1e6, shown)
 	} else {
@@ -97,21 +121,21 @@ func (m *Manager) fetch(ctx context.Context, src, dst, wantSHA, what string) (er
 
 	h := sha256.New()
 	body := io.TeeReader(r, h)
-	if strings.HasSuffix(src, ".zst") {
+	if s.zst {
 		zr, zerr := zstd.NewReader(body)
 		if zerr != nil {
 			return fmt.Errorf("decompress %s: %w", shown, zerr)
 		}
 		defer zr.Close()
 		if _, err := io.Copy(out, zr); err != nil {
-			return fmt.Errorf("decompress %s: %w", shown, err)
+			return fmt.Errorf("decompress %s: %w", shown, redactErr(err))
 		}
 		// Drain anything after the zstd frame so the checksum covers it all.
 		if _, err := io.Copy(io.Discard, body); err != nil {
-			return fmt.Errorf("read %s: %w", shown, err)
+			return fmt.Errorf("read %s: %w", shown, redactErr(err))
 		}
 	} else if _, err := io.Copy(out, body); err != nil {
-		return fmt.Errorf("download %s: %w", shown, err)
+		return fmt.Errorf("download %s: %w", shown, redactErr(err))
 	}
 
 	if got := hex.EncodeToString(h.Sum(nil)); wantSHA != "" && !strings.EqualFold(got, wantSHA) {

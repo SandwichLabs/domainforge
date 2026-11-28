@@ -553,7 +553,7 @@ requirements:
     body: 'A numbering gap, never a requirement: the traces were first written as REQ-055 and REQ-056 and renumbered to REQ-057 and REQ-058; IDs are never reused.'
   - id: REQ-060
     title: The schema database from a GitHub release
-    status: accepted
+    status: done
     body: db pull installs the schema.org database from the repository's db-v1 GitHub release (db.url github://OWNER/REPO), with a token from GH_TOKEN, GITHUB_TOKEN or gh auth token sent only to api.github.com; task db:release publishes a database there from the maintainer's machine, never dropping or replacing a published one (docs/schema-db.md).
     acceptance:
       - db pull with db.url github://SandwichLabs/domainforge and a token installs the published database.
