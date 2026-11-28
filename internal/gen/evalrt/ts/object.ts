@@ -152,7 +152,7 @@ export class Evaluator {
     if (e !== undefined) throw new EvaluationError(e);
     const bound = coerce(this.scope, { kind: "object", elem: null, object: o.name, scale: null, date: false }, rs, "object", 0);
     if (bound instanceof EvalErr) throw new EvaluationError(bound);
-    const rules = o.rules.map((rl) => baseline(rl, bound as CelMap));
+    const rules = o.rules.map((rl) => baseline(rl, bound as CelMap, ic.bad));
     const ok =
       ic.issues.length === 0 &&
       !rules.some((r) => r.severity === "error" && (r.result === "fail" || r.result === "error" || r.result === "unsupported"));
@@ -218,18 +218,24 @@ function ruleResult(rl: Rule): { id: string; severity: string; message: string; 
 
 type Base = ReturnType<typeof ruleResult>;
 
-function baseline(rl: Rule, obj: CelMap): RuleResult {
-  return baselineSteps(rl, obj)[0];
+function baseline(rl: Rule, obj: CelMap, dropped: ReadonlySet<string> | null): RuleResult {
+  return baselineSteps(rl, obj, dropped)[0];
 }
 
-/** baselineSteps is a rule on a bound object as the simulator's baseline evaluates it, and the steps its evaluation took. */
-export function baselineSteps(rl: Rule, obj: CelMap): [RuleResult, number] {
+/**
+ * baselineSteps is a rule on a bound object as the simulator's baseline evaluates it (evalRule, docs/eval.md, Rule
+ * results), and the steps its evaluation took: unchecked without evaluating it when it reads a field in dropped
+ * (checkObject's fields that do not convert), else evaluated, and unchecked when that ended in an absent-field error.
+ */
+export function baselineSteps(rl: Rule, obj: CelMap, dropped: ReadonlySet<string> | null): [RuleResult, number] {
   const res = ruleResult(rl);
   if (rl.ex === null) return [{ ...res, result: "prose" }, 0];
   if (rl.ex.typeError !== "") return [{ ...res, result: "error", error: { kind: KindTypeError, message: `it does not type-check: ${rl.ex.typeError}` } }, 0];
-  const missing = rl.ex.reads.filter((f) => obj.get(f) === undefined);
+  const missing = dropped === null ? [] : rl.ex.reads.filter((f) => dropped.has(f));
   if (missing.length > 0) return [{ ...res, result: "unchecked", missing }, 0];
-  return outcomeSteps(res, rl.ex, objectVars(obj));
+  const [out, n, absent] = outcomeAbsent(res, rl.ex, objectVars(obj));
+  if (out.result === "error" && absent !== "" && obj.get(absent) === undefined) return [{ ...res, result: "unchecked", missing: [absent] }, n];
+  return [out, n];
 }
 
 /** objectVars binds a bound object to a rule's variables: each key it has, and self (unless it has a key self). */
@@ -241,16 +247,17 @@ export function objectVars(obj: CelMap): Map<string, Value> {
 }
 
 function outcome(res: Base, ex: Expression, vars: Map<string, Value>): RuleResult {
-  return outcomeSteps(res, ex, vars)[0];
+  return outcomeAbsent(res, ex, vars)[0];
 }
 
-function outcomeSteps(res: Base, ex: Expression, vars: Map<string, Value>): [RuleResult, number] {
-  if (ex.unsupported !== "") return [{ ...res, result: "unsupported", error: { kind: KindUnsupported, message: ex.unsupported } }, 0];
+/** outcomeAbsent is a rule's result on vars, the steps it took, and the absent field the error it ended in arose reading ("" when none). */
+function outcomeAbsent(res: Base, ex: Expression, vars: Map<string, Value>): [RuleResult, number, string] {
+  if (ex.unsupported !== "") return [{ ...res, result: "unsupported", error: { kind: KindUnsupported, message: ex.unsupported } }, 0, ""];
   const r = new Run(vars);
   const v = r.evaluate(ex.node as NonNullable<Expression["node"]>);
-  if (typeof v === "boolean") return [{ ...res, result: v ? "pass" : "fail" }, r.steps];
-  if (v instanceof EvalErr) return [{ ...res, result: v.kind === KindUnsupported ? "unsupported" : "error", error: info(v) }, r.steps];
-  return [{ ...res, result: "error", error: { kind: KindNoOverload, message: `it gave a ${typeName(v)}, not true or false` } }, r.steps];
+  if (typeof v === "boolean") return [{ ...res, result: v ? "pass" : "fail" }, r.steps, ""];
+  if (v instanceof EvalErr) return [{ ...res, result: v.kind === KindUnsupported ? "unsupported" : "error", error: info(v) }, r.steps, v.absent];
+  return [{ ...res, result: "error", error: { kind: KindNoOverload, message: `it gave a ${typeName(v)}, not true or false` } }, r.steps, ""];
 }
 
 /** PathSegment is one step of a field issue's path: an object key, or a list index. */

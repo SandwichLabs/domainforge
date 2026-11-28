@@ -36,9 +36,16 @@ const (
 type Error struct {
 	Kind    string `json:"kind"`
 	Message string `json:"message"`
+	// absent is the top-level field this error arose reading, absent
+	// from the state: by name, or as self.f (docs/eval.md, Rule
+	// results). Not on the wire.
+	absent string
 }
 
 func (e *Error) Error() string { return e.Kind + ": " + e.Message }
+
+// selfVar is the variable a rule reads the whole object as.
+const selfVar = "self"
 
 func errorf(kind, format string, args ...any) *Error {
 	return &Error{Kind: kind, Message: fmt.Sprintf(format, args...)}

@@ -65,6 +65,21 @@ type ExprIssue struct {
 // Limited) and the eval target writes no example from it.
 var ErrEvalLimit = errors.New("evaluation limit reached")
 
+// AbsentFieldError is an evaluation that ended in an error reading a
+// declared top-level field the bound variables leave out: by name, or as
+// self.Field (ViaSelf), alone or as the root of a longer read
+// (docs/project-behaviour.md, A rule on an object). An engine returns it
+// (errors.As) wrapping its own error, whose text it keeps; an engine that
+// does not makes such a rule error, never unchecked.
+type AbsentFieldError struct {
+	Field   string
+	ViaSelf bool
+	Err     error
+}
+
+func (e *AbsentFieldError) Error() string { return e.Err.Error() }
+func (e *AbsentFieldError) Unwrap() error { return e.Err }
+
 // Expressions compiles and evaluates expressions. NewScope is called once
 // per validation with every object type in the project.
 type Expressions interface {

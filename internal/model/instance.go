@@ -464,9 +464,9 @@ type InstanceRule struct {
 	Severity     string   `json:"severity" jsonschema:"error, warning or info"`
 	Message      string   `json:"message" jsonschema:"what the rule says"`
 	Requirements []string `json:"requirements" jsonschema:"the requirements it links"`
-	Result       string   `json:"result" jsonschema:"pass, fail, error (it could not be evaluated, or does not type-check), unchecked (it reads a field the state leaves out) or prose (it has no expression)"`
+	Result       string   `json:"result" jsonschema:"pass, fail, error (it could not be evaluated, or does not type-check), unchecked (evaluating it needed a field the state leaves out, or it reads one that does not convert) or prose (it has no expression)"`
 	Error        string   `json:"error,omitempty" jsonschema:"with error: why"`
-	Missing      []string `json:"missing,omitempty" jsonschema:"with unchecked: the fields it reads that the state leaves out, sorted"`
+	Missing      []string `json:"missing,omitempty" jsonschema:"with unchecked: the field the state leaves out that evaluating it needed, or the fields it reads that do not convert, sorted"`
 	// Limit marks an Error that is the engine's cost or time limit
 	// (ErrEvalLimit). Not on the wire.
 	Limit bool `json:"-"`
@@ -479,9 +479,9 @@ const (
 )
 
 // InstanceRules evaluates o's rules on payload as the simulator's baseline
-// does (unchecked when a declared field a rule reads is absent), with the
-// top-level fields in drop left out (they do not convert). The payload
-// must be within the payload limits.
+// does (evalRule), with the top-level fields in drop left out (they do
+// not convert: a rule that reads one is unchecked, not evaluated). The
+// payload must be within the payload limits.
 func InstanceRules(ctx context.Context, p *Project, sc *Scope, c *Context, o *Object, payload map[string]any, drop []string) ([]InstanceRule, error) {
 	state := make(map[string]any, len(payload))
 	for k, v := range payload {
@@ -490,6 +490,7 @@ func InstanceRules(ctx context.Context, p *Project, sc *Scope, c *Context, o *Ob
 		}
 	}
 	s := newSimulator(ctx, Resolve(p), sc, c, o, nil, &simBudget{})
+	s.dropped = drop
 	out := []InstanceRule{}
 	var obj map[string]any
 	if sc != nil {
@@ -515,8 +516,8 @@ func InstanceRules(ctx context.Context, p *Project, sc *Scope, c *Context, o *Ob
 			limits := s.limits
 			res, why := s.evalRule(rl, obj)
 			ir.Result, ir.Error, ir.Limit = res, why, s.limits > limits
-			if res == "" {
-				ir.Result, ir.Missing = ResultUnchecked, slices.Clone(s.unchecked[rl])
+			if res == ResultUnchecked {
+				ir.Missing = slices.Clone(s.unchecked[rl])
 			}
 		}
 		out = append(out, ir)

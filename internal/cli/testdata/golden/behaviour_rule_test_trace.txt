@@ -3,4 +3,4 @@ R-002: lines.all(l, l.price.currency == total.currency)
     why: lines.all(l, l.price.currency == total.currency) is false (lines = [{"price":{"amount":"5","currency":"USD"},"quantity":1}])
     * lines.all(l, l.price.currency == total.currency)   false
     *   lines                                            [{"price":{"amount":"5","currency":"USD"},…
-1 passed, 0 failed.
+No expectation: it does not hold (--expect pass or fail makes it a check).

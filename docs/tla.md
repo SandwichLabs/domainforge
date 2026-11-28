@@ -462,6 +462,16 @@ it too). Effects follow the soundness rule:
   start), so its trust is unchanged; the differential module proves the
   written case exact (`\A u`, every value of the unknown). Fields an
   effect never sets, events' fields and rules modules are as before.
+  This is stricter than the simulator and the `eval` target: they
+  evaluate a rule on a concrete object and decide `has(self.f)` on an
+  absent `f` as `false`, so `!has(self.f) || f > 0` passes there
+  ([project-behaviour.md, A rule on an
+  object](project-behaviour.md#a-rule-on-an-object-evalrule)), while here
+  a read of, or `has()` on, an optional field is the unknown (outside the
+  known-written case above) and the check over every state is not
+  trusted. Both are sound: the module over-approximates, and the
+  evaluators answer only for the object given. The tla target is
+  unchanged by that semantics.
 - a flow instance's `with:` values fix those fields of its record in
   `Init` (`(old \in D_X) /\ (old.conflicts = 0)`); a value outside the
   field's domain leaves the module with no initial state (TLC explores

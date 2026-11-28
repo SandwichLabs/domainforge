@@ -37,6 +37,7 @@ are there; how the tla target translates what is here is in
 - [Analysis and simulation](#analysis-and-simulation)
   - [Every machine of the object takes the event](#every-machine-of-the-object-takes-the-event)
   - [Effects in a simulation](#effects-in-a-simulation)
+  - [A rule on an object: `evalRule`](#a-rule-on-an-object-evalrule)
   - [Rules in a simulation](#rules-in-a-simulation)
   - [Simulating in a flow](#simulating-in-a-flow)
   - [Running a flow](#running-a-flow)
@@ -335,6 +336,29 @@ are decimals unless they meet a double: [Exact decimals](#exact-decimals).
 - **Every rule's tests run in `validate`.** A test whose result is not its
   `expect`, or that cannot be evaluated (a field the payload lacks, a value
   of the wrong shape), is `rule.test_failed` (error, semantic).
+- **`rule test RULE --payload P` without `--expect` checks nothing**: it
+  reports what the rule makes of the payload. A result that could be
+  evaluated (`pass` or `fail`) exits 0; `error` exits 1
+  (`rule.test_failed`, "R-002: the payload: …"), as before. In the JSON
+  the result has no `expect` and its `ok` is true when it could be
+  evaluated; it counts in `evaluated` (an int, new), never in `passed`:
+  `passed` and `failed` count only results with an expectation, except
+  that an `error` without one counts in `failed` (it is the
+  `rule.test_failed` that exits 1). So `--payload P` alone gives
+  `evaluated: 1, passed: 0, failed: 0` for a `pass` or a `fail`, and
+  `evaluated: 0, failed: 1` for an `error`; with `--expect`, and for a
+  rule's cases, `evaluated` is 0. `results[0].result` is the answer.
+  The text summary does not count, since nothing was expected: it says
+  what the rule gave, and how to make it a check:
+
+  ```
+  No expectation: it holds (--expect pass or fail makes it a check).
+  No expectation: it does not hold (--expect pass or fail makes it a check).
+  ```
+
+  (`it` is whatever was evaluated: a rule, a field's constraints, a guard
+  or an ad-hoc expression.) With `--expect`, and for a rule's cases, the
+  summary is the count, as before: `1 passed, 0 failed.`
 - The checker sits behind `model.Options.Expressions` (`core.Deps.Expressions`,
   default `internal/expr`), so a front end can swap it. Without one,
   `validate` warns once (`rule.unchecked`), as it does when the time
@@ -430,7 +454,7 @@ R-002: lines.all(l, l.price.currency == total.currency)
     why: lines.all(l, l.price.currency == total.currency) is false (lines = [{"price":{"amount":"5","currency":"USD"},"quantity":1}])
     * lines.all(l, l.price.currency == total.currency)   false
     *   lines                                            [{"price":{"amount":"5","currency":"USD"},…
-1 passed, 0 failed.
+No expectation: it does not hold (--expect pass or fail makes it a check).
 ```
 
 ## Exact decimals
@@ -1177,21 +1201,171 @@ why) and the step `blocked`, like a guard that cannot be evaluated:
 nothing changes and no later transition is tried; an object the effects
 would grow past the payload limits blocks the step too.
 
+### A rule on an object: `evalRule`
+
+`evalRule` is how a rule's result on an object is decided wherever the
+object may leave fields out: `object check` (and the `eval` target's
+`checkObject`), `machine simulate`, `flow simulate` (and the target's
+`step`, `simulate` and `runFlow`). Its results are `pass`, `fail`,
+`error` and `unchecked`. **A rule is evaluated, always; it is
+`unchecked` only when evaluating it needed a field the object leaves
+out.** In order:
+
+1. **A rule that does not type-check is `error`** ("it does not
+   type-check"), without evaluating anything.
+2. **`object check` only: a rule that reads a field dropped for a `type`
+   or `scale` issue is `unchecked`**, without evaluating it, with
+   `missing` the dropped fields it reads (by `Fields()`, the syntactic
+   reads below; sorted). Such a field is present with a value the rule
+   cannot be given: treating it as absent would make
+   `!has(self.f) || …` hold on a value that is not valid, so the rule is
+   not evaluated at all ([Checking an instance](#checking-an-instance)).
+   A simulation has no such fields: a value that does not convert fails
+   the whole call (`model.bad_value`).
+3. **Otherwise it is evaluated** on the object as bound (the declared
+   top-level fields it has, converted; each by name, and the whole object
+   as `self`), as `rule test` evaluates a payload, with the same cost
+   limit (1,000,000) and time limit. `true` is `pass`, `false` is
+   `fail`. An error is `unchecked` when it is an **absent-field error**
+   (below), else `error` with the error (the cost or time limit
+   included: that is `error`, marked as the engine's limit, as before).
+
+**An absent-field error** is the error the evaluation ended in, when it
+arose reading a **declared top-level field the object leaves out**: the
+field by name (`f`, which then has no binding: cel-go's "no such
+attribute(s): f"), or as `self.f` (the bound object has no key `f`:
+"no such key: f"), including when that read is the operand of a longer
+read (`total.amount`, `self.total.amount` and `has(self.total.amount)`
+with `total` absent are all absent-field errors on `total`). Where the
+error arose decides, not its message or kind: the read's root must be
+the variable of a declared field (not a comprehension's variable that
+shadows one, which is always bound: an identifier is a comprehension's
+variable when an enclosing comprehension of the checked AST binds its
+name as its iteration or accumulator variable, as `evalrt`'s `readsVar`
+scopes them) or `self` with its first selection a declared field, and
+that field must be absent from the bound object. cel-go fuses a chain of
+selections and indexes (`self.f.g`, `xs[0]`, `m['k']`, `xs[i].q`) into
+one attribute whose error is labelled at the chain's outermost node, with
+the same message whether its root or a deeper key is missing; so the
+chain is what is classified, and it is an absent-field error exactly
+when its root field is absent (`xs[0] > 0` with `xs` absent is
+`unchecked`, missing `xs`). cel-go fuses a conditional (`c ? a : b`) the
+same way, labelled at the `?:` whichever part erred: its condition's
+roots are candidates, and a branch's only when the condition took that
+branch (its value, `true` or `false`, read from a second, state-tracking
+run of the same program, made only for such an error); among the
+candidates left, the error is an absent-field error on the absent root
+cel-go's message names ("no such attribute(s): f", or "no such key: f"
+for `self.f`). So `(x > 0 ? y : 1 / zero) > 0` with `x: 0`, `zero: 0`
+and `y` absent is `error` (the division, in the branch taken), and
+`(has(self.shipping) ? shipping.country : self.country) == 'US'` with
+`shipping: {}` and `country` absent is `error` (no such key: country, in
+`shipping`), not `unchecked`.
+Everything else that errs stays `error`, as it does today:
+
+- a field of an embedded object the value leaves out (`total.amount`
+  with `total: {}`: "no such key: amount"), and a key a map or list
+  lacks when the map or list is present (`m['k']`, `xs[3]`);
+- anything on a null: a field present with the value `null` is present
+  (`has(self.f)` is true), so `f > 0` with `f: null` is `error` (no such
+  overload), and `total.amount` with `total: null` is `error`, not
+  `unchecked`;
+- a read through anything but a field's variable or `self` (`dyn(self).f`,
+  `[self][0].f`); and, on an object with a field named `self`, `self.f`
+  (it selects that field's value).
+
+**`has()` on an absent field is `false`**, never an error and never
+`unchecked`: `has(self.f)` reads the key's presence, not the value.
+`has(self.f.g)` with `f` absent reads `f` and is an absent-field error
+on `f`; with `f` present and lacking `g`, or `f: null`, it is `false`.
+
+**Errors are values until something decides the result** ([eval.md,
+Errors are values](eval.md#errors-are-values)): `||` is `true` at a
+`true` term and `&&` `false` at a `false` one whatever the other terms
+gave, `?:` evaluates only the branch taken, and otherwise the error is
+the one cel-go's evaluation gives: the first term's in `&&`/`||`, the
+first argument's in a call, and in a comprehension what its expansion
+gives ([eval.md, Comprehensions](eval.md#comprehensions)): `all` and
+`exists` keep the first error, but `filter`, `exists_one` and the
+three-argument `map` step `p ? … : @result`, so a later element's error
+replaces the accumulator and the last error wins. So an absent
+read a short circuit, `has()` or the untaken branch keeps from deciding
+the result does not make the rule `unchecked`:
+
+| Rule | Object | Result |
+|---|---|---|
+| `!has(self.returnedOn) \|\| returnedOn >= borrowedOn` | `returnedOn` absent | `pass` |
+| `returnedOn >= borrowedOn \|\| !has(self.returnedOn)` | `returnedOn` absent | `pass` (the error is absorbed) |
+| `!(status in ['in_progress', 'resolved']) \|\| has(self.assignee)` | `status: open`, `assignee` absent | `pass` |
+| the same | `status: resolved`, `assignee` absent | `fail` (`has()` is `false`) |
+| `status != 'resolved' \|\| resolution > 0` | `status: resolved`, `resolution` absent | `unchecked`, missing `resolution` |
+| `x > 0 && y > 0` | both absent | `unchecked`, missing `x` (the first error) |
+| `1 / zero > 0 \|\| x > 0` | `zero: 0`, `x` absent | `error` (division by zero came first) |
+| `d > 1.5` (`d` a decimal) | `d` absent | `unchecked`, missing `d` |
+| `d > 1.5` | `d: null` | `error` |
+| `total.amount > 1.0` | `total` absent | `unchecked`, missing `total` |
+| `total.amount > 1.0` | `total: {}` | `error` (no such key: amount) |
+| `xs[0] > 0` | `xs` absent | `unchecked`, missing `xs` |
+| `xs[0] > 0` | `xs: []` | `error` (index out of range) |
+| `xs.filter(x, x > a).size() > 0` | `xs: [1, 2]`, `a` absent | `unchecked`, missing `a` (the last element's error) |
+
+**`missing` is the one field whose absent read the result is**, a list of
+one (step 2's list aside); other absent fields the rule would need may
+appear once that one is given. It is never a field a short circuit or
+`has()` kept the evaluation from needing.
+
+**The engine says it.** `internal/expr` returns an absent-field error as
+a typed error naming the field (`model.AbsentFieldError`, read with
+`errors.As`) across the `model.Expressions` seam. An engine behind the
+seam that does not return it gives `error` for such a rule, never
+`unchecked`: no other error is read as one.
+
+What a rule reads (`Fields()`, syntactic: every identifier naming a
+declared field and every `self.f`, `has(self.f)` included) no longer
+decides `unchecked` (except step 2's dropped fields); a simulation still
+uses it to decide which rules to evaluate again after a step (a rule's
+result can only change when a field it reads does). `rule test` is
+unchanged: it has no `unchecked`, and a payload whose evaluation needs a
+field it leaves out is `error` ("the payload does not set a value it
+reads"), so a stored case that leaves out what its rule needs fails
+`validate`. A guard or an effect that needs an absent field errs and
+blocks its event, as before.
+
 ### Rules in a simulation
 
 The object's rules with an expression are
-evaluated on the starting object first: those that fail or cannot be
-evaluated there are `start_rules`, the baseline. After each step that
-changes a field a rule reads, it is evaluated again, and the step's
-`rules` lists only the rules whose result changed (`was` → `result`: a
-rule that now fails, cannot be evaluated, or holds again); each rule that
-comes to fail or err is said once as an info problem
-(`machine.rule_failed`): a report, never a stop. A rule that reads a field
-the object leaves out is not evaluated: it is listed in `unchecked` with
-the fields it misses, and one info problem says how many
-(`machine.rule_unchecked`, "N rules not checked: the object leaves out
-…"). The output's `object` is the object at the end (the status fields
-included). In a flow with `--instance`, the instance's `with:` values are
+evaluated (`evalRule`, above) on the starting object first: those that
+fail or cannot be evaluated there are `start_rules`, the baseline. After
+each step that changes a field a rule reads, it is evaluated again, and
+the step's `rules` lists only the rules whose result changed, with `was`,
+its last result (`pass`, `fail`, `error` or `unchecked`; never empty: the
+baseline gave every rule one), and `missing` when the result is
+`unchecked`. A step compares results only: a rule `unchecked` before and
+after it, missing another field (`x`, then `y`), is not listed; the run's
+`unchecked` names the field it missed last. On the wire this changes two things: `was` was empty (left
+out) after an unchecked evaluation and is now `unchecked`, and a step's
+rules now include a rule that became `unchecked` (it was skipped), with
+its `missing`. Unchecked rules are evaluated, so they spend the run's time and, in the `eval` target, its step budget. In text a step says:
+
+- `pass` after `fail` or `error`: "rule R-002 holds again";
+- `pass` after `unchecked`: "rule R-002 now holds" (it was never known
+  to fail);
+- `fail`: "rule R-002 fails", `error`: "rule R-002 cannot be evaluated:
+  …" (whatever `was` is);
+- `unchecked`, with `missing`: "rule R-002 is not checked: the object
+  leaves out resolution". A rule can become `unchecked` after it passed
+  or failed: a step that moves `status` to `resolved` makes `status !=
+  'resolved' || resolution > 0` need `resolution`. That is a change and
+  is listed, never dropped silently.
+
+Each rule that comes to fail or err is said once as an info problem
+(`machine.rule_failed`): a report, never a stop. The rules whose last
+evaluation was `unchecked` at the end of the run are listed in
+`unchecked` with their `missing`, and one info problem says how many
+(`machine.rule_unchecked`, "N rules not checked (R-002): the object
+leaves out returnedOn; give them in the object's payload"; its text is
+unchanged). The output's `object` is the object at the end (the status
+fields included). In a flow with `--instance`, the instance's `with:` values are
 the starting object, under the `--object` payload, which wins key by key
 at the top level (a `total` given in `--object` replaces the instance's
 whole `total`).
@@ -1490,9 +1664,12 @@ and never stops at the first.
 each rule of the object, in order, with its `id`, `severity`, `message`,
 `requirements` and `result`: `pass`, `fail`, `error` (with `error`, why),
 `unchecked` (with `missing`), or `prose` for a rule with no expression,
-by the `evalRule` semantics above, evaluated on the state as bound for the
+by [`evalRule`](#a-rule-on-an-object-evalrule), evaluated on the state as bound for the
 simulator, less every top-level field that had a `type` or `scale` issue
-anywhere in it (so a rule that reads one is `unchecked`, missing it); a
+anywhere in it: a rule that reads one (by `Fields()`) is `unchecked`
+without being evaluated, missing those fields (sorted); any other rule is
+evaluated, and is `unchecked` only when its evaluation needed a field the
+state leaves out (missing that one field). A
 null field stays in, as it does in a simulation. Only the object's own
 rules run, not those of embedded objects. `ok` is true when there is no
 issue and no rule of severity `error` is `fail` or `error`; `unchecked`,

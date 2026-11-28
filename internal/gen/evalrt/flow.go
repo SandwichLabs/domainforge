@@ -939,7 +939,7 @@ func (r *flowRun) run() FlowRun {
 		fs.Machines = s.flowStates()
 		for _, rl := range s.exprRules() {
 			res := s.evalRule(rl)
-			s.ruleWas[rl] = was(res.Result)
+			s.ruleWas[rl] = res.Result
 			if res.Result == ResultFail || res.Result == ResultError || res.Result == ResultUnsupported {
 				fs.StartRules = append(fs.StartRules, RuleChange{ID: rl.id, Result: res.Result, Error: res.Error})
 			}

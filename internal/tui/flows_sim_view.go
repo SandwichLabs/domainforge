@@ -121,9 +121,10 @@ func (m *Model) simSummary(o *model.SimOutput, iw int) []string {
 const maxSimRuleRows = 8
 
 // simRuleLine is one rule's result in a simulation, cut to w: fail is an
-// error mark, error (it cannot be evaluated: the payload lacks what it
-// reads, say) a warning, pass (it holds again) a check; a result this
-// version does not know is shown as it is, muted.
+// error mark, error (it cannot be evaluated) a warning, pass a check (it
+// holds again after a fail or an error, now holds after unchecked),
+// unchecked a dot with the field it misses; a result this version does
+// not know is shown as it is, muted.
 func (m *Model) simRuleLine(r model.SimRuleResult, lead string, w int) string {
 	st, g := m.st, m.g
 	var mark, verb, why string
@@ -135,9 +136,14 @@ func (m *Model) simRuleLine(r model.SimRuleResult, lead string, w int) string {
 		mark, style, verb, why = g.warn, st.warning, "cannot be evaluated", r.Error
 	case "pass":
 		mark, style, verb = g.check, st.success, "holds again"
-		if r.Was == "" {
+		switch r.Was {
+		case "":
 			verb = "holds"
+		case model.ResultUnchecked:
+			verb = "now holds"
 		}
+	case model.ResultUnchecked:
+		mark, verb, why = g.dot, "is not checked", "the object leaves out "+strings.Join(r.Missing, ", ")
 	default:
 		mark, verb = g.dot, oneLine(r.Result)
 	}

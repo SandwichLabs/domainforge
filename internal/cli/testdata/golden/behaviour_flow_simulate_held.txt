@@ -6,6 +6,6 @@ Ordering.PlaceOrder:
           OrderCancelled to order (another run holds the lock of order: its event is not delivered there)
 Ended failed at step 1 (PlaceOrder).
   order: lifecycle Draft {"status":"draft"}
-      rule R-001 not checked: the object leaves out lines, total
-      rule R-002 not checked: the object leaves out lines, total
+      rule R-001 not checked: the object leaves out total
+      rule R-002 not checked: the object leaves out lines
   payment: lifecycle Pending {"status":"pending"}

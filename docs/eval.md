@@ -360,8 +360,11 @@ order, lowered as `CompileValue` checks them with the field's type, and
 the examples). The header then holds `imported`, every object of a
 loaded import as `Import:Context.Name`. An expression is `{src, reads, node}`, or
 `{src, unsupported}` with why, or `{src, type_error}`; `reads` are the
-declared fields it reads (`Check.Fields`), so a rule is `unchecked`
-before anything evaluates, and `deep` (`Check.Deep`) says whether it
+declared fields it reads (`Check.Fields`): which rules a step evaluates
+again, and (in `checkObject` only) which rules a field dropped for a
+`type` or `scale` issue makes `unchecked` without evaluating them; a rule
+is otherwise `unchecked` only by its evaluation ([Rule
+results](#rule-results)). `deep` (`Check.Deep`) says whether it
 reaches below its fields (a rule `deep` with no `reads` is evaluated
 again after every taken event). A guard or effect of an object with a
 field named `self` or `event` is refused, as its rules are. Load also
@@ -493,8 +496,14 @@ through `TestRule` and `model.RunTest`; `CheckObject` against
 `CheckInstance` and `InstanceRules` on every case and mutations of it; a
 fuzz of random typed expressions over random payloads with nulls, absent
 fields and wrong types, compared on the result or that it erred
-(`too costly` and `took too long` are skipped); and a table of the edges
-the semantics doc names. `Simulate` against `model.Simulate` (after the
+(`too costly` and `took too long` are skipped), and through `evalRule`
+(`CheckObject`'s rules against `InstanceRules`) on whether it is
+`unchecked` and its `missing`, so an absent-field error and any other
+error are told apart identically (an `unsupported` result aside); and a
+table of the edges the semantics doc names (each row of
+[project-behaviour.md, A rule on an
+object](project-behaviour.md#a-rule-on-an-object-evalrule)'s table among
+them, through `CheckObject` and `Simulate`). `Simulate` against `model.Simulate` (after the
 op's payload checks, the states given as `From` and `Starts`) on every
 machine of every fixture, `testdata/eval/machines.yaml` among them
 (several machines on one event, erring guards and effects, a swap, a
@@ -635,9 +644,10 @@ segments and a copy of the state as it was read).
     issues, not listed: checkObject lists at most 1000` (`MORE_ISSUES`
     in `standard.ts`), so a cut list is never read as whole.
   - Not issues, as `ok` counts them: a rule of severity `warning` (or any
-    other but `error`) whatever its result, a rule that is `unchecked` (a
-    field it reads is absent, which only a `required` field issue can
-    make an issue) and a rule that is `prose`. To see them, call
+    other but `error`) whatever its result, a rule that is `unchecked`
+    (evaluating it needed a field the state leaves out, or it reads one
+    that did not convert: only that field's own issue, `required`,
+    `type` or `scale`, can make it an issue) and a rule that is `prose`. To see them, call
     `checkObject(K, value)` and read its `rules`.
   - **Never a throw.** A value that `checkObject` refuses whole (one over
     the payload limits, `too_large`; one that is no mapping, `null` or
@@ -833,7 +843,7 @@ The calls and their oracles:
 | Evaluator call | DomainForge's own result |
 |---|---|
 | `testRule(rule, payload)` | `rule test RULE --payload P`: `model.Evaluate` on the bound payload |
-| `checkObject(object, state)`'s `rules` | the simulator's rule baseline (`evalRule`): [Rules in a simulation](project-behaviour.md#rules-in-a-simulation) |
+| `checkObject(object, state)`'s `rules` | the simulator's rule baseline (`evalRule`): [A rule on an object](project-behaviour.md#a-rule-on-an-object-evalrule) |
 | `checkObject(object, state)`'s `fields` | `model.CheckInstance`, and `object check OBJECT --payload P` ([Checking an instance](project-behaviour.md#checking-an-instance)) |
 | `schemas[object]["~standard"].validate(state)` (TypeScript only) | `checkObject`'s, projected: no issues exactly when it is `ok`, each field issue and each failing, erring or unsupported rule of severity error an issue ([Standard Schema](#standard-schema)) |
 | `step`, `simulate` | `model.Simulate` ([Analysis and simulation](project-behaviour.md#analysis-and-simulation)) |
@@ -1591,19 +1601,79 @@ A rule's expression is `pass` when it gives `true`,
 `fail` when `false`, and `error` when it errs or gives anything else.
 Through `rule test` and `testRule` that is all: a rule that reads an
 absent field errs (unless its own `has()` or a short circuit keeps it
-from reading it). Through the simulator and `checkObject` a rule is
-first checked for what it reads (`evalRule`): when a **declared**
-top-level field it reads, by name or as `self.f`, is absent from the
-state, the rule is `unchecked`, not evaluated, and lists those fields
-(sorted by name) as `missing`. What a rule reads is `Fields()`
-(`internal/expr`'s `analyse`), syntactic: every identifier that names a
-declared field and every `self.f`, `has(self.f)` included, so
-`!has(self.x) || x > 0` is `unchecked` without `x`; an identifier is
-counted by name even when it is a comprehension's variable (`qs.all(q,
-q > 0)` reads `q` and `qs` when the object declares both); `self` as a
-whole (`self == self`) reads nothing. A rule that does not type-check
-is `error`; a rule with no expression is prose and is never
-evaluated.
+from reading it). Through the simulator and `checkObject` a rule's
+result is `evalRule`'s ([project-behaviour.md, A rule on an
+object](project-behaviour.md#a-rule-on-an-object-evalrule) is the
+definition): the rule is **evaluated**, and is `unchecked` only when the
+error its evaluation ended in is an **absent-field error**, with
+`missing` that one field. Both runtimes decide it so, in this order:
+
+1. no expression: `prose`; does not type-check: `error` (kind
+   `type_error`);
+2. `checkObject` only: it reads (`reads`) a top-level field dropped for
+   a `type` or `scale` issue: `unchecked`, `missing` those fields
+   (sorted), not evaluated;
+3. refused at generation (`{src, unsupported}`): `unsupported`;
+4. evaluated: `true` is `pass`, `false` `fail`; an error of kind
+   `unsupported` is `unsupported`, `too_costly` is `error`; an
+   absent-field error is `unchecked` with `missing: [f]`; any other
+   error is `error`; a non-bool is `error` (`no_overload`).
+
+**An absent-field error** is created at exactly two places, and is
+recorded on the error value itself (an unexported field in Go, a
+property of `EvalErr` in TypeScript; not on the wire), so it survives
+being passed up unchanged: a variable read (`nVar`) that is not a
+comprehension's local and has no binding (a top-level field the state
+leaves out: "no such attribute"); and a field selection (`nSel`) that is
+**not** a presence test, whose operand is the variable `self` (not a
+local) and whose bound object has no such key ("no such key"). A presence
+test (`has(self.f)`, `nSel` with `test`) on an absent `f` is `false` and
+creates no error; the selection `self.f` that is the operand of
+`has(self.f.g)` is not a presence test, so with `f` absent it creates
+the absent-field error on `f`. The error kind alone does
+not decide: `absent` is also a select on a null, and `no_such_key` also
+a missing key of an embedded object or a map, both still `error`. An
+absent-field error reaches the result only as cel-go's would:
+`&&`/`||` give it only when no term settles them and no term is
+`unsupported` or `too_costly` (those win, as in `logic`), and otherwise
+the error is the one cel-go's evaluation gives ([Errors are
+values](#errors-are-values), [Comprehensions](#comprehensions)): the
+first in `&&`, `||` and a call's arguments, but in `filter`,
+`exists_one` and the three-argument `map` (whose step is `p ? … :
+@result`) a later element's error replaces the accumulator, so the last
+wins. So `x > 0 && y > 0` with both absent is
+`unchecked`, `missing: ["x"]`; `x > 0 && f()` with `f` an overload the
+runtime lacks is `unsupported` (what it would give is not known), where
+DomainForge may say `unchecked`: a refusal, allowed as any other. In
+DomainForge the same is decided from cel-go's error, by its node: the
+error's expression ID maps (from the checked AST) to an identifier or a
+chain of selections and indexes (cel-go fuses one into an attribute
+labelled at its outermost node, with the same message whether its root
+or a deeper key is missing) whose root is a declared field's variable
+(not shadowed by an enclosing comprehension's variable), or `self` with
+its first selection a declared field, and that field is absent from the
+bound variables, and cel-go's message names that field as missing ("no
+such attribute(s): f", or "no such key: f" for `self.f`; a fused
+conditional `c ? a : b`, labelled at the `?:` whichever part erred,
+holds its condition's roots and the roots of the branch the condition
+took, read from a state-tracking run of the same program made only for
+such an error): the root
+decides, so `xs[0]` with `xs` absent is an absent-field error and with
+`xs: []` an index error. The runtimes reach
+the same by where the error is created: an index or a deeper selection
+on a present value is never one; `internal/expr` returns it through the
+`model.Expressions` seam as a typed error naming the field (as the cost
+limit is `model.ErrEvalLimit`), and `evalRule` reads it with
+`errors.As`. `has(self.f)` on an absent `f` is `false`; `has(self.f.g)`
+with `f` absent is an absent-field error on `f`.
+
+What a rule reads is `Fields()` (`internal/expr`'s `analyse`),
+syntactic: every identifier that names a declared field and every
+`self.f`, `has(self.f)` included; an identifier is counted by name even
+when it is a comprehension's variable (`qs.all(q, q > 0)` reads `q` and
+`qs` when the object declares both); `self` as a whole (`self == self`)
+reads nothing. It decides only which rules a step evaluates again and
+step 2's dropped fields, never `unchecked` on its own.
 
 ### Effects outside DomainForge
 
@@ -1818,15 +1888,13 @@ object and states the one before left):
    (`deep` with no `reads`: `[self][0].q > 0`, as `self['q']` does not
    type-check on a typed `self`), or when it does not
    type-check. Its result is `evalRule`'s ([Expressions](#expressions),
-   *Rule results*), in this order: `error` when it does not type-check;
-   else `unchecked` when a declared field it reads is absent (before any
-   refusal: a rule the evaluator refuses is `unchecked` too then); else
-   evaluated, to `pass`, `fail`, `error` or `unsupported`. The step's
-   `rules` are the rules evaluated again whose result is not `unchecked`
-   and differs from their last one, with `was`: that last result, and
-   `unchecked` when its last evaluation was unchecked (the start
-   included; `machine simulate` leaves `was` out then). In the object's
-   rule order.
+   *Rule results*: `pass`, `fail`, `error`, `unsupported` or
+   `unchecked`). The step's `rules` are the rules evaluated again whose
+   result differs from their last one, `unchecked` included (with
+   `missing`: a rule that passed can come to need a field a step's new
+   status makes it read), with `was`: that last result, `unchecked` when
+   its last evaluation was unchecked (the start included), as `machine
+   simulate` gives it. In the object's rule order.
 
 #### Machine results
 
@@ -1848,8 +1916,8 @@ completed, start_rules, unchecked, steps, state, states}`, as
 `completed` when every step's `outcome` (the followed machine's) is
 `fired`: true with no events, false when the followed machine is
 `rejected` though others take the event; `terminal` when the final state
-is; `unchecked` each rule whose last evaluation was `unchecked`, with the
-fields it missed (sorted). `state` is the object at the end in
+is; `unchecked` each rule whose last evaluation was `unchecked`, with its
+`missing`. `state` is the object at the end in
 `PayloadValue` form, written in the wire form ([Limits and
 errors](#limits-and-errors)), so it can be given back as a state. Neither
 call changes its inputs.
@@ -1863,7 +1931,10 @@ seconds: once the steps of the evaluations it has run pass 10,000,000
 (checked after each evaluation), the whole call fails `too_costly`, as
 `machine simulate` fails past its time limit. As one evaluation takes at
 most 1,000,000 steps, a call runs fewer than 11,000,000 in all. Neither
-is an authoritative answer.
+is an authoritative answer. Every rule `evalRule` evaluates spends its
+steps, an `unchecked` one included (only `checkObject`'s dropped-field
+rules, never evaluated, spend none), so the call budget and the step
+vectors count them.
 
 #### What the machine tests compare
 
@@ -1872,7 +1943,8 @@ from, to, fired and candidates (transition, to, result), the machines
 other than the one followed through a simulation that follows each;
 changes (path, before and after as DomainForge shows them, the clipped
 text where there is one, and `truncated`); rules (`id`, `result`, `was`,
-whether there is an error); `start_rules`, `unchecked`, the final object,
+`missing`, whether there is an error); `start_rules`, `unchecked` (with
+`missing`), the final object,
 start, final, terminal and completed; and which inputs fail the whole
 call (the evaluator's own refusals above aside: the tests give
 `model.Simulate` the states as `From` and `Starts` directly). Not
@@ -2295,7 +2367,7 @@ contract):
 
 | Kind | When |
 |---|---|
-| `absent` | a variable, key or field the payload does not set; a field selected, a key indexed or a range iterated on a null (`tags[0]` on a null is "no such key: 0") |
+| `absent` | a variable, key or field the payload does not set; a field selected, a key indexed or a range iterated on a null (`tags[0]` on a null is "no such key: 0"). Whether a rule is `unchecked` is not this kind: it is where the error arose ([Rule results](#rule-results)) |
 | `no_overload` | an operator or function given a value of a type it does not take at run time (a null, a decimal beside a double in `==`, `!=` or `in` (`@dec.eq`, `@dec.ne`, `@dec.in`), a non-bool in `&&`, a decimal reaching `sort`, `sortBy`, `math.least` or `math.greatest` through `dyn`, a timestamp beside a duration in an ordering); a comprehension's range that is neither a list, a mapping nor a null; a NaN `math.least` or `math.greatest` compares; sort keys that are not comparable or of two types |
 | `overflow` | int or uint arithmetic or conversion out of range; `int(d)` of a decimal past int64 |
 | `divide_by_zero` | int or uint `/` or `%` by zero; `decimals.divide` by zero |
@@ -2394,8 +2466,15 @@ eval](generation.md#eval)):
   of kind `unsupported` at each value it would apply to, never no issue;
   a constraint issue (`min` … `pattern`, `constraint`, `constraint_error`,
   `unsupported`) names its constraint in `constraint`. `unchecked` is
-  decided before anything evaluates, so an unsupported rule missing a
-  field it reads is `unchecked`, as DomainForge says.
+  decided by evaluating the rule ([Rule results](#rule-results)), so a
+  rule refused at generation is `unsupported` even where DomainForge says
+  `unchecked` (it cannot be evaluated to know); only `checkObject`'s
+  dropped fields make a rule `unchecked` without evaluating it, before
+  any refusal, as DomainForge does. This moves a refused rule that reads
+  an absent field from `unchecked` (before this change) to
+  `unsupported`, and so flips Standard Schema's `validate` for it: an
+  `unsupported` rule of severity `error` is an issue (`ok` false), where
+  the `unchecked` one was not.
 - **`ok`** is false on any field issue (an `unsupported` one too), and
   on a rule of severity `error` that fails, errs or is `unsupported`.
 - **`testRule`** of a rule with no expression is the result `prose`

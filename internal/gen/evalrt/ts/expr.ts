@@ -139,13 +139,21 @@ export class Run {
           if (l.name === n.name) return l.val;
         }
         const v = this.vars.get(n.name);
-        if (v === undefined) return errorf(KindAbsent, `no such attribute: ${n.name}`);
+        if (v === undefined) {
+          const e = errorf(KindAbsent, `no such attribute: ${n.name}`);
+          e.absent = n.name;
+          return e;
+        }
         return v;
       }
       case "sel": {
         const x = this.eval(n.x);
         if (isErr(x)) return x;
-        return selectField(x, n.name, n.test);
+        const v = selectField(x, n.name, n.test);
+        if (v instanceof EvalErr && x instanceof CelMap && !n.test && n.x.k === "var" && n.x.name === "self" && v.kind === KindNoSuchKey && !this.locals.some((l) => l.name === "self")) {
+          v.absent = n.name; // self.f with f absent: an absent-field error
+        }
+        return v;
       }
       case "list": {
         const out: Value[] = [];

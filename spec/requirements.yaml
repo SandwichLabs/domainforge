@@ -559,3 +559,10 @@ requirements:
       - db pull with db.url github://SandwichLabs/domainforge and a token installs the published database.
       - No test reads the real token variables, runs gh or reaches the network.
       - A publish uploads only missing database files and the manifest last, and stops if another publish changed the manifest.
+  - id: REQ-061
+    title: Rules are evaluated, not skipped, on an absent field
+    status: done
+    body: 'A rule on an object is unchecked only when its evaluation ends in an absent-field error; has() on an absent field is false. The same in object check, machine and flow simulate, and both generated evaluators (issue #110; docs/project-behaviour.md, A rule on an object: evalRule). rule test with no expectation counts the result as evaluated, never as passed.'
+    acceptance:
+      - A has()-guarded rule over an absent optional field gives pass or fail in object check, simulate and checkObject (Go and TS).
+      - rule test RULE --payload P with no expectation never reports a fail as passed.

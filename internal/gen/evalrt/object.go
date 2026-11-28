@@ -95,7 +95,7 @@ func (e *Evaluator) CheckObject(name string, state map[string]any) (ObjectCheck,
 	}
 	obj, _ := bound.(*Map)
 	for _, rl := range o.rules {
-		out.Rules = append(out.Rules, e.baseline(rl, obj))
+		out.Rules = append(out.Rules, e.baseline(rl, obj, ic.bad))
 	}
 	out.OK = len(out.Fields) == 0
 	for _, r := range out.Rules {
@@ -126,15 +126,17 @@ func ruleResult(rl *rule) RuleResult {
 }
 
 // baseline is a rule on a bound object as the simulator's baseline
-// evaluates it (evalRule): unchecked when a declared field it reads is
-// absent, else evaluated.
-func (e *Evaluator) baseline(rl *rule, obj *Map) RuleResult {
-	res, _ := e.baselineSteps(rl, obj)
+// evaluates it (evalRule, docs/eval.md, Rule results): unchecked without
+// evaluating it when it reads a field in dropped (checkObject's fields
+// that do not convert), else evaluated, and unchecked when that ended in
+// an absent-field error.
+func (e *Evaluator) baseline(rl *rule, obj *Map, dropped map[string]bool) RuleResult {
+	res, _ := e.baselineSteps(rl, obj, dropped)
 	return res
 }
 
 // baselineSteps is baseline, and the steps its evaluation took.
-func (e *Evaluator) baselineSteps(rl *rule, obj *Map) (RuleResult, int) {
+func (e *Evaluator) baselineSteps(rl *rule, obj *Map, dropped map[string]bool) (RuleResult, int) {
 	res := ruleResult(rl)
 	switch {
 	case rl.ex == nil:
@@ -146,7 +148,7 @@ func (e *Evaluator) baselineSteps(rl *rule, obj *Map) (RuleResult, int) {
 	}
 	var missing []string
 	for _, f := range rl.ex.reads {
-		if _, ok := obj.Get(f); !ok {
+		if dropped[f] {
 			missing = append(missing, f)
 		}
 	}
@@ -154,7 +156,13 @@ func (e *Evaluator) baselineSteps(rl *rule, obj *Map) (RuleResult, int) {
 		res.Result, res.Missing = ResultUnchecked, missing
 		return res, 0
 	}
-	return outcomeSteps(res, rl.ex, objectVars(obj))
+	res, n := outcomeSteps(res, rl.ex, objectVars(obj))
+	if res.Result == ResultError && res.Error != nil && res.Error.absent != "" {
+		if _, has := obj.Get(res.Error.absent); !has {
+			res.Result, res.Missing, res.Error = ResultUnchecked, []string{res.Error.absent}, nil
+		}
+	}
+	return res, n
 }
 
 // objectVars binds a bound object to a rule's variables: each key it

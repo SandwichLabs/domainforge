@@ -434,6 +434,8 @@ func TestEffects_SimulationRendersEveryResult(t *testing.T) {
 		{Rule: "R-002", Result: "error", Error: "no such key: lines"},
 		{Rule: "R-003", Result: "fail", Message: "bad\nmessage"},
 		{Rule: "R-004", Result: "maybe"},
+		{Rule: "R-006", Result: "pass", Was: "unchecked"},
+		{Rule: "R-007", Result: "unchecked", Was: "pass", Missing: []string{"due"}},
 	}
 	step.Changes = []model.SimChange{{Path: "total", Before: nil, After: strings.Repeat("x", 256) + "… (truncated: 900 bytes)", Truncated: true}}
 	sim.out.Unchecked = []model.SimRuleUnchecked{{Rule: "R-005", Missing: []string{"lines", "total"}}}
@@ -448,6 +450,8 @@ func TestEffects_SimulationRendersEveryResult(t *testing.T) {
 	assert.Contains(t, fr, "⚠ rule R-002 cannot be evaluated: no such key: lines")
 	assert.Contains(t, fr, "✖ rule R-003 fails: bad\\nmessage")
 	assert.Contains(t, fr, "rule R-004 maybe")
+	assert.Contains(t, fr, "✓ rule R-006 now holds")
+	assert.Contains(t, fr, "rule R-007 is not checked: the object leaves out due")
 	assert.Contains(t, fr, `set total: (absent) → xxxx`, "core's cut text, not quoted again")
 	assert.Contains(t, fr, "not checked, the object leaves out: R-005 (lines, total)")
 	assert.Contains(t, fr, "the changes passed 64 KiB; later ones are not listed")

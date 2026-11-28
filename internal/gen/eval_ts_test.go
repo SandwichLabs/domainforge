@@ -69,6 +69,7 @@ func TestEvalTS_RuntimeAgreesWithGo(t *testing.T) {
 	c.fixture("empty", projectFrom(t, "contexts:\n  - name: E\n"))
 	c.minimal(t)
 	c.fuzz(t)
+	c.absent(t)
 	c.edges(t)
 	c.fuzzDecTime(t)
 	c.edgesDecTime(t)
@@ -145,6 +146,16 @@ func TestEvalTS_RuntimeAgreesWithGo(t *testing.T) {
 
 	c.nodeTests(t, node)
 	c.tsc(t, node)
+}
+
+// absent: the evalRule table's states (eval_absent_test.go) through
+// checkObject, so the TypeScript runtime tells an absent-field error from
+// any other as the Go one does.
+func (c *tsCorpus) absent(t *testing.T) {
+	c.bundle("absent", projectFrom(t, evalAbsentObject))
+	for _, tc := range evalAbsentCases {
+		c.checkObject("absent", "Ab.Ticket", tc.state)
+	}
 }
 
 // fuzz: random typed expressions (the Go fuzz's generator) over random
@@ -416,7 +427,7 @@ contexts:
         rules:
           - {id: F-1, expression: "double(text) > 1.0", tests: [{name: big, expect: pass, payload: {text: "1.5"}}, {name: hex, expect: pass, payload: {text: "0x1p1"}}]}
           - {id: F-2, expression: "amount == 1.5", tests: [{name: eq, expect: pass, payload: {amount: "1.50"}}]}
-          - {id: F-3, expression: "has(self.at) && n > 0.0"}
+          - {id: F-3, expression: "!has(self.at) || n > 0.0"}
           - {id: F-4, expression: "text.matches('^a') && text.upperAscii() != '' && math.abs(n) >= 0.0 && [n].sum() == n", tests: [{name: a, expect: pass, payload: {text: ab, n: 1}}]}
         machines:
           - name: lifecycle
@@ -876,7 +887,7 @@ const again = simulate({ object: "Ordering.Order", from: run.final, state: run.s
 const reason: "fired" | "no_transition" | "unknown_event" | "no_guard_passed" | "guard_error" | "effect_error" | "unsupported" | "machine_refused" | "too_large" | "instance_refused" =
   first.machines[0]?.reason ?? "fired";
 const outcome: "fired" | "rejected" | "blocked" | "unknown" = again.steps[0]?.outcome ?? first.outcome;
-const result: "pass" | "fail" | "error" | "unsupported" = (run.start_rules[0] as RuleChange | undefined)?.result ?? "pass";
+const result: "pass" | "fail" | "error" | "unsupported" | "unchecked" = (run.start_rules[0] as RuleChange | undefined)?.result ?? "pass";
 const was: "pass" | "fail" | "error" | "unsupported" | "unchecked" | undefined = run.steps[0]?.rules[0]?.was;
 // A switch over a reason is exhaustive: a code the union lacks fails here.
 function said(st: MachineStep): Reason {

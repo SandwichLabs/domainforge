@@ -145,13 +145,13 @@ func (g evalExprGen) mapLit(d int) string {
 func (g evalExprGen) leaf(kind string) string {
 	switch kind {
 	case "int":
-		return g.pick("q", "self.q", "0", "1", "-1", "2", "7", "9223372036854775807", "(-9223372036854775807 - 1)", "total.amount", "xs[0]", "size(xs)")
+		return g.pick("q", "self.q", "0", "1", "-1", "2", "7", "9223372036854775807", "(-9223372036854775807 - 1)", "total.amount", "xs[0]", "size(xs)", "amount", "self.amount")
 	case "uint":
 		return g.pick("0u", "1u", "3u", "18446744073709551615u", "uint(q)")
 	case "double":
 		return g.pick("n", "self.n", "0.5", "2.0", "1e308", "-0.0", "double(q)", "double('NaN')", "double('-inf')", "(n / 0.0)")
 	case "string":
-		return g.pick("s", "self.s", "''", "'a'", "'héllo'", "'1'", "'-5'", "'1.5'", "'true'", "total.cur", "ss[0]")
+		return g.pick("s", "self.s", "''", "'a'", "'héllo'", "'1'", "'-5'", "'1.5'", "'true'", "total.cur", "ss[0]", "cur", "self.cur")
 	case "list":
 		return g.pick("xs", "[1, 2]", "[]", "[q]", "self.xs")
 	}
@@ -177,20 +177,26 @@ contexts:
           - {name: xs, type: list integer}
           - {name: ss, type: list string}
           - {name: total, type: Money}
+          # Named as Money's keys: an absent top-level amount and a
+          # missing total.amount give the same "no such key" text.
+          - {name: amount, type: integer}
+          - {name: cur, type: string}
 `
 
 func evalFuzzPayload(r *rand.Rand) map[string]any {
 	vals := map[string][]any{
-		"q":     {int64(0), int64(1), int64(-1), int64(2), int64(9223372036854775807), int64(-9223372036854775808), int64(3), nil},
-		"n":     {int64(0), int64(2), decimal.MustParse("0.5"), decimal.MustParse("-1.25"), decimal.MustParse("1e30"), nil},
-		"s":     {"", "a", "héllo", "1", "-5", "1.5", "true", "NaN", nil},
-		"b":     {true, false, nil},
-		"xs":    {[]any{}, []any{int64(1)}, []any{int64(0), int64(2)}, []any{nil}, nil},
-		"ss":    {[]any{}, []any{"a"}, []any{nil, "b"}, nil},
-		"total": {map[string]any{"amount": int64(5), "cur": "EUR"}, map[string]any{"amount": nil}, map[string]any{}, nil},
+		"q":      {int64(0), int64(1), int64(-1), int64(2), int64(9223372036854775807), int64(-9223372036854775808), int64(3), nil},
+		"n":      {int64(0), int64(2), decimal.MustParse("0.5"), decimal.MustParse("-1.25"), decimal.MustParse("1e30"), nil},
+		"s":      {"", "a", "héllo", "1", "-5", "1.5", "true", "NaN", nil},
+		"b":      {true, false, nil},
+		"xs":     {[]any{}, []any{int64(1)}, []any{int64(0), int64(2)}, []any{nil}, nil},
+		"ss":     {[]any{}, []any{"a"}, []any{nil, "b"}, nil},
+		"total":  {map[string]any{"amount": int64(5), "cur": "EUR"}, map[string]any{"amount": nil}, map[string]any{}, nil},
+		"amount": {int64(0), int64(4), nil},
+		"cur":    {"EUR", "", nil},
 	}
 	out := map[string]any{}
-	for _, k := range sortedKeysOf(map[string]any{"q": 0, "n": 0, "s": 0, "b": 0, "xs": 0, "ss": 0, "total": 0}) {
+	for _, k := range sortedKeysOf(map[string]any{"q": 0, "n": 0, "s": 0, "b": 0, "xs": 0, "ss": 0, "total": 0, "amount": 0, "cur": 0}) {
 		if r.IntN(8) == 0 {
 			continue // absent
 		}
@@ -271,7 +277,7 @@ func TestEval_ExpressionFuzzAgreesWithCEL(t *testing.T) {
 		rounds = 2
 	}
 	compared, unsupported, typeErrors, natives := 0, 0, 0, 0
-	results, why := map[string]int{}, map[string]int{}
+	results, why, baselines := map[string]int{}, map[string]int{}, map[string]int{}
 	for round := range rounds {
 		p := projectFrom(t, evalFuzzObject)
 		c, o := p.Contexts[0], p.Contexts[0].Objects[1]
@@ -318,6 +324,35 @@ func TestEval_ExpressionFuzzAgreesWithCEL(t *testing.T) {
 				require.Equal(t, want.Result, got.Result, "%s\npayload %v\nDomainForge: %s\nevaluator: %v", rl.Expression, pl, want.Error, got.Error)
 			}
 		}
+		// The same rules through evalRule (checkObject against
+		// InstanceRules): unchecked and its missing field agree, so an
+		// absent-field error is told from any other identically.
+		for range 24 {
+			pl := evalFuzzPayload(rnd)
+			if _, big := pl["big"]; big {
+				continue
+			}
+			mp := evalWireModel(t, pl)
+			got, gerr := ev.CheckObject(c.Name+"."+o.Name, evalWire(t, pl))
+			fields, werr := model.CheckInstance(context.Background(), p, or.sc, o, mp)
+			var rules []model.InstanceRule
+			if werr == nil {
+				rules, werr = model.InstanceRules(context.Background(), p, or.sc, c, o, mp, fields.Unconverted)
+			}
+			require.Equal(t, werr != nil, gerr != nil, "%v: %v / %v", pl, werr, gerr)
+			if werr != nil {
+				continue
+			}
+			for i, r := range rules {
+				g := got.Rules[i]
+				if g.Result == evalrt.ResultUnsupported || r.Limit || r.Result == model.ResultProse {
+					continue
+				}
+				baselines[r.Result]++
+				require.Equal(t, r.Result, g.Result, "%s\npayload %v\nDomainForge: %s\nevaluator: %v", o.Rules[i].Expression, pl, r.Error, g.Error)
+				require.Equal(t, r.Missing, g.Missing, "%s\npayload %v", o.Rules[i].Expression, pl)
+			}
+		}
 	}
 	t.Logf("%d compared %v (%d of Go values), %d unsupported %v, %d expressions that do not type-check", compared, results, natives, unsupported, why, typeErrors)
 	assert.Positive(t, natives)
@@ -325,6 +360,10 @@ func TestEval_ExpressionFuzzAgreesWithCEL(t *testing.T) {
 		assert.Positive(t, results[r], r)
 	}
 	assert.Greater(t, compared, unsupported, "most expressions lower")
+	t.Logf("evalRule: %v", baselines)
+	for _, r := range []string{model.ResultPass, model.ResultFail, model.ResultError, model.ResultUnchecked} {
+		assert.Positive(t, baselines[r], "evalRule "+r)
+	}
 }
 
 // The extensions and comprehensions: the strings, math and lists

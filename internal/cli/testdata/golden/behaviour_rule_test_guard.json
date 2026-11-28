@@ -11,7 +11,8 @@
       }
     ],
     "passed": 1,
-    "failed": 0
+    "failed": 0,
+    "evaluated": 0
   },
   "problems": [],
   "next": [

@@ -99,7 +99,7 @@ type SimStep struct {
 	Others []SimOther `json:"others,omitempty" jsonschema:"the object's other machines that have a transition on the event: what each did (the machines of one object take an event together)"`
 	// Changes and Rules are set only when the event was taken.
 	Changes []SimChange     `json:"changes,omitempty" jsonschema:"the values the fired transitions' effects changed, by path, with their values before and after (a value over 256 bytes is cut and marked truncated)"`
-	Rules   []SimRuleResult `json:"rules,omitempty" jsonschema:"the object's rules whose result changed with this step (now fail, cannot be evaluated, or hold again): a report, not a stop"`
+	Rules   []SimRuleResult `json:"rules,omitempty" jsonschema:"the object's rules whose result changed with this step (now fail, cannot be evaluated, hold again, now hold, or are no longer checked): a report, not a stop"`
 	Note    string          `json:"note,omitempty" jsonschema:"anything worth knowing: several transitions could fire, the state reached is terminal"`
 }
 
@@ -115,21 +115,22 @@ type SimOther struct {
 
 // SimRuleResult is a rule whose result changed with a step.
 type SimRuleResult struct {
-	Rule    string `json:"rule" jsonschema:"the rule's ID: R-001"`
-	Result  string `json:"result" jsonschema:"pass (it holds again), fail (it does not hold) or error (it could not be evaluated)"`
-	Was     string `json:"was,omitempty" jsonschema:"its result before the step (pass, fail or error); empty at the start"`
-	Message string `json:"message,omitempty" jsonschema:"the rule's message"`
-	Error   string `json:"error,omitempty" jsonschema:"why it could not be evaluated"`
+	Rule    string   `json:"rule" jsonschema:"the rule's ID: R-001"`
+	Result  string   `json:"result" jsonschema:"pass (it holds: again after fail or error, now after unchecked), fail (it does not hold), error (it could not be evaluated) or unchecked (evaluating it needed a field the object leaves out)"`
+	Was     string   `json:"was,omitempty" jsonschema:"its result before the step: pass, fail, error or unchecked; empty only in start_rules"`
+	Missing []string `json:"missing,omitempty" jsonschema:"with unchecked: the field whose absence it needed"`
+	Message string   `json:"message,omitempty" jsonschema:"the rule's message"`
+	Error   string   `json:"error,omitempty" jsonschema:"why it could not be evaluated"`
 	// Limit marks an Error that is the engine's cost or time limit
 	// (ErrEvalLimit). Not on the wire.
 	Limit bool `json:"-"`
 }
 
-// SimRuleUnchecked is a rule a simulation could not check: the object
-// leaves out a field it reads.
+// SimRuleUnchecked is a rule a simulation could not check: evaluating
+// it needed a field the object leaves out.
 type SimRuleUnchecked struct {
 	Rule    string   `json:"rule" jsonschema:"the rule's ID"`
-	Missing []string `json:"missing" jsonschema:"the fields it reads that the object leaves out"`
+	Missing []string `json:"missing" jsonschema:"the field the object leaves out that evaluating it needed"`
 }
 
 // SimOutput is a simulation's result.
@@ -142,9 +143,9 @@ type SimOutput struct {
 	// StartRules are the rules that do not hold on the starting object:
 	// the baseline a step's rules are compared with.
 	StartRules []SimRuleResult `json:"start_rules,omitempty" jsonschema:"the rules that fail, or cannot be evaluated, on the object as it starts"`
-	// Unchecked are the rules never checked because the object leaves out
-	// a field they read.
-	Unchecked  []SimRuleUnchecked `json:"unchecked,omitempty" jsonschema:"rules not checked: the object leaves out a field they read"`
+	// Unchecked are the rules whose last evaluation needed a field the
+	// object leaves out.
+	Unchecked  []SimRuleUnchecked `json:"unchecked,omitempty" jsonschema:"rules not checked at the end: evaluating them needed a field the object leaves out"`
 	ChangesCut bool               `json:"changes_cut,omitempty" jsonschema:"the changes passed 64 KiB: later ones are not listed"`
 	Terminal   bool               `json:"terminal" jsonschema:"the final state is terminal"`
 	Completed  bool               `json:"completed" jsonschema:"every event fired a transition"`
@@ -261,10 +262,14 @@ type simulator struct {
 	ruleKey      string    // their typesKey
 	// states are every machine's current state.
 	states map[*Machine]string
-	// ruleWas is each rule's last result (pass, fail, error); unchecked
-	// the rules that read a field the object left out, with those fields.
+	// ruleWas is each rule's last result (pass, fail, error, unchecked);
+	// unchecked the rules whose last evaluation was unchecked, with the
+	// fields missing.
 	ruleWas   map[*Rule]string
 	unchecked map[*Rule][]string
+	// dropped are top-level fields object check left out for a type or
+	// scale issue: a rule that reads one is unchecked, never evaluated.
+	dropped []string
 	// budget is the run's changes listed so far (shared by a flow run's
 	// instances).
 	budget *simBudget
@@ -861,32 +866,48 @@ func (s *simulator) rule(rl *Rule) *Check {
 	return e
 }
 
-// evalRule is a rule's result on the object: pass, fail or error, or ""
-// when it reads a field the object leaves out (recorded as unchecked).
+// evalRule is a rule's result on the object: pass, fail, error, or
+// unchecked when it reads a dropped field or its evaluation ended in an
+// absent-field error (recorded, with the fields missing, in unchecked):
+// docs/project-behaviour.md, A rule on an object.
 func (s *simulator) evalRule(rl *Rule, obj map[string]any) (string, string) {
+	delete(s.unchecked, rl)
 	e := s.rule(rl)
 	if e == nil {
 		return ResultError, "it does not type-check"
 	}
-	var missing []string
+	var dropped []string
 	for _, f := range e.Fields() {
-		if _, ok := obj[f]; !ok && FieldNamed(s.o, f) != nil {
-			missing = append(missing, f)
+		if slices.Contains(s.dropped, f) {
+			dropped = append(dropped, f)
 		}
 	}
-	if len(missing) > 0 {
-		s.unchecked[rl] = missing
-		return "", ""
+	if len(dropped) > 0 {
+		s.unchecked[rl] = dropped
+		return ResultUnchecked, ""
 	}
-	delete(s.unchecked, rl)
 	holds, err := e.EvalBound(s.ctx, ObjectVars(obj))
+	var absent *AbsentFieldError
 	switch {
+	case errors.As(err, &absent) && s.absent(absent, obj):
+		s.unchecked[rl] = []string{absent.Field}
+		return ResultUnchecked, ""
 	case err != nil:
 		return ResultError, s.evalErr(err)
 	case !holds:
 		return ResultFail, ""
 	}
 	return ResultPass, ""
+}
+
+// absent reports whether an engine's absent-field error names a declared
+// top-level field obj leaves out: through self only when self is the
+// object (no field is named self).
+func (s *simulator) absent(e *AbsentFieldError, obj map[string]any) bool {
+	if _, has := obj[e.Field]; has || FieldNamed(s.o, e.Field) == nil {
+		return false
+	}
+	return !e.ViaSelf || FieldNamed(s.o, VarSelf) == nil
 }
 
 // exprRules are o's rules with an expression, when they can be evaluated.
@@ -919,7 +940,7 @@ func (s *simulator) baseline(obj map[string]any) []SimRuleResult {
 }
 
 // ruleChanges evaluates again the rules that read a field the step
-// changed, and lists those whose result changed.
+// changed, and lists those whose result changed (unchecked included).
 func (s *simulator) ruleChanges(obj map[string]any, changed map[string]bool) []SimRuleResult {
 	var out []SimRuleResult
 	for _, rl := range s.exprRules() {
@@ -931,16 +952,20 @@ func (s *simulator) ruleChanges(obj map[string]any, changed map[string]bool) []S
 		res, why := s.evalRule(rl, obj)
 		was := s.ruleWas[rl]
 		s.ruleWas[rl] = res
-		if res == "" || res == was {
+		if res == was {
 			continue
 		}
-		out = append(out, SimRuleResult{Rule: rl.ID, Result: res, Was: was, Message: rl.Message, Error: why, Limit: s.limits > limits})
+		rr := SimRuleResult{Rule: rl.ID, Result: res, Was: was, Message: rl.Message, Error: why, Limit: s.limits > limits}
+		if res == ResultUnchecked {
+			rr.Missing = slices.Clone(s.unchecked[rl])
+		}
+		out = append(out, rr)
 	}
 	return out
 }
 
-// uncheckedRules lists the rules not checked at the end of the run, by
-// ID.
+// uncheckedRules lists the rules whose last evaluation was unchecked,
+// by ID.
 func (s *simulator) uncheckedRules() []SimRuleUnchecked {
 	var out []SimRuleUnchecked
 	for _, rl := range s.o.Rules {

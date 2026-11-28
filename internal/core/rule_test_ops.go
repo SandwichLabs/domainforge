@@ -27,8 +27,9 @@ type RuleTestOut struct {
 	Rule       string             `json:"rule" jsonschema:"what was evaluated: R-001, a field, a transition or an object"`
 	Expression string             `json:"expression" jsonschema:"the expression evaluated"`
 	Results    []model.TestResult `json:"results" jsonschema:"one per case or payload, in order"`
-	Passed     int                `json:"passed" jsonschema:"results that are what was expected"`
-	Failed     int                `json:"failed" jsonschema:"results that are not (rule test then fails, exit 1)"`
+	Passed     int                `json:"passed" jsonschema:"results with an expectation that are what was expected"`
+	Failed     int                `json:"failed" jsonschema:"results with an expectation that are not, and a payload with none that could not be evaluated (rule test then fails, exit 1)"`
+	Evaluated  int                `json:"evaluated" jsonschema:"a payload with no expectation that could be evaluated (pass or fail): reported, not checked"`
 	// Rules is set when no rule was named: every rule's run.
 	Rules []RuleRun `json:"rules,omitempty" jsonschema:"with no rule named: each rule run, in model order, as rule report gives it (rule and expression are then empty, results empty, passed and failed the totals)"`
 }
@@ -206,6 +207,10 @@ func compileRuleTest(p *model.Project, sc *model.Scope, el element, adHoc string
 func countResults(out *RuleTestOut, uri string) []contract.Problem {
 	var probs []contract.Problem
 	for i, res := range out.Results {
+		if res.OK && res.Expect == "" {
+			out.Evaluated++
+			continue
+		}
 		if res.OK {
 			out.Passed++
 			continue

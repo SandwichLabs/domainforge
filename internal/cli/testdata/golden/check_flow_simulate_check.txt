@@ -7,8 +7,8 @@ Ordering.PlaceOrder:
       failure path 1: The order has no lines (Keep the order in Draft)
 Ended failed at step 1 (PlaceOrder).
   order: lifecycle Draft {"status":"draft"}
-      rule R-001 not checked: the object leaves out lines, total
-      rule R-002 not checked: the object leaves out lines, total
+      rule R-001 not checked: the object leaves out total
+      rule R-002 not checked: the object leaves out lines
   payment: lifecycle Pending {"status":"pending"}
 --- stderr
 error: flow Ordering.PlaceOrder ended failed at step 1 (PlaceOrder), not done
@@ -16,5 +16,5 @@ error: flow Ordering.PlaceOrder ended failed at step 1 (PlaceOrder), not done
   fix: domainforge flow show Ordering.PlaceOrder
 info: step 1 (PlaceOrder) is blocked: lifecycle blocked in Draft: the guard of Draft:OrderPlaced:Placed could not be evaluated, so no later transition was tried; it takes the failure path 'The order has no lines'
   at:  contexts/ordering/flows/place-order.yaml
-info: the instance order: 2 rules not checked (R-001, R-002): the object leaves out lines, total; give them in its object
+info: the instance order: 2 rules not checked (R-001, R-002): the object leaves out total, lines; give them in its object
   at:  contexts/ordering/flows/place-order.yaml

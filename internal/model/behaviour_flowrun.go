@@ -228,7 +228,7 @@ type FlowRunObject struct {
 	Machines  []FlowRunState     `json:"machines" jsonschema:"each machine's final state"`
 	Object    any                `json:"object,omitempty" jsonschema:"the object at the end, as a payload: the values given, with: values, the status fields and what effects set; absent when the instance's aggregate does not resolve; once the final objects pass 64 KiB, cut and shown as text (truncated)"`
 	Truncated bool               `json:"truncated,omitempty" jsonschema:"the object is cut: the final objects passed 64 KiB"`
-	Unchecked []SimRuleUnchecked `json:"unchecked,omitempty" jsonschema:"rules not checked: the object leaves out a field they read"`
+	Unchecked []SimRuleUnchecked `json:"unchecked,omitempty" jsonschema:"rules not checked at the end: evaluating them needed a field the object leaves out"`
 }
 
 // FlowRunOutput is a flow run's result.

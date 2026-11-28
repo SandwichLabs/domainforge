@@ -345,6 +345,13 @@ func TestParity_ProjectOperations(t *testing.T) {
 			"rule_test", map[string]any{"rule": "R-001", "payload": longPayload}},
 		{"rule test below the decimal type", copyExample, nil, []string{"rule", "test", "R-001", "--payload", tinyPayload}, "",
 			"rule_test", map[string]any{"rule": "R-001", "payload": tinyPayload}},
+		// Rules unchecked only by evaluation (issue #110): a payload with no
+		// expectation is evaluated, not passed; a simulation lists the field
+		// each unchecked rule needed.
+		{"rule test no expectation", copyExample, nil, []string{"rule", "test", "R-002", "--payload", tracePayload}, "",
+			"rule_test", map[string]any{"rule": "R-002", "payload": tracePayload}},
+		{"machine simulate unchecked by evaluation", copyExample, nil, []string{"machine", "simulate", "Ordering.Order#lifecycle", "--object", `{"total": {"amount": 5, "currency": "EUR"}}`}, "",
+			"machine_simulate", map[string]any{"machine": "Ordering.Order#lifecycle", "object": `{"total": {"amount": 5, "currency": "EUR"}}`}},
 		// Traces (L5A): a failing payload's trace, and a failing gate's why.
 		{"rule test trace", copyExample, nil, []string{"rule", "test", "R-002", "--payload", tracePayload, "--trace"}, "",
 			"rule_test", map[string]any{"rule": "R-002", "payload": tracePayload, "trace": true}},
