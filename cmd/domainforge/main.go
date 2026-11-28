@@ -40,17 +40,8 @@ func options(build buildinfo.Info) cli.Options {
 		return dir
 	}
 	home, _ := os.UserHomeDir()
-	return cli.Options{
+	opts := cli.Options{
 		Build: build,
-		// The project search (docs/project-format.md, Finding the project).
-		FindProject: func(start string) core.ProjectSearch {
-			return core.FindProject(core.FindIn{Start: start, Home: home, Open: open, RealPath: realPath,
-				Trusted: store.Trust(start), Read: store.ReadTrusted(start), SameDir: store.SameDir})
-		},
-		Home:        home,
-		Trust:       store.Trust,
-		ReadTrusted: store.ReadTrusted,
-		SameDir:     store.SameDir,
 		// One manager per environment: its lazy database sees the
 		// installs made through it.
 		Seams: func(env cli.Env) (core.SchemaDB, core.Assets) {
@@ -67,4 +58,9 @@ func options(build buildinfo.Info) cli.Options {
 		StdoutTerminal: term.IsTerminal(int(os.Stdout.Fd())),
 		Stdin:          os.Stdin,
 	}
+	// The project search (docs/project-format.md, Finding the project):
+	// store's owner checks and checked read, named once.
+	opts.SetSearch(core.SearchFS{Home: home, Open: open, RealPath: realPath,
+		Trusted: store.Trust, Read: store.ReadTrusted, SameDir: store.SameDir})
+	return opts
 }

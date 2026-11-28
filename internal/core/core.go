@@ -5,13 +5,13 @@
 //   - every operation takes a typed input and returns a typed Result or a
 //     *contract.Error;
 //   - every operation is registered once, in Operations, and the Cobra
-//     commands and MCP tools are generated from that table by tools/opgen
-//     (`task gen`).
+//     commands, the MCP tools, the agent describe catalog and cliform are
+//     generated from that table by tools/opgen (`task gen`).
 //
-// core must keep compiling for GOOS=js GOARCH=wasm, so it depends only on the
-// standard library and plain-Go internal packages (contract, model, expr,
-// diff, config).
-// Platform-specific behaviour (files, schema search) arrives through the
+// core must keep compiling for GOOS=js GOARCH=wasm, so it imports only the
+// standard library and internal packages that build for js (no os.Root, no
+// MCP SDK, no TUI: task wasm:smoke builds it). Platform-specific behaviour
+// (files, schema search, the project search's checks) arrives through the
 // seams in Deps.
 package core
 
@@ -37,8 +37,110 @@ func (d Deps) rulesBudget() time.Duration {
 }
 
 // Deps are the platform seams and services an operation may use. Each front
-// end builds one Deps and passes it to every operation.
+// end builds one Deps and passes it to every operation. The fields come in
+// four groups: the build and the log; the platform seams (what each is
+// natively, in the browser and in tests: docs/model-internals.md, Core
+// seams in detail); the project search's result and its filesystem checks
+// (it runs before Deps exist, in cli.app.setup); and, unexported, the
+// running operation and the tests' hooks.
 type Deps struct {
+	// The build and the log.
+
+	Build buildinfo.Info
+	Log   *slog.Logger
+
+	// The platform seams.
+
+	// Schema is the schema.org database. It opens lazily, so commands that
+	// never search work without one installed.
+	Schema SchemaDB
+	// Assets installs and reports the database and the embedding model.
+	// It is nil where nothing can be installed (the browser).
+	Assets Assets
+	// Files opens the project directory on first use, so operations that
+	// never touch a project (version, schema search) work anywhere. It is
+	// nil where the platform has no project storage yet.
+	Files func() (Files, error)
+	// ProjectDir is the directory Files opens: as the user named it (the
+	// current directory or --project), or as the project search found it
+	// (a parent's real path); init registers it, and the project commands
+	// without a directory act on it. Empty where there is none.
+	ProjectDir string
+	// OpenFiles opens the project files of another directory, making it
+	// first when create is set (project show, duplicate, delete, init into
+	// a missing directory, and the TUI's other projects). The caller
+	// closes what it returns if it is an io.Closer. It is nil where there
+	// is no project storage (the browser).
+	OpenFiles func(dir string, create bool) (Files, error)
+	// RealPath is a directory's canonical name: absolute, clean and with
+	// symbolic links resolved (a missing tail kept as given), so two names
+	// of one directory compare equal. Nil is a lexical clean (the browser,
+	// and tests that do not set it).
+	RealPath func(dir string) string
+	// Projects is the user's list of known projects; nil where there is
+	// none (the browser).
+	Projects Projects
+	// Imports opens imported projects read-only (Federation): natively
+	// only under import_roots; nil where imports cannot be read (the
+	// browser, tests that do not set it).
+	Imports ImportOpener
+	// Config reads the resolved settings and writes the user config file
+	// (the config commands). It is nil where there are no config files
+	// (the browser).
+	Config ConfigFiles
+	// Expressions checks and evaluates rule and guard expressions; nil
+	// means CEL (internal/expr), the same natively and in the browser.
+	Expressions model.Expressions
+	// IDs mints identities (ULIDs) for new model elements; nil means the
+	// wall clock and crypto/rand (model.SystemULIDs). Tests set a seeded
+	// source so output is deterministic.
+	IDs model.IDs
+	// CheckCaps are the most gen check may take whatever its options say;
+	// nil means DefaultCheckCaps (native). The playground sets a
+	// browser's.
+	CheckCaps *CheckCaps
+
+	// The project search (docs/project-format.md, Finding the project):
+	// what it found, and its checks (SearchFS, bound) for init, agent init
+	// and the not-found message. All nil where no search is wired (the
+	// browser, most tests).
+
+	// Search is what the project search found when it ran (no --project);
+	// nil when it did not. Only the session project's project.not_found
+	// reads it.
+	Search *ProjectSearch
+	// FindProject is the project search (SearchFS.Find, from
+	// cli.Options.FindProject): init looks for a project around its
+	// directory with it. Nil: no search.
+	FindProject func(start string) ProjectSearch
+	// Home is the home directory (agent init's walk to the work tree's
+	// root stops there); empty where there is none.
+	Home string
+	// Trusted reports whether an entry (a .git) may decide where agent
+	// init writes: its owner is the current user, root or the project's
+	// owner (SearchFS.Trusted bound to ProjectDir). Nil trusts everything.
+	Trusted func(path string) bool
+	// ReadTrusted reads a file the project search judges (a parent's or a
+	// nearby subdirectory's domainforge.yaml) through one checked open: no
+	// link followed, no FIFO waited on, a regular file whose owner Trusted
+	// would accept, at most config.MaxProjectFile (SearchFS.Read bound to
+	// the search's start: store.ReadTrusted). Nil reads through the
+	// directory's Files (the browser, tests).
+	ReadTrusted func(path string) ([]byte, error)
+	// SameDir reports whether two directories are one (os.SameFile
+	// natively, so a case-folding disk's two spellings of the home
+	// directory agree). Nil compares the names.
+	SameDir func(a, b string) bool
+	// CommandLine renders an operation's input as the arguments that run
+	// it (cliform.Args, which imports core): the not-found hint repeats
+	// the command that ran. Nil: the hint names the command path only.
+	CommandLine func(op string, in any) ([]string, error)
+
+	// The running operation (Envelope sets it).
+	running
+
+	// The tests' hooks: each is unset outside tests.
+
 	// generations counts targetPlans' generations, when set (tests: the
 	// cost of gen set and gen unset, without timing them).
 	generations *atomic.Int64
@@ -65,89 +167,14 @@ type Deps struct {
 	// test and rule report's trace) after the verdicts, apart from
 	// ruleBudget.
 	traceBudget time.Duration
+}
 
-	Build buildinfo.Info
-	// Schema is the schema.org database. It opens lazily, so commands that
-	// never search work without one installed.
-	Schema SchemaDB
-	// Assets installs and reports the database and the embedding model.
-	// It is nil where nothing can be installed (the browser).
-	Assets Assets
-	// Files opens the project directory on first use, so operations that
-	// never touch a project (version, schema search) work anywhere. It is
-	// nil where the platform has no project storage yet.
-	Files func() (Files, error)
-	// ProjectDir is the directory Files opens, as the user named it (the
-	// current directory or --project); init registers it, and the project
-	// commands without a directory act on it. Empty where there is none.
-	ProjectDir string
-	// Search is what the project search found when it ran (no --project;
-	// docs/project-format.md, Finding the project); nil when it did not.
-	// Only the session project's project.not_found reads it.
-	Search *ProjectSearch
-	// FindProject is the project search (cli.Options.FindProject): init
-	// looks for a project around its directory with it. Nil: no search.
-	FindProject func(start string) ProjectSearch
-	// Home is the home directory (agent init's walk to the work tree's
-	// root stops there); empty where there is none.
-	Home string
-	// Trusted reports whether an entry (a .git) may decide where agent
-	// init writes: its owner is the current user, root or the project's
-	// owner. Nil trusts everything.
-	Trusted func(path string) bool
-	// ReadTrusted reads a file the project search judges (a parent's or a
-	// nearby subdirectory's domainforge.yaml) through one checked open: no
-	// link followed, no FIFO waited on, a regular file whose owner Trusted
-	// would accept, at most config.MaxProjectFile (store.ReadTrusted). Nil
-	// reads through the directory's Files (the browser, tests).
-	ReadTrusted func(path string) ([]byte, error)
-	// SameDir reports whether two directories are one (os.SameFile
-	// natively, so a case-folding disk's two spellings of the home
-	// directory agree). Nil compares the names.
-	SameDir func(a, b string) bool
-	// CommandLine renders an operation's input as the arguments that run
-	// it (cliform.Args, which imports core): the not-found hint repeats
-	// the command that ran. Nil: the hint names the command path only.
-	CommandLine func(op string, in any) ([]string, error)
-	// opPath, opName and opIn are the running operation's command path,
-	// name and input (Envelope sets them), for hints that name the
-	// command that ran.
+// running is the running operation's command path, name and input, for
+// hints that name the command that ran (commandThatRan).
+type running struct {
 	opPath []string
 	opName string
 	opIn   any
-	// OpenFiles opens the project files of another directory, making it
-	// first when create is set (project show, duplicate, delete, init into
-	// a missing directory, and the TUI's other projects). The caller closes what it returns if it is an
-	// io.Closer. It is nil where there is no project storage (the browser).
-	OpenFiles func(dir string, create bool) (Files, error)
-	// Projects is the user's list of known projects; nil where there is
-	// none (the browser).
-	Projects Projects
-	// RealPath is a directory's canonical name: absolute, clean and with
-	// symbolic links resolved (a missing tail kept as given), so two names
-	// of one directory compare equal. Nil is a lexical clean (the browser,
-	// and tests that do not set it).
-	RealPath func(dir string) string
-	// Imports opens imported projects read-only (Federation): natively
-	// only under import_roots; nil where imports cannot be read (the
-	// browser, tests that do not set it).
-	Imports ImportOpener
-	// Config reads the resolved settings and writes the user config file
-	// (the config commands). It is nil where there are no config files
-	// (the browser).
-	Config ConfigFiles
-	// Expressions checks and evaluates rule and guard expressions; nil
-	// means CEL (internal/expr), the same natively and in the browser.
-	Expressions model.Expressions
-	// CheckCaps are the most gen check may take whatever its options say;
-	// nil means DefaultCheckCaps (native). The playground sets a
-	// browser's.
-	CheckCaps *CheckCaps
-	// IDs mints identities (ULIDs) for new model elements; nil means the
-	// wall clock and crypto/rand (model.SystemULIDs). Tests set a seeded
-	// source so output is deterministic.
-	IDs model.IDs
-	Log *slog.Logger
 }
 
 // Files is the project-file seam: the OS directory natively, browser storage

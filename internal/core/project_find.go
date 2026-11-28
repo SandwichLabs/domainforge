@@ -24,8 +24,49 @@ import (
 // work tree's root, look at.
 const MaxSearchLevels = 64
 
+// SearchFS is how the project search, and what core does with its result
+// (Deps' search fields), may look at the filesystem: the one declaration
+// the entry point wires (cmd/domainforge's main, cli.Options.Search).
+// Trusted and Read are built per start directory, since who may own what
+// decides depends on the start; In binds them to one. A nil field is the
+// FindIn field's nil.
+type SearchFS struct {
+	// Home is the home directory, never looked at as a parent ("" none).
+	Home string
+	// Open opens a directory's files (store.Open natively).
+	Open func(dir string) (Files, error)
+	// RealPath is a directory's canonical name; nil is a lexical clean.
+	RealPath func(dir string) string
+	// Trusted builds, for a start, FindIn.Trusted (store.Trust); nil, or
+	// a nil result, trusts everything.
+	Trusted func(start string) func(path string) bool
+	// Read builds, for a start, FindIn.Read (store.ReadTrusted); nil reads
+	// through Open's Files.
+	Read func(start string) func(path string) ([]byte, error)
+	// SameDir reports whether two directories are one (store.SameDir); nil
+	// compares the names.
+	SameDir func(a, b string) bool
+}
+
+// In is the search's input from start: s with Trusted and Read bound to
+// it (each built once per call, as the search always has been).
+func (s SearchFS) In(start string) FindIn {
+	in := FindIn{Start: start, Home: s.Home, Open: s.Open, RealPath: s.RealPath, SameDir: s.SameDir}
+	if s.Trusted != nil {
+		in.Trusted = s.Trusted(start)
+	}
+	if s.Read != nil {
+		in.Read = s.Read(start)
+	}
+	return in
+}
+
+// Find is the project search from start over s (FindProject(s.In(start))).
+func (s SearchFS) Find(start string) ProjectSearch { return FindProject(s.In(start)) }
+
 // FindIn is what the project search is handed: where it starts and how it
-// may look at the filesystem.
+// may look at the filesystem (SearchFS bound to one start, field for
+// field).
 type FindIn struct {
 	// Start is the directory the search starts at (the current one).
 	Start string
