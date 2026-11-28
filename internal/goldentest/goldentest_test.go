@@ -55,3 +55,15 @@ func TestFile_RecordsTheRead(t *testing.T) {
 	File(t, path, "same", "")
 	assert.Contains(t, compared.sorted(), filepath.ToSlash(path))
 }
+
+// Skipping only the property tests (test-noprop, CI's check) still runs
+// the orphan check; any other skip does not. A property test's name is
+// what File refuses.
+func TestPropertyOnly(t *testing.T) {
+	for skip, want := range map[string]bool{"^TestProperty_": true, "TestProperty_": true, "TestProperty_|TestX": false, "TestX": false, "^TestProperty_Fuzz": false} {
+		assert.Equal(t, want, propertyOnly(skip), skip)
+	}
+	for name, want := range map[string]bool{"TestProperty_Links": true, "TestX/TestProperty_y": true, "TestX/case": false, "TestPropertyX": false} {
+		assert.Equal(t, want, inProperty(name), name)
+	}
+}

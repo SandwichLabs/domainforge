@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 
@@ -38,6 +39,9 @@ type Mask func(string) string
 // -update".
 func File(t testing.TB, path, got, hint string, masks ...Mask) {
 	t.Helper()
+	if inProperty(t.Name()) {
+		require.FailNow(t, "a property test keeps no golden: the orphan check runs with them skipped (goldentest.Main)", t.Name())
+	}
 	compared.add(path)
 	for _, m := range masks {
 		got = m(got)
@@ -133,7 +137,8 @@ const ReadsEnv = "DOMAINFORGE_GOLDEN_READS"
 const ReadsPrefix = "goldentest reads:"
 
 // Main runs the package's tests and then, on a run that passed and ran
-// every test (no -run, -skip, -short, -list or -fuzz), fails on any file
+// every test (no -run, -short, -list or -fuzz, and no -skip but the
+// property tests'), fails on any file
 // under dirs (relative to the package's directory) that no File call
 // compared: an orphan golden, left behind by a renamed or removed test.
 // A package that keeps goldens calls it from TestMain:
@@ -171,7 +176,31 @@ func filtered() bool {
 		return true
 	}
 	for _, name := range []string{"test.run", "test.skip", "test.list", "test.fuzz"} {
-		if f := flag.Lookup(name); f != nil && f.Value.String() != "" {
+		f := flag.Lookup(name)
+		if f == nil || f.Value.String() == "" {
+			continue
+		}
+		if name == "test.skip" && propertyOnly(f.Value.String()) {
+			continue
+		}
+		return true
+	}
+	return false
+}
+
+// propertyOnly reports whether a -skip pattern leaves out only the
+// property tests: test-noprop and CI's check skip them (the property gate
+// and job run them), and File refuses a call from one, so no golden is
+// theirs and the check still runs.
+func propertyOnly(skip string) bool {
+	return skip == "^TestProperty_" || skip == "TestProperty_"
+}
+
+// inProperty reports whether a test's name has a TestProperty_ element:
+// what -skip TestProperty_ (unanchored, matched per element) leaves out.
+func inProperty(name string) bool {
+	for _, e := range strings.Split(name, "/") {
+		if strings.Contains(e, "TestProperty_") {
 			return true
 		}
 	}

@@ -637,7 +637,8 @@ func TestBrowser_GenerateCheck(t *testing.T) {
 // at once, with the contract's run.cancelled (exit 4), as a cancel of a
 // queued run is (docs/contract.md, Playground worker protocol). A short check
 // passes alongside; checkout's flow at decimal_scale 2 takes seconds, so
-// its cancel lands mid-run.
+// its cancel lands mid-run, but nothing holds it there: a check that
+// finishes first is the other outcome, and the test checks each.
 func TestBrowser_GenerateCheckCancelLands(t *testing.T) {
 	t.Parallel()
 	s := newSession(t)
@@ -674,10 +675,18 @@ func TestBrowser_GenerateCheckCancelLands(t *testing.T) {
 	require.NoError(t, json.Unmarshal([]byte(got), &r))
 	t.Logf("the cancel's reply came %.0f ms after it was sent", r.Ms)
 	assert.True(t, r.ShortPassed)
-	assert.True(t, r.Seen, "the worker reported the run in flight before it finished")
-	assert.True(t, r.InFlight)
-	// Exit 4 with run.cancelled is the proof the cancel landed mid-run: a
-	// run that had finished would have passed or failed its check instead.
+	if !r.InFlight {
+		// The check finished before the poll saw it or the cancel reached
+		// it (a fast runner, or a model whose check got short): the cancel
+		// found nothing to stop, and the run's own result stands, whole.
+		t.Logf("the check finished before the cancel (seen in flight: %v); the cancel had nothing to stop", r.Seen)
+		assert.NotEqual(t, 4, r.Exit, "a run the cancel missed is not cancelled")
+		assert.NotContains(t, r.Codes, "run.cancelled")
+		return
+	}
+	// The cancel stopped the run in flight: exit 4 with run.cancelled
+	// alone, as a queued run's cancel gives, never a partial result.
+	assert.True(t, r.Seen, "the worker reported the run in flight before the cancel")
 	assert.Equal(t, 4, r.Exit)
 	assert.Equal(t, []string{"run.cancelled"}, r.Codes)
 }

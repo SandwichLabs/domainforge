@@ -23,10 +23,10 @@
 #   scripts/gate.sh deal K TIMES         test-tui's dealing of the names on
 #                                        stdin to K shards, for
 #                                        scripts-test.sh
-#   scripts/gate.sh node                 the node gates' check (node_pinned):
-#                                        exits 1 with the reason unless node
-#                                        is .node-version's, for
-#                                        scripts-test.sh
+#   scripts/gate.sh node MIN             the node gates' check (node_check):
+#                                        runs (warning off the pin) at MIN
+#                                        or later, exits 1 with the reason
+#                                        below it, for scripts-test.sh
 #   scripts/gate.sh orphans PKG JSON...  the goldens under PKG's
 #                                        testdata/golden that no go test
 #                                        -json output (JSON) says it read:
@@ -95,12 +95,13 @@
 #   checkout      scripts/checkout.sh dist/domainforge
 #   pele          task docs:diagrams: every Mermaid diagram the docs target
 #                 writes (checkout, spec/, the hostile fixture) through the
-#                 pinned Pele under node; skipped (a pass) without the
-#                 node .node-version pins (or a later one of its major)
+#                 pinned Pele under node; skipped (a pass, the reason in
+#                 its note) without node 22+; another node than
+#                 .node-version's runs with a warning
 #   eval-ts       task eval:ts: the eval target's TypeScript runtime against
 #                 the Go one (the T2 corpus, scripts/eval-ts.mjs), every
 #                 emitted eval.test.ts under node --test, and the pinned tsc
-#                 on every emitted module; skipped as pele is
+#                 on every emitted module; as pele, from node 22.6
 #   scripts       scripts/scripts-test.sh (task scripts:test without its
 #                 build): the gate scripts' own tests
 #
@@ -108,7 +109,8 @@
 # map is in its header) and these, which no gate runs: govulncheck, task
 # lint:openapi (network), the macOS legs of build-smoke and tui-smoke, and
 # the property tests' default subset on pull requests. Node is the one
-# .node-version pins, here (node_pinned) and there (setup-node).
+# .node-version pins, there (setup-node) and here (node_check: another node
+# runs with a warning).
 #
 # The binary is built once (task build) before the gates; the TLA+ and
 # checkout gates use it, never a task with build as a dependency. Without
@@ -143,7 +145,7 @@ shared_dir() {
 SHARED=$(shared_dir)
 
 usage() {
-	echo "usage: scripts/gate.sh fast|full [--only GATE[,GATE]] | status [fast|full] | fresh DIR | key | deal K TIMES | node | orphans PKG JSON..." >&2
+	echo "usage: scripts/gate.sh fast|full [--only GATE[,GATE]] | status [fast|full] | fresh DIR | key | deal K TIMES | node MIN | orphans PKG JSON..." >&2
 	exit 2
 }
 
@@ -389,20 +391,24 @@ test_tui() {
 	return "$bad"
 }
 
-# node_pinned succeeds when node is .node-version's major at that version
-# or later (CI's setup-node reads the same file), and otherwise prints why
-# not: the node gates' one check (pele needs 22, eval-ts 22.6's type
-# stripping; the pin is above both).
-node_pinned() {
-	local want have
+# node_check MIN is the node gates' one check. Node at .node-version
+# (CI's setup-node reads the same file) runs quietly. Any other node at
+# MIN (major.minor: 22.0 for pele, 22.6's type stripping for eval-ts) or
+# later runs too, with a warning on stdout naming the pin (the gate's log
+# keeps it). Below MIN, or with no node, it fails and prints
+# why: the gate is then skip with that reason, never a silent pass.
+node_check() {
+	local min=$1 want have
 	want=$(tr -d '[:space:]v' <"$ROOT/.node-version")
 	have=$(node --version 2>/dev/null | sed 's/^v//') || have=
-	if [[ -n $have && ${have%%.*} == "${want%%.*}" ]] &&
-		[[ $(printf '%s\n%s\n' "$want" "$have" | sort -V | head -1) == "$want" ]]; then
-		return 0
+	if [[ -z $have ]] || [[ $(printf '%s\n%s.0\n' "$have" "$min" | sort -V | head -1) != "$min.0" && $have != "$min.0" ]]; then
+		echo "node $min or later is not installed (found: ${have:-none}; .node-version pins $want)"
+		return 1
 	fi
-	echo "node $want or a later ${want%%.*}.x (.node-version) is not installed (found: ${have:-none})"
-	return 1
+	if [[ $have != "$want" ]]; then
+		echo "warning: node $have is not the $want .node-version pins (CI runs $want); running with it"
+	fi
+	return 0
 }
 
 # run_gate GATE runs one gate and writes its .log and .result.
@@ -490,7 +496,8 @@ run_gate() {
 		checkout) timeout -k 10 "$lim" scripts/checkout.sh dist/domainforge || rc=$? ;;
 		scripts) timeout -k 10 "$lim" scripts/scripts-test.sh || rc=$? ;;
 		pele)
-			if why=$(node_pinned); then
+			if why=$(node_check 22.0); then
+				[[ -z $why ]] || echo "$why"
 				timeout -k 10 "$lim" task docs:diagrams || rc=$?
 			else
 				echo "skipped: $why"
@@ -498,7 +505,8 @@ run_gate() {
 			fi
 			;;
 		eval-ts)
-			if why=$(node_pinned); then
+			if why=$(node_check 22.6); then
+				[[ -z $why ]] || echo "$why"
 				timeout -k 10 "$lim" task eval:ts || rc=$?
 			else
 				echo "skipped: $why"
@@ -586,8 +594,8 @@ deal)
 	exit 0
 	;;
 node)
-	[[ $# -eq 0 ]] || usage
-	node_pinned
+	[[ $# -eq 1 ]] || usage
+	node_check "$1"
 	exit $?
 	;;
 orphans)

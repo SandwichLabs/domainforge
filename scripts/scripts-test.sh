@@ -14,9 +14,9 @@
 #     least loaded shard, unknown names as the mean.
 #   - gate.sh orphans, test-tui's orphan check: a golden no shard's output
 #     names is listed, one some shard read is not.
-#   - gate.sh node, the node gates' check: .node-version's node or a later
-#     one of its major runs; an older one, another major or none refuses,
-#     saying why.
+#   - gate.sh node, the node gates' check: .node-version's node runs
+#     quietly, any other at the gate's minimum or later runs with a warning,
+#     an older one or none refuses, saying why.
 # tla-check.sh's runner (its pool, scopes and self-test) is tools/tlarun,
 # tested by go test ./tools/tlarun. Needs jq and go.
 set -euo pipefail
@@ -241,8 +241,9 @@ if [[ $(paste -sd' ' "$T/out") == "testdata/golden/orphan.txt" ]]; then ok "gate
 # --- gate.sh node: the pele and eval-ts gates' node check, a stub node.
 mkdir -p "$T/nodebin"
 want=$(tr -d '[:space:]v' <"$ROOT/.node-version")
-for c in "v$want:0" "v${want%%.*}.99.0:0" "v${want%%.*}.5.0:1" "v$((${want%%.*} + 2)).1.0:1" "none:1"; do
-	v=${c%:*}
+for c in "v$want:22.6:0:quiet" "v22.99.0:22.6:0:warn" "v24.1.0:22.6:0:warn" "v22.6.0:22.6:0:warn" \
+	"v22.5.0:22.6:1:why" "v22.5.0:22.0:0:warn" "v21.7.0:22.0:1:why" "none:22.0:1:why"; do
+	IFS=: read -r v min want_rc expect <<<"$c"
 	rm -f "$T/nodebin/node"
 	if [[ $v != none ]]; then
 		printf '#!/bin/sh\necho %s\n' "$v" >"$T/nodebin/node"
@@ -251,14 +252,17 @@ for c in "v$want:0" "v${want%%.*}.99.0:0" "v${want%%.*}.5.0:1" "v$((${want%%.*} 
 	# PATH holds only the stub (and what bash, sed, sort and tr need): no
 	# other node.
 	rc=0
-	PATH="$T/nodebin:/usr/bin:/bin" "$ROOT/scripts/gate.sh" node >"$T/out" 2>&1 || rc=$?
+	PATH="$T/nodebin:/usr/bin:/bin" "$ROOT/scripts/gate.sh" node "$min" >"$T/out" 2>&1 || rc=$?
 	if [[ $v == none ]] && { [[ -x /usr/bin/node ]] || [[ -x /bin/node ]]; }; then
 		continue # a system node would answer: the case cannot be set up here
 	fi
-	if [[ $rc == "${c##*:}" ]] && { [[ $rc == 0 ]] || grep -q ".node-version" "$T/out"; }; then
-		ok "gate node: $v exits $rc"
+	got=quiet
+	[[ ! -s $T/out ]] || got=warn
+	grep -q 'not installed' "$T/out" && got=why
+	if [[ $rc == "$want_rc" && $got == "$expect" ]]; then
+		ok "gate node: $v against $min exits $rc ($got)"
 	else
-		bad "gate node: $v exits $rc, want ${c##*:}: $(cat "$T/out")"
+		bad "gate node: $v against $min exits $rc ($got), want $want_rc ($expect): $(cat "$T/out")"
 	fi
 done
 
