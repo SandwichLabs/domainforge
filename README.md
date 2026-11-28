@@ -245,12 +245,12 @@ what each needs.
 
 ## Status and limits
 
-- **The schema.org database has no public download yet.** Everything
-  except schema search and mapping works without it. Once a model has
-  mappings, `validate` warns that they were not checked, and the `fix:
-  domainforge db pull` it suggests needs a download location (`db.url`) that does not exist yet.
-  To build and install the database locally, see
-  [docs/schema-db.md](docs/schema-db.md#installing-the-database).
+- **The schema.org database is published to this repository's `db-v1`
+  release**, so only people with access to the repository can download it.
+  Everything except schema search and mapping works without it. To install
+  it, run `domainforge config set db.url github://SandwichLabs/domainforge`,
+  then `domainforge db pull`. It uses `GH_TOKEN`, `GITHUB_TOKEN` or your
+  `gh` login ([docs/schema-db.md](docs/schema-db.md#from-a-github-release)).
 - There are no release builds yet. Build from source on Linux or macOS.
 - The playground is built from source too (`task web:serve`) and runs on
   loopback only.
