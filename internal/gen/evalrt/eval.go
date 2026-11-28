@@ -2,7 +2,7 @@
 // target: it evaluates a model's rules and field constraints, lowered
 // into an expression document (bundle.json), with no CEL and no
 // DomainForge. Its results are defined as projections of what DomainForge
-// says for the same input (docs/project-behaviour.md, Evaluating outside
+// says for the same input (docs/eval.md, Evaluating outside
 // DomainForge): what it cannot evaluate exactly it calls unsupported,
 // never a guess.
 //

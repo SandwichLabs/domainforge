@@ -644,7 +644,7 @@ func TestBrowser_GenerateCheck(t *testing.T) {
 // the worker's event loop run during it (about every 50 ms), so a cancel
 // sent once the run is known in flight (the worker's testRunning) stops it
 // at once, with the contract's run.cancelled (exit 4), as a cancel of a
-// queued run is (docs/contract.md, the worker protocol). A short check
+// queued run is (docs/contract.md, Playground worker protocol). A short check
 // passes alongside; checkout's flow at decimal_scale 2 takes seconds, so
 // its cancel lands mid-run.
 func TestBrowser_GenerateCheckCancelLands(t *testing.T) {

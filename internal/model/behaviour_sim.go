@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-// Simulation (machine simulate, docs/project-format.md, Analysis and
+// Simulation (machine simulate, docs/project-behaviour.md, Analysis and
 // simulation). An event is delivered to every machine of the object, as
 // in a flow: each machine with a transition on it must take it, and they
 // move together, every fired transition's effects evaluated on the object

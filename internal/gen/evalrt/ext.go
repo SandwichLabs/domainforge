@@ -3,7 +3,7 @@ package evalrt
 // The strings, math and lists extensions and DomainForge's sum, ported
 // from cel-go v0.33.2's ext/strings.go, ext/math.go and ext/lists.go
 // (and internal/expr's sumFunction) statement by statement, with the
-// charges docs/project-behaviour.md, Limits and errors, gives each.
+// charges docs/eval.md, Limits and errors, gives each.
 
 import (
 	"math"

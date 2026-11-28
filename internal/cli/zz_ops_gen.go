@@ -2278,7 +2278,7 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 		var flagDryRun bool
 		cmd := &cobra.Command{
 			Use:         "diff",
-			Short:       "Generate OpenAPI, JSON Schema, TLA+ and docs from the model: a dry run with each file's diff unless dry_run is false",
+			Short:       "Generate OpenAPI, JSON Schema, TLA+, docs and an evaluator from the model: a dry run with each file's diff unless dry_run is false",
 			Args:        usageArgs(cobra.ExactArgs(0)),
 			Annotations: map[string]string{"operation": "gen.diff", "read_only": "false"},
 			RunE: func(cmd *cobra.Command, args []string) error {
@@ -2573,7 +2573,7 @@ func groupSummary(name string) string {
 	case "flow":
 		return "Add and show flows (use cases) and their steps"
 	case "gen":
-		return "Generate OpenAPI, JSON Schema, TLA+ and docs from the model, and trace them back to it"
+		return "Generate OpenAPI, JSON Schema, TLA+, docs and an evaluator from the model, and trace them back to it"
 	case "import":
 		return "Import other projects read-only, list, pin and remove them"
 	case "instance":
@@ -2583,7 +2583,7 @@ func groupSummary(name string) string {
 	case "machine":
 		return "Add, show, change, analyse and simulate state machines (lifecycles)"
 	case "object":
-		return "Add, show, change, move and remove objects"
+		return "Add, show, change, check, move and remove objects"
 	case "project":
 		return "List, show, edit, duplicate, archive and delete projects; restore files (the TUI's undo)"
 	case "req":

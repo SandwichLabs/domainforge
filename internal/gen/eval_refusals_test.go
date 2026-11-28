@@ -151,7 +151,7 @@ func evalRefusalList(t *testing.T, doc, start, end string) string {
 	return regexp.MustCompile(`\s+`).ReplaceAllString(s[a:a+b], " ")
 }
 
-// Both docs' refusal lists (generation.md, eval; project-behaviour.md,
+// Both of the docs' refusal lists (eval.md, Exact or refused; eval.md,
 // Refused by name) name every reason the lowering gives, and the table
 // above holds no reason the code no longer gives.
 func TestEval_RefusalListsMatchTheCode(t *testing.T) {
@@ -164,8 +164,8 @@ func TestEval_RefusalListsMatchTheCode(t *testing.T) {
 		assert.True(t, code[r], "no longer a reason in the code: %q", r)
 	}
 	lists := map[string]string{
-		"generation.md":        evalRefusalList(t, "generation.md", "The final list of what is refused, by name", "`replace`, `join`"),
-		"project-behaviour.md": evalRefusalList(t, "project-behaviour.md", "- **Refused by name**", "### What the evaluator's results add"),
+		"eval.md, Exact or refused": evalRefusalList(t, "eval.md", "The final list of what is refused, by name", "`replace`, `join`"),
+		"eval.md, Refused by name":  evalRefusalList(t, "eval.md", "#### Refused by name", "### What the evaluator's results add"),
 	}
 	for doc, list := range lists {
 		for r, phrase := range evalRefusalPhrases {

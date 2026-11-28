@@ -17,7 +17,7 @@ import (
 	"github.com/SandwichLabs/domainforge/internal/tlacheck"
 )
 
-// REQ-039 G3 in the tla target (docs/generation.md, Several runs and
+// REQ-039 G3 in the tla target (docs/tla.md, Several runs and
 // presence): interleaved runs with shared instances, steps with several
 // instances, compensation targets, presence flags.
 
@@ -314,7 +314,7 @@ func TestTLA_UnknownsCountedAreTheModules(t *testing.T) {
 	}
 }
 
-// REQ-044, locks in several runs (docs/generation.md, Locks in several
+// REQ-044, locks in several runs (docs/tla.md, Locks in several
 // runs): the fixtures tla:check runs, checked here with the Go checker.
 func TestTLA_LocksFixture(t *testing.T) {
 	load := func(name string) string {

@@ -4,7 +4,7 @@ package evalrt
 // with Go's regexp/syntax (regex.ts is the same VM), so both runtimes
 // match as DomainForge's regexp does, with its Unicode tables, whatever
 // Go or JavaScript runs them; load checks the program, and the budget
-// charges the threads the VM adds (docs/project-behaviour.md, Limits and
+// charges the threads the VM adds (docs/eval.md, Limits and
 // errors). gen's TestEval_RegexVMIsRegexp holds the VM to regexp.
 //
 // Regex (document.go), CheckRegexProg and the caps are exported for the

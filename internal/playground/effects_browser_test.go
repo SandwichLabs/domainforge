@@ -298,7 +298,7 @@ func TestBrowser_EffectsFlowsAndSimulator(t *testing.T) {
 	require.NotNil(t, sim)
 	require.Equal(t, []string{"fired"}, sim.Outcomes)
 	require.Len(t, sim.Changes, 1)
-	// A decimal result is its exact text (project-format.md, Exact decimals).
+	// A decimal result is its exact text (project-behaviour.md, Exact decimals).
 	assert.Equal(t, []string{`total.amount: "10" → "20"`, `placedAt: (absent) → "2026-01-01T00:00:00Z"`}, sim.Changes[0])
 	assert.Equal(t, []string{"R-001 fail"}, sim.Rules[0], "the total no longer matches the lines")
 	body := eval[string](one, `document.getElementById("f-body").textContent`)
@@ -307,7 +307,7 @@ func TestBrowser_EffectsFlowsAndSimulator(t *testing.T) {
 	assert.Contains(t, body, "R-001 fails")
 	obj := eval[string](one, `document.getElementById("fw-sim-object").textContent`)
 	assert.Contains(t, obj, `"placedAt":"2026-01-01T00:00:00Z"`, "the object as it ends")
-	assert.Contains(t, obj, `"amount":"20"`, "a decimal result is its exact text (project-format.md, Exact decimals)")
+	assert.Contains(t, obj, `"amount":"20"`, "a decimal result is its exact text (project-behaviour.md, Exact decimals)")
 
 	// An effect that errs blocks the step and says which.
 	one.behind("machine", "transition", "edit", effTr, "--effect", `placedAt=timestamp("not a time")`)

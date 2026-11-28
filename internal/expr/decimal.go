@@ -15,7 +15,7 @@ import (
 	"github.com/SandwichLabs/domainforge/internal/decimal"
 )
 
-// Exact decimals (project-format.md, Exact decimals). A `decimal` field is
+// Exact decimals (project-behaviour.md, Exact decimals). A `decimal` field is
 // a value of the opaque CEL type decimal. CEL's operators dispatch on the
 // first operand's traits at run time, so an overload on a new type cannot
 // be bound to them (int + decimal would reach Int.Add): the overloads below

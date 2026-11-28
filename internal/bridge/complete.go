@@ -26,7 +26,7 @@ func (c *catalog) get() ([]core.CatalogOp, error) {
 }
 
 // Complete is the command sheet's completion and dry-run preview
-// (docs/contract.md, the worker's complete): complete(line, cursor), the
+// (docs/contract.md, Playground worker protocol: complete): complete(line, cursor), the
 // cursor in UTF-16 units, is
 //
 //	{start, end, items: [{text, kind, usage}], command, usage, summary,

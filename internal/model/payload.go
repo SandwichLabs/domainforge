@@ -102,7 +102,7 @@ func (d decoder) payloadInt(n *yaml.Node, what string) any {
 
 func (d decoder) payloadFloat(n *yaml.Node, what string) any {
 	// Read from its text, exactly: 0.1 is 0.1, never the double
-	// 0.1000000000000000055 (project-format.md, Exact decimals).
+	// 0.1000000000000000055 (project-behaviour.md, Exact decimals).
 	// A number the decimal type cannot hold (past 38 digits or places:
 	// 1e-400, 45 places) is refused, never rounded to what a double holds.
 	text := strings.ReplaceAll(n.Value, "_", "")

@@ -7,6 +7,26 @@ lazygit-style frame: numbered list panels on the left, the selected item's
 detail on the right, the command log and the keys of what has focus at the
 bottom.
 
+## Projects
+
+The Projects workspace (`g p`) lists `[1]` Recent projects (name, path,
+when last opened and a problem badge; archived ones dimmed) and `[2]`
+Templates. A project's tabs are Overview (counts, problems, last
+generation, git state), Activity (its git log), Settings (name,
+namespace and schema.org release, `e` edits them; the generators are
+switched in Generate) and Imports (the open project's imports, read-only:
+each one's path, namespace, pin, fingerprint and status, ok, changed,
+not allowed, missing or unloaded, and the imported names the project
+uses; `domainforge import add|rm|pin` change them, in a terminal).
+Imported names are marked `⇲` with their import wherever they show
+(a field's type, requirement links): read-only here. `n` creates a project (name, directory, template,
+schema.org release; `enter` on the last field creates and opens it), `o`
+or `enter` opens one (the whole session switches to it, with a fresh undo
+history), `D` duplicates, `r` renames, `a` archives (reversible; an
+archived project opens read-only), `d` removes it from the list or deletes
+its files (after showing how many and asking for its name), `x` removes it
+from the list.
+
 ## Domain
 
 The Domain workspace lists `[1]` Contexts, `[2]` Objects of the selected
@@ -31,26 +51,6 @@ it lands, so typing ahead is safe. A file changed on disk
 reloads by itself; with a form open a banner offers `ctrl+l` (reload,
 dropping the form), and saving over the changed file asks first. Outside a
 project it opens on Projects, where `n` creates one.
-
-## Projects
-
-The Projects workspace (`g p`) lists `[1]` Recent projects (name, path,
-when last opened and a problem badge; archived ones dimmed) and `[2]`
-Templates. A project's tabs are Overview (counts, problems, last
-generation, git state), Activity (its git log), Settings (name,
-namespace and schema.org release, `e` edits them; the generators are
-switched in Generate) and Imports (the open project's imports, read-only:
-each one's path, namespace, pin, fingerprint and status, ok, changed,
-not allowed, missing or unloaded, and the imported names the project
-uses; `domainforge import add|rm|pin` change them, in a terminal).
-Imported names are marked `⇲` with their import wherever they show
-(a field's type, requirement links): read-only here. `n` creates a project (name, directory, template,
-schema.org release; `enter` on the last field creates and opens it), `o`
-or `enter` opens one (the whole session switches to it, with a fresh undo
-history), `D` duplicates, `r` renames, `a` archives (reversible; an
-archived project opens read-only), `d` removes it from the list or deletes
-its files (after showing how many and asking for its name), `x` removes it
-from the list.
 
 ## The core journey
 
@@ -82,28 +82,6 @@ The core journey, keyboard only (what `task tui:smoke` runs):
    generated lines; `enter` opens one in Generate, `t` traces it, `enter`
    goes back to its element.
 9. `q` quits.
-
-## Keys
-
-| Key | Action |
-|---|---|
-| `j`/`k`, arrows, `<`/`>` | move; top and bottom |
-| `tab`/`shift+tab`, `1`-`4` | next or previous panel; focus panel N |
-| `enter`/`l`, `esc`/`h` | open the main pane; back (after a jump from another workspace, only `esc` goes back there; `h`/`left` stay) |
-| `[`/`]`, `{`/`}`, `g` + letter | main-pane tab; workspace; go to (`g d` Domain, `g s` Schema, `g o` Generate, …) |
-| `/` | filter the focused list (`esc` clears): Domain's lists and Rules' `[1]`/`[2]`; Flows has none (`:` finds any element) |
-| `n`, `e`, `E` | new (inline form), edit inline, edit long text in `$EDITOR` |
-| `d`, `r`, `y` | delete (asks, naming what breaks; Cancel is the default), rename (references follow), copy the reference |
-| `m`, `L`, `s` | move an object to another context, link a requirement, find a schema.org type |
-| Fields table | `n` adds a row, `e` or `enter` edits a cell, `tab` moves between cells, `space` toggles Req, `.` marks a field custom, `E` its description |
-| `f`, Lifecycle tab | open an object's lifecycle in Flows (one without a lifecycle opens its Lifecycle tab); in the tab, `n` adds the lifecycle, a state (on a state row) or a transition (on a transition row), `c` edits a transition's guard, `e` its effects (below), `I`/`T` mark a state initial or terminal, `d` deletes, `y` copies the reference |
-| `e`, Lifecycle tab | on a transition row, its effects: `field = expression` rows checked as you type (an empty expression removes one), then an add row; filling it adds another, so several are added at once; `enter` on the last filled row saves them all in one write. The `save` picker on top (shift+tab) chooses `edit` (only what changed) or `clear all`; a transition over 64 effects, or with a key that is not a field name (shown read-only), offers `rewrite` (keeps the rows listed, drops the rest). A save is refused when the effects changed since the form opened. On any other row `e` says to select a transition |
-| Sources tab | every item's citations and code locations (an object's tab lists its fields', machines', transitions' and rules' too; a context's its flows' and steps'): `n` adds one (`On` picks the element; ref, path, line, symbol, url, note), `e` edits the one under the cursor, `E` its note in `$EDITOR`, `d` deletes it, `x` clears the element's, `o` opens its url (http and https only); a change on disk since it was shown is refused |
-| Rules tab | `n` adds a rule, `c` a test case to the rule under the cursor, `t` runs its tests (the result shows until the project changes), `d` deletes, `o` opens the rule in the Rules workspace |
-| `:` or `ctrl+p` | the command palette: every action with its key and CLI form, the model's elements, schema.org types and recent picks; with nothing typed, recent picks then the commands by workspace (the one shown first, `Everywhere` last); `enter` runs or goes, `tab` previews |
-| `u`, `ctrl+r` | undo, redo: the session's model edits, restored byte for byte (generated files are not on the stack; a change on disk to a file on it clears it) |
-| `!`, `@`, `+`, `R` | problems panel (`enter` goes to the source, `.` applies a quick fix, `f` filters by severity), command log, screen mode (normal, half, full), reload |
-| `?`, `q`, `ctrl+z` | help (it opens at the workspace's section; `pgup`/`pgdn` page, `home`/`end` top and bottom), quit (it waits for a write in flight), suspend (from a job-control shell) |
 
 ## Schema
 
@@ -248,6 +226,28 @@ the source of the line under the cursor.
 | `t`, `enter` | trace the line under the cursor; in Trace, go to its source in Domain (`esc` comes back) |
 | `J`/`K`, `s` | next or previous hunk; side by side (140+ columns) |
 | `C` | model-check the TLA+ (`gen check --report`) on the Check tab; never on its own; `C` again restarts it, `esc` there cancels it, a write cancels it and says so; a result from before a model change says so |
+
+## Keys
+
+| Key | Action |
+|---|---|
+| `j`/`k`, arrows, `<`/`>` | move; top and bottom |
+| `tab`/`shift+tab`, `1`-`4` | next or previous panel; focus panel N |
+| `enter`/`l`, `esc`/`h` | open the main pane; back (after a jump from another workspace, only `esc` goes back there; `h`/`left` stay) |
+| `[`/`]`, `{`/`}`, `g` + letter | main-pane tab; workspace; go to (`g d` Domain, `g s` Schema, `g o` Generate, …) |
+| `/` | filter the focused list (`esc` clears): Domain's lists and Rules' `[1]`/`[2]`; Flows has none (`:` finds any element) |
+| `n`, `e`, `E` | new (inline form), edit inline, edit long text in `$EDITOR` |
+| `d`, `r`, `y` | delete (asks, naming what breaks; Cancel is the default), rename (references follow), copy the reference |
+| `m`, `L`, `s` | move an object to another context, link a requirement, find a schema.org type |
+| Fields table | `n` adds a row, `e` or `enter` edits a cell, `tab` moves between cells, `space` toggles Req, `.` marks a field custom, `E` its description |
+| `f`, Lifecycle tab | open an object's lifecycle in Flows (one without a lifecycle opens its Lifecycle tab); in the tab, `n` adds the lifecycle, a state (on a state row) or a transition (on a transition row), `c` edits a transition's guard, `e` its effects (below), `I`/`T` mark a state initial or terminal, `d` deletes, `y` copies the reference |
+| `e`, Lifecycle tab | on a transition row, its effects: `field = expression` rows checked as you type (an empty expression removes one), then an add row; filling it adds another, so several are added at once; `enter` on the last filled row saves them all in one write. The `save` picker on top (shift+tab) chooses `edit` (only what changed) or `clear all`; a transition over 64 effects, or with a key that is not a field name (shown read-only), offers `rewrite` (keeps the rows listed, drops the rest). A save is refused when the effects changed since the form opened. On any other row `e` says to select a transition |
+| Sources tab | every item's citations and code locations (an object's tab lists its fields', machines', transitions' and rules' too; a context's its flows' and steps'): `n` adds one (`On` picks the element; ref, path, line, symbol, url, note), `e` edits the one under the cursor, `E` its note in `$EDITOR`, `d` deletes it, `x` clears the element's, `o` opens its url (http and https only); a change on disk since it was shown is refused |
+| Rules tab | `n` adds a rule, `c` a test case to the rule under the cursor, `t` runs its tests (the result shows until the project changes), `d` deletes, `o` opens the rule in the Rules workspace |
+| `:` or `ctrl+p` | the command palette: every action with its key and CLI form, the model's elements, schema.org types and recent picks; with nothing typed, recent picks then the commands by workspace (the one shown first, `Everywhere` last); `enter` runs or goes, `tab` previews |
+| `u`, `ctrl+r` | undo, redo: the session's model edits, restored byte for byte (generated files are not on the stack; a change on disk to a file on it clears it) |
+| `!`, `@`, `+`, `R` | problems panel (`enter` goes to the source, `.` applies a quick fix, `f` filters by severity), command log, screen mode (normal, half, full), reload |
+| `?`, `q`, `ctrl+z` | help (it opens at the workspace's section; `pgup`/`pgdn` page, `home`/`end` top and bottom), quit (it waits for a write in flight), suspend (from a job-control shell) |
 
 ## Layout and themes
 

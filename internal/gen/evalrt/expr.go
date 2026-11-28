@@ -17,7 +17,7 @@ import (
 
 // StepBudget is the most steps one evaluation takes: one per node, plus
 // the length of every string or list it builds. Past it the evaluation
-// errs too_costly (docs/project-behaviour.md, Limits and errors).
+// errs too_costly (docs/eval.md, Limits and errors).
 const StepBudget = 1_000_000
 
 type nodeKind uint8

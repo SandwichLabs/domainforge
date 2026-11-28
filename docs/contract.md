@@ -4,6 +4,54 @@ This is the stable contract agents and scripts depend on. `internal/contract`
 implements it; change the two together, and treat any change here as a
 breaking change unless it only adds fields.
 
+- [Output](#output)
+- [Problems](#problems)
+  - [General](#general)
+  - [Schema](#schema)
+  - [Search warnings](#search-warnings)
+  - [Database](#database)
+  - [Embedding](#embedding)
+  - [Downloads](#downloads)
+  - [Project model](#project-model)
+  - [Machines, rules, flows: payloads and rule IDs](#machines-rules-flows-payloads-and-rule-ids)
+  - [Machines, rules, flows: rule commands](#machines-rules-flows-rule-commands)
+  - [Machines, rules, flows: event names](#machines-rules-flows-event-names)
+  - [Machines, rules, flows: machine simulate](#machines-rules-flows-machine-simulate)
+  - [Machines, rules, flows: flow simulate](#machines-rules-flows-flow-simulate)
+  - [Machines, rules, flows: effects and `with:`](#machines-rules-flows-effects-and-with)
+  - [Objects: object check](#objects-object-check)
+  - [Machines, rules, flows: validate, rule test](#machines-rules-flows-validate-rule-test)
+  - [init](#init)
+  - [Projects (CLI only)](#projects-cli-only)
+  - [serve (CLI only)](#serve-cli-only)
+  - [Disk projects (REQ-053)](#disk-projects-req-053)
+  - [TUI (native only)](#tui-native-only)
+  - [apply](#apply)
+  - [project restore's codes](#project-restores-codes)
+  - [Edits (CRUD)](#edits-crud)
+  - [Mappings](#mappings)
+  - [Config](#config)
+  - [Agent commands](#agent-commands)
+  - [Generation](#generation)
+  - [TLA+ checker](#tla-checker)
+  - [Edit info](#edit-info)
+  - [Renamed codes](#renamed-codes)
+- [Exit codes](#exit-codes)
+- [Checks](#checks)
+- [Using DomainForge in CI](#using-domainforge-in-ci)
+- [MCP](#mcp)
+- [Agents](#agents)
+- [Configuration commands](#configuration-commands)
+- [Edits](#edits)
+- [TUI](#tui)
+- [Projects](#projects)
+- [project restore](#project-restore)
+- [Schema search](#schema-search)
+- [Browser playground](#browser-playground)
+  - [Playground worker protocol](#playground-worker-protocol)
+  - [Schema API](#schema-api)
+  - [Files API](#files-api)
+
 ## Output
 
 `--json` (an alias for `-o json`), `-o yaml`, or `DOMAINFORGE_OUTPUT=json`
@@ -63,37 +111,278 @@ Code names follow three conventions (`TestCodes_Conventions` pins `bad_`, `cance
 
 Codes in use (the registry is `contract.Codes` in `internal/contract/codes.go`, each code with its area, severities and the section of docs/ that documents it; `TestCodes_Registry` fails when the Go source emits a code it does not list or it lists one nothing emits, and `TestCodes_Documented` when a code is not in this file, by name or under its area's wildcard, or not in its section):
 
-| Area | Codes |
-|---|---|
-| General | `usage`, `internal`, `config.invalid` (exit 2; hint `domainforge config path`), `project.not_found`, `project.unavailable` (no project storage on this platform), `offline`, `file.not_found` (exit 3), `file.unreadable` (exit 4): a file named by `-f` |
-| Schema | `schema.bad_id`, `schema.not_found`, `schema.search.empty_query`, `schema.search.bad_limit`, `schema.search.bad_mode`, `schema.search.bad_scope`, `schema.search.bad_sub` (a `sub` filter that is not a CURIE such as `schema:Thing`; exit 2), `schema.search.conflict` (a query prefix and an option disagree), `schema.tree.bad_depth`, `schema.suggest.too_large` (exit 2: a batch suggest of more than 200 rows, refused before the database is read), `schema.suggest.unfinished` (warning: a batch suggest's 30-second budget, a deadline on its calls too, ran out; it counts the rows left out) |
-| Search warnings | `search.semantic_disabled`: hybrid search fell back to keyword; `hint` says how to fix it. `search.pending_hidden` (info): pending terms were left out that would rank in the top results (or whose label is the query); the message gives the count (and the ids, up to three), `hint` adds `--pending` |
-| Database | `db.unavailable`, `db.no_source`, `db.invalid`, `db.bad_manifest`, `db.version_not_found`, `assets.unavailable` (exit 4: databases and models cannot be installed here, the browser) |
-| Embedding | `embed.unavailable` (no server, or it failed), `embed.model_mismatch` (its vectors fail the parity check), `embed.bad_url` (embed.url is not an http(s) URL, or a key would go over plain http to another host) |
-| Downloads | `download.failed`, `download.checksum` |
-| Project model | `model.*`, `ddd.*`, `glossary.*`, `req.*`, `meta.*`, `machine.*`, `rule.*`, `flow.*`, `source.*` and `apply.*`, plus `project.unreadable` and `project.write_failed`: listed in [project-format.md](project-format.md#validate). Sources, shards and external IDs ([project-format.md](project-format.md#sources-citations-and-code-locations)): `source.empty`, `source.bad_url`, `source.bad_path`, `source.bad_line` (errors, semantic; an `apply` document that writes or changes such a source is refused, exit 2, as for `machine.bad_event`), `source.url_token` and `source.duplicate` (warnings), `source.bad_base` (exit 2 from `source list`: the source base leaves the git work tree), `req.duplicate_external_id` (error, semantic), `model.layout_bad_name` (error), `model.layout_ignored`, `model.shard_default` (info), `apply.shard_ignored` (warning), `term.reserved_colon` (warning; an error, semantic, when the part before its first colon is an import's name); from the commands, a `--source` that does not read or is not a mapping is `model.bad_payload`, one over its limits or more than 64 `model.too_large`, an empty source, a bad URL, path or line, an element kind that carries no sources, an `--external-id` of the wrong shape, a `--shard` that is not a shard name or is given in the `file` layout `model.bad_value` (all exit 2), and an `--external-id` another requirement has `model.exists` (exit 5). Imports ([project-federation.md](project-federation.md)): `import.not_allowed`, `import.not_found`, `import.unreadable`, `import.namespace_mismatch`, `import.self`, `import.duplicate`, `import.too_large`, `import.unknown`, `import.not_importable`, `import.broken`, `import.transitive` (errors, semantic; `import.transitive` a warning when nothing here needs what it names), `import.changed` (warning; an error under `validate --check`, and a real `gen` run or `gen diff --check` refuses with `gen.blocked`), `import.unavailable` (warning: imports cannot be read here; gen refuses as for `import.changed`); from the commands, `import.read_only` (exit 2: a command would change an imported element), `import.unknown` and `import.unavailable` (exit 3: a command would write a name into an import the project does not declare, or that does not load here; a read of an element of an import that does not load fails with the import's problem, exit 3) |
-| Machines, rules, flows: payloads and rule IDs | `model.bad_payload` (exit 2: a `--payload`, `--object` or `--event Name=…` payload that does not read, or is not a mapping), `model.too_large` (exit 2: a payload over 64 KiB, 1024 items in a list or mapping, or 32 levels; a simulation of more than 1000 events or ten seconds), `model.unknown_payload_key` (a warning: a payload key the object does not declare), `model.exists` (exit 5 from `rule add`, exit 1 from `apply`: a rule ID another object has) |
-| Machines, rules, flows: rule commands | `rule.type_error` and `rule.test_failed` (exit 1 from `rule test`: the expression does not type-check or uses `replace`, `join`, `format` or `lists.range`; or a case is not what it expects, or a payload cannot be evaluated; data is null, the problems say which), `rule.type_error` from `rule check` (exit 0: a check reports, it does not fail; `data.valid` is false and `data.issues` lists each problem with its 1-based line and column, one error problem per issue; an expression over 4 KiB is `model.too_large`, exit 2, as is a guard over 4 KiB given to `machine transition add` or `edit`), `rule.test_failed`, `rule.type_error` and `rule.unchecked` from `rule report` (exit 0: it reports every case's result as data, `data.rules[].results` per case with its CEL error, one error problem per failing case and per type issue, a warning counting the cases its 30-second budget did not reach; a rule in prose only is `model.bad_value`, exit 2), `--trace` on `rule test` and `rule report` (`rule_test`'s `trace`) adds `results[].trace` ([project-behaviour.md, Why a rule failed: traces](project-behaviour.md#why-a-rule-failed-traces)): a flat list of nodes with `parent` and `depth`, or `omitted` with the reason when none was made; with it a failing `rule test` gate's `rule.test_failed` messages end with the why (no hint is added), and text mode prints the traces; without `--trace` the output is as it was, `rule scaffold` (read-only; integer samples stay within ±2^53, with a note when bounds lie beyond it, and notes for a min above the max, a min_length over 4096 and an enum with no value of the field's type: `data.valid` and `data.invalid` samples, each with `result` pass, fail or error from the rule as it stands, `violates` naming the one constraint or required field the invalid one breaks; `invalid` is absent and `notes` says why when nothing is required or constrained; a rule that does not type-check is `rule.type_error`, exit 1; a sample over the payload limits `model.too_large`, exit 2), `rule link` and `rule unlink` (add or remove one requirement link of a rule; `model.not_found`, exit 3, for an unknown requirement or a link that is not there; `rule unlink` removes a link as written without resolving it, so a link to a requirement that is gone can be removed), `rule report` with more than one of `--rule`, `--object` and `--context` (`model.bad_value`, exit 2), `rule case add` and `rule case edit --name` with a name that is all digits (`model.bad_name`, exit 2: a number names a case by its position), `rule case add --case` (several cases in one write, all or none; at most 64, `model.too_large`, exit 2) |
-| Machines, rules, flows: event names | the event a transition or a flow step names (`machine transition add|edit --event`, `flow step add|edit --event`, `flow failure add --event`, `rule check --event … --new-event`): `machine.bad_event` (exit 2: neither an identifier nor `Context.Event`), `machine.unknown_event` (exit 1: a context that does not exist, a qualified name that names nothing, or for a flow any name that names nothing; a transition creates a new bare name as an event object) and `machine.not_an_event` (exit 1: an object that is not an event); these refuse the write (nothing is written), while `validate` keeps reporting hand-written files as before; an `apply` document, `init --template` and `project duplicate` refuse only `machine.bad_event` (at its `document:line`) and report the other two with `ok: true`, never creating an event (project-format.md, apply and export) |
-| Machines, rules, flows: machine simulate | `machine.event_rejected`, `machine.event_unknown` and `machine.event_blocked` (info from `machine simulate`: an event no transition takes from the state; one that is no event object and fires nothing; one whose guards all fail or one of which, or an effect of the transition that would fire, cannot be evaluated), `machine.rule_failed` (info from `machine simulate`: a rule of the object that comes to fail, or not to be evaluable, with a step, said once per rule; a report, never a stop), `machine.rule_unchecked` (info from `machine simulate`, at most one: the rules not checked because the object leaves out a field they read) |
-| Machines, rules, flows: flow simulate | `flow simulate` (project-behaviour.md, Running a flow; `machine_simulate` with `flow` and no `machine`): `flow.step_blocked` (info: a step its instance's machines did not take, and the failure path it took or that the flow is stuck), `flow.input_ignored` (info: an input the run did not use: an object for an instance whose aggregate does not resolve, a payload for a step that just completes, a failure path or its payload for a step that was not blocked), `model.unknown_payload_key` (a warning: a step's, failure path's or interruption's payload key its event does not declare, as for an object), `machine.rule_failed` (info, once per instance and rule) and `machine.rule_unchecked` (info, one per instance), `flow.unexpected_end` (exit 1 with `--check` or `--expect`: the run ended otherwise; see [Checks](#checks)), `model.not_found` (exit 3: an `--object` instance the run does not drive, listing those it does; a `--payload`, `--failure`, `--interrupt-at` or `--expect` step, a failure or an interruption the flow does not have), `model.bad_value` (exit 2: an argument without `=`, two payloads for one step or two objects for one instance, a payload for a step, failure path or interruption with no event, a payload whose values do not convert to its event's fields (machine simulate's `--event` and interruption payloads too), a given but blank `--expect`, `--interrupt` without `--interrupt-at` or the reverse, an `--expect` that is not `done`, `failed`, `stuck` or `interrupted` with an optional `@STEP` (`done@…` too), a value that does not convert to its field's type; and over MCP `machine_simulate` with no `machine` and no `flow`, or a flow run given `from`, `event`, `object` or `instance`, or a machine's run given a flow run's inputs), `model.too_large` (exit 2: more than 1000 objects, payloads, failure choices or failure payloads, a flow of more than 1000 steps or instances, a payload or object over the payload limits, or ten seconds passed, a compensation's delivery included), `run.cancelled` (exit 4: the caller cancelled, as any command) |
-| Machines, rules, flows: effects and `with:` | effects and `with:` values on the command line (`machine transition add|edit --effect FIELD=EXPR`, `--effects-clear`, `flow instance add|edit --with FIELD=VALUE`, `--with-clear`): a malformed `FIELD=…` or a `with:` value that does not read or is null is `model.bad_value` or `model.bad_payload` (exit 2), more than 64 effects, an effect over 4 KiB or `with:` values over the payload limits `model.too_large` (exit 2), a target an effect may not have `machine.effect_unknown_field`, `machine.effect_status` or `machine.effect_identity`, and a `with:` field that is none of the aggregate's or a status field `flow.with_unknown_field` or `flow.with_status` (exit 1, refused, nothing written); an effect whose type does not fit (`machine.effect_type`) or a `with:` value that does not (`flow.with_value`) is semantic and written, `rule check --field F` (the expression checked as a value of field F, with `--event` as the transition's effect: `data.valid`, `data.issues` as for a condition, the problems `machine.effect_type` or the target's code, exit 0). |
-| Objects: object check | `object check OBJECT --payload P` (CLI only, read-only; [project-behaviour.md, Checking an instance](project-behaviour.md#checking-an-instance)): exits 0 whatever it finds (`data.ok` false on a field issue or an error-severity rule that fails or errs); `data.fields` lists each issue (`path`, `kind`: `required`, `null`, `type`, `scale`, `enum`, `min`, `max`, `min_length`, `max_length`, `pattern`, `constraint` (does not type-check) or `constraint_error` (its evaluation erred: not authoritative); at most 1000, then `truncated`), `data.rules` each of the object's rules (`pass`, `fail`, `error`, `unchecked` with `missing`, `prose`); `model.unknown_payload_key` (warning), a blank payload `model.bad_value`, one that does not read or is not a mapping (`null` too) `model.bad_payload`, one over the payload limits `model.too_large` (all exit 2), an unknown object `model.not_found` (exit 3) |
-| Machines, rules, flows: validate, rule test | From `validate`: `machine.*`, `rule.*` and `flow.*`, listed in [project-format.md](project-format.md#validate) (`rule.number_equality`, info: a rule or guard compares a `number`, a binary double, with `==` or `!=`; a `decimal` field compares exactly); `rule.unchecked` (a warning) also counts the rule cases a validation did not run because its 30-second budget ran out, instead of failing them; a flow instance's `with:` value whose constraints its own 30-second budget did not finish is instead a `flow.with_value` error ("its constraints were not checked"), so `validate --check` fails closed on it. `rule test` with no rule runs every rule's cases (every rule with an expression and cases, in model order, as `rule report` does); `rule.test_failed`, `rule.type_error` and `rule.unchecked` (exit 1 from `rule test` with no rule and from `rule report --check`: a case that fails or errs, a rule that does not type-check, cases the 30-second budget did not reach; a gate never passes on cases that did not run) |
-| init | `project.exists` (exit 5), `project.bad_name`, `init.bad_template` (the message lists the templates), `project.bad_namespace`, `project.bad_version` (exit 2; the same codes and checks as `project edit` and `duplicate`: a name that is empty, not UTF-8, has control characters or line breaks (U+2028 and U+2029 included; format characters such as ZWJ are allowed), or is over 128 bytes), `init.default_namespace` (info), `projects.unreadable` (warning: the project was written but not added to the list of projects), `project.linked_dir` (exit 5: making or opening the project directory would go through a symbolic link: the nearest existing part of a missing path is one, the directory is a dangling one, or a `..` leaves one; init, `project duplicate` and their dry runs refuse, nothing is made) |
-| Projects (CLI only) | `projects.unavailable` (exit 4: no list of projects here, the browser), `projects.unreadable` (warning on `project list`: the list file does not read, so it reads as empty; an error, exit 4 or 5, when it cannot be written or is a symbolic link), `projects.not_registered` (exit 3: `archive`/`unarchive` of a directory not in the list), `project.not_found` (exit 3: the directory does not open), `project.bad_dir` (exit 2), `project.exists` (exit 5: `duplicate` into a directory with a project), `project.bad_name`, `project.bad_namespace`, `project.bad_version` (exit 2, as for init), `model.nothing_to_change` (exit 2: `edit` with nothing given), `confirm.required` and `project.confirm_name` (exit 2: `delete` without `--yes`, or with a `--confirm-name` that is not the project's name), `project.foreign_files` and `project.linked_files` (exit 5: `delete` found files DomainForge did not write in `contexts/` or `gen/`, or a symbolic link among the project's paths; each is listed and nothing is removed), `project.changed_files` (exit 5: `delete` found a generated file edited since), `project.changed_since_dry_run` (exit 5: `delete --expect` with files that changed since the dry run), `project.not_removed` (exit 4: `delete` could not remove a file; run it again), `project.nested` (exit 2: `duplicate` into or around its source), `projects.newer_version` (warning on `list`; exit 5 on a change: the list was written by a newer DomainForge), `projects.locked` (exit 4: another process held the list's lock) |
-| serve (CLI only) | `serve.bad_addr` (exit 2: `--addr` is not `host:port`), `serve.not_loopback` (exit 2: without `--allow-remote`, an `--addr` reachable from other machines, or one whose name bound an address that is not loopback), `serve.listen` (exit 4: the address cannot be listened on), `serve.bad_project` (exit 2: a `--project` that is not a directory, named twice (compared by `os.SameFile`, so two spellings of one directory on a disk that folds case are one), inside another, `/`, the home directory or one that holds it; or two with one id), `serve.remote_files` (exit 2: `--project` with `--allow-remote`) |
-| Disk projects (being built, REQ-053) | The [Files API](#files-api)'s codes: `files.unauthorized` (exit 2, HTTP 401: no token, or not this launch's), `files.not_found` (exit 3: no served project has that id; a `-f` file is `file.not_found`), `files.bad_path` (exit 2: a path that is not a clean relative slash path, a write that is not a temp file's name, a path through a dot directory or `node_modules` or a dot file but `gen/.manifest`, or a rename whose source is not a temp file this lease wrote), `files.too_large` (exit 2, HTTP 413: a request body, or a written file, over its cap, or a lease's writes over 10 000 files and directories or 64 MiB; a tree over the project caps is `project.too_large`, a schema API body `api.too_large`), `files.link` (exit 5: a write at, or a path through, a symbolic link), `files.changed` (exit 5: a precondition failed: the file, or the tree at `begin`, is not what the command read), `files.busy` (exit 5: another command holds the project's write lease), `files.lease_lost` (exit 5: a call's lease is not the project's live one), `files.unavailable` (exit 4: serve did not answer, or not with an envelope, in time; or serve's generic answer to a bug of its own) |
-| TUI (native only) | `tui.no_terminal` (exit 2: stdin or stdout is not a terminal), `tui.bad_workspace` (exit 2: `--workspace` names none of the TUI's workspaces), `tui.failed` (the TUI stopped with an error; an internal failure, exit 70). In the TUI's problems panel only, never in an envelope: `tui.read_only` (a write to an archived project, refused), `editor.failed` (`$EDITOR` did not start, failed, or its file did not read back), `open.failed` (the browser did not open a link), `git.commit_failed` (Generate's commit: `git commit` failed; the message ends with its last lines of output) |
-| apply | `apply.no_document`, `apply.too_large` (exit 2), `apply.not_in_document` and `apply.id_in_use` (warnings), `apply.would_change` (exit 1 from `apply --check`: one per element the document would create or update, then one per file it would write, located at the file; see [Checks](#checks)) |
-| project restore | `project.bad_restore` (exit 2: the document does not read), `model.invalid` (exit 2: a path that is not a model file, or one named twice), `model.conflict` (exit 5: a file does not hold the bytes the document says it holds now, or the restored files would not load or would gain a structural problem; nothing is written), `confirm.required` (exit 2: without `--yes`) |
-| Edits (CRUD) | `model.not_found` (exit 3: a reference names nothing), `model.ambiguous` (exit 2: it names several; the message lists them, the hint says how to narrow it), `model.exists` (exit 5: an add of an element that is there; `--if-not-exists` accepts it), `model.duplicate_name` (exit 5 from a rename or move onto a taken name; exit 1 from `apply`), `confirm.required` (exit 2: a removal without `yes`; see below), `model.bad_reference`, `model.bad_value`, `model.nothing_to_change`, `model.bad_type` (exit 2: bad arguments) |
-| Mappings | `schema.wrong_kind` (exit 2: a property for an object, a type for a field), `schema.map.bad_field` (exit 2: a `--field` that is not `FIELD=PROPERTY`, names a field twice, or with a field target), `schema.map.too_large` (exit 2: more than 256 `--field` pairs), `schema.not_found` (exit 3), `model.schema_unchecked` (a warning: mapped with no database to check against), `schema.out_of_domain` (a warning, also from `validate`: a field's property is not defined on its object's type or any supertype) |
-| Config | `config.unknown_key`, `config.invalid` (exit 2: `config set` refuses a value `config.Load` would, an `embed.url` that is not an http(s) URL with a host, an `embed.api_key_env` that is not a variable name, and a file it cannot edit safely), `config.unsupported_file` (exit 2: the user file is not `.yaml`/`.yml`), `config.unavailable` (exit 4: no config files on this platform, the browser), `config.unreadable`, `config.write_failed` (exit 4), `config.overridden` (a warning from `config set`: an environment variable or the project file outranks the user file for that key) |
-| Agents | `agent.unknown_operation` (exit 3: `agent describe --op` names nothing), `agent.bad_markers` (exit 5: a file has the `domainforge:begin`/`end` marker lines other than once each, in order), `agent.not_text` (exit 5: the file is not UTF-8 text, e.g. UTF-16) |
-| Generation | `gen.blocked` (exit 1: the model has errors, so a run that writes generates nothing; a warning on a dry run), `gen.bad_config`, `gen.unknown_target` (exit 2: a `gen:` entry in `domainforge.yaml`, `--set` or `--output` that is not valid, located at the target's line), `gen.overwrites_edit` and `gen.not_generated` (warnings: a generated file edited by hand, or a file at a generated path the generators did not write; replacing or removing either needs `yes`, else `confirm.required`, exit 2), `gen.bad_manifest` (warning: `gen/.manifest` does not read), `gen.stale_output` (info: a file the manifest lists for a target that ran, outside where it writes now, as after its output moved: status `stale`, never written or removed; remove it by hand), `gen.dir_kept` (warning: a directory the run's removals left empty that it could not remove, another writer's file in it, a read-only parent or a link on its way; the run still succeeds, the files and manifest written), `gen.disabled` (info: `gen all` skipped a disabled target), `gen.out_of_date` (exit 1 from `gen diff --check`: one per file a real run would create, replace or remove, the manifest included, located at the file; see [Checks](#checks)), `gen.not_found` (exit 3: `gen trace` of a file no target generates), `gen.bad_location` (exit 2: not `FILE[:LINE\|#POINTER]`, or past the end), `gen.trace_stale` (warning: the file on disk is not what the model generates now). `gen enable` and `gen disable` (CLI only) set `gen.<target>.enabled` in `domainforge.yaml` through the edit path, so they report `action` (`unchanged` when the target already is so) and dry-run like any edit; `gen set TARGET KEY VALUE` and `gen unset TARGET KEY` (CLI only, the same way; `element_ref.kind` is `setting`, its label `setting TARGET.KEY`) set or remove `gen.<target>.output` (key `output`) or `gen.<target>.settings.<key>`: an unknown target is `gen.unknown_target`, a key the target does not declare (`gen unset` also takes any key the file sets under the target's `settings`, to remove it, and `settings.KEY` for that key as written, whatever it is), `enabled` (hint: `gen enable\|disable`), an empty value (hint: `gen unset`), control characters, Unicode format characters (Cf: a byte order mark, bidirectional controls, zero-width characters) or invalid UTF-8, a value not in the setting's list, not `true`/`false` for a yes/no, a URL with spaces, an output outside the project, over or inside a model file, with a name over 255 bytes or starting or ending with a space, through a symbolic link, inside a file, or a file where a directory goes (or the reverse), or a change after which `gen:` would not resolve (overlapping outputs) or `gen targets` would fail is `gen.bad_config`, a value over 1 KiB `model.too_large` (all exit 2); problems the `gen:` section already had are not refused, so a hand edit can be repaired; a set or unset that leaves `gen:` as it was but writes the project's pending normalisation (a hand rename) reports `updated` with the files (the text output's headline: "Normalised N files; setting T.K unchanged."). Text output and the TUI show Cf characters from hand-written files escaped (`\u202e`). `gen targets` also lists `generated`: every file `gen/.manifest` lists, and the manifest. `gen settings` (CLI only, read-only) lists each target's keys as the file sets them (the default otherwise) with `kind`, `values`, `doc`, `declared` (false for a key the target does not have) and each key's `problem`, and the problems `gen targets` would fail with as data (exit 0), so a `gen:` section that does not resolve can be shown and repaired. `gen locate ELEMENT` (CLI only, read-only) is `gen trace` the other way round: every run of generated lines whose source is the element or an element inside it (`direct: false`, a field of the object), by file then line. Findings, what a target cannot express natively: `gen.rule_extension`, `gen.rule_docs` (info), `gen.unresolved_type`, `gen.no_identity`, `gen.constraint_dropped`, `gen.pattern_dialect`, `gen.lifecycle_unbound`, `gen.unknown_event`, `gen.renamed_operation` (an operationId or path another operation has; this one gets a longer name), `gen.patch_transition` (with `transitions: patch`, a guard or an event payload a PATCH cannot carry) (warnings). The `tla` target adds, each a warning unless said: `gen.tla_untranslated` (part of a guard or rule is not TLA+, so it is an unknown boolean; also a delivery past 12 unknowns), `gen.tla_optional_field` (a read of, or `has()` on, a field that is not required: an unknown), `gen.tla_rounding` (double arithmetic CEL may round, or arithmetic on, or a finer value beside, a decimal with no declared `scale:`: an unknown), `gen.tla_coarse_ticks` (a timestamp or duration literal that is not a whole number of `time_ticks`: an unknown), `gen.tla_group_fallback` (a rules module's group past the checker's record cap is checked rule by rule: `gen check` reports it unchecked), `gen.tla_empty_domain` (a field's or machine's set is empty within the bounds: the module's `ASSUME` fails), `gen.tla_too_large` (a module over 4 MiB is not written), `gen.tla_bounds` (warning: an exact effect whose value can leave its field's domain within the bounds; [tla.md](tla.md)), `gen.tla_sources_dropped` (a module that would pass 4 MiB with its source comments is written without them), `gen.tla_state_collision` (error: a machine whose states share a status value, whose status field is not text, or which shares its field with another machine, gets no module, nor does a flow driving it), `gen.tla_out_of_range` (error: a value past TLC's integers, ±2^31−1, refuses the module) and `gen.tla_literals` (numeric literals past 16 are not added to `Ints`; the header lists them), `gen.tla_wide` (info: a rules module's class of integer fields is not narrowed because a cap of narrowing is passed: it keeps `Ints`, exact but larger); its `int_min` above `int_max`, or more than 64 apart, is `gen.bad_config`. The `docs` target adds `gen.docs_diagram_omitted` (info: a machine's or flow's Mermaid diagram past the size caps is left out, its tables written) and `gen.docs_too_large` (warning: a page over 4 MiB is written as a stub). The `eval` target adds `gen.eval_unsupported` (warning: a rule or field constraint the evaluator cannot evaluate exactly, named with why; it evaluates as `unsupported`. An error under its `strict` setting, which then writes nothing, removes the target's files and fails the run, exit 1, a real run after writing the other targets; `gen diff --check` fails, and `gen targets` shows the target's state `failing`), `gen.eval_too_large` (warning: the bundle or an evaluator file over 4 MiB, nothing is written; `json_schema`'s `ts/schemas.json` over it, only that file is left out) and `gen.eval_unloadable` (warning: the bundle does not load in the evaluator's runtime, a model past one of its caps; nothing is written); [generation.md, eval](generation.md#eval). `generate`'s diffs are capped: none for a new file, at most 8 KiB per file (`truncated: true`). See [generation.md](generation.md) |
-| TLA+ checker | `gen check` (CLI only; [tla-checking.md](tla-checking.md#checking-the-tla-gen-check)): `tla.disabled` (exit 2: the tla target is not enabled; hint `domainforge gen enable tla`), `tla.unknown_module` (exit 3: `--module` names no module the target generates; the message lists them), `gen.blocked` (exit 1: the model has errors), `tla.violated` (a check of a `.cfg` that should hold is violated: the check, its depth and its actions, located at the `.cfg`, with the element's URI), `tla.check_fail` (the checker could not finish a check: a cap, an evaluation error; its code in the message), `tla.unchecked` (a module the generator refused, named with why, `--module` naming it included; or one problem for the checks the time budget left, naming `--timeout`'s value), all errors and the gate's failures (exit 1); a canceled `gen check` is `run.cancelled` (exit 4), as any canceled command, queued or in flight; `tla.unreached` (warning: a witness holds, so what it shows is never reached within the bounds), `tla.group_unchecked` (warning: a group of rules past the record cap was checked rule by rule, so the group's and every rule at once's verdict is `unchecked`, never a pass), `tla.stale` (warning: `gen/tla` on disk is not what the model generates now; what it generates was checked), `tla.clamped` (info: an option over the platform's cap, which was used), `tla.nothing` (info: nothing to check). A run's verdicts are data (`--report`, exit 0), each check with the checker's code when it could not finish. `tools/tlacheck` (the same checker for `tla-check.sh`) reports one of these as `problem` in its JSON line, exit 2: `tla.parse` (a module or `.cfg` that does not lex, parse or resolve: an unknown name, one defined twice or used before it is defined), `tla.unsupported` (a construct outside the subset, refused by name: [tla.md](tla.md)), `tla.config` (a `.cfg` naming what the module does not declare, or a constant left without a value), `tla.extends_not_found`, `tla.assume_false`, `tla.eval` (an error TLC would stop on: values of different kinds compared, an argument outside a function's domain, a successor that does not give every variable a value, an infinite set enumerated), `tla.overflow` (an integer past 32 bits), `tla.too_large` (a cap on the input or the run: size, tokens, nesting, modules, states, memory, a set's size, nested calls), `tla.timeout`, `tla.cancelled` (its run's context was canceled; `gen check` reports a cancel as `run.cancelled`), `tla.deadlock` (with `CHECK_DEADLOCK` on), `tla.no_initial_state` |
-| Edit info | `model.pending_fmt` (info: other files await `fmt`; the edit left them alone), `model.normalised` (info: the edit also wrote pending layout changes, listed) |
+### General
+
+- `usage`, `internal`, `config.invalid` (exit 2; hint `domainforge config path`)
+- `project.not_found`, `project.unavailable` (no project storage on this platform)
+- `offline`, `file.not_found` (exit 3)
+- `file.unreadable` (exit 4): a file named by `-f`
+
+### Schema
+
+- `schema.bad_id`, `schema.not_found`, `schema.search.empty_query`, `schema.search.bad_limit`, `schema.search.bad_mode`, `schema.search.bad_scope`, `schema.search.bad_sub` (a `sub` filter that is not a CURIE such as `schema:Thing`; exit 2)
+- `schema.search.conflict` (a query prefix and an option disagree)
+- `schema.tree.bad_depth`, `schema.suggest.too_large` (exit 2: a batch suggest of more than 200 rows, refused before the database is read)
+- `schema.suggest.unfinished` (warning: a batch suggest's 30-second budget, a deadline on its calls too, ran out; it counts the rows left out)
+
+### Search warnings
+
+- `search.semantic_disabled`: hybrid search fell back to keyword; `hint` says how to fix it. `search.pending_hidden` (info): pending terms were left out that would rank in the top results (or whose label is the query); the message gives the count (and the ids, up to three)
+- `hint` adds `--pending`
+
+### Database
+
+- `db.unavailable`, `db.no_source`, `db.invalid`, `db.bad_manifest`, `db.version_not_found`, `assets.unavailable` (exit 4: databases and models cannot be installed here, the browser)
+
+### Embedding
+
+- `embed.unavailable` (no server, or it failed)
+- `embed.model_mismatch` (its vectors fail the parity check)
+- `embed.bad_url` (embed.url is not an http(s) URL, or a key would go over plain http to another host)
+
+### Downloads
+
+- `download.failed`, `download.checksum`
+
+### Project model
+
+- `model.*`, `ddd.*`, `glossary.*`, `req.*`, `meta.*`, `machine.*`, `rule.*`, `flow.*`, `source.*` and `apply.*`, plus `project.unreadable` and `project.write_failed`: listed in [project-format.md](project-format.md#validate). Sources, shards and external IDs ([project-format.md](project-format.md#sources-citations-and-code-locations)): `source.empty`, `source.bad_url`, `source.bad_path`, `source.bad_line` (errors, semantic; an `apply` document that writes or changes such a source is refused, exit 2, as for `machine.bad_event`)
+- `source.url_token` and `source.duplicate` (warnings)
+- `source.bad_base` (exit 2 from `source list`: the source base leaves the git work tree)
+- `req.duplicate_external_id` (error, semantic)
+- `model.layout_bad_name` (error)
+- `model.layout_ignored`, `model.shard_default` (info)
+- `apply.shard_ignored` (warning)
+- `term.reserved_colon` (warning; an error, semantic, when the part before its first colon is an import's name)
+- from the commands, a `--source` that does not read or is not a mapping is `model.bad_payload`, one over its limits or more than 64 `model.too_large`, an empty source, a bad URL, path or line, an element kind that carries no sources, an `--external-id` of the wrong shape, a `--shard` that is not a shard name or is given in the `file` layout `model.bad_value` (all exit 2)
+- and an `--external-id` another requirement has `model.exists` (exit 5). Imports ([project-federation.md](project-federation.md)): `import.not_allowed`, `import.not_found`, `import.unreadable`, `import.namespace_mismatch`, `import.self`, `import.duplicate`, `import.too_large`, `import.unknown`, `import.not_importable`, `import.broken`, `import.transitive` (errors, semantic; `import.transitive` a warning when nothing here needs what it names)
+- `import.changed` (warning; an error under `validate --check`, and a real `gen` run or `gen diff --check` refuses with `gen.blocked`)
+- `import.unavailable` (warning: imports cannot be read here; gen refuses as for `import.changed`)
+- from the commands, `import.read_only` (exit 2: a command would change an imported element)
+- `import.unknown` and `import.unavailable` (exit 3: a command would write a name into an import the project does not declare, or that does not load here; a read of an element of an import that does not load fails with the import's problem, exit 3)
+
+### Machines, rules, flows: payloads and rule IDs
+
+- `model.bad_payload` (exit 2: a `--payload`, `--object` or `--event Name=…` payload that does not read, or is not a mapping)
+- `model.too_large` (exit 2: a payload over 64 KiB, 1024 items in a list or mapping, or 32 levels; a simulation of more than 1000 events or ten seconds)
+- `model.unknown_payload_key` (a warning: a payload key the object does not declare)
+- `model.exists` (exit 5 from `rule add`, exit 1 from `apply`: a rule ID another object has)
+
+### Machines, rules, flows: rule commands
+
+- `rule.type_error` and `rule.test_failed` (exit 1 from `rule test`: the expression does not type-check or uses `replace`, `join`, `format` or `lists.range`; or a case is not what it expects, or a payload cannot be evaluated; data is null, the problems say which)
+- `rule.type_error` from `rule check` (exit 0: a check reports, it does not fail; `data.valid` is false and `data.issues` lists each problem with its 1-based line and column, one error problem per issue; an expression over 4 KiB is `model.too_large`, exit 2, as is a guard over 4 KiB given to `machine transition add` or `edit`)
+- `rule.test_failed`, `rule.type_error` and `rule.unchecked` from `rule report` (exit 0: it reports every case's result as data, `data.rules[].results` per case with its CEL error, one error problem per failing case and per type issue, a warning counting the cases its 30-second budget did not reach; a rule in prose only is `model.bad_value`, exit 2)
+- `--trace` on `rule test` and `rule report` (`rule_test`'s `trace`) adds `results[].trace` ([project-behaviour.md, Why a rule failed: traces](project-behaviour.md#why-a-rule-failed-traces)): a flat list of nodes with `parent` and `depth`, or `omitted` with the reason when none was made;
+  with it a failing `rule test` gate's `rule.test_failed` messages end with the why (no hint is added), and text mode prints the traces;
+  without `--trace` the output is as it was, `rule scaffold` (read-only; integer samples stay within ±2^53, with a note when bounds lie beyond it, and notes for a min above the max, a min_length over 4096 and an enum with no value of the field's type: `data.valid` and `data.invalid` samples, each with `result` pass, fail or error from the rule as it stands, `violates` naming the one constraint or required field the invalid one breaks; `invalid` is absent and `notes` says why when nothing is required or constrained; a rule that does not type-check is `rule.type_error`, exit 1; a sample over the payload limits `model.too_large`, exit 2)
+- `rule link` and `rule unlink` (add or remove one requirement link of a rule; `model.not_found`, exit 3, for an unknown requirement or a link that is not there; `rule unlink` removes a link as written without resolving it, so a link to a requirement that is gone can be removed)
+- `rule report` with more than one of `--rule`, `--object` and `--context` (`model.bad_value`, exit 2)
+- `rule case add` and `rule case edit --name` with a name that is all digits (`model.bad_name`, exit 2: a number names a case by its position)
+- `rule case add --case` (several cases in one write, all or none; at most 64, `model.too_large`, exit 2)
+
+### Machines, rules, flows: event names
+
+- the event a transition or a flow step names (`machine transition add|edit --event`, `flow step add|edit --event`, `flow failure add --event`, `rule check --event … --new-event`): `machine.bad_event` (exit 2: neither an identifier nor `Context.Event`)
+- `machine.unknown_event` (exit 1: a context that does not exist, a qualified name that names nothing, or for a flow any name that names nothing; a transition creates a new bare name as an event object) and `machine.not_an_event` (exit 1: an object that is not an event); these refuse the write (nothing is written), while `validate` keeps reporting hand-written files as before; an `apply` document, `init --template` and `project duplicate` refuse only `machine.bad_event` (at its `document:line`) and report the other two with `ok: true`, never creating an event (project-format.md, apply and export)
+
+### Machines, rules, flows: machine simulate
+
+- `machine.event_rejected`, `machine.event_unknown` and `machine.event_blocked` (info from `machine simulate`: an event no transition takes from the state; one that is no event object and fires nothing; one whose guards all fail or one of which, or an effect of the transition that would fire, cannot be evaluated)
+- `machine.rule_failed` (info from `machine simulate`: a rule of the object that comes to fail, or not to be evaluable, with a step, said once per rule; a report, never a stop)
+- `machine.rule_unchecked` (info from `machine simulate`, at most one: the rules not checked because the object leaves out a field they read)
+
+### Machines, rules, flows: flow simulate
+
+- `flow simulate` (project-behaviour.md, Running a flow; `machine_simulate` with `flow` and no `machine`): `flow.step_blocked` (info: a step its instance's machines did not take, and the failure path it took or that the flow is stuck)
+- `flow.input_ignored` (info: an input the run did not use: an object for an instance whose aggregate does not resolve, a payload for a step that just completes, a failure path or its payload for a step that was not blocked)
+- `model.unknown_payload_key` (a warning: a step's, failure path's or interruption's payload key its event does not declare, as for an object)
+- `machine.rule_failed` (info, once per instance and rule) and `machine.rule_unchecked` (info, one per instance)
+- `flow.unexpected_end` (exit 1 with `--check` or `--expect`: the run ended otherwise; see [Checks](#checks))
+- `model.not_found` (exit 3: an `--object` instance the run does not drive, listing those it does; a `--payload`, `--failure`, `--interrupt-at` or `--expect` step, a failure or an interruption the flow does not have)
+- `model.bad_value` (exit 2: an argument without `=`, two payloads for one step or two objects for one instance, a payload for a step, failure path or interruption with no event, a payload whose values do not convert to its event's fields (machine simulate's `--event` and interruption payloads too), a given but blank `--expect`, `--interrupt` without `--interrupt-at` or the reverse, an `--expect` that is not `done`, `failed`, `stuck` or `interrupted` with an optional `@STEP` (`done@…` too), a value that does not convert to its field's type; and over MCP `machine_simulate` with no `machine` and no `flow`, or a flow run given `from`, `event`, `object` or `instance`, or a machine's run given a flow run's inputs)
+- `model.too_large` (exit 2: more than 1000 objects, payloads, failure choices or failure payloads, a flow of more than 1000 steps or instances, a payload or object over the payload limits, or ten seconds passed, a compensation's delivery included)
+- `run.cancelled` (exit 4: the caller cancelled, as any command)
+
+### Machines, rules, flows: effects and `with:`
+
+- effects and `with:` values on the command line (`machine transition add|edit --effect FIELD=EXPR`, `--effects-clear`, `flow instance add|edit --with FIELD=VALUE`, `--with-clear`): a malformed `FIELD=…` or a `with:` value that does not read or is null is `model.bad_value` or `model.bad_payload` (exit 2), more than 64 effects, an effect over 4 KiB or `with:` values over the payload limits `model.too_large` (exit 2), a target an effect may not have `machine.effect_unknown_field`, `machine.effect_status` or `machine.effect_identity`, and a `with:` field that is none of the aggregate's or a status field `flow.with_unknown_field` or `flow.with_status` (exit 1, refused, nothing written);
+  an effect whose type does not fit (`machine.effect_type`) or a `with:` value that does not (`flow.with_value`) is semantic and written, `rule check --field F` (the expression checked as a value of field F, with `--event` as the transition's effect: `data.valid`, `data.issues` as for a condition, the problems `machine.effect_type` or the target's code, exit 0).
+
+### Objects: object check
+
+- `object check OBJECT --payload P` (CLI only, read-only; [project-behaviour.md, Checking an instance](project-behaviour.md#checking-an-instance)): exits 0 whatever it finds (`data.ok` false on a field issue or an error-severity rule that fails or errs)
+- `data.fields` lists each issue (`path`, `kind`: `required`, `null`, `type`, `scale`, `enum`, `min`, `max`, `min_length`, `max_length`, `pattern`, `constraint` (does not type-check) or `constraint_error` (its evaluation erred: not authoritative); at most 1000, then `truncated`)
+- `data.rules` each of the object's rules (`pass`, `fail`, `error`, `unchecked` with `missing`, `prose`)
+- `model.unknown_payload_key` (warning), a blank payload `model.bad_value`, one that does not read or is not a mapping (`null` too) `model.bad_payload`, one over the payload limits `model.too_large` (all exit 2), an unknown object `model.not_found` (exit 3)
+
+### Machines, rules, flows: validate, rule test
+
+- From `validate`: `machine.*`, `rule.*` and `flow.*`, listed in [project-format.md](project-format.md#validate) (`rule.number_equality`, info: a rule or guard compares a `number`, a binary double, with `==` or `!=`; a `decimal` field compares exactly)
+- `rule.unchecked` (a warning) also counts the rule cases a validation did not run because its 30-second budget ran out, instead of failing them; a flow instance's `with:` value whose constraints its own 30-second budget did not finish is instead a `flow.with_value` error ("its constraints were not checked"), so `validate --check` fails closed on it. `rule test` with no rule runs every rule's cases (every rule with an expression and cases, in model order, as `rule report` does)
+- `rule.test_failed`, `rule.type_error` and `rule.unchecked` (exit 1 from `rule test` with no rule and from `rule report --check`: a case that fails or errs, a rule that does not type-check, cases the 30-second budget did not reach; a gate never passes on cases that did not run)
+
+### init
+
+- `project.exists` (exit 5)
+- `project.bad_name`, `init.bad_template` (the message lists the templates)
+- `project.bad_namespace`, `project.bad_version` (exit 2; the same codes and checks as `project edit` and `duplicate`: a name that is empty, not UTF-8, has control characters or line breaks (U+2028 and U+2029 included; format characters such as ZWJ are allowed), or is over 128 bytes)
+- `init.default_namespace` (info)
+- `projects.unreadable` (warning: the project was written but not added to the list of projects)
+- `project.linked_dir` (exit 5: making or opening the project directory would go through a symbolic link: the nearest existing part of a missing path is one, the directory is a dangling one, or a `..` leaves one; init, `project duplicate` and their dry runs refuse, nothing is made)
+
+### Projects (CLI only)
+
+- `projects.unavailable` (exit 4: no list of projects here, the browser)
+- `projects.unreadable` (warning on `project list`: the list file does not read, so it reads as empty; an error, exit 4 or 5, when it cannot be written or is a symbolic link)
+- `projects.not_registered` (exit 3: `archive`/`unarchive` of a directory not in the list)
+- `project.not_found` (exit 3: the directory does not open)
+- `project.bad_dir` (exit 2)
+- `project.exists` (exit 5: `duplicate` into a directory with a project)
+- `project.bad_name`, `project.bad_namespace`, `project.bad_version` (exit 2, as for init)
+- `model.nothing_to_change` (exit 2: `edit` with nothing given)
+- `confirm.required` and `project.confirm_name` (exit 2: `delete` without `--yes`, or with a `--confirm-name` that is not the project's name)
+- `project.foreign_files` and `project.linked_files` (exit 5: `delete` found files DomainForge did not write in `contexts/` or `gen/`, or a symbolic link among the project's paths; each is listed and nothing is removed)
+- `project.changed_files` (exit 5: `delete` found a generated file edited since)
+- `project.changed_since_dry_run` (exit 5: `delete --expect` with files that changed since the dry run)
+- `project.not_removed` (exit 4: `delete` could not remove a file; run it again)
+- `project.nested` (exit 2: `duplicate` into or around its source)
+- `projects.newer_version` (warning on `list`; exit 5 on a change: the list was written by a newer DomainForge)
+- `projects.locked` (exit 4: another process held the list's lock)
+
+### serve (CLI only)
+
+- `serve.bad_addr` (exit 2: `--addr` is not `host:port`)
+- `serve.not_loopback` (exit 2: without `--allow-remote`, an `--addr` reachable from other machines, or one whose name bound an address that is not loopback)
+- `serve.listen` (exit 4: the address cannot be listened on)
+- `serve.bad_project` (exit 2: a `--project` that is not a directory, named twice (compared by `os.SameFile`, so two spellings of one directory on a disk that folds case are one), inside another, `/`, the home directory or one that holds it; or two with one id)
+- `serve.remote_files` (exit 2: `--project` with `--allow-remote`)
+
+### Disk projects (REQ-053)
+
+- The [Files API](#files-api)'s codes: `files.unauthorized` (exit 2, HTTP 401: no token, or not this launch's)
+- `files.not_found` (exit 3: no served project has that id; a `-f` file is `file.not_found`)
+- `files.bad_path` (exit 2: a path that is not a clean relative slash path, a write that is not a temp file's name, a path through a dot directory or `node_modules` or a dot file but `gen/.manifest`, or a rename whose source is not a temp file this lease wrote)
+- `files.too_large` (exit 2, HTTP 413: a request body, or a written file, over its cap, or a lease's writes over 10 000 files and directories or 64 MiB; a tree over the project caps is `project.too_large`, a schema API body `api.too_large`)
+- `files.link` (exit 5: a write at, or a path through, a symbolic link)
+- `files.changed` (exit 5: a precondition failed: the file, or the tree at `begin`, is not what the command read)
+- `files.busy` (exit 5: another command holds the project's write lease)
+- `files.lease_lost` (exit 5: a call's lease is not the project's live one)
+- `files.unavailable` (exit 4: serve did not answer, or not with an envelope, in time; or serve's generic answer to a bug of its own)
+
+### TUI (native only)
+
+- `tui.no_terminal` (exit 2: stdin or stdout is not a terminal)
+- `tui.bad_workspace` (exit 2: `--workspace` names none of the TUI's workspaces)
+- `tui.failed` (the TUI stopped with an error; an internal failure, exit 70). In the TUI's problems panel only, never in an envelope: `tui.read_only` (a write to an archived project, refused)
+- `editor.failed` (`$EDITOR` did not start, failed, or its file did not read back)
+- `open.failed` (the browser did not open a link)
+- `git.commit_failed` (Generate's commit: `git commit` failed; the message ends with its last lines of output)
+
+### apply
+
+- `apply.no_document`, `apply.too_large` (exit 2)
+- `apply.not_in_document` and `apply.id_in_use` (warnings)
+- `apply.would_change` (exit 1 from `apply --check`: one per element the document would create or update, then one per file it would write, located at the file; see [Checks](#checks))
+
+### project restore's codes
+
+- `project.bad_restore` (exit 2: the document does not read)
+- `model.invalid` (exit 2: a path that is not a model file, or one named twice)
+- `model.conflict` (exit 5: a file does not hold the bytes the document says it holds now, or the restored files would not load or would gain a structural problem; nothing is written)
+- `confirm.required` (exit 2: without `--yes`)
+
+### Edits (CRUD)
+
+- `model.not_found` (exit 3: a reference names nothing)
+- `model.ambiguous` (exit 2: it names several; the message lists them, the hint says how to narrow it)
+- `model.exists` (exit 5: an add of an element that is there; `--if-not-exists` accepts it)
+- `model.duplicate_name` (exit 5 from a rename or move onto a taken name; exit 1 from `apply`)
+- `confirm.required` (exit 2: a removal without `yes`; see below)
+- `model.bad_reference`, `model.bad_value`, `model.nothing_to_change`, `model.bad_type` (exit 2: bad arguments)
+
+### Mappings
+
+- `schema.wrong_kind` (exit 2: a property for an object, a type for a field)
+- `schema.map.bad_field` (exit 2: a `--field` that is not `FIELD=PROPERTY`, names a field twice, or with a field target)
+- `schema.map.too_large` (exit 2: more than 256 `--field` pairs)
+- `schema.not_found` (exit 3)
+- `model.schema_unchecked` (a warning: mapped with no database to check against)
+- `schema.out_of_domain` (a warning, also from `validate`: a field's property is not defined on its object's type or any supertype)
+
+### Config
+
+- `config.unknown_key`, `config.invalid` (exit 2: `config set` refuses a value `config.Load` would, an `embed.url` that is not an http(s) URL with a host, an `embed.api_key_env` that is not a variable name, and a file it cannot edit safely)
+- `config.unsupported_file` (exit 2: the user file is not `.yaml`/`.yml`)
+- `config.unavailable` (exit 4: no config files on this platform, the browser)
+- `config.unreadable`, `config.write_failed` (exit 4)
+- `config.overridden` (a warning from `config set`: an environment variable or the project file outranks the user file for that key)
+
+### Agent commands
+
+- `agent.unknown_operation` (exit 3: `agent describe --op` names nothing)
+- `agent.bad_markers` (exit 5: a file has the `domainforge:begin`/`end` marker lines other than once each, in order)
+- `agent.not_text` (exit 5: the file is not UTF-8 text, e.g. UTF-16)
+
+### Generation
+
+- `gen.blocked` (exit 1: the model has errors, so a run that writes generates nothing; a warning on a dry run)
+- `gen.bad_config`, `gen.unknown_target` (exit 2: a `gen:` entry in `domainforge.yaml`, `--set` or `--output` that is not valid, located at the target's line)
+- `gen.overwrites_edit` and `gen.not_generated` (warnings: a generated file edited by hand, or a file at a generated path the generators did not write; replacing or removing either needs `yes`, else `confirm.required`, exit 2)
+- `gen.bad_manifest` (warning: `gen/.manifest` does not read)
+- `gen.stale_output` (info: a file the manifest lists for a target that ran, outside where it writes now, as after its output moved: status `stale`, never written or removed; remove it by hand)
+- `gen.dir_kept` (warning: a directory the run's removals left empty that it could not remove, another writer's file in it, a read-only parent or a link on its way; the run still succeeds, the files and manifest written)
+- `gen.disabled` (info: `gen all` skipped a disabled target)
+- `gen.out_of_date` (exit 1 from `gen diff --check`: one per file a real run would create, replace or remove, the manifest included, located at the file; see [Checks](#checks))
+- `gen.not_found` (exit 3: `gen trace` of a file no target generates)
+- `gen.bad_location` (exit 2: not `FILE[:LINE|#POINTER]`, or past the end)
+- `gen.trace_stale` (warning: the file on disk is not what the model generates now). `gen enable` and `gen disable` (CLI only) set `gen.<target>.enabled` in `domainforge.yaml` through the edit path, so they report `action` (`unchanged` when the target already is so) and dry-run like any edit; `gen set TARGET KEY VALUE` and `gen unset TARGET KEY` (CLI only, the same way; `element_ref.kind` is `setting`, its label `setting TARGET.KEY`) set or remove `gen.<target>.output` (key `output`) or `gen.<target>.settings.<key>`: an unknown target is `gen.unknown_target`, a key the target does not declare (`gen unset` also takes any key the file sets under the target's `settings`, to remove it, and `settings.KEY` for that key as written, whatever it is)
+- `enabled` (hint: `gen enable|disable`), an empty value (hint: `gen unset`), control characters, Unicode format characters (Cf: a byte order mark, bidirectional controls, zero-width characters) or invalid UTF-8, a value not in the setting's list, not `true`/`false` for a yes/no, a URL with spaces, an output outside the project, over or inside a model file, with a name over 255 bytes or starting or ending with a space, through a symbolic link, inside a file, or a file where a directory goes (or the reverse), or a change after which `gen:` would not resolve (overlapping outputs) or `gen targets` would fail is `gen.bad_config`, a value over 1 KiB `model.too_large` (all exit 2); problems the `gen:` section already had are not refused, so a hand edit can be repaired; a set or unset that leaves `gen:` as it was but writes the project's pending normalisation (a hand rename) reports `updated` with the files (the text output's headline: "Normalised N files; setting T.K unchanged.").
+  Text output and the TUI show Cf characters from hand-written files escaped (`\u202e`).
+  `gen targets` also lists `generated`: every file `gen/.manifest` lists, and the manifest.
+  `gen settings` (CLI only, read-only) lists each target's keys as the file sets them (the default otherwise) with `kind`, `values`, `doc`, `declared` (false for a key the target does not have) and each key's `problem`, and the problems `gen targets` would fail with as data (exit 0), so a `gen:` section that does not resolve can be shown and repaired.
+  `gen locate ELEMENT` (CLI only, read-only) is `gen trace` the other way round: every run of generated lines whose source is the element or an element inside it (`direct: false`, a field of the object), by file then line.
+  Findings, what a target cannot express natively: `gen.rule_extension`, `gen.rule_docs` (info)
+- `gen.unresolved_type`, `gen.no_identity`, `gen.constraint_dropped`, `gen.pattern_dialect`, `gen.lifecycle_unbound`, `gen.unknown_event`, `gen.renamed_operation` (an operationId or path another operation has; this one gets a longer name)
+- `gen.patch_transition` (with `transitions: patch`, a guard or an event payload a PATCH cannot carry) (warnings). The `tla` target adds, each a warning unless said: `gen.tla_untranslated` (part of a guard or rule is not TLA+, so it is an unknown boolean; also a delivery past 12 unknowns)
+- `gen.tla_optional_field` (a read of, or `has()` on, a field that is not required: an unknown)
+- `gen.tla_rounding` (double arithmetic CEL may round, or arithmetic on, or a finer value beside, a decimal with no declared `scale:`: an unknown)
+- `gen.tla_coarse_ticks` (a timestamp or duration literal that is not a whole number of `time_ticks`: an unknown)
+- `gen.tla_group_fallback` (a rules module's group past the checker's record cap is checked rule by rule: `gen check` reports it unchecked)
+- `gen.tla_empty_domain` (a field's or machine's set is empty within the bounds: the module's `ASSUME` fails)
+- `gen.tla_too_large` (a module over 4 MiB is not written)
+- `gen.tla_bounds` (warning: an exact effect whose value can leave its field's domain within the bounds; [tla.md](tla.md))
+- `gen.tla_sources_dropped` (a module that would pass 4 MiB with its source comments is written without them)
+- `gen.tla_state_collision` (error: a machine whose states share a status value, whose status field is not text, or which shares its field with another machine, gets no module, nor does a flow driving it)
+- `gen.tla_out_of_range` (error: a value past TLC's integers, ±2^31−1, refuses the module) and `gen.tla_literals` (numeric literals past 16 are not added to `Ints`; the header lists them)
+- `gen.tla_wide` (info: a rules module's class of integer fields is not narrowed because a cap of narrowing is passed: it keeps `Ints`, exact but larger); its `int_min` above `int_max`, or more than 64 apart, is `gen.bad_config`. The `docs` target adds `gen.docs_diagram_omitted` (info: a machine's or flow's Mermaid diagram past the size caps is left out, its tables written) and `gen.docs_too_large` (warning: a page over 4 MiB is written as a stub). The `eval` target adds `gen.eval_unsupported` (warning: a rule or field constraint the evaluator cannot evaluate exactly, named with why; it evaluates as `unsupported`. An error under its `strict` setting, which then writes nothing, removes the target's files and fails the run, exit 1, a real run after writing the other targets; `gen diff --check` fails, and `gen targets` shows the target's state `failing`)
+- `gen.eval_too_large` (warning: the bundle or an evaluator file over 4 MiB, nothing is written; `json_schema`'s `ts/schemas.json` over it, only that file is left out) and `gen.eval_unloadable` (warning: the bundle does not load in the evaluator's runtime, a model past one of its caps; nothing is written); [generation.md, eval](generation.md#eval). `generate`'s diffs are capped: none for a new file, at most 8 KiB per file (`truncated: true`). See [generation.md](generation.md)
+
+### TLA+ checker
+
+- `gen check` (CLI only; [tla-checking.md](tla-checking.md#checking-the-tla-gen-check)): `tla.disabled` (exit 2: the tla target is not enabled; hint `domainforge gen enable tla`)
+- `tla.unknown_module` (exit 3: `--module` names no module the target generates; the message lists them)
+- `gen.blocked` (exit 1: the model has errors)
+- `tla.violated` (a check of a `.cfg` that should hold is violated: the check, its depth and its actions, located at the `.cfg`, with the element's URI)
+- `tla.check_fail` (the checker could not finish a check: a cap, an evaluation error; its code in the message)
+- `tla.unchecked` (a module the generator refused, named with why, `--module` naming it included; or one problem for the checks the time budget left, naming `--timeout`'s value), all errors and the gate's failures (exit 1); a canceled `gen check` is `run.cancelled` (exit 4), as any canceled command, queued or in flight; `tla.unreached` (warning: a witness holds, so what it shows is never reached within the bounds)
+- `tla.group_unchecked` (warning: a group of rules past the record cap was checked rule by rule, so the group's and every rule at once's verdict is `unchecked`, never a pass)
+- `tla.stale` (warning: `gen/tla` on disk is not what the model generates now; what it generates was checked)
+- `tla.clamped` (info: an option over the platform's cap, which was used)
+- `tla.nothing` (info: nothing to check). A run's verdicts are data (`--report`, exit 0), each check with the checker's code when it could not finish. `tools/tlacheck` (the same checker for `tla-check.sh`) reports one of these as `problem` in its JSON line, exit 2: `tla.parse` (a module or `.cfg` that does not lex, parse or resolve: an unknown name, one defined twice or used before it is defined)
+- `tla.unsupported` (a construct outside the subset, refused by name: [tla.md](tla.md))
+- `tla.config` (a `.cfg` naming what the module does not declare, or a constant left without a value)
+- `tla.extends_not_found`, `tla.assume_false`, `tla.eval` (an error TLC would stop on: values of different kinds compared, an argument outside a function's domain, a successor that does not give every variable a value, an infinite set enumerated)
+- `tla.overflow` (an integer past 32 bits)
+- `tla.too_large` (a cap on the input or the run: size, tokens, nesting, modules, states, memory, a set's size, nested calls)
+- `tla.timeout`, `tla.cancelled` (its run's context was canceled; `gen check` reports a cancel as `run.cancelled`)
+- `tla.deadlock` (with `CHECK_DEADLOCK` on)
+- `tla.no_initial_state`
+
+### Edit info
+
+- `model.pending_fmt` (info: other files await `fmt`; the edit left them alone)
+- `model.normalised` (info: the edit also wrote pending layout changes, listed)
 
 ### Renamed codes
 
@@ -225,7 +514,7 @@ checkout example's). Run them from the project directory, or add `--project DIR`
 content is the same envelope the CLI prints with `--json`, and the tool result
 has `isError: true` exactly when `ok` is false. A parity test
 (`internal/cli/parity_test.go`) runs every case through both and compares the
-JSON.
+JSON. MCP output schemas cannot be recursive, so tree output (`schema tree`) is a flat list with `parent` and `depth`.
 
 One gap: when the MCP SDK rejects arguments before DomainForge sees them (a
 missing required argument, an unknown property), the tool result is a
@@ -574,7 +863,7 @@ a data type; a property for a field).
 The weights come from ten queries in `internal/schemadb/eval_test.go` (run
 it against a real database and model). Top-3 accuracy: hybrid 9/10,
 semantic 9/10, keyword 6/10; an even fusion scored 6/10. Ten queries is a
-smoke test, not a tuning set; the plan's labelled set replaces it.
+smoke test, not a tuning set; a labelled set is to replace it.
 
 ## Browser playground
 
@@ -649,7 +938,7 @@ projects now).
 
 Under the worker, the wasm build's `domainforge` object (`internal/bridge`)
 answers one reply shape, which the worker maps onto the rows above:
-`run(argv, opts)` (`opts.others`: at most two `/projects/<name>` directories, each `true` writable or `false` read-only, that the command may open besides the open project; anything else refuses the request; `opts.filesApi` and `opts.token`: the files API's base and the launch's token, for a `/disk/<id>` project, which is read-only in A1 and on which `init`, `project delete` and `project duplicate` are `project.unavailable`) resolves `{exit, stdout, stderr, wrote, inproc?, stamp?}`
+`run(argv, opts)` (`opts.others`: at most two `/projects/<name>` directories, each `true` writable or `false` read-only, that the command may open besides the open project; anything else refuses the request; `opts.filesApi` and `opts.token`: the files API's base and the launch's token, for a `/disk/<id>` project, on which `init`, `project delete` and `project duplicate` are `project.unavailable`) resolves `{exit, stdout, stderr, wrote, inproc?, stamp?}`
 always, a request it refuses included (exit 2, `stderr` `error: …`,
 `wrote: false`); `exportZip`, `checkZip` and `importZip` resolve `{ok:
 true, ...}` or `{ok: false, code, error}`, where `code` is the first
@@ -783,9 +1072,9 @@ downloads a database, and nothing returns `embed.url` or a key.
 
 ### Files API
 
-Being built (REQ-053; [playground.md, Disk projects](playground.md#disk-projects)
-holds the rules and says which slice lands what: A1 the reads and the
-conditional tree, A2 the writes and the lease, C a disk project's imports). `domainforge serve
+REQ-053; [playground.md, Disk projects](playground.md#disk-projects)
+holds the rules: the reads and the conditional tree, the writes and the
+lease, a disk project's imports. `domainforge serve
 --project DIR` (repeatable) answers under `/api/files` for those
 directories only; without `--project` nothing is mounted there. Envelopes
 as the Schema API's, with the exit code in `X-Domainforge-Exit`; HTTP

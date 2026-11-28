@@ -18,7 +18,7 @@ import (
 )
 
 // A rules module's groups, parts and narrowed integers
-// (docs/generation.md, Rules modules: groups, parts and narrowed
+// (docs/tla.md, Rules modules: groups, parts and narrowed
 // integers). The translation reports its text's atoms (tla_expr.go): what
 // each reads, the numerals it writes, and whether it computes (arithmetic,
 // scaling) or lets a count meet a value. From them: what the records keep

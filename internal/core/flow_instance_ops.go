@@ -9,7 +9,7 @@ import (
 	"github.com/SandwichLabs/domainforge/internal/model"
 )
 
-// A flow's instances and interruptions (docs/project-format.md, Instances
+// A flow's instances and interruptions (docs/project-behaviour.md, Instances
 // and interruptions): values of the flow, named by name and by when. The
 // commands are CLI only; agents write them through model_apply.
 

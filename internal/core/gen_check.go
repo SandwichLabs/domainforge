@@ -18,7 +18,7 @@ import (
 	"github.com/SandwichLabs/domainforge/internal/tlacheck"
 )
 
-// gen check (docs/generation.md, Checking the TLA+): the tla target's
+// gen check (docs/tla-checking.md, Checking the TLA+): the tla target's
 // modules, as the model generates them now (in memory, as gen trace
 // does), each check of each .cfg run alone through internal/tlacheck, the
 // Go model checker. A gate (docs/contract.md, Checks) unless report.
@@ -292,7 +292,7 @@ func runGenCheck(ctx context.Context, d Deps, in GenCheckIn) (Result[GenCheckOut
 	}
 	if err := ctx.Err(); err != nil {
 		// A canceled command is run.cancelled (exit 4), as any other
-		// (docs/contract.md, the worker protocol): no result for what it
+		// (docs/contract.md, Playground worker protocol): no result for what it
 		// did not finish.
 		return Result[GenCheckOut]{}, err
 	}

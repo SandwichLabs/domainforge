@@ -15,7 +15,7 @@ import (
 	"github.com/SandwichLabs/domainforge/internal/model"
 )
 
-// The host's zone is never used (project-behaviour.md, Timestamps and
+// The host's zone is never used (eval.md, Timestamps and
 // durations): a payload's datetime and timestamp(s) get a fixed zone, so
 // string(t) after a move across a local transition is the same under
 // TZ=America/Chicago as under UTC. time.Local is global, so each zone

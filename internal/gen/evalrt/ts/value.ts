@@ -1,7 +1,7 @@
 // Values at run time and the operations every expression shares:
 // equality (CEL's own and DomainForge's decimal equality), ordering, and
 // the map a payload or a map literal becomes (evalrt's value.go, line for
-// line; docs/project-behaviour.md, Evaluating outside DomainForge).
+// line; docs/eval.md, Evaluating outside DomainForge).
 
 import { isDuration, isTimestamp, type DurationValue, type TimestampValue } from "./brand.ts";
 import { Decimal, decFromInt } from "./decimal.ts";
@@ -22,7 +22,7 @@ export const KindTooCostly = "too_costly";
 export const KindUnsupported = "unsupported";
 export const KindTypeError = "type_error";
 
-/** STEP_BUDGET is the most steps one evaluation takes (docs/project-behaviour.md, Limits and errors). */
+/** STEP_BUDGET is the most steps one evaluation takes (docs/eval.md, Limits and errors). */
 export const STEP_BUDGET = 1_000_000;
 
 /** Meter is what an equality charges its steps to (the run). */

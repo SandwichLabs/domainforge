@@ -1,6 +1,6 @@
 package gen
 
-// The eval target's machines (docs/project-behaviour.md, Machines outside
+// The eval target's machines (docs/eval.md, Machines outside
 // DomainForge): each machine's states with the value its status field
 // takes, its transitions with their guards and effects lowered, the names
 // the object writes with what they resolve to, and examples: one step

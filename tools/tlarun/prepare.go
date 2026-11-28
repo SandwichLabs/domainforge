@@ -232,7 +232,7 @@ func (r *runner) prepare(ctx context.Context, bin string) error {
 	}
 	// The hostile fixture; the pilot's wide aggregate (condo.yaml, issue
 	// #59); the effects fixture; the locks fixtures at runs 2 and 3
-	// (docs/generation.md, Locks in several runs).
+	// (docs/tla.md, Locks in several runs).
 	for _, f := range []struct {
 		name, project, ns, yaml string
 		extra                   [][]string

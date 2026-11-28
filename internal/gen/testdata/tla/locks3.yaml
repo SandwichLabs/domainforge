@@ -1,4 +1,4 @@
-# Locks at runs 3 (docs/generation.md, Locks in several runs):
+# Locks at runs 3 (docs/tla.md, Locks in several runs):
 # scripts/tla-check.sh generates this at runs 3; TestTLA_LocksFixture checks
 # it in Go. Three tabs on one worker: each takes it (Take holds x), puts it
 # back mid-run (Put releases x) and goes on to its own journal; the lock

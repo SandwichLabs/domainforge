@@ -412,12 +412,12 @@ export function cases(): Case[] {
 }
 
 // indexTSSchemas is index.ts's schemas: a Standard Schema validator per
-// object, keyed by its qualified name alone (docs/generation.md, Standard
+// object, keyed by its qualified name alone (docs/eval.md, Standard
 // Schema): an object's own name could come to name another context's
 // object when the first is removed, and no type check would see it.
 func (b *evalBuild) indexTSSchemas(sb *strings.Builder, objs []*evalObject) {
 	sb.WriteString(`
-/** Schemas are a Standard Schema validator for each object, keyed by its qualified name (docs/generation.md, Standard Schema). */
+/** Schemas are a Standard Schema validator for each object, keyed by its qualified name (docs/eval.md, Standard Schema). */
 export interface Schemas {
 `)
 	for _, o := range objs {

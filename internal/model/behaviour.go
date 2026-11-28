@@ -294,7 +294,7 @@ func (s *Step) Named() []string {
 	return out
 }
 
-// Held are f's held instances (docs/project-format.md, Locks): the shared
+// Held are f's held instances (docs/project-behaviour.md, Locks): the shared
 // declared instances some step holds, in declaration order. Only these
 // have a lock.
 func Held(f *Flow) []*Instance {

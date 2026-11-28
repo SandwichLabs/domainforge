@@ -7,7 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
-// A datetime payload's text (project-behaviour.md, Payload values):
+// A datetime payload's text (eval.md, Payload values):
 // the three strict shapes, Go's time.Parse, a fixed zone, years 1 to 9999.
 func TestParseTime_StrictShapesAndRange(t *testing.T) {
 	ok := map[string]string{

@@ -9,7 +9,7 @@ import (
 	"github.com/SandwichLabs/domainforge/internal/model"
 )
 
-// State machines (docs/project-format.md, Machines): the lifecycle of an
+// State machines (docs/project-behaviour.md, Machines): the lifecycle of an
 // object, in its file. A machine is named Context.Object#name; a bare
 // Context.Object means its lifecycle machine.
 

@@ -160,7 +160,7 @@ var diffRows = append(append(rules(
 )...)
 
 // presenceRows are guards that read Thing's optional field opt with a
-// presence flag (docs/generation.md, presence of an optional field an
+// presence flag (docs/tla.md, presence of an optional field an
 // effect sets): where the flag holds (opt known written, so there) the
 // translation is exact for every value of its unknowns (\A u: they are
 // unused); where it does not, some value of them gives what CEL gives.

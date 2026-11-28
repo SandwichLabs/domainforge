@@ -2,7 +2,7 @@ package evalrt
 
 // Decimal arithmetic and DomainForge's decimal functions (internal/decimal
 // and internal/expr's decimal.go and decimal_value.go, written again):
-// docs/project-behaviour.md, Decimals.
+// docs/eval.md, Decimals.
 
 import (
 	"errors"
