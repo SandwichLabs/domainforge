@@ -310,10 +310,13 @@ changes nothing), `stale` (it would create, change or remove files),
 `edited` (a generated file was edited by hand), `never` (nothing
 generated yet) or `failing` (generating it fails: `eval` under `strict`
 with an expression it refuses, [eval](#eval)), with `files` (how many it
-generates now), `on_disk` (how many of those are on disk now, whatever
-they hold, plus those the manifest lists for it that it no longer
-generates: what a run would replace or remove; neither counts the
-manifest or a `stale` file), `changes` and `hash` (a fingerprint of what
+generates now: the plan's files less those it would remove), `on_disk`
+(how many files of its plan are on disk now, whatever they hold: those it
+generates now that are there, plus those the manifest lists for it that
+it no longer generates, which a run would remove; both counts leave out
+the manifest and a `stale` file). On disk is what the plan reads as
+there: a symbolic link inside the project that leads to a file counts,
+as generation reads through it; a dangling one does not, `changes` and `hash` (a fingerprint of what
 the manifest records for it). A target that is off unless enabled, and
 is not, with nothing in the manifest, is not generated: `files` and
 `on_disk` are 0. The text's columns are `GENERATES` (`files`) and `ON
@@ -436,8 +439,8 @@ no operation (`gen.unknown_event`), each a warning.
   `Order` is `/orders/{id}/cancelled`, `orderCancelled`). Its `summary`
   is the command in words, then the object and the event: `Cancel an
   order (OrderCancelled)`; the command's words are its words as
-  `model.Kebab` splits it (`HandOut`, `handOut` and `hand-out` are `hand`,
-  `out`), lower case, the first word's first letter upper case, joined by
+  `model.Kebab` splits it (a command is an identifier: `HandOut`,
+  `handOut` and `hand_out` are `hand`, `out`), lower case, the first word's first letter upper case, joined by
   spaces (`Hand out a loan (LoanHandedOut)`, never `HandOut a loan`); an
   acronym is lower-cased as in the object's words (`placeHTTPOrder` is
   `Place http order`). Only the summary is in words: the path segment and
@@ -514,13 +517,15 @@ model's order: `ref`, `path`, `line`, `symbol`, `url`, `note`); anything
 else is `gen.bad_config`. A source with none of the chosen keys set is
 left out, and an element left with none writes nothing. A run that
 leaves a source out so (it has keys, none of them chosen: by default a
-source with only `path`, `line`, `symbol` or `note`) says so once, one
+source with only `path`, `line` or `symbol`) says so once, one
 `gen.sources_left_out` info for the run (whatever targets left sources
-out), counting them (a source once, however many targets left it out),
-naming the targets and their `source_keys`, with the hint `domainforge
-gen set T source_keys KEYS`, T the first of them in run order and KEYS
-its keys with `path`, `line` and `symbol` added, in the model's order: a person who wrote `path:` sources
-finds out why the API shows none. A source written with some of its keys
+out), its last problem, after the generators' findings: it counts them
+(a source once, however many targets left it out) and names the
+targets, saying they are left out by default (published documents carry
+`ref` and `url` only) or, with a `source_keys` the file sets, which keys
+it chose. It has no hint: whether to publish paths is the person's call.
+A source with only a `note` is never counted. So a person who wrote
+`path:` sources finds out why the API shows none. A source written with some of its keys
 left out (a `path` beside a `ref`) is the setting doing its job and is
 not counted, and a model with no sources says nothing. The runs that
 generate report it (`gen all`, `gen TARGET`, `gen diff`, `generate`);

@@ -77,8 +77,15 @@ Then by area, the guide before the internals:
 docs' cross-references: every link to a doc's anchor and every prose
 citation (`x.md, Section`), in the docs and in the code, names a heading
 that exists, and a doc with a table of contents lists every `##` and
-`###` heading. It reads the files git tracks and the untracked files git
-does not ignore (`git ls-files` and `git ls-files --others
---exclude-standard`), so a new doc is checked, and can be linked to,
-before it is added; an ignored file (`dist/`, a scratch file) is never
-read. Without git it walks the tree, less the directories it skips.
+`###` heading. It reads the files git tracks (`git ls-files`) and, of
+the untracked files git does not ignore (`git ls-files --others
+--exclude-standard`), the docs it checks (`README.md`, `CLAUDE.md`,
+`docs/**/*.md`), so a new doc is checked, and can be linked to, before it
+is added. This reverses the old rule that a stray file in a working tree
+fails nothing: a stray untracked doc with a broken link now fails, which
+is what an unadded doc needs; any other untracked file, and every ignored
+one (`dist/`, scratch), is still not read. Without git it walks the
+tree, less the directories it skips. The go test cache does not see the
+`git ls-files` subprocess: adding a doc does not invalidate a cached pass
+of a test whose files did not change otherwise (run with `-count=1` to be
+sure; a change to a doc the test already reads does invalidate it).

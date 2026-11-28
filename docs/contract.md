@@ -83,8 +83,9 @@ line or in the environment.
 In text mode (the default) `data` is printed for humans on stdout and
 problems on stderr; `--quiet` hides warnings but never errors.
 
-Text mode is short by default, and `--verbose` (`-v`) prints it in full
-(it also writes the debug logs to stderr, as before). Short means two
+Text mode is short by default, and `--verbose` (`-v`, help: "write debug
+logs to stderr and list everything in text output") prints it in full; it
+also writes the debug logs to stderr, as before. Short means two
 things, both text mode only: the envelope (`--json`, `-o yaml`, MCP) is
 the same with or without `--verbose`, every file and every problem in it.
 
@@ -152,9 +153,13 @@ core never reads a file or stdin (as for `apply -f`).
   read: it is a read the person named, never a write), in the playground
   the files the run was given (`files`, `stdin`; [Playground worker
   protocol](#playground-worker-protocol)). A missing file is
-  `file.not_found` (exit 3) and one that does not read (a directory, no
-  permission) `file.unreadable` (exit 4), each naming the flag and the
-  path, before the operation runs.
+  `file.not_found` (exit 3) and one that does not read (no permission)
+  `file.unreadable` (exit 4), each naming the flag and the path, before
+  the operation runs. `@PATH` reads only a regular file (after the link
+  is followed): a directory, a FIFO (`@<(jq …)`), a device or a socket is
+  `file.unreadable` ("--payload: x is not a regular file; pipe it to - instead"),
+  checked before anything is read, so a FIFO with no writer never blocks
+  the command. Stdin (`-`) may be a pipe.
 - **Caps.** Each value read is at most 256 KiB of text, the payload text
   cap (`model.ParsePayload`: four times `MaxPayloadBytes`), and is read
   one byte past it, so an oversized file is refused by core as an inline
@@ -162,7 +167,9 @@ core never reads a file or stdin (as for `apply -f`).
   parsed payload then has the payload limits (64 KiB, 1024 items, 32
   levels). One command reads at most 16 MiB in all through `@` and `-`
   (`MaxDocumentBytes`; past it, `model.too_large`, exit 2, before reading
-  the next), whatever the counts allow (1000 payloads). Stdin is read at
+  the next), whatever the counts allow (1000 payloads). A file flag's
+  read (`-f`) has its own 16 MiB cap and does not count toward it (no
+  command has both today). Stdin is read at
   most once per command: a second `-` (or `@-`, or `-f -` beside one) is
   `model.bad_value` (exit 2).
 - **The text is the file's**, unchanged (a byte order mark is skipped as
@@ -173,9 +180,12 @@ core never reads a file or stdin (as for `apply -f`).
   with `model.bad_payload` (exit 2), saying that `@FILE` is read by the
   command line and the payload's JSON or YAML is wanted, so an agent
   that passes `@x.json` learns why.
-- **The log line** (`cliform.Line`, the TUI's log, the playground's
-  "Last:") shows the operation's input, the payload's text, not the
-  reference.
+- **The log line.** The TUI's log (`cliform.Line` of the operation's
+  input) shows the payload inline: the TUI never reads a file, and core
+  refuses `@`. The playground's "Last:" shows the argv as typed
+  (`bridge.Line`), `--payload @x` included, as it shows `-f NAME`; its
+  Run again is withheld when the run read stdin (`app.js`'s `e.stdin`), as
+  for `-f -`.
 - **The playground's forms** (Rules, Flows) build a `run`'s argv, so the
   CLI reads their values: a payload typed as `@x` or `-` is a reference
   there too, and with no attached file or stdin is `file.not_found`
@@ -254,7 +264,7 @@ Codes in use (the registry is `contract.Codes` in `internal/contract/codes.go`, 
 
 - `model.*`, `ddd.*`, `glossary.*`, `req.*`, `meta.*`, `machine.*`, `rule.*`, `flow.*`, `source.*` and `apply.*`, plus `project.unreadable` and `project.write_failed`: listed in [project-format.md](project-format.md#validate). Sources, shards and external IDs ([project-format.md](project-format.md#sources-citations-and-code-locations)): `source.empty`, `source.bad_url`, `source.bad_path`, `source.bad_line` (errors, semantic; an `apply` document that writes or changes such a source is refused, exit 2, as for `machine.bad_event`)
 - `source.url_token` and `source.duplicate` (warnings)
-- `source.bad_base` (exit 2 from `source list`: the source base leaves the git work tree). When the project is in no git work tree (no `.git` in it or above it), the message says so ("sources.base .. leaves the project directory: the project is in no git work tree, so the base may not leave it") and the hint is `git init DIR`, DIR the directory the base's leading `..` segments name from the project directory (`git init ..` for `..` and `../app`), the smallest work tree that holds both; inside a work tree the message (naming the work tree) and the empty hint stay as today: `sources:` is written by hand, so there is no command to offer
+- `source.bad_base` (exit 2 from `source list`: the source base leaves the git work tree). When the project is in no git work tree (no `.git` in it or above it), the message says so and what to do: "sources.base ../app leaves /p/proj: the project is in no git work tree, so the base must be inside the project directory; set sources.base to a directory inside it, or put the project in a git work tree that also holds ../app". Inside a work tree the message (naming the work tree) stays as today. The hint is empty either way: hints are exact commands, and `sources:` is written by hand
 - `req.duplicate_external_id` (error, semantic)
 - `model.layout_bad_name` (error)
 - `model.layout_ignored`, `model.shard_default` (info)
@@ -327,7 +337,7 @@ Codes in use (the registry is `contract.Codes` in `internal/contract/codes.go`, 
 - `data.fields` lists each issue (`path`, `kind`: `required`, `null`, `type`, `scale`, `enum`, `min`, `max`, `min_length`, `max_length`, `pattern`, `constraint` (does not type-check) or `constraint_error` (its evaluation erred: not authoritative); at most 1000, then `truncated`)
 - `data.rules` each of the object's rules (`pass`, `fail`, `error`, `unchecked` with `missing`, `prose`)
 - `model.unknown_payload_key` (warning), a blank payload `model.bad_value`, one that does not read or is not a mapping (`null` too) `model.bad_payload`, one over the payload limits `model.too_large` (all exit 2), an unknown object `model.not_found` (exit 3)
-- `object check --check` (the gate, [Checks](#checks)): exit 1 when `ok` is false, with `object.bad_field` (error) per field issue, in `fields`' order ("lines[0].price.amount: …", the issue's message, `Problem.Field` the path, located at the field's line in the object's file), one more `object.bad_field` when the issues were `truncated` ("more than 1000 issues: the rest are left out"), then `object.rule_failed` (error) per rule of severity error whose result is `fail` or `error` ("rule R-001 fails on the state", or "… cannot be evaluated on the state: WHY", located at the rule), then the run's warnings (`model.unknown_payload_key`). A rule that is `unchecked` or `prose`, and a warning's or info's failing rule, are not findings: they leave `ok` true
+- `object check --check` (the gate, [Checks](#checks)): exit 1 when `ok` is false, with `object.bad_field` (error) per field issue, in `fields`' order ("lines[0].price.amount: …": the payload path and the issue's message; `Problem.Field` the top-level field's name, a path in the object's definition as everywhere else, `Location` that field's line in the object's file and `URI` its meta URI), one more `object.bad_field` when the issues were `truncated` ("more than 1000 issues: the rest are left out"), then `object.rule_failed` (error) per rule of severity error whose result is `fail` or `error` ("rule R-001 fails on the state", or "… cannot be evaluated on the state: WHY", located at the rule), then the run's warnings (`model.unknown_payload_key`). A rule that is `unchecked` or `prose`, and a warning's or info's failing rule, are not findings: they leave `ok` true
 
 ### Machines, rules, flows: validate, rule test
 
@@ -446,7 +456,7 @@ Codes in use (the registry is `contract.Codes` in `internal/contract/codes.go`, 
 - `gen.stale_output` (info: a file the manifest lists for a target that ran, outside where it writes now, as after its output moved: status `stale`, never written or removed; remove it by hand)
 - `gen.dir_kept` (warning: a directory the run's removals left empty that it could not remove, another writer's file in it, a read-only parent or a link on its way; the run still succeeds, the files and manifest written)
 - `gen.disabled` (info: `gen all` skipped a disabled target)
-- `gen.sources_left_out` (info, at most one per run, located at `domainforge.yaml`: sources that none of their target's `source_keys` reach are left out of the output: "3 sources are left out of openapi and jsonschema: they have none of source_keys' keys (ref, url)", each source counted once; hint `domainforge gen set openapi source_keys ref,path,line,symbol,url` for the first target in run order that left one out, its keys with `path`, `line` and `symbol` added; [generation.md, Which keys](generation.md#which-keys)). Reported by the runs that generate (`gen all`, `gen TARGET`, `gen diff`, `generate`), not by `gen targets`, `gen trace`, `gen locate` or `gen check`; not for a model with no sources, nor for a source written with some of its keys left out. Distinct from `gen.tla_sources_dropped`
+- `gen.sources_left_out` (info, at most one per run, the run's last problem, after the generators' findings, located at `domainforge.yaml`: sources that none of their target's `source_keys` reach are left out of the output: "3 sources are left out of openapi and jsonschema by default (published documents carry ref and url only)", or with a `source_keys` the file sets, "… they have none of source_keys' keys (ref, path)"; each source counted once; no hint (whether to publish paths, lines or symbols is the person's call); a source with only a `note` is never counted (a note alone is a remark, not a citation); [generation.md, Which keys](generation.md#which-keys)). Reported by the runs that generate (`gen all`, `gen TARGET`, `gen diff`, `generate`), not by `gen targets`, `gen trace`, `gen locate` or `gen check`; not for a model with no sources, nor for a source written with some of its keys left out. Distinct from `gen.tla_sources_dropped`
 - `gen diff --stat` (`generate` with `stat`): the same run with no diffs in `data` (each file's `diff` empty and `truncated` false; `added` and `removed` stay) and none printed: the headline and the file lines only. A gate with it (`--check --stat`) is the same gate
 - `gen.out_of_date` (exit 1 from `gen diff --check`: one per file a real run would create, replace or remove, the manifest included, located at the file; see [Checks](#checks))
 - `gen.not_found` (exit 3: `gen trace` of a file no target generates)

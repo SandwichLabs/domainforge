@@ -674,9 +674,10 @@ rules:
   the git work tree holding the project (the nearest directory above it
   with a `.git`; the project directory itself when there is none):
   `source.bad_base` (exit 2). With no work tree at all, its message says
-  that is why and its hint is the `git init` that would make one holding
-  the project and the base (`git init ..` for `base: ..`;
-  [contract.md, Project model](contract.md#project-model)). Nothing is ever read at the base; it says
+  that is why, and that the base must then be inside the project
+  directory, or the project in a work tree that also holds the base
+  ([contract.md, Project model](contract.md#project-model)); there is no
+  hint. Nothing is ever read at the base; it says
   how to read the paths. `sources:` is model data read strictly (an
   unknown key is a `model.parse_error`), written only by hand, and copied
   by `project duplicate`.

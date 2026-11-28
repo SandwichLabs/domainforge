@@ -1694,7 +1694,8 @@ issue and no rule of severity `error` is `fail` or `error`; `unchecked`,
 Checks](contract.md#checks)): it fails, exit 1, exactly when `ok` is
 false, so a fixture can gate CI. Its findings are the report's, as
 problems, in the report's order: an `object.bad_field` error per field
-issue (the issue's path and message, at the field), one more when the
+issue (the payload path and the message, at the top-level field the path
+starts in: `Problem.Field` is that field), one more when the
 list was truncated, then an `object.rule_failed` error per rule of
 severity `error` that is `fail` or `error`, then the warnings (an
 unknown key). An `unchecked` rule is not a finding: a state that leaves
