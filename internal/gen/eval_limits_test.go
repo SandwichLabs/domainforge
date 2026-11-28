@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/SandwichLabs/domainforge/internal/buildinfo"
 	"github.com/SandwichLabs/domainforge/internal/gen/evalrt"
 	"github.com/SandwichLabs/domainforge/internal/model"
 )
@@ -144,6 +145,11 @@ func TestEval_WrittenBundlesLoad(t *testing.T) {
 			p := projectFrom(t, doc)
 			ev, out := evalBundle(t, p) // requires the bundle, and that it loads
 			assert.NotEmpty(t, ev.Objects())
+			// The generated package's public metadata.
+			assert.Equal(t, model.URIScheme+p.Namespace, ev.Model())
+			assert.Equal(t, model.ImportFingerprint(p), ev.Fingerprint())
+			assert.NotEmpty(t, ev.Fingerprint())
+			assert.Equal(t, buildinfo.Get().Version, ev.Version())
 			for _, f := range out.Findings {
 				assert.NotEqual(t, CodeEvalUnloadable, f.Code, f.Message)
 			}

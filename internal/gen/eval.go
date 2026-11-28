@@ -257,7 +257,7 @@ func genEval(g *generator, cfg *Config) []*File {
 	if evalWants(cfg, "ts") && cfg.Get("tests") == "true" {
 		b.emptyOK = evalEmptyOK(ev, objs)
 	}
-	out := []*File{b.file("bundle.json", data, objs)}
+	out := []*File{b.file("bundle.json", data)}
 	if evalWants(cfg, "ts") {
 		out = append(out, b.tsPackage(data, objs)...)
 	}
@@ -578,7 +578,7 @@ func evalJSON(v any) []byte {
 
 // file is one of the target's files, each line traced: bundle.json's
 // object lines to their objects, everything else to the project.
-func (b *evalBuild) file(name string, data []byte, objs []*evalObject) *File {
+func (b *evalBuild) file(name string, data []byte) *File {
 	e := newEmitter()
 	lines := strings.Split(strings.TrimSuffix(string(data), "\n"), "\n")
 	for i, l := range lines {
@@ -612,13 +612,13 @@ func evalSafe(s string) string {
 // test.
 func (b *evalBuild) goPackage(data []byte, objs []*evalObject) []*File {
 	pkg := b.cfg.Get("go_package")
-	out := []*File{b.file("go/bundle.json", data, objs)}
+	out := []*File{b.file("go/bundle.json", data)}
 	for _, rf := range evalRuntimeFiles() {
-		out = append(out, b.file("go/"+rf.name, []byte(b.goHeader()+"\n\n"+evalRename(rf.src, pkg)), objs))
+		out = append(out, b.file("go/"+rf.name, []byte(b.goHeader()+"\n\n"+evalRename(rf.src, pkg))))
 	}
-	out = append(out, b.file("go/bundle.go", b.bundleGo(pkg, objs), objs))
+	out = append(out, b.file("go/bundle.go", b.bundleGo(pkg, objs)))
 	if b.cfg.Get("tests") == "true" {
-		out = append(out, b.file("go/eval_test.go", []byte(b.goHeader()+"\n\npackage "+pkg+evalTestBody), objs))
+		out = append(out, b.file("go/eval_test.go", []byte(b.goHeader()+"\n\npackage "+pkg+evalTestBody)))
 	}
 	return out
 }

@@ -82,7 +82,7 @@ func (p *Project) expire(l *lease) {
 // deepest first. Anything else is left as it is.
 func (p *Project) clean(l *lease) {
 	for _, t := range slices.Sorted(maps.Keys(l.temps)) {
-		if p.linkAlong(t, true) != nil {
+		if p.linkAlong(t) != nil {
 			continue
 		}
 		info, err := p.root.Lstat(t)
@@ -95,7 +95,7 @@ func (p *Project) clean(l *lease) {
 	}
 	l.temps = map[string]string{}
 	for i := len(l.dirs) - 1; i >= 0; i-- {
-		if p.linkAlong(l.dirs[i], true) == nil {
+		if p.linkAlong(l.dirs[i]) == nil {
 			_ = p.root.Remove(l.dirs[i]) // fails, and stays, when not empty
 		}
 	}
@@ -304,17 +304,13 @@ func checkPath(p string, kind pathKind) error {
 }
 
 // linkAlong refuses a path through a symbolic link (each of its
-// directories, and with self the path itself, Lstat'ed in order, so
-// os.Root never follows one), and a directory along it that is something
-// else (files.changed). A part that is not there ends the check: nothing
-// under it is either.
-func (p *Project) linkAlong(rel string, self bool) error {
+// directories and the path itself, Lstat'ed in order, so os.Root never
+// follows one), and a directory along it that is something else
+// (files.changed). A part that is not there ends the check: nothing under
+// it is either.
+func (p *Project) linkAlong(rel string) error {
 	segs := strings.Split(rel, "/")
-	n := len(segs) - 1
-	if self {
-		n++
-	}
-	for i := 1; i <= n; i++ {
+	for i := 1; i <= len(segs); i++ {
 		pre := strings.Join(segs[:i], "/")
 		info, err := p.root.Lstat(pre)
 		switch {
@@ -393,7 +389,7 @@ func (p *Project) write(l *lease, in WriteIn) (WriteOut, error) {
 		return WriteOut{}, tooLarge("one command writes at most " + strconv.Itoa(MaxLeaseCreates) + " files and " +
 			strconv.Itoa(MaxLeaseBytes>>20) + " MiB")
 	}
-	if err := p.linkAlong(in.Path, true); err != nil {
+	if err := p.linkAlong(in.Path); err != nil {
 		return WriteOut{}, err
 	}
 	if _, err := p.root.Lstat(in.Path); !errors.Is(err, fs.ErrNotExist) {
@@ -479,7 +475,7 @@ func (p *Project) rename(l *lease, in RenameIn) (RenameOut, error) {
 	if df, dt := path.Dir(in.From), path.Dir(in.To); df != dt && (!p.Fold || !strings.EqualFold(df, dt)) {
 		return RenameOut{}, badPath(in.To, "a temp file is renamed only in its own directory")
 	}
-	if err := p.linkAlong(in.From, true); err != nil {
+	if err := p.linkAlong(in.From); err != nil {
 		return RenameOut{}, err
 	}
 	if !hashEqual(want, in.IfMatch) {
@@ -488,7 +484,7 @@ func (p *Project) rename(l *lease, in RenameIn) (RenameOut, error) {
 	if err := p.holds(in.From, want); err != nil {
 		return RenameOut{}, err
 	}
-	if err := p.linkAlong(in.To, true); err != nil {
+	if err := p.linkAlong(in.To); err != nil {
 		return RenameOut{}, err
 	}
 	info, err := p.root.Lstat(in.To)
@@ -564,7 +560,7 @@ func (p *Project) remove(l *lease, in RemoveIn) error {
 	if err := checkPath(in.Path, kind); err != nil {
 		return err
 	}
-	if err := p.linkAlong(in.Path, true); err != nil {
+	if err := p.linkAlong(in.Path); err != nil {
 		return err
 	}
 	if in.Dir {
