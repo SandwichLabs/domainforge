@@ -32,7 +32,7 @@ const maxParagraphWords = 200
 // has none.
 var overlongBudget = map[string]int{
 	"CLAUDE.md":                  1,
-	"docs/contract.md":           8,
+	"docs/contract.md":           7,
 	"docs/eval.md":               20,
 	"docs/generation.md":         8,
 	"docs/model-internals.md":    2,

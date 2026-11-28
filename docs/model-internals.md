@@ -19,13 +19,14 @@ format, the commands and what an edit does as a user sees it are the spec,
 ## Where the operations live
 
 - The project commands (`init`, `validate`, `export`, `apply`, `fmt`) live in `internal/core/project_ops.go` (`project restore` in `restore_ops.go`; `project list|show|open|archive|unarchive|forget` in `project_registry_ops.go`, `project edit` in `project_edit_ops.go`, `project duplicate` in `project_duplicate.go`, `project delete` in `project_delete.go`; `gen enable|disable|set|unset|locate` in `gen_target_ops.go`);
-  the edit commands in `context_ops.go`, `object_ops.go`, `field_ops.go`, `glossary_ops.go`, `req_ops.go`, `schema_map.go`, `schema_suggest.go` (the batch in `schema_suggest_batch.go`), `machine_ops.go` (`machine simulate` in `machine_simulate.go`), `flow_ops.go`, `source_ops.go` (`source add|set|clear|list`), `shard_ops.go` (the term and req commands' `--shard` and `--external-id`), `rule_ops.go` (`rule link|unlink` too; `rule test` in `rule_test_ops.go`; `rule check` in `rule_check.go`, `rule report` in `rule_report.go`, `rule scaffold` in `rule_scaffold.go`) and `element_ops.go` (`rm`, `rename`).
+  the edit commands in `context_ops.go`, `object_ops.go`, `field_ops.go`, `glossary_ops.go`, `req_ops.go`, `schema_map.go`, `schema_suggest.go` (the batch in `schema_suggest_batch.go`), `machine_ops.go` (`machine simulate` in `machine_simulate.go`), `flow_ops.go`, `source_ops.go` (`source add|set|clear|list`), `shard_ops.go` (the term and req commands' `--shard` and `--external-id`), `rule_ops.go` (`rule link|unlink` too; `rule test` in `rule_test_ops.go`; `rule check` in `rule_check.go`, `rule report` in `rule_report.go`, `rule scaffold` in `rule_scaffold.go`) and `element_ops.go` (`rm`, `rename`, and each noun's `rm` and `rename`, built from them).
 
 - References on the command line resolve in `internal/core/refs.go` (`resolve`): `Ctx.Obj`, bare
   `Obj` if unique, `Ctx.Obj.field`, terms, `REQ-nnn`, `From -> To`,
   `Ctx.Obj#machine[/State|/From:Event:To]`, `R-nnn`/`rule:R-nnn`, `Ctx.Flow[/Command]`/`flow:…`,
   meta URIs (whose paths mark `machine:`, `rule:`, `flow:`). Not found is exit 3, ambiguous exit 2
-  listing candidates. Model-side edit helpers (`MoveObject`, `Remove*`, `ReferencesTo`…) are in
+  listing candidates; a not-found hint lists the nearest parent that exists and the message names
+  the name probably meant ([project-format.md, Hints](project-format.md#hints)). Model-side edit helpers (`MoveObject`, `Remove*`, `ReferencesTo`…) are in
   `internal/model/edit.go`; removal never rewrites references, it leaves them for validation to
   report.
 
@@ -35,11 +36,15 @@ An operation's input struct is the one source of both front ends: `tools/opgen` 
 the MCP tool from its tags.
 
 - `json` is the MCP argument name; no `omitempty` means required.
-- `jsonschema` is the description, reused as the CLI flag usage.
+- `jsonschema` is the description, the MCP property's and the flag's usage. It is written for neither front
+  end ([contract.md, Tool descriptions](contract.md#tool-descriptions)): no flag spelling, no "repeat the
+  flag". Another input is named `{{json_name}}`, which opgen renders `--flag-name` (or `<arg>`) for the CLI
+  and the MCP server renders `json_name`; `Meta.Summary` takes the same references.
 - `arg` binds a positional argument (strings only). An `arg` field whose json tag has `omitempty` is
   optional (`[dir]` in usage, `cobra.RangeArgs`, `cliform` leaves it out when empty); optional ones come
   last (opgen checks).
-- `flag` and `short` bind a flag.
+- `flag` binds a flag. Short flags are not tagged: opgen gives `-y` to every `yes`, `-n` to every `limit`,
+  `-d` to every `depth` and `-f` to every `file`, and none to any other flag.
 - `file` (strings only) binds a flag that takes a path: the generated command reads that file, or stdin for
   `-`, into the field (`readFileFlag` in `internal/cli/file.go`), while MCP takes the content itself.
   `apply -f` is the example. Core never reads the OS filesystem or stdin.
@@ -53,11 +58,35 @@ the MCP tool from its tags.
   a blank read refused), and appends "(@FILE or - reads it from a file or stdin)" to the flag's usage, never to
   the `jsonschema` text (MCP sends the payload itself). opgen checks the tag's value and the field's type.
   The rules: [contract.md, Payloads from a file](contract.md#payloads-from-a-file).
-- `deprecated:"NEW"` keeps an old flag (and its MCP argument name) working as an alias of `NEW`, hidden
-  from help and the playground's completion (`--strict`, `--check-unchanged`, `--expr`); gates use
-  `--check` ([contract.md, Checks](contract.md#checks)).
+- `mcp:"only"` marks an input only the MCP tool takes, and `mcp:"optional"` an `arg` that is optional on MCP
+  (its json tag has `omitempty`) but required on the CLI. Either needs `Meta.MCPOnlyVia`, the CLI-only
+  operation that offers those inputs on the CLI: opgen checks that it exists, has no tool, and has a field of
+  the same JSON name and type for each MCP-only one. `machine.simulate` (via `flow.simulate`) is the one
+  user ([contract.md, MCP-only inputs](contract.md#mcp-only-inputs)).
 
-Every field needs `arg`, `flag` or `file`, so the CLI and MCP surfaces cannot drift apart.
+Every field needs `arg`, `flag` or `file`, or `mcp:"only"`, so the CLI and MCP surfaces cannot drift apart
+unnoticed. There is no `deprecated` tag: an old name is removed, never kept as an alias.
+
+### What opgen renders
+
+opgen writes each command's help from the operation and its tags; nothing in `internal/cli` is written per
+command ([contract.md, Help and usage errors](contract.md#help-and-usage-errors)).
+
+- `Short` is `Meta.Summary`, rendered for the CLI. `Long` is the summary, then an `Arguments:` block, one
+  line per `arg` field: its placeholder and its `jsonschema` text, rendered for the CLI.
+- `Example` comes from `Meta.Examples`, a list of a command line (after `domainforge`) and a one-line
+  comment, for the commonly used operations: `object add`, `object field add` (a primitive, `list T` and
+  `ref X`), `machine add`, `machine transition add` (a guard), `machine simulate`, `flow simulate`, `rule
+  add`, `rule test`, `apply`, `rm`, `rename`, `schema map` and `gen diff`. Each runs on the checkout example;
+  `TestExamples_Run` (`internal/cli`) runs every one on a fresh copy. The catalog carries them.
+- A flag's usage is its `jsonschema` text rendered for the CLI, then " (repeat the flag)" for a repeatable
+  list, " (comma-separated)" for a `split` one, and the payload note for a payload flag.
+- The help template is the CLI's own (`internal/cli`), and so is its flag list: a boolean as `--dry-run`, a
+  pointer boolean as `--required[=false]`, aligned as pflag aligns them; a golden of `object field add
+  --help` pins it.
+- The MCP server builds each tool's input schema from the input type (as the SDK would) and renders its
+  descriptions with the same function, in core, for MCP; the catalog's `input_schema` is the same schema.
+- `cliform` renders an input as the command that runs it, and refuses one with an MCP-only input set.
 
 ## Every write goes through edit
 

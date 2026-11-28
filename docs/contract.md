@@ -38,10 +38,15 @@ breaking change unless it only adds fields.
   - [TLA+ checker](#tla-checker)
   - [Edit info](#edit-info)
   - [Renamed codes](#renamed-codes)
+- [Help and usage errors](#help-and-usage-errors)
 - [Exit codes](#exit-codes)
 - [Checks](#checks)
 - [Using DomainForge in CI](#using-domainforge-in-ci)
 - [MCP](#mcp)
+  - [Server instructions](#server-instructions)
+  - [Tool descriptions](#tool-descriptions)
+  - [MCP-only inputs](#mcp-only-inputs)
+  - [Output schemas and the size of the tool list](#output-schemas-and-the-size-of-the-tool-list)
 - [Agents](#agents)
 - [Configuration commands](#configuration-commands)
 - [Edits](#edits)
@@ -128,8 +133,7 @@ core never reads a file or stdin (as for `apply -f`).
   object), `rule case edit --payload`, `machine simulate --object` and
   `--interrupt-payload`, `flow simulate --interrupt-payload`. The value
   after the first `=` of a `NAME=PAYLOAD` flag: `machine simulate --event`
-  (`Name=@F`; a bare `Name` has no payload), `--instance-object`,
-  `--payload` and `--failure-payload`, and `flow simulate --object`,
+  (`Name=@F`; a bare `Name` has no payload), and `flow simulate --instances`,
   `--payload` and `--failure-payload`. A `NAME=…` value with no `=` is
   passed on untouched, for core to refuse as today. Not these (their
   values are not payloads, and stay inline): `source add|set --source`,
@@ -555,6 +559,48 @@ Codes in use (the registry is `contract.Codes` in `internal/contract/codes.go`, 
 Codes are renamed outright, with no aliases: an agent that branches on an old name must change.
 [CHANGELOG.md](../CHANGELOG.md) records every rename.
 
+## Help and usage errors
+
+`--help` and the usage errors are generated with the commands (`tools/opgen`, [model-internals.md,
+What opgen renders](model-internals.md#what-opgen-renders)), so they cannot drift from what a
+command takes. They are the CLI's business: MCP clients get the input schema instead, and the
+SDK's own refusal (see [MCP](#mcp)).
+
+- **Arguments.** A command's help shows, after its one-line summary, an `Arguments:` block: each
+  positional argument as in the synopsis (`<object>`, `[dir]`) with its description, the same
+  text as the tool's property. So `object field add --help` states the type grammar (`a
+  primitive …; an object's name …; ref X …; list T`) and `rm --help` the reference grammar.
+- **Examples.** The commonly used commands also show `Examples:`, each a command line that runs on
+  the checkout example (`examples/checkout`) as written, with one comment line saying what it
+  shows. A test runs every example on a copy of the checkout example and fails on a non-zero
+  exit, so an example cannot rot. The `agent describe` catalog carries them (`examples`).
+- **Booleans.** A boolean flag is listed as `--dry-run`, never `--dry-run[=true|false]`; an edit's
+  patch boolean (a pointer field, set only if given) as `--required[=false]`, since `=false`
+  is how it is cleared. The CLI renders the flag lists itself in its help template; pflag is not
+  pinned.
+- **Repeatable flags.** A list flag that repeats says `(repeat the flag)` after its description;
+  one that splits says `(comma-separated)`. The tag's text never says either (MCP sends an array).
+
+A usage error (`usage`, exit 2) names the command that failed, and its hint is that command's own
+help, never the root's:
+
+| What was typed | Message | Hint |
+|---|---|---|
+| an unknown verb under a group (`object shwo X`) | `unknown command "shwo" for "domainforge object" (did you mean show?)` | `domainforge object show --help` |
+| the same with nothing near | `unknown command "frob" for "domainforge object"` | `domainforge object --help` |
+| an unknown top-level command (`objects list`) | `unknown command "objects" for "domainforge" (did you mean object?)` | `domainforge object --help` |
+| an unknown flag (`rule case add R-001 --exp pass`) | `unknown flag: --exp (did you mean --expect?)` | `domainforge rule case add --help` |
+| too few or too many arguments (`object show`) | `object show takes <object>: got none` | `domainforge object show --help` |
+
+- The verb suggestion is cobra's (`SuggestionsFor`: distance 2, or a prefix), the first one; the
+  flag suggestion is `model.Nearest` over the command's flags, local and global, by long name
+  ([project-format.md, Hints](project-format.md#hints) has its distances). The suggestion goes in
+  the message, in the `(did you mean X?)` form other hints use, and the hint stays a command that
+  runs: `--help` of the suggested command, which needs no arguments.
+- The message is one line (cobra's multi-line "Did you mean this?" is not kept).
+- Other usage errors (a bad flag value, a config value) keep their message and get the failing
+  command's `--help` as hint, unless core gave one of its own.
+
 ## Exit codes
 
 | Code | Meaning |
@@ -578,22 +624,20 @@ text mode the CLI also prints the report the check made (what the same command w
 prints) on stdout, unless `--quiet`; the problems go to stderr as always. A check that passes is the
 plain command's success envelope.
 
-| Gate | Flag (MCP) | Old name, kept | Passes when | Fails (exit 1) with |
-|---|---|---|---|---|
-| `validate` | `--check` (`validate` with `check`) | `--strict` (`strict`) | the model has no errors, stale import pins counted as errors | each error problem, as `validate` reports it; the report is the counts (files, errors, warnings, info); validate without the check fails on errors too |
-| `gen diff [--target T,…]` | `--check` (`generate` with `check`) | | a real run would write or remove nothing: every file of the targets, and `gen/.manifest`, is `unchanged` (or `stale`, which no run touches), and the model has no errors | `gen.out_of_date` per file a real run would create (`new`: missing), replace (`changed`: out of date, or edited by hand) or remove (`removed`: listed in the manifest, no longer generated), hint `domainforge gen all`; `gen.blocked` (an error here) first when the model has errors. Files under `gen/` that the manifest does not list and no target writes are not looked at |
-| `apply -f FILE` | `--check` (`model_apply` with `check`) | `--check-unchanged` (`check_unchanged`) | applying the document would create, update and write nothing | `apply.would_change` per element it would create or update (`the document would update object Ordering.Order`), then per file it would write (`… would change (+2 -1)`); a project awaiting `fmt` fails on its files alone, hint `domainforge fmt` |
-| `rule report`, `rule test` with no rule | `rule report --check` (CLI only); `rule test` always (`rule_test` without `rule`) | | every case of every rule it runs (with an expression and cases; `rule report`'s `--rule`, `--object` and `--context` narrow it) passes | `rule.test_failed` per case that fails or cannot be evaluated, `rule.type_error` per issue of a rule that does not type-check, `rule.unchecked` when the 30-second budget left cases unrun; the report is `rule report`'s |
-| `flow simulate FLOW` | `--check`, `--expect END[@STEP]` (`machine_simulate` with `flow`, no `machine`, and `check` or `expect`) | | the run ends `END` (`done`, `failed`, `stuck` or `interrupted`), at step `STEP` (its command or number) when given; `--check` without `--expect` expects `done` | `flow.unexpected_end` ("flow Ordering.PlaceOrder ended failed at step 2 (CapturePayment), not done"), located at the flow's file, then the run's info problems; the report is the run (project-behaviour.md, Running a flow) |
-| `object check OBJECT --payload P` | `--check` (CLI only) | | `ok` is true: no field issue, and no rule of severity error is `fail` or `error` (`unchecked` and `prose` rules pass) | `object.bad_field` per field issue (and one for a truncated list), `object.rule_failed` per failing or erring error-severity rule, then the warnings; the report is `object check`'s |
-| `machine analyze MACHINE` | `--check` (CLI only) | | the machine has no error finding (`data.errors` is 0); warnings pass | each error finding, as `machine analyze` reports it, then its warnings; the report is the analysis |
-| `gen check` | always (CLI only; `--report` is the same run as data at exit 0) | | every check of every module the tla target generates finished, and each that should hold (a `.cfg`'s) holds; witnesses (a `.witness.cfg`'s) may be violated, as they should | `tla.violated` per check that should hold and is violated, `tla.check_fail` per check not finished (a cap, an evaluation error), `tla.unchecked` per module the generator refused and per check the time budget left unrun; `gen.blocked` when the model has errors; a witness that holds is a `tla.unreached` warning, never a failure |
+| Gate | Flag (MCP) | Passes when | Fails (exit 1) with |
+|---|---|---|---|
+| `validate` | `--check` (`validate` with `check`) | the model has no errors, stale import pins counted as errors | each error problem, as `validate` reports it; the report is the counts (files, errors, warnings, info); validate without the check fails on errors too |
+| `gen diff [--target T,…]` | `--check` (`generate` with `check`) | a real run would write or remove nothing: every file of the targets, and `gen/.manifest`, is `unchanged` (or `stale`, which no run touches), and the model has no errors | `gen.out_of_date` per file a real run would create (`new`: missing), replace (`changed`: out of date, or edited by hand) or remove (`removed`: listed in the manifest, no longer generated), hint `domainforge gen all`; `gen.blocked` (an error here) first when the model has errors. Files under `gen/` that the manifest does not list and no target writes are not looked at |
+| `apply -f FILE` | `--check` (`model_apply` with `check`) | applying the document would create, update and write nothing | `apply.would_change` per element it would create or update (`the document would update object Ordering.Order`), then per file it would write (`… would change (+2 -1)`); a project awaiting `fmt` fails on its files alone, hint `domainforge fmt` |
+| `rule report`, `rule test` with no rule | `rule report --check` (CLI only); `rule test` always (`rule_test` without `rule`) | every case of every rule it runs (with an expression and cases; `rule report`'s `--rule`, `--object` and `--context` narrow it) passes | `rule.test_failed` per case that fails or cannot be evaluated, `rule.type_error` per issue of a rule that does not type-check, `rule.unchecked` when the 30-second budget left cases unrun; the report is `rule report`'s |
+| `flow simulate FLOW` | `--check`, `--expect END[@STEP]` (`machine_simulate` with `flow`, no `machine`, and `check` or `expect`) | the run ends `END` (`done`, `failed`, `stuck` or `interrupted`), at step `STEP` (its command or number) when given; `--check` without `--expect` expects `done` | `flow.unexpected_end` ("flow Ordering.PlaceOrder ended failed at step 2 (CapturePayment), not done"), located at the flow's file, then the run's info problems; the report is the run (project-behaviour.md, Running a flow) |
+| `object check OBJECT --payload P` | `--check` (CLI only) | `ok` is true: no field issue, and no rule of severity error is `fail` or `error` (`unchecked` and `prose` rules pass) | `object.bad_field` per field issue (and one for a truncated list), `object.rule_failed` per failing or erring error-severity rule, then the warnings; the report is `object check`'s |
+| `machine analyze MACHINE` | `--check` (CLI only) | the machine has no error finding (`data.errors` is 0); warnings pass | each error finding, as `machine analyze` reports it, then its warnings; the report is the analysis |
+| `gen check` | always (CLI only; `--report` is the same run as data at exit 0) | every check of every module the tla target generates finished, and each that should hold (a `.cfg`'s) holds; witnesses (a `.witness.cfg`'s) may be violated, as they should | `tla.violated` per check that should hold and is violated, `tla.check_fail` per check not finished (a cap, an evaluation error), `tla.unchecked` per module the generator refused and per check the time budget left unrun; `gen.blocked` when the model has errors; a witness that holds is a `tla.unreached` warning, never a failure |
 
-An old name is an alias, never a break: it is hidden from `--help` (the `agent describe` catalog marks
-it `deprecated`, naming the flag to use, and the playground's command-bar completion does not offer it), works as the new one does, and stays. `rule check --expr`
-is the same: `--expression` is its name, as for `rule add`, `rule edit` and `rule test`. In core an old
-name is its own input field, tagged `deprecated:"NEW"` beside its `flag` (`tools/opgen` checks NEW is
-a flag of the operation and hides the old one); the operation treats the two alike.
+A gate has one flag, `--check` (or none, for the gates that always are): the old names
+(`validate --strict`, `apply --check-unchanged`, and `rule check --expr` for `--expression`) were
+removed before the first release, with no alias ([Tool descriptions](#tool-descriptions)).
 
 - `gen diff --check` is a dry run: it never writes, and with `--dry-run=false`
   (`dry_run: false`) it is `model.bad_value` (exit 2).
@@ -701,27 +745,24 @@ reason): `version`,
 `export`), `model_apply` (CLI `apply`), `model_fmt` (CLI `fmt`), `model_rm`
 (CLI `rm`), `model_rename` (CLI `rename`), `schema_map`, `schema_unmap`,
 `schema_suggest`, `rule_test` (CLI `rule test`) and `machine_simulate` (CLI
-`machine simulate`), `generate` (CLI `gen diff`) and `trace` (CLI `gen
-trace`). `rule_test` and `machine_simulate` are read-only and exist because
-an agent cannot run a rule's cases on a payload of its choosing, or step a
-lifecycle through events, with the others; machines, rules and flows
-themselves are added and changed through `model_apply`. `generate` is a
-dry run (every file's diff) unless `dry_run` is `false`, and takes the
-`targets` to run (default every enabled one) and `check` (the gate of
-[Checks](#checks)); `model_apply` and `validate` take `check` (`check_unchanged` and `strict`, the old names, still work) and `rule_test`
-runs every rule's cases when `rule` is left out (the same gates);
-`machine_simulate` with `flow` and no `machine` runs the flow's steps
-end to end (CLI `flow simulate`, which is CLI only; its output is
-`data.run`, the other fields then empty), taking `instance_object`,
-`payload`, `failure`, `failure_payload`, `interrupt`, `interrupt_at`, `interrupt_payload`,
-`expect` and `check` (the gate); a flow run is that tool's mode rather than a tool of
-its own because it is a simulation over the same simulator, read-only,
-and an agent that steps a lifecycle reaches for that tool first; `trace` takes a `location`
-(`gen/openapi.yaml:42`, `gen/schemas/Order.json#/properties/total`) and
-returns the model element it comes from, then each enclosing one, with the
-project file and line that hold each. The CLI's `gen openapi`, `gen
-jsonschema`, `gen all` (which write by default) and `gen targets` are CLI
-only.
+`machine simulate`, and `flow simulate` for a flow run), `generate` (CLI `gen diff`) and `trace`
+(CLI `gen trace`). The CLI's `gen openapi`, `gen jsonschema`, `gen all` (which write by default)
+and `gen targets` are CLI only.
+
+- `rule_test` and `machine_simulate` are read-only and exist because an agent cannot run a rule's
+  cases on a payload of its choosing, or step a lifecycle through events, with the others;
+  machines, rules and flows themselves are added and changed through `model_apply`.
+- `generate` is a dry run (every file's diff) unless `dry_run` is `false`, and takes the `targets`
+  to run (default every enabled one) and `check` (the gate of [Checks](#checks)); `model_apply`
+  and `validate` take `check`, and `rule_test` runs every rule's cases when `rule` is left out
+  (the same gates).
+- `machine_simulate` with `flow` and no `machine` runs the flow's steps end to end (its output is
+  `data.run`, the other fields then empty), taking the [flow-run inputs](#mcp-only-inputs). A
+  flow run is that tool's mode rather than a tool of its own because it is a simulation over the
+  same simulator, read-only, and an agent that steps a lifecycle reaches for that tool first.
+- `trace` takes a `location` (`gen/openapi.yaml:42`, `gen/schemas/Order.json#/properties/total`)
+  and returns the model element it comes from, then each enclosing one, with the project file
+  and line that hold each.
 
 The fine-grained edit commands (`context …`, `object …`, `object field …`,
 `term …`, `req …`, `machine …`, `flow …`, `rule …` but `rule test` and
@@ -740,6 +781,102 @@ An input the CLI reads from a file is a string argument over MCP: `apply
 -f FILE` (or `-f -` for stdin) is `model_apply` with the file's text in
 `document`. Paths are the CLI's business; MCP clients never pass one.
 
+### Server instructions
+
+The initialize result carries `instructions`: what an agent needs to find the loop from the tool
+list alone. They are generated in core from the pieces `agent init`'s guidance is built from (the
+reference grammar, the field types, the loop), spelled for MCP, so the two cannot disagree. In
+order:
+
+1. The loop: `model_get` to read the model; write a document with only what changes;
+   `model_apply` with `dry_run: true`, then without; `validate`; `generate` (a dry run unless
+   `dry_run` is false). `model_rm` (with `yes: true`) and `model_rename` remove and rename, which
+   `model_apply` never does.
+2. The apply document: a compact example (an object with two fields and a rule with one case,
+   under ten lines of YAML) and one sentence on its shape: the document `model_get` returns,
+   `contexts[].objects[].fields[]`, matched by `meta:` identity, else by name.
+3. The reference grammar and the field types, as `agent init` writes them.
+4. Reading results: branch on `ok`, problem `code`s and the exit-code meanings, never on
+   `message`. A `hint` or a `next` entry is a CLI command. Its MCP form is `model_apply` for an
+   `add` or `edit` command (the same change, as a document), `model_rm` for an `rm`,
+   `model_rename` for a `rename` or `mv`, and the tool of the same name for the rest (`validate`,
+   `schema map` → `schema_map`, …). The instructions say so in one sentence; hints stay CLI
+   commands.
+5. Simulation: `rule_test` for a rule's cases or an expression on a payload, `machine_simulate`
+   for a lifecycle, and, with `flow` and no `machine`, for a flow run.
+
+They are at most 3 KiB (a test), and a test applies the example to a new project, as it does
+`agent init`'s. They name `domainforge agent describe --json` (CLI) for the full output schemas.
+
+### Tool descriptions
+
+A tool's description is its operation's summary, and each input property's description its
+field's `jsonschema` text, both written for neither front end: no flag (`--dry-run`), no "repeat
+the flag", no `NAME=…` form that only the CLI needs explained.
+
+- A reference to another input is written `{{dry_run}}` in the tag or the summary and rendered
+  per front end: `dry_run` on MCP and in the input schema, `--dry-run` (or `<machine>` for a
+  positional) in `--help`.
+- opgen fails on a `{{name}}` the operation has no input for, and on one naming an [MCP-only
+  input](#mcp-only-inputs) in text the CLI shows.
+- The MCP server builds each input schema itself and renders the descriptions with the same
+  function, in core, that opgen uses for `--help` and the catalog's `input_schema`.
+
+There are no deprecated inputs. Old names were removed outright before the first release
+(`validate`'s `strict`, `model_apply`'s `check_unchanged`, `rule check`'s `expr`;
+[CHANGELOG.md](../CHANGELOG.md)), and opgen has no `deprecated` tag.
+
+### MCP-only inputs
+
+`machine_simulate` stands for two commands, `machine simulate` (a lifecycle) and `flow simulate`
+(a flow run), so the tool count stays 22. On the CLI each command shows only its own inputs; the
+tool takes both:
+
+| Input (MCP) | `machine simulate` | `flow simulate` |
+|---|---|---|
+| `machine` | `<machine>`, required | (none: no machine is a flow run) |
+| `from`, `event`, `object` | `--from`, `--event`, `--object` | |
+| `flow` | `--flow` (simulate in this flow) | `<flow>` |
+| `instance` | `--instance` | |
+| `interrupt`, `interrupt_payload` | `--interrupt`, `--interrupt-payload` | `--interrupt`, `--interrupt-payload` |
+| `instances` (an instance's starting object, `INSTANCE=PAYLOAD`; today `instance_object`) | | `--instances` (today `--object`) |
+| `payload`, `failure`, `failure_payload`, `interrupt_at`, `expect`, `held`, `check` | | `--payload`, `--failure`, `--failure-payload`, `--interrupt-at`, `--expect`, `--held`, `--check` |
+
+- The flow-run fields are tagged MCP-only on `machine.simulate`'s input, and `machine` optional on
+  MCP only (required on the CLI). The operation names `flow.simulate` as the command that offers
+  them on the CLI, and opgen checks that each MCP-only field has a field of the same JSON name
+  and type there. So the rename of `instance_object` and of `flow simulate --object` to one name
+  (D3's `instances`) is what makes them agree.
+- Core is unchanged: with no machine, `machine.simulate` runs the flow, and a flow-run input given
+  with a machine is still `model.bad_value`.
+- The parity test runs a flow run as `flow simulate … --json` on the CLI and as `machine_simulate`
+  with `flow` and no `machine` on MCP. It compares the CLI's `data` with the tool's `data.run`
+  (the tool's other data fields empty), and `ok`, `problems` and `next` as they are.
+- `cliform` (the TUI's command log) refuses a `machine.simulate` input only MCP can send, naming
+  `flow simulate`; no front end in process sends one.
+
+### Output schemas and the size of the tool list
+
+A small model reads the whole tool list before the user speaks, so the list has a byte budget.
+At 85cd6a6 the `tools/list` result was 149,457 bytes of compact JSON: input schemas 12.5 KB,
+output schemas 132 KB (`machine_simulate`'s 36.6 KB, `model_get`'s 13 KB, `rule_test`'s 9.6
+KB), and even `version`'s was 1.8 KB, mostly the envelope and its problem definition repeated.
+
+- **No output schema** for `version`, `db_status`, `db_pull`, `embed_status`, `embed_pull` and
+  `model_fmt`: an agent reads their data and does not branch on its fields. Their structured
+  content is unchanged (the same envelope): the tool is registered with an untyped output, so the
+  SDK neither advertises nor checks a schema.
+- **Collapsed sub-schemas**: a simulation's steps, its interruption and a flow run
+  (`model.SimStep`, `model.SimInterruption`, `model.FlowRunOutput`) and a rule's trace
+  (`model.Trace`) are each listed as `{"type": "object"}` with a one-line description naming
+  their fields. Every other output schema is the full one.
+- **The budget**: `TestMCP_ToolListBytes`, beside `TestMCP_ToolCount`, measures the compact JSON
+  of the `tools/list` result plus the server instructions, and fails above its cap. The cap is
+  set when it lands, at the measured size rounded up to the next KiB (about 100 KB is expected),
+  and raising it needs a reason, as a new tool does.
+- `agent describe` keeps the full schemas. The catalog test compares each tool's input schema with
+  the catalog's as it is, and its output schema with the catalog's after the same collapsing.
+
 ## Agents
 
 `agent describe` (CLI only) returns the catalog of every operation, generated
@@ -748,14 +885,15 @@ by `tools/opgen` from `core.Operations()` into
 
 | Field | Meaning |
 |---|---|
-| `operations[]` | `name`, `command` (CLI path), `usage`, `tool` (MCP tool name, `null` when CLI only), `summary`, `read_only`, `destructive` (needs `--yes`), `args` and `flags` (each with the input `property` it sets; `file` flags take a path or `-`, while MCP takes the content), `input_schema` (the JSON Schema MCP serves), `output_type` |
+| `operations[]` | `name`, `command` (CLI path), `usage`, `tool` (MCP tool name, `null` when CLI only), `summary`, `read_only`, `destructive` (needs `--yes`), `args` and `flags` (each with the input `property` it sets; `file` flags take a path or `-`, while MCP takes the content), `input_schema` (the JSON Schema MCP serves; an [MCP-only input](#mcp-only-inputs) is in it and in no flag), `output_type`, `examples` (the command lines `--help` shows, each with its comment) |
 | `schemas` | each output type's JSON Schema, of the envelope's `data`, keyed by `output_type` |
 | `global_flags`, `exit_codes`, `envelope` | the flags every command takes, the exit-code table below, and the envelope rules |
 
 `--op` narrows it to one operation, given by dotted name (`object.add`),
 command path (`object add` or `domainforge object add`) or tool
 (`model_apply`). A test compares every input and
-output schema with what the MCP server lists.
+output schema with what the MCP server lists (the output schemas after the server's collapsing:
+[Output schemas](#output-schemas-and-the-size-of-the-tool-list)); the catalog's are the full ones.
 
 `agent init` writes guidance for coding agents into `AGENTS.md` at the
 root of the git work tree holding the project (where agents start), or

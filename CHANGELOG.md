@@ -20,3 +20,50 @@ Problem codes renamed outright, so an agent that branches on an old name must ch
 | `project.locked` (a playground tab without the project's lock) | `project.read_only` | beside `projects.locked` (the list of projects' lock, which stays) |
 | `tla.canceled` | `tla.cancelled` | one spelling |
 | `model.invalid_name`, `model.invalid_type`, `meta.invalid_id` | `model.bad_name`, `model.bad_type`, `meta.bad_id` | `bad_` |
+
+Commands, flags and help (the CLI):
+
+- `machine simulate` takes `<machine>`, now required, and only a lifecycle's flags: a flow run is
+  `flow simulate`. Its `--instance-object`, `--payload`, `--failure`, `--failure-payload`,
+  `--interrupt-at`, `--expect`, `--held` and `--check` are gone from the CLI (they stay on the
+  `machine_simulate` tool). `--flow`, `--instance`, `--interrupt` and `--interrupt-payload` stay.
+- `-y` is the short of every `--yes`: `gen all`, `gen diff`, `gen <target>`, `project delete` and
+  `project restore` gain it.
+- Help: commands list their positional arguments (`Arguments:`), the common ones have
+  `Examples:`, and booleans read `--dry-run`, not `--dry-run[=true|false]` (a patch boolean reads
+  `--required[=false]`).
+- A usage error's hint is the failing command's own `--help`, with the verb or flag probably meant
+  (`unknown command "shwo" for "domainforge object" (did you mean show?)`, hint `domainforge
+  object show --help`), no longer `domainforge --help`.
+- A reference that names nothing hints its nearest existing parent (`domainforge context show
+  Lending`), no longer `domainforge export`, and names the element probably meant.
+- `init` in an existing project hints `domainforge project show`; `object add` into a context that
+  does not exist hints `domainforge context add …` before any missing flag.
+- "Analyze" is spelled as the command in `machine analyze`'s and the `machine` group's summaries.
+
+### Added
+
+- `rm` under every noun that lacked one: `machine rm`, `machine state rm`, `machine transition rm`,
+  `rule rm`, `flow rm` and `flow step rm`; and `rename` under every named noun that lacked one:
+  `machine rename`, `machine state rename`, `rule rename`, `flow rename` and `flow step rename`. Each
+  is the generic `rm` or `rename` narrowed to its noun (CLI only).
+- The MCP server sends `instructions` on initialize: the `model_get` → `model_apply` → `validate`
+  → `generate` loop, a compact apply document, the reference grammar and how to read a hint.
+
+### Removed
+
+Old names, removed with no alias (an agent or script that used one must change):
+
+| Old | Use |
+|---|---|
+| `validate --strict` (`strict`) | `--check` (`check`) |
+| `apply --check-unchanged` (`model_apply`'s `check_unchanged`) | `--check` (`check`) |
+| `rule check --expr` | `--expression` |
+
+MCP tool list, slimmed for small models (the tool count stays 22):
+
+- `version`, `db_status`, `db_pull`, `embed_status`, `embed_pull` and `model_fmt` list no output
+  schema; their structured content is unchanged.
+- `machine_simulate`'s steps, interruption and flow run, and `rule_test`'s traces, are listed as
+  plain objects in the output schemas (`agent describe` keeps the full schemas).
+- Property descriptions no longer name CLI flags or say "repeat the flag".
