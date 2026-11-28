@@ -18,6 +18,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/SandwichLabs/domainforge/internal/contract"
+	"github.com/SandwichLabs/domainforge/internal/contract/contracttest"
 	"github.com/SandwichLabs/domainforge/internal/gen"
 	"github.com/SandwichLabs/domainforge/internal/tlacheck"
 )
@@ -131,7 +132,7 @@ func TestGenCheck_CheckoutAgreesWithTLC(t *testing.T) {
 		assert.Zero(t, m.Unknowns, m.Module)
 		assert.NotEmpty(t, m.URI, m.Module)
 	}
-	assert.Equal(t, []string{CodeTLAStale}, contract.CodesOf(res.Problems))
+	assert.Equal(t, []string{CodeTLAStale}, contracttest.CodesOf(res.Problems))
 }
 
 // A violated check that should hold fails the gate (exit 1, data null,
@@ -177,7 +178,7 @@ func TestGenCheck_GateAndReport(t *testing.T) {
 	assert.Equal(t, "optimistic", byName["NoDeadEnd"].Trust)
 	assert.Equal(t, "violated", byName["NoTrap"].Verdict)
 	assert.Equal(t, 2, res.Data.Totals.Violated, "InBounds and NoTrap")
-	assert.Contains(t, contract.CodesOf(res.Problems), CodeTLAViolated, "the findings are problems of the report too")
+	assert.Contains(t, contracttest.CodesOf(res.Problems), CodeTLAViolated, "the findings are problems of the report too")
 
 	// A module whose InBounds holds and has no unknowns is trustworthy.
 	res, err = GenCheck().Run(ctx, d, GenCheckIn{Report: true})
@@ -243,7 +244,7 @@ func TestGenCheck_Caps(t *testing.T) {
 	assert.Equal(t, "error", c.Verdict)
 	assert.Equal(t, "tla.too_large", c.Problem)
 	assert.False(t, c.Passed)
-	assert.Contains(t, contract.CodesOf(res.Problems), CodeTLACheckFail)
+	assert.Contains(t, contracttest.CodesOf(res.Problems), CodeTLACheckFail)
 
 	d.CheckCaps = &CheckCaps{MaxStates: 1000, MaxMemoryMB: 64, TimeoutSecs: 30, Workers: 1}
 	res, err = GenCheck().Run(ctx, d, GenCheckIn{Modules: []string{"Payments_Payment_lifecycle"}, MaxStates: 1_000_000, Workers: 8})
@@ -351,7 +352,7 @@ func TestGenCheck_NothingToCheck(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, res.Data.Passed)
 	assert.Empty(t, res.Data.Modules)
-	assert.Contains(t, contract.CodesOf(res.Problems), CodeTLANothing)
+	assert.Contains(t, contracttest.CodesOf(res.Problems), CodeTLANothing)
 }
 
 // A .cfg's invariants run together (each violated one taken out and the
@@ -531,7 +532,7 @@ func TestGenCheck_Templates(t *testing.T) {
 		assert.Equal(t, tc.passed, res.Data.Passed, tc.template)
 		assert.Equal(t, tc.checks, res.Data.Totals.Checks, tc.template)
 		if tc.code != "" {
-			assert.Contains(t, contract.CodesOf(res.Problems), tc.code, tc.template)
+			assert.Contains(t, contracttest.CodesOf(res.Problems), tc.code, tc.template)
 		}
 		if tc.template == "event-sourced" {
 			assert.Equal(t, 1, res.Data.Totals.Violated)
@@ -565,7 +566,7 @@ func TestGenCheck_StaleOrphan(t *testing.T) {
 			assert.Contains(t, p.Message, "Ghost.tla")
 		}
 	}
-	assert.Contains(t, contract.CodesOf(res.Problems), CodeTLAStale)
+	assert.Contains(t, contracttest.CodesOf(res.Problems), CodeTLAStale)
 }
 
 // Grouped runs equal runs alone on the hostile fixture too, when an

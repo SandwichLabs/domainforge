@@ -543,7 +543,7 @@ func (r *Resolution) warn(code string, pos Pos, elem, msg, hint string) {
 // RewriteStaleNames rewrites every reference that resolved by fragment to a
 // renamed element so it names the element as it is now called (ref Customer
 // becomes ref Client). It is what fmt and apply do after a hand rename, and
-// it returns the number of names rewritten. Save does not do this itself.
+// it returns the number of names rewritten. A write does not do this itself.
 //
 // Each file's renames are worked out first and applied in one pass, so
 // swapped names (A and B renamed to each other) come out right.

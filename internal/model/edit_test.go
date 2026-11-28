@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/SandwichLabs/domainforge/internal/contract"
+	"github.com/SandwichLabs/domainforge/internal/contract/contracttest"
 	"github.com/SandwichLabs/domainforge/internal/model/modeltest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -32,8 +32,8 @@ func TestMoveObject_RewritesReferencesBothWays(t *testing.T) {
 	RefreshURIs(p)
 	probs := validateNoCEL(p)
 	assert.False(t, HasErrors(probs), "%v", probs)
-	assert.NotContains(t, contract.CodesOf(probs), CodeStaleName)
-	assert.NotContains(t, contract.CodesOf(probs), CodeDangling)
+	assert.NotContains(t, contracttest.CodesOf(probs), CodeStaleName)
+	assert.NotContains(t, contracttest.CodesOf(probs), CodeDangling)
 
 	ch, err := Save(p, fsys, testIDs())
 	require.NoError(t, err)
@@ -49,7 +49,7 @@ func TestMoveObject_RewritesReferencesBothWays(t *testing.T) {
 	assert.Equal(t, "Money", order.Fields[2].Type, "Money is in Payments now")
 	assert.Equal(t, "ref Purchase", findObject(p, "Payments", "Payment").Fields[0].Type)
 	assert.Equal(t, "Payments.Purchase", findObject(p, "Ordering", "OrderLine").Aggregate)
-	assert.Contains(t, contract.CodesOf(validateNoCEL(p)), CodeEntityWithoutAggregate,
+	assert.Contains(t, contracttest.CodesOf(validateNoCEL(p)), CodeEntityWithoutAggregate,
 		"an entity left behind by its aggregate is reported")
 }
 
@@ -73,7 +73,7 @@ func TestRemove_LeavesReferencesForValidation(t *testing.T) {
 	order := findObject(p, "Ordering", "Order")
 	assert.Equal(t, "ref Customer", order.Fields[1].Type)
 	assert.NotContains(t, order.Refs, "Customer")
-	got := contract.CodesOf(validateNoCEL(p))
+	got := contracttest.CodesOf(validateNoCEL(p))
 	assert.Contains(t, got, CodeUnknownType)
 	assert.NotContains(t, got, CodeDangling)
 
@@ -86,7 +86,7 @@ func TestRemove_LeavesReferencesForValidation(t *testing.T) {
 	}
 	assert.Equal(t, []string{"relation Payments -> Ordering", "field Payments.Payment.orderId", "field Payments.Payment.amount", "transition Payments.Payment#lifecycle/Pending:Ordering.PaymentReceived:Captured"}, from)
 	require.NoError(t, RemoveContext(p, ordering))
-	got = contract.CodesOf(validateNoCEL(p))
+	got = contracttest.CodesOf(validateNoCEL(p))
 	assert.Contains(t, got, CodeUnknownContext)
 	assert.NotContains(t, got, CodeDangling)
 }

@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/SandwichLabs/domainforge/internal/decimal"
+	"github.com/SandwichLabs/domainforge/internal/decimal/decimaltest"
 	"github.com/SandwichLabs/domainforge/internal/expr"
 	"github.com/SandwichLabs/domainforge/internal/gen/evalrt"
 	"github.com/SandwichLabs/domainforge/internal/model"
@@ -216,7 +217,7 @@ func (g evalDecTimeGen) leafDecTime(kind string) string {
 }
 
 func evalDecTimePayload(r *rand.Rand) map[string]any {
-	dec := decimal.MustParse
+	dec := decimaltest.MustParse
 	vals := map[string][]any{
 		"q":     {int64(0), int64(1), int64(-1), int64(2), int64(9223372036854775807), int64(-9223372036854775808), nil},
 		"n":     {int64(0), dec("0.5"), dec("-1.25"), dec("1e30"), dec("0.1"), nil},
@@ -431,7 +432,7 @@ func evalDecTimeEdges() []string {
 }
 
 func evalDecTimeEdgePayloads() []map[string]any {
-	dec := decimal.MustParse
+	dec := decimaltest.MustParse
 	return []map[string]any{
 		{}, {"q": int64(3), "n": dec("0.5"), "d": dec("2.345"), "t": "2024-03-09T12:00:00-06:00", "day": "2024-02-29", "du": "1h30m",
 			"ds": []any{dec("1.5"), dec("2.25")}, "tl": []any{"2024-01-01T00:00:00Z", "2023-12-31T19:00:00-05:00"}, "dl": []any{"1h", "1s"},
@@ -565,7 +566,7 @@ var evalDecTimeBombs = [][2]string{
 func evalDecTimeBombPayload(k int) map[string]any {
 	ss, ds := make([]any, k), make([]any, k)
 	for i := range ss {
-		ss[i], ds[i] = "x", decimal.MustParse("1.5")
+		ss[i], ds[i] = "x", decimaltest.MustParse("1.5")
 	}
 	return map[string]any{"s": strings.Repeat("é😀", k), "ss": ss, "ds": ds}
 }
@@ -624,7 +625,7 @@ func (c *tsCorpus) budgetDecTime(t *testing.T) {
 // sequence from three durations (a day, an hour: off midnight, and one
 // that overflows a timestamp).
 func evalClockCases() []evalSimCase {
-	dec := decimal.MustParse
+	dec := decimaltest.MustParse
 	ev0 := func(name string) evalrt.SimEvent { return evalrt.SimEvent{Name: name} }
 	charge := func(a string) evalrt.SimEvent {
 		return evalrt.SimEvent{Name: "Charge", Payload: map[string]any{"amount": dec(a)}}

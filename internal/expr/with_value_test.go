@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/SandwichLabs/domainforge/internal/contract"
+	"github.com/SandwichLabs/domainforge/internal/contract/contracttest"
 	"github.com/SandwichLabs/domainforge/internal/model"
 	"github.com/SandwichLabs/domainforge/internal/model/modeltest"
 )
@@ -122,7 +123,7 @@ func TestWith_AgreesWithCheckInstance(t *testing.T) {
 				issues = append(issues, is)
 			}
 			if c.bad {
-				assert.Contains(t, contract.CodesOf(probs), model.CodeBadConstraint)
+				assert.Contains(t, contracttest.CodesOf(probs), model.CodeBadConstraint)
 			}
 			if c.kind == "" {
 				assert.Empty(t, issues, "CheckInstance agrees")

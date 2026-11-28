@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 
 	"github.com/SandwichLabs/domainforge/internal/decimal"
+	"github.com/SandwichLabs/domainforge/internal/decimal/decimaltest"
 )
 
 // EnumValue reads an enum value as the field's type, by the parsers
@@ -22,7 +23,7 @@ func TestEnumValue(t *testing.T) {
 		{ExprInt, "42", int64(42)},
 		{ExprInt, "4.2", nil},
 		{ExprDouble, "1.5", 1.5},
-		{ExprDecimal, "0.10", decimal.MustParse("0.1")},
+		{ExprDecimal, "0.10", decimaltest.MustParse("0.1")},
 		{ExprBool, "true", true},
 		{ExprTimestamp, "2024-03-01", time.Date(2024, 3, 1, 0, 0, 0, 0, time.UTC)},
 		{ExprTimestamp, "yesterday", nil},

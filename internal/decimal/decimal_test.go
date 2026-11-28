@@ -22,11 +22,11 @@ func TestParse_Canonical(t *testing.T) {
 		_, err := Parse(bad)
 		assert.Error(t, err, bad)
 	}
-	assert.Equal(t, MustParse("1.0"), MustParse("1"), "equal values are equal Go values")
+	assert.Equal(t, mustParse("1.0"), mustParse("1"), "equal values are equal Go values")
 }
 
 func TestArithmetic_Exact(t *testing.T) {
-	p := MustParse
+	p := mustParse
 	sum, err := p("0.1").Add(p("0.2"))
 	require.NoError(t, err)
 	assert.Equal(t, p("0.3"), sum)
@@ -44,7 +44,7 @@ func TestArithmetic_Exact(t *testing.T) {
 }
 
 func TestRoundAndDiv_Modes(t *testing.T) {
-	p := MustParse
+	p := mustParse
 	cases := []struct {
 		v      string
 		places int
@@ -87,13 +87,13 @@ func TestConversions(t *testing.T) {
 	x, y := 0.1, 0.2
 	d, _ = FromFloat(x + y)
 	assert.Equal(t, "0.30000000000000004", d.String())
-	i, err := MustParse("-2.7").Int64()
+	i, err := mustParse("-2.7").Int64()
 	require.NoError(t, err)
 	assert.Equal(t, int64(-2), i)
-	_, err = MustParse("1e30").Int64()
+	_, err = mustParse("1e30").Int64()
 	assert.Error(t, err)
-	assert.Equal(t, "-0.05", MustParse("-0.05").Neg().Neg().String())
-	b, _ := MustParse("10.50").MarshalJSON()
+	assert.Equal(t, "-0.05", mustParse("-0.05").Neg().Neg().String())
+	b, _ := mustParse("10.50").MarshalJSON()
 	assert.Equal(t, "10.5", string(b))
 	var u Decimal
 	require.NoError(t, u.UnmarshalJSON([]byte(`"0.10"`)))
@@ -114,4 +114,14 @@ func FuzzParse(f *testing.F) {
 			t.Fatalf("%q: canonical %q does not read back", s, d)
 		}
 	})
+}
+
+// mustParse is Parse for the tests' constants (other packages' tests use
+// decimaltest.MustParse); it panics on bad text.
+func mustParse(text string) Decimal {
+	d, err := Parse(text)
+	if err != nil {
+		panic(err)
+	}
+	return d
 }

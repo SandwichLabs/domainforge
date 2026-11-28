@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-// IDs mints identities for new elements. Save takes one, so tests can make
+// IDs mints identities for new elements. AssignIDs takes one, so tests can make
 // identities deterministic.
 type IDs interface {
 	NewID() (string, error)

@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/SandwichLabs/domainforge/internal/contract"
+	"github.com/SandwichLabs/domainforge/internal/contract/contracttest"
 	"github.com/SandwichLabs/domainforge/internal/model/modeltest"
 )
 
@@ -42,7 +43,7 @@ func TestResolve_HandRenameStillResolves(t *testing.T) {
 
 	probs := validateNoCEL(p)
 	assert.False(t, HasErrors(probs), "%+v", probs)
-	assert.Equal(t, []string{CodeMissingTerm, CodeSchemaUnchecked, CodeStaleName, CodeStaleName}, contract.CodesOf(probs))
+	assert.Equal(t, []string{CodeMissingTerm, CodeSchemaUnchecked, CodeStaleName, CodeStaleName}, contracttest.CodesOf(probs))
 	assert.Equal(t, "contexts/ordering/objects/customer.yaml:1 (Client)", probs[2].Location)
 	assert.Contains(t, probs[3].Message, "now named Client")
 	assert.Equal(t, "contexts/ordering/objects/order.yaml:10 (Order.customer)", probs[3].Location)
@@ -58,7 +59,7 @@ func TestResolve_HandRenameStillResolves(t *testing.T) {
 
 	p, err = Load(fsys)
 	require.NoError(t, err)
-	assert.Equal(t, []string{CodeMissingTerm, CodeSchemaUnchecked}, contract.CodesOf(validateNoCEL(p)))
+	assert.Equal(t, []string{CodeMissingTerm, CodeSchemaUnchecked}, contracttest.CodesOf(validateNoCEL(p)))
 }
 
 // Renaming through the model (what object rename will do) is a name change
@@ -102,7 +103,7 @@ func TestRename_ContextMovesItsDirectory(t *testing.T) {
 
 	p, err = Load(fsys)
 	require.NoError(t, err)
-	assert.Equal(t, []string{CodeSchemaUnchecked}, contract.CodesOf(validateNoCEL(p)))
+	assert.Equal(t, []string{CodeSchemaUnchecked}, contracttest.CodesOf(validateNoCEL(p)))
 }
 
 // A fragment that no longer exists is a warning; the name resolves instead.
@@ -117,7 +118,7 @@ func TestResolve_DanglingFragmentFallsBackToTheName(t *testing.T) {
 	assert.Equal(t, contract.SeverityWarning, r.Problems()[0].Severity)
 
 	p.Contexts[0].Refs["Payments"] = "df://com.example.checkout/payments#01M7N59SS6000000000000GONE"
-	assert.Equal(t, []string{CodeDangling, CodeDangling}, contract.CodesOf(Resolve(p).Problems()))
+	assert.Equal(t, []string{CodeDangling, CodeDangling}, contracttest.CodesOf(Resolve(p).Problems()))
 }
 
 // A copied object file keeps its source's identity until the next write,
@@ -131,7 +132,7 @@ func TestResolve_CopiedFileGetsANewIdentity(t *testing.T) {
 	require.NoError(t, err)
 	probs := Resolve(p).Problems()
 	// The object and its two fields; refund.yaml sorts after order-placed.yaml.
-	assert.Equal(t, []string{CodeDuplicateID, CodeDuplicateID, CodeDuplicateID, CodeStaleName}, contract.CodesOf(probs))
+	assert.Equal(t, []string{CodeDuplicateID, CodeDuplicateID, CodeDuplicateID, CodeStaleName}, contracttest.CodesOf(probs))
 	assert.Equal(t, "contexts/ordering/objects/refund.yaml:1 (Refund)", probs[0].Location)
 	assert.Equal(t, "contexts/ordering/objects/refund.yaml:5 (Refund.orderId)", probs[1].Location)
 

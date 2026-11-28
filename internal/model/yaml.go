@@ -23,7 +23,7 @@ const (
 
 // decoder reads one file's yaml.Node tree strictly: unknown keys, duplicate
 // keys and wrong shapes are problems at file:line, never panics. A strict
-// reader matters because Save rewrites the file: a key it did not understand
+// reader matters because a write rewrites the file: a key it did not understand
 // would be silently dropped.
 type decoder struct {
 	file  string

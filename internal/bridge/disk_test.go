@@ -23,6 +23,7 @@ import (
 	"github.com/SandwichLabs/domainforge/internal/core"
 	"github.com/SandwichLabs/domainforge/internal/filesapi"
 	"github.com/SandwichLabs/domainforge/internal/store"
+	"github.com/SandwichLabs/domainforge/internal/store/storetest"
 )
 
 const secret = "SECRET-env-never-read-91c2"
@@ -148,7 +149,7 @@ func (d *diskFixture) req(words ...string) Request {
 }
 
 func diskBridge() *Bridge {
-	return &Bridge{Backend: func() store.Backend { return store.NewMemBackend() }}
+	return &Bridge{Backend: func() store.Backend { return storetest.NewMemBackend() }}
 }
 
 // readScript is the read operations the parity test runs, each with the

@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/SandwichLabs/domainforge/internal/decimal"
+	"github.com/SandwichLabs/domainforge/internal/decimal/decimaltest"
 	"github.com/SandwichLabs/domainforge/internal/expr"
 	"github.com/SandwichLabs/domainforge/internal/goldentest"
 	"github.com/SandwichLabs/domainforge/internal/model"
@@ -230,9 +231,9 @@ func diffInputs() []map[string]any {
 	}
 	// The lists of decimals draw from their own source, so the other
 	// fields' samples stay as they were.
-	dl := [][]any{{}, {decimal.MustParse("0.2")}, {decimal.MustParse("0.5"), decimal.MustParse("-0.1")}, {decimal.MustParse("2.9")},
-		{decimal.MustParse("0.2"), decimal.MustParse("0.5")}}
-	pl := [][]any{{}, {map[string]any{"p": decimal.MustParse("0.2")}}, {map[string]any{"p": decimal.MustParse("0.5")}, map[string]any{"p": decimal.MustParse("-0.1")}}}
+	dl := [][]any{{}, {decimaltest.MustParse("0.2")}, {decimaltest.MustParse("0.5"), decimaltest.MustParse("-0.1")}, {decimaltest.MustParse("2.9")},
+		{decimaltest.MustParse("0.2"), decimaltest.MustParse("0.5")}}
+	pl := [][]any{{}, {map[string]any{"p": decimaltest.MustParse("0.2")}}, {map[string]any{"p": decimaltest.MustParse("0.5")}, map[string]any{"p": decimaltest.MustParse("-0.1")}}}
 	rl := rand.New(rand.NewPCG(3, 4))
 	var out []map[string]any
 	for range 48 {
@@ -523,8 +524,8 @@ func TestTLA_LooseListsNeverTrusted(t *testing.T) {
 	vars := model.RuleVars(g.r, c, o)
 	sc, err := model.NewScope(expr.New(), p, g.r)
 	require.NoError(t, err)
-	off := map[string]any{"us": []any{decimal.MustParse("0.25")}, "ps": []any{map[string]any{"p": decimal.MustParse("0.25")}},
-		"u": decimal.MustParse("0.25")}
+	off := map[string]any{"us": []any{decimaltest.MustParse("0.25")}, "ps": []any{map[string]any{"p": decimaltest.MustParse("0.25")}},
+		"u": decimaltest.MustParse("0.25")}
 	for _, src := range []string{
 		"us.exists(a, a * 2.0 == 0.5)", "us.exists(a, a == 0.25)", "0.25 in us", "ps.map(l, l.p).exists(a, a * 2.0 == 0.5)",
 		"us == [0.25]", "[u, 0.25].exists(v, v == 0.25)", "us.filter(a, a > 0.0).exists(a, a == 0.25)", "us + [0.25] == [0.25, 0.25]",

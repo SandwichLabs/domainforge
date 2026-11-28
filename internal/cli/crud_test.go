@@ -18,6 +18,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/SandwichLabs/domainforge/internal/contract"
+	"github.com/SandwichLabs/domainforge/internal/contract/contracttest"
 	"github.com/SandwichLabs/domainforge/internal/core"
 	"github.com/SandwichLabs/domainforge/internal/store"
 )
@@ -171,7 +172,7 @@ func TestCRUD_ProblemsAreWhatValidateSees(t *testing.T) {
 		r := p.run(append(step.args, "--json")...)
 		require.Equal(t, contract.ExitOK, r.code, "%v: %s", step.args, r.stdout)
 		got := envelope(t, r).Problems
-		assert.Equal(t, step.want, contract.CodesOf(got), "%v", step.args)
+		assert.Equal(t, step.want, contracttest.CodesOf(got), "%v", step.args)
 		v := envelope(t, p.run("validate", "--json"))
 		all := map[string]bool{}
 		for _, pr := range v.Problems {
@@ -233,8 +234,8 @@ func TestCRUD_MoveAndRenameKeepReferences(t *testing.T) {
 	}
 	r := p.run("validate", "--json")
 	require.Equal(t, contract.ExitOK, r.code, r.stdout)
-	assert.NotContains(t, contract.CodesOf(envelope(t, r).Problems), "meta.stale_name")
-	assert.NotContains(t, contract.CodesOf(envelope(t, r).Problems), "meta.dangling")
+	assert.NotContains(t, contracttest.CodesOf(envelope(t, r).Problems), "meta.stale_name")
+	assert.NotContains(t, contracttest.CodesOf(envelope(t, r).Problems), "meta.dangling")
 	order, err := os.ReadFile(filepath.Join(p.dir, "contexts", "ordering", "objects", "order.yaml"))
 	require.NoError(t, err)
 	assert.Contains(t, string(order), "type: Billing.Amount\n")
@@ -448,7 +449,7 @@ func TestCRUD_SchemaMapFieldsOneLookupAndCap(t *testing.T) {
 	n = 0
 	r = p.run(append(args, "--json")...)
 	require.Equal(t, contract.ExitUsage, r.code, r.stdout)
-	assert.Equal(t, []string{"schema.map.too_large"}, contract.CodesOf(envelope(t, r).Problems))
+	assert.Equal(t, []string{"schema.map.too_large"}, contracttest.CodesOf(envelope(t, r).Problems))
 	assert.Equal(t, 0, n, "refused before any Lookup")
 	assert.Equal(t, before, readDir(t, p.dir))
 }

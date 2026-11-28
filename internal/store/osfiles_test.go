@@ -64,7 +64,7 @@ func TestOSFiles_SavesTheCheckoutExample(t *testing.T) {
 	dst, err := Open(dir)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = dst.Close() })
-	ch, err := model.Save(p, dst, model.SystemULIDs())
+	ch, err := saveProject(p, dst, model.SystemULIDs())
 	require.NoError(t, err)
 	assert.Len(t, ch.Files, 18)
 
@@ -82,7 +82,7 @@ func TestOSFiles_SavesTheCheckoutExample(t *testing.T) {
 
 	require.NoError(t, model.RenameContext(p, p.Contexts[1], "Billing"))
 	require.NoError(t, model.RenameObject(p, p.Contexts[0].Objects[1], "Amount")) // Money
-	ch, err = model.Save(p, dst, model.SystemULIDs())
+	ch, err = saveProject(p, dst, model.SystemULIDs())
 	require.NoError(t, err)
 	_, err = os.Stat(filepath.Join(dir, "contexts", "payments"))
 	assert.ErrorIs(t, err, fs.ErrNotExist, "the emptied context directory is removed")
@@ -105,7 +105,7 @@ func TestOSFiles_SavesTheCheckoutExample(t *testing.T) {
 
 	again, err := model.Load(dst)
 	require.NoError(t, err)
-	ch, err = model.Save(again, dst, model.SystemULIDs())
+	ch, err = saveProject(again, dst, model.SystemULIDs())
 	require.NoError(t, err)
 	assert.Empty(t, ch.Files)
 }
@@ -156,7 +156,7 @@ func TestOSFiles_SaveKeepsSymlinksAndModes(t *testing.T) {
 	require.NoError(t, err)
 	p.Name = "Checkout Two"
 	p.Glossary[0].Definition = "Changed."
-	_, err = model.Save(p, f, model.SystemULIDs())
+	_, err = saveProject(p, f, model.SystemULIDs())
 	require.NoError(t, err)
 
 	info, err := os.Lstat(filepath.Join(dir, model.ProjectFile))
@@ -216,7 +216,7 @@ func TestOSFiles_SaveIgnoresAPlantedTempLink(t *testing.T) {
 			o.Description = "Changed."
 		}
 	}
-	_, err = model.Save(p, f, model.SystemULIDs())
+	_, err = saveProject(p, f, model.SystemULIDs())
 	require.NoError(t, err)
 	after, err := os.ReadFile(filepath.Join(objs, "order.yaml"))
 	require.NoError(t, err)
@@ -227,4 +227,17 @@ func TestOSFiles_SaveIgnoresAPlantedTempLink(t *testing.T) {
 	cust, err := os.ReadFile(filepath.Join(objs, "customer.yaml"))
 	require.NoError(t, err)
 	assert.Contains(t, string(cust), "description: Changed.")
+}
+
+// saveProject writes p as model's tests' Save does: AssignIDs, Plan, Commit
+// (production writes go through core's edit).
+func saveProject(p *model.Project, fsys model.FS, ids model.IDs) (*model.Changes, error) {
+	if err := model.AssignIDs(p, ids); err != nil {
+		return nil, err
+	}
+	ch, err := model.Plan(p, fsys)
+	if err != nil {
+		return nil, err
+	}
+	return model.Commit(p, fsys, ch)
 }

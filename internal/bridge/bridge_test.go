@@ -17,6 +17,7 @@ import (
 	"github.com/SandwichLabs/domainforge/internal/contract"
 	"github.com/SandwichLabs/domainforge/internal/core"
 	"github.com/SandwichLabs/domainforge/internal/store"
+	"github.com/SandwichLabs/domainforge/internal/store/storetest"
 )
 
 // goValue is a Value over Go values, standing in for js.Value: string,
@@ -214,9 +215,9 @@ func TestParse_CapsBeforeCopying(t *testing.T) {
 	assert.Zero(t, opts.copied.Load(), "neither string was copied whole")
 }
 
-func project(t *testing.T) (*Bridge, *store.MemBackend) {
+func project(t *testing.T) (*Bridge, *storetest.MemBackend) {
 	t.Helper()
-	mem := store.NewMemBackend()
+	mem := storetest.NewMemBackend()
 	mem.Mkdir("/projects/x")
 	b := &Bridge{Backend: func() store.Backend { return mem }}
 	res := b.Run(Request{Args: []string{"init", "x"}, Project: "/projects/x", Writable: true})
@@ -414,7 +415,7 @@ func TestCancel_InFlight(t *testing.T) {
 		<-r.Context().Done() // until the client gives up
 	}))
 	defer srv.Close()
-	b := &Bridge{Backend: func() store.Backend { return store.NewMemBackend() }}
+	b := &Bridge{Backend: func() store.Backend { return storetest.NewMemBackend() }}
 	done := make(chan Reply, 1)
 	go func() {
 		done <- b.Run(Request{Args: []string{"schema", "search", "order", "--json"}, API: srv.URL, ID: 7})
@@ -438,7 +439,7 @@ func TestRun_PanicIsExit70(t *testing.T) {
 		if calls == 1 {
 			panic("storage is gone")
 		}
-		mem := store.NewMemBackend()
+		mem := storetest.NewMemBackend()
 		mem.Mkdir("/projects/x")
 		return mem
 	}}
@@ -496,7 +497,7 @@ func TestRun_Others(t *testing.T) {
 	assert.NotEqual(t, 0, res["exit"], "without Others only the open project opens")
 }
 
-func snapshotMem(t *testing.T, mem *store.MemBackend, dir string) map[string]string {
+func snapshotMem(t *testing.T, mem *storetest.MemBackend, dir string) map[string]string {
 	t.Helper()
 	f, err := store.OpenBrowser(mem, dir, nil)
 	require.NoError(t, err)

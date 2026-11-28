@@ -144,12 +144,3 @@ func ProblemsOf(err error) []Problem {
 	}
 	return []Problem{{Code: "internal", Severity: SeverityError, Message: err.Error()}}
 }
-
-// CodesOf is the codes of ps, in order: never nil.
-func CodesOf(ps []Problem) []string {
-	out := make([]string, 0, len(ps))
-	for _, p := range ps {
-		out = append(out, p.Code)
-	}
-	return out
-}

@@ -57,7 +57,7 @@ func TestEdit_RuleBudgetIsPaidOnceAndAgrees(t *testing.T) {
 	}
 	p := &model.Project{Name: "Big", Namespace: "com.example.big", Glossary: []*model.Term{{Name: "Item"}},
 		Contexts: []*model.Context{{Name: "Bulk", Objects: []*model.Object{o}}}}
-	_, err := model.Save(p, files, model.SystemULIDs())
+	_, err := saveProject(p, files, model.SystemULIDs())
 	require.NoError(t, err)
 
 	calls := 0
@@ -115,7 +115,7 @@ func TestProjectShow_StopsRunningCasesWhenCancelled(t *testing.T) {
 	o.Rules = append(o.Rules, r)
 	p := &model.Project{Name: "Big", Namespace: "com.example.big", Glossary: []*model.Term{{Name: "Item"}},
 		Contexts: []*model.Context{{Name: "Bulk", Objects: []*model.Object{o}}}}
-	_, err := model.Save(p, files, model.SystemULIDs())
+	_, err := saveProject(p, files, model.SystemULIDs())
 	require.NoError(t, err)
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -142,4 +142,17 @@ func TestNewProblems_WithUncheckedIsNew(t *testing.T) {
 	assert.Empty(t, newProblems([]contract.Problem{cases(3)}, []contract.Problem{cases(5)}, nil), "a changed count is not new")
 	assert.Equal(t, []contract.Problem{with}, newProblems([]contract.Problem{cases(3)}, []contract.Problem{cases(5), with}, nil))
 	assert.Empty(t, newProblems([]contract.Problem{cases(3), with}, []contract.Problem{with}, nil))
+}
+
+// saveProject writes p as model's tests' Save does: AssignIDs, Plan, Commit
+// (production writes go through core's edit).
+func saveProject(p *model.Project, fsys model.FS, ids model.IDs) (*model.Changes, error) {
+	if err := model.AssignIDs(p, ids); err != nil {
+		return nil, err
+	}
+	ch, err := model.Plan(p, fsys)
+	if err != nil {
+		return nil, err
+	}
+	return model.Commit(p, fsys, ch)
 }

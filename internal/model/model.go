@@ -227,7 +227,7 @@ type Requirement struct {
 }
 
 // Detach forgets the files p was loaded from, as if it had been built in
-// memory: the next Save may create files but conflicts rather than
+// memory: the next write may create files but conflicts rather than
 // overwrite or remove any. Use it to write a loaded project to another
 // directory.
 func (p *Project) Detach() { p.loaded = nil }

@@ -95,7 +95,7 @@ internal/
   apiguard/           the guards serve's JSON APIs share: loopback Host, same origin, requests in flight, a deadline,
                       capped JSON POST bodies; plain Go
   bridge/             the worker's domainforge object: requests, caps, guard/stamp, read-only refusal, zip calls, one reply
-                      shape; plain Go, tested over store.MemBackend; js.Value glue in js_js.go (not in jspromise: store imports jspromise)
+                      shape; plain Go, tested over storetest.MemBackend; js.Value glue in js_js.go (not in jspromise: store imports jspromise)
   jspromise/          Await: block a goroutine on a JS promise (js only)
   mcp/                MCP server (!js); zz_tools_gen.go is generated
   tui/                Bubble Tea v2 TUI (!js): Projects, Domain, Schema, Flows, Rules and Generate workspaces, palette,
@@ -133,7 +133,7 @@ internal/
   store/              native core.Files: os.Root, WriteFile makes parent dirs, Rename replaces (!js); Trust, the project
                       search's owner check (unix); Imports, the
                       import opener (import_roots, no links); Browser:
-                      the playground's core.Files over a Backend (OPFS in opfs_js.go, MemBackend in tests, HTTPBackend
+                      the playground's core.Files over a Backend (OPFS in opfs_js.go, storetest.MemBackend in tests, HTTPBackend
                       for a /disk/<id> project over filesapi); plain Go
   projects/           native core.Projects: the list of projects, projects.json in the data directory (!js)
 tools/opgen/          generator: core.Operations to Cobra commands, MCP tools, the agent describe catalog and cliform

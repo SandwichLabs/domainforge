@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/SandwichLabs/domainforge/internal/decimal"
+	"github.com/SandwichLabs/domainforge/internal/decimal/decimaltest"
 	"github.com/SandwichLabs/domainforge/internal/gen/evalrt"
 	"github.com/SandwichLabs/domainforge/internal/model"
 )
@@ -186,7 +187,7 @@ contexts:
 func evalFuzzPayload(r *rand.Rand) map[string]any {
 	vals := map[string][]any{
 		"q":      {int64(0), int64(1), int64(-1), int64(2), int64(9223372036854775807), int64(-9223372036854775808), int64(3), nil},
-		"n":      {int64(0), int64(2), decimal.MustParse("0.5"), decimal.MustParse("-1.25"), decimal.MustParse("1e30"), nil},
+		"n":      {int64(0), int64(2), decimaltest.MustParse("0.5"), decimaltest.MustParse("-1.25"), decimaltest.MustParse("1e30"), nil},
 		"s":      {"", "a", "héllo", "1", "-5", "1.5", "true", "NaN", nil},
 		"b":      {true, false, nil},
 		"xs":     {[]any{}, []any{int64(1)}, []any{int64(0), int64(2)}, []any{nil}, nil},
@@ -203,7 +204,7 @@ func evalFuzzPayload(r *rand.Rand) map[string]any {
 		vs := vals[k]
 		v := vs[r.IntN(len(vs))]
 		if r.IntN(60) == 0 {
-			v = []any{"x", decimal.MustParse("2.5"), int64(3), map[string]any{}}[r.IntN(4)] // of the wrong type
+			v = []any{"x", decimaltest.MustParse("2.5"), int64(3), map[string]any{}}[r.IntN(4)] // of the wrong type
 		}
 		out[k] = model.ClonePayload(v)
 	}
@@ -213,7 +214,7 @@ func evalFuzzPayload(r *rand.Rand) map[string]any {
 	case 1:
 		out["self"] = int64(3)
 	case 2:
-		out["zz"] = []any{decimal.MustParse("0.5")} // undeclared: dropped, kept in self
+		out["zz"] = []any{decimaltest.MustParse("0.5")} // undeclared: dropped, kept in self
 	case 3:
 		out["big"] = strings.Repeat("x", model.MaxPayloadBytes) // over the limits
 	}

@@ -12,8 +12,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/SandwichLabs/domainforge/internal/contract"
-	"github.com/SandwichLabs/domainforge/internal/decimal"
+	"github.com/SandwichLabs/domainforge/internal/contract/contracttest"
+	"github.com/SandwichLabs/domainforge/internal/decimal/decimaltest"
 	"github.com/SandwichLabs/domainforge/internal/model"
 )
 
@@ -68,7 +68,7 @@ func TestEvalValue_Native(t *testing.T) {
 	dyn := model.ExprType{Kind: model.ExprDyn}
 	ts := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 	for src, want := range map[string]any{
-		"[1, 2.5, 'x', true, null]":         []any{int64(1), decimal.MustParse("2.5"), "x", true, nil},
+		"[1, 2.5, 'x', true, null]":         []any{int64(1), decimaltest.MustParse("2.5"), "x", true, nil},
 		"{'a': [1], 'b': {'c': 'd'}}":       map[string]any{"a": []any{int64(1)}, "b": map[string]any{"c": "d"}},
 		"timestamp('2026-01-02T03:04:05Z')": ts,
 		"duration('90m')":                   90 * time.Minute,
@@ -146,7 +146,7 @@ func simulate(t *testing.T, p *model.Project, in model.SimInput) model.SimOutput
 
 func TestSimulate_Effects(t *testing.T) {
 	p := effectsProject(t)
-	assert.Empty(t, slices.DeleteFunc(contract.CodesOf(validate(p)), func(c string) bool { return c == model.CodeMissingTerm || c == model.CodeOverlappingGuards }), "the fixture is valid (the unguarded Closed overlaps on purpose)")
+	assert.Empty(t, slices.DeleteFunc(contracttest.CodesOf(validate(p)), func(c string) bool { return c == model.CodeMissingTerm || c == model.CodeOverlappingGuards }), "the fixture is valid (the unguarded Closed overlaps on purpose)")
 	obj := map[string]any{"attempts": 0, "a": "x", "b": "y", "tags": []any{"t"}}
 	out := simulate(t, p, model.SimInput{Object: obj, Events: []model.SimEvent{{Name: "Retried"}, {Name: "Retried"}, {Name: "Retried"}, {Name: "Closed"}}})
 	require.Len(t, out.Steps, 4)
@@ -242,7 +242,7 @@ func TestValidate_Effects(t *testing.T) {
 					assert.True(t, strings.HasPrefix(pr.Field, "effects/"), "the cell: %q", pr.Field)
 				}
 			}
-			require.Len(t, got, 1, "%v", contract.CodesOf(validate(p)))
+			require.Len(t, got, 1, "%v", contracttest.CodesOf(validate(p)))
 			assert.Contains(t, got[0], c.msg)
 		})
 	}
@@ -252,7 +252,7 @@ func TestValidate_Effects(t *testing.T) {
 	for i := range model.MaxEffects + 1 {
 		o.Machines[0].Transitions[3].Effects["f"+strconv.Itoa(i)] = "1"
 	}
-	assert.Contains(t, contract.CodesOf(validate(p)), model.CodeInvalid)
+	assert.Contains(t, contracttest.CodesOf(validate(p)), model.CodeInvalid)
 	assert.True(t, model.BlocksWrite(validate(p)))
 }
 

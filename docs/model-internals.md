@@ -11,9 +11,9 @@ format, the commands and what an edit does as a user sees it are the spec,
 - `model` must not import `core` (core will import it): it reads `fs.FS` and writes `model.FS`, the same shape as `core.Files`.
 - Writes are deterministic and skip unchanged files. Model files are machine-formatted (comments are not kept); `domainforge.yaml` is edited in place, `project:`, `meta:` and `gen.<target>.enabled|output|settings` only (`model.renderProjectFile`; `sameModel` cannot see `gen:`, so `gen enable|disable|set|unset` set the action themselves).
 - `Plan` is pure (works on a `Clone`, mints nothing) and checks every write against the load baseline: it never removes a file `Load` did not read and conflicts (`model.conflict`, exit 5) rather than overwrite one changed since. `Commit(p, fsys, plan)` applies a plan and updates `p` (also after a partial failure, so a retry works); `Save` is AssignIDs + Plan + Commit. Writes are temp file + `Rename`, all before removes. A project written elsewhere needs `Detach()` first.
-- Identity is the URI fragment (ULID; `REQ-nnn` for requirements). `AssignIDs` mints them from a `model.IDs` (`Save` calls it); tests use a fixed clock and a seeded ChaCha8.
+- Identity is the URI fragment (ULID; `REQ-nnn` for requirements). `AssignIDs` mints them from a `model.IDs` (core's `edit` calls it); tests use a fixed clock and a seeded ChaCha8.
 - Renames go through `RenameObject`/`RenameContext`/`RenameField`/`RenameTerm`, which resolve first; `RewriteStaleNames` is only for hand renames already recorded in `meta.refs`.
-- Editing the example by hand: write it without `meta:` changes, then load and save it once (`model.Load` + `model.Save` with `model.SystemULIDs()`, or `domainforge fmt --project examples/checkout`) so `meta:` stays canonical.
+- Editing the example by hand: write it without `meta:` changes, then load and save it once (`domainforge fmt --project examples/checkout`) so `meta:` stays canonical.
 - Temporary files (model and gen) go through `model.WriteTemp`: a random name created with `Files.WriteNew` (exclusive, never follows a link). Never write a temp file with `WriteFile` at a predictable name.
 
 ## Where the operations live

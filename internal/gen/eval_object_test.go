@@ -11,7 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/SandwichLabs/domainforge/internal/decimal"
+	"github.com/SandwichLabs/domainforge/internal/decimal/decimaltest"
 	"github.com/SandwichLabs/domainforge/internal/gen/evalrt"
 	"github.com/SandwichLabs/domainforge/internal/model"
 )
@@ -20,7 +20,7 @@ import (
 func evalPool() []any {
 	return []any{nil, true, false, "", "x", "héllo", "AB", "EUR", "2024-01-01", "2024-01-01T10:00:00Z", "1h30m", "1.50", "NaN",
 		int64(0), int64(1), int64(-1), int64(2), int64(7), int64(1000), int64(math.MaxInt64), int64(math.MinInt64),
-		decimal.MustParse("0.5"), decimal.MustParse("1.505"), decimal.MustParse("1.5"), decimal.MustParse("12345678901234567890123"),
+		decimaltest.MustParse("0.5"), decimaltest.MustParse("1.505"), decimaltest.MustParse("1.5"), decimaltest.MustParse("12345678901234567890123"),
 		[]any{}, []any{int64(1)}, []any{"a", "b"}, []any{nil}, map[string]any{},
 		map[string]any{"amount": int64(1), "cur": "EUR"}, map[string]any{"amount": "x"},
 		[]any{map[string]any{"qty": int64(2), "price": map[string]any{"amount": int64(3), "cur": "USD"}}}}

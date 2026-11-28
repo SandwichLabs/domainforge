@@ -27,6 +27,7 @@ import (
 	"github.com/SandwichLabs/domainforge/internal/core"
 	"github.com/SandwichLabs/domainforge/internal/schemadb"
 	"github.com/SandwichLabs/domainforge/internal/store"
+	"github.com/SandwichLabs/domainforge/internal/store/storetest"
 )
 
 func checkout(t *testing.T) fs.FS {
@@ -395,7 +396,7 @@ func TestWrite_AllOrNothing(t *testing.T) {
 	require.NoError(t, err)
 	a, err := bundle.Read(e.Data)
 	require.NoError(t, err)
-	mem := store.NewMemBackend()
+	mem := storetest.NewMemBackend()
 	mem.Mkdir("/p")
 	n := 0
 	mem.Fail = func(op, _ string) error {
@@ -420,7 +421,7 @@ func TestWrite_AllOrNothing(t *testing.T) {
 func TestWrite_NeverReplaces(t *testing.T) {
 	a, err := bundle.Read(zipOf(t, entry{name: "domainforge.yaml", data: project}, entry{name: "glossary.yaml", data: "terms: []\n"}))
 	require.NoError(t, err)
-	mem := store.NewMemBackend()
+	mem := storetest.NewMemBackend()
 	mem.Mkdir("/p")
 	require.NoError(t, mem.Write("/p", "glossary.yaml", []byte("mine")))
 	files, err := store.OpenBrowser(mem, "/p", nil)
@@ -655,7 +656,7 @@ func TestWrite_ProjectFileLast(t *testing.T) {
 	require.NoError(t, err)
 	a, err := bundle.Read(e.Data)
 	require.NoError(t, err)
-	mem := store.NewMemBackend()
+	mem := storetest.NewMemBackend()
 	mem.Mkdir("/p")
 	var order []string
 	mem.Fail = func(op, name string) error {

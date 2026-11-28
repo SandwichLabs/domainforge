@@ -18,6 +18,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/SandwichLabs/domainforge/internal/contract"
+	"github.com/SandwichLabs/domainforge/internal/contract/contracttest"
 	"github.com/SandwichLabs/domainforge/internal/core"
 	"github.com/SandwichLabs/domainforge/internal/mcp"
 	"github.com/SandwichLabs/domainforge/internal/model"
@@ -86,7 +87,7 @@ func TestAgentInit(t *testing.T) {
 	writeFile(t, filepath.Join(dir, "AGENTS.md"), core.AgentBeginMarker+"\n")
 	r = p.run("agent", "init", "--json")
 	assert.Equal(t, contract.ExitConflict, r.code)
-	assert.Equal(t, []string{"agent.bad_markers"}, contract.CodesOf(envelope(t, r).Problems))
+	assert.Equal(t, []string{"agent.bad_markers"}, contracttest.CodesOf(envelope(t, r).Problems))
 }
 
 // The catalog's input schemas are the ones MCP clients see, and the
@@ -330,7 +331,7 @@ func TestFieldEdit_Type(t *testing.T) {
 	assert.Contains(t, r.stdout, `"decimal"`)
 	r = p.run("object", "field", "edit", "Ordering.Order.total", "--type", "list<", "--json")
 	assert.Equal(t, contract.ExitUsage, r.code)
-	assert.Equal(t, []string{"model.bad_type"}, contract.CodesOf(envelope(t, r).Problems))
+	assert.Equal(t, []string{"model.bad_type"}, contracttest.CodesOf(envelope(t, r).Problems))
 }
 
 // A forward reference is written, reported with a hint, and headed so in
@@ -349,7 +350,7 @@ func TestSelfRelationAndUserOnlyDedupe(t *testing.T) {
 	p := newProject(t, copyExample(t))
 	r := p.run("context", "relate", "Ordering", "Ordering", "--kind", "partnership", "--json")
 	assert.Equal(t, contract.ExitInvalid, r.code)
-	assert.Contains(t, contract.CodesOf(envelope(t, r).Problems), "model.invalid")
+	assert.Contains(t, contracttest.CodesOf(envelope(t, r).Problems), "model.invalid")
 	p.stdin = "contexts:\n  - name: Ordering\n    relations: [{to: Ordering, kind: partnership}]\n"
 	r = p.run("apply", "-f", "-", "--json")
 	assert.Equal(t, contract.ExitInvalid, r.code)

@@ -8,7 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/SandwichLabs/domainforge/internal/decimal"
+	"github.com/SandwichLabs/domainforge/internal/decimal/decimaltest"
 	"github.com/SandwichLabs/domainforge/internal/gen/evalrt"
 	"github.com/SandwichLabs/domainforge/internal/model"
 )
@@ -93,11 +93,11 @@ func evalEdgeExprs() []string {
 // evalEdgePayloads are the payloads each edge runs on.
 func evalEdgePayloads() []map[string]any {
 	return []map[string]any{
-		{}, {"q": int64(-9223372036854775808)}, {"q": int64(9223372036854775807)}, {"q": int64(-1), "n": decimal.MustParse("1e6")},
+		{}, {"q": int64(-9223372036854775808)}, {"q": int64(9223372036854775807)}, {"q": int64(-1), "n": decimaltest.MustParse("1e6")},
 		{"q": int64(1), "n": int64(100000), "s": "héllo", "xs": []any{int64(1)}, "total": map[string]any{"amount": int64(3)}},
-		{"n": decimal.MustParse("0.00001")}, {"n": decimal.MustParse("0.0001"), "s": "1"}, {"n": int64(1234567), "s": "-0"},
-		{"n": decimal.MustParse("9007199254740992")}, {"q": int64(9007199254740993), "n": decimal.MustParse("9007199254740992")},
-		{"n": decimal.MustParse("-9.3e18")}, {"n": decimal.MustParse("9.2233720368547758e18")}, {"n": decimal.MustParse("-0.5")},
+		{"n": decimaltest.MustParse("0.00001")}, {"n": decimaltest.MustParse("0.0001"), "s": "1"}, {"n": int64(1234567), "s": "-0"},
+		{"n": decimaltest.MustParse("9007199254740992")}, {"q": int64(9007199254740993), "n": decimaltest.MustParse("9007199254740992")},
+		{"n": decimaltest.MustParse("-9.3e18")}, {"n": decimaltest.MustParse("9.2233720368547758e18")}, {"n": decimaltest.MustParse("-0.5")},
 		{"q": nil, "n": nil, "s": nil, "b": nil, "xs": nil, "total": nil},
 		{"s": "TRUE", "b": true, "xs": []any{nil}, "total": map[string]any{"amount": nil}},
 		{"s": "t", "q": int64(2), "xs": []any{int64(0), int64(2)}}, {"s": "1e400", "n": int64(0)}, {"s": " 1"}, {"s": "+1"}, {"s": "a"},

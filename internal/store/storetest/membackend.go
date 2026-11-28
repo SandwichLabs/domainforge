@@ -1,4 +1,7 @@
-package store
+// Package storetest holds the tests' store.Backend in memory, MemBackend:
+// a test double, never used outside tests (internal/model/modeltest is the
+// same for model's file systems).
+package storetest
 
 import (
 	"bytes"
@@ -8,14 +11,16 @@ import (
 	"path"
 	"strings"
 	"sync"
+
+	"github.com/SandwichLabs/domainforge/internal/store"
 )
 
-// MemBackend is a Backend in memory, with OPFS's semantics as the spike
+// MemBackend is a store.Backend in memory, with OPFS's semantics as the spike
 // found them (no links, case-sensitive names, a write replaces a file
 // whole, rename replaces its target). Tests use it to run real commands
 // over the browser's Files; Fail injects a failure.
 //
-// It can also stand in for a project directory on disk (a TreeLoader):
+// It can also stand in for a project directory on disk (a store.TreeLoader):
 // AddLink and AddSkipped plant entries its Load reports and never reads,
 // and Fold makes it a case-insensitive disk (a lookup under any spelling
 // finds the stored one, and an existing name keeps its spelling).
@@ -24,7 +29,7 @@ type MemBackend struct {
 	files   map[string][]byte // dir + "/" + name
 	dirs    map[string]bool
 	links   map[string]string
-	skipped map[string]Skipped
+	skipped map[string]store.Skipped
 	// Fold, when set, makes every name fold case, as a case-insensitive
 	// disk does; LoadTree reports CaseInsensitive.
 	Fold bool
@@ -33,11 +38,11 @@ type MemBackend struct {
 	Fail func(op, name string) error
 }
 
-var _ TreeLoader = (*MemBackend)(nil)
+var _ store.TreeLoader = (*MemBackend)(nil)
 
 // NewMemBackend returns an empty MemBackend.
 func NewMemBackend() *MemBackend {
-	return &MemBackend{files: map[string][]byte{}, dirs: map[string]bool{}, links: map[string]string{}, skipped: map[string]Skipped{}}
+	return &MemBackend{files: map[string][]byte{}, dirs: map[string]bool{}, links: map[string]string{}, skipped: map[string]store.Skipped{}}
 }
 
 func key(dir, name string) string { return path.Join(dir, name) }
@@ -59,28 +64,28 @@ func (m *MemBackend) AddLink(dir, name, target string) {
 
 // AddSkipped plants an entry Load lists and does not read (s.Path is
 // relative to dir).
-func (m *MemBackend) AddSkipped(dir string, s Skipped) {
+func (m *MemBackend) AddSkipped(dir string, s store.Skipped) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.parents(dir, s.Path)
 	m.skipped[key(dir, s.Path)] = s
 }
 
-// Load implements Backend.
+// Load implements store.Backend.
 func (m *MemBackend) Load(dir string) (map[string][]byte, []string, error) {
 	t, err := m.LoadTree(dir)
 	return t.Files, t.Dirs, err
 }
 
-// LoadTree implements TreeLoader.
-func (m *MemBackend) LoadTree(dir string) (Tree, error) {
+// LoadTree implements store.TreeLoader.
+func (m *MemBackend) LoadTree(dir string) (store.Tree, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	dir = m.resolve(path.Clean(dir))
 	if !m.dirs[dir] {
-		return Tree{}, &fs.PathError{Op: "open", Path: dir, Err: fs.ErrNotExist}
+		return store.Tree{}, &fs.PathError{Op: "open", Path: dir, Err: fs.ErrNotExist}
 	}
-	t := Tree{Files: map[string][]byte{}, CaseInsensitive: m.Fold}
+	t := store.Tree{Files: map[string][]byte{}, CaseInsensitive: m.Fold}
 	for k, v := range m.files {
 		if rest, ok := strings.CutPrefix(k, dir+"/"); ok {
 			t.Files[rest] = bytes.Clone(v)
@@ -178,7 +183,7 @@ func (m *MemBackend) parents(dir, name string) {
 	}
 }
 
-// Write implements Backend.
+// Write implements store.Backend.
 func (m *MemBackend) Write(dir, name string, data []byte) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -190,7 +195,7 @@ func (m *MemBackend) Write(dir, name string, data []byte) error {
 	return nil
 }
 
-// Rename implements Backend.
+// Rename implements store.Backend.
 func (m *MemBackend) Rename(dir, oldname, newname string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -210,7 +215,7 @@ func (m *MemBackend) Rename(dir, oldname, newname string) error {
 	return nil
 }
 
-// Remove implements Backend.
+// Remove implements store.Backend.
 func (m *MemBackend) Remove(dir, name string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()

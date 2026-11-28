@@ -34,14 +34,14 @@ func TestSave_NoOpIsFastWith2000Objects(t *testing.T) {
 		})
 	}
 	p.Contexts = []*model.Context{c}
-	_, err = model.Save(p, files, model.SystemULIDs())
+	_, err = saveProject(p, files, model.SystemULIDs())
 	require.NoError(t, err)
 
 	p, err = model.Load(files)
 	require.NoError(t, err)
 	counted := &countingFS{OSFiles: files}
 	start := time.Now()
-	ch, err := model.Save(p, counted, model.SystemULIDs())
+	ch, err := saveProject(p, counted, model.SystemULIDs())
 	elapsed := time.Since(start)
 	require.NoError(t, err)
 	assert.Empty(t, ch.Files)
