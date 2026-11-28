@@ -350,7 +350,7 @@ func (a *app) setup(cmd *cobra.Command) error {
 	log := slog.New(slog.NewJSONHandler(a.stderr, &slog.HandlerOptions{Level: level}))
 	a.deps = core.Deps{Build: a.opts.Build, IDs: a.opts.IDs, Log: log, ProjectDir: dir, RealPath: a.opts.RealPath, CheckCaps: a.opts.CheckCaps,
 		Search: a.search, Home: a.opts.Home, FindProject: a.opts.FindProject, SameDir: a.opts.SameDir, CommandLine: cliform.Args}
-	a.searchSeams(dir)
+	a.searchSeams(&a.deps, dir)
 	if store != nil {
 		a.deps.Config = store
 	}
@@ -374,14 +374,17 @@ func (a *app) setup(cmd *cobra.Command) error {
 	return nil
 }
 
-// searchSeams sets the project search's trust seams on a.deps: who may
-// own what decides, and the checked read (from the search's start).
-func (a *app) searchSeams(dir string) {
+// searchSeams sets the project search's trust seams on d for the
+// project in dir: Trusted bound to dir (who may own what decides there),
+// ReadTrusted to the search's start (it reads only what the search is
+// about: a found parent's file, the not-found look one level down). Setup
+// and the TUI's sessionDeps (another project: another dir) share it.
+func (a *app) searchSeams(d *core.Deps, dir string) {
 	if a.opts.Trust != nil {
-		a.deps.Trusted = a.opts.Trust(dir)
+		d.Trusted = a.opts.Trust(dir)
 	}
 	if a.opts.ReadTrusted != nil {
-		a.deps.ReadTrusted = a.opts.ReadTrusted(a.start)
+		d.ReadTrusted = a.opts.ReadTrusted(a.start)
 	}
 }
 

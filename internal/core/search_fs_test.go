@@ -1,9 +1,14 @@
 package core
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/SandwichLabs/domainforge/internal/model"
 )
 
 // SearchFS.In binds Trusted and Read to the start it is given, once each,
@@ -36,13 +41,9 @@ func TestSearchFS_InBindsTheStart(t *testing.T) {
 	assert.Equal(t, []string{"/w/start"}, trustedFor)
 	assert.Equal(t, []string{"/w/start"}, readFor)
 
-	none := SearchFS{}.In("/w")
-	assert.Equal(t, FindIn{Start: "/w"}, FindIn{Start: none.Start, Home: none.Home})
-	assert.Nil(t, none.Open)
-	assert.Nil(t, none.RealPath)
-	assert.Nil(t, none.Trusted)
-	assert.Nil(t, none.Read)
-	assert.Nil(t, none.SameDir)
+	// Nothing set: the start alone (nil funcs compare equal, any other
+	// field set does not).
+	assert.Equal(t, FindIn{Start: "/w"}, SearchFS{}.In("/w"))
 
 	// A factory with no predicate (store.Trust where files have no owners)
 	// leaves FindIn.Trusted nil: everything trusted.
@@ -51,4 +52,53 @@ func TestSearchFS_InBindsTheStart(t *testing.T) {
 
 	// Find with no Open finds nothing, as FindProject does.
 	assert.Equal(t, ProjectSearch{Start: "/w"}, SearchFS{}.Find("/w"))
+}
+
+// Find binds both factories to the start it is given, over a real tree
+// whose owners are a table (store.Trust's rule: the current user's, or
+// the start's owner's). The parent's domainforge.yaml is owned by the
+// owner of one start and not the other's, so a
+// binding to anything but the start (or Read left unbound, falling back
+// to Trusted) changes what is found.
+func TestSearchFS_FindTrustsTheStartsOwner(t *testing.T) {
+	t.Parallel()
+	top, home := scratch(t)
+	parent := filepath.Join(top, "p")
+	put(t, filepath.Join(parent, model.ProjectFile), projectYAML)
+	theirs, mine := filepath.Join(parent, "theirs"), filepath.Join(parent, "mine")
+	require.NoError(t, os.MkdirAll(theirs, 0o755))
+	require.NoError(t, os.MkdirAll(mine, 0o755))
+	const me, them = 1, 2
+	owners := map[string]int{theirs: them, filepath.Join(parent, model.ProjectFile): them}
+	owner := func(p string) int {
+		if u, ok := owners[p]; ok {
+			return u
+		}
+		return me
+	}
+	trust := func(start string) func(string) bool {
+		so := owner(start)
+		return func(p string) bool { u := owner(p); return u == me || u == so }
+	}
+	var readFor []string
+	s := SearchFS{Home: home, Open: osOpen, RealPath: testReal, Trusted: trust,
+		Read: func(start string) func(string) ([]byte, error) {
+			readFor = append(readFor, start)
+			trusted := trust(start)
+			return func(p string) ([]byte, error) {
+				if !trusted(p) {
+					return nil, ErrUntrusted
+				}
+				return os.ReadFile(p)
+			}
+		}}
+
+	got := s.Find(theirs)
+	assert.Equal(t, parent, got.Dir, "their file, from their directory")
+	assert.Equal(t, projectYAML, string(got.Data))
+
+	got = s.Find(mine)
+	assert.Empty(t, got.Dir, "their file never chooses for me")
+	assert.Contains(t, got.Stop, "not owned by you")
+	assert.Equal(t, []string{theirs, mine}, readFor, "Read built once per start, for that start")
 }

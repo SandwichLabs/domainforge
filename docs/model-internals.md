@@ -49,7 +49,7 @@ the MCP tool from its tags.
 - `payload:"value"` or `payload:"keyed"` (a `string` or `[]string` with `flag`) marks a flag that takes a
   payload: the generated command resolves `@PATH`, `@-` and `-` in the whole value (`value`) or in the part
   after the first `=` (`keyed`: `STEP=@F`) into the text, through `readPayloadFlag` in `internal/cli/file.go`
-  (the opener `file:` uses, `Options.ReadFile` in the browser; one stdin read and 16 MiB in all per command;
+  (the opener `file:` uses, `cli.Options.ReadFile` in the browser; one stdin read and 16 MiB in all per command;
   a blank read refused), and appends "(@FILE or - reads it from a file or stdin)" to the flag's usage, never to
   the `jsonschema` text (MCP sends the payload itself). opgen checks the tag's value and the field's type.
   The rules: [contract.md, Payloads from a file](contract.md#payloads-from-a-file).
@@ -132,8 +132,8 @@ This is the complete list; anything else that writes a project goes through `edi
   limit; above that, each clock below is `model.ValidateTimeout` (30 s) and starts on its own, never sharing
   what another left:
   - a validation (`validateProject`: validate, gen, `--check`, and `edit`'s before and after, which share one
-    `CaseMemo`): the rule cases' clock (`Options.RuleBudget`), and the `with:` values' clock, from the first
-    `with:` value (`withCheck`; `Options.WithBudget`, set only by tests);
+    `CaseMemo`): the rule cases' clock (`model.Options.RuleBudget`), and the `with:` values' clock, from the first
+    `with:` value (`withCheck`; `model.Options.WithBudget`, set only by tests);
   - `rule test` and `rule report` (no validation): the verdicts' clock (`runRules`, `Deps.rulesBudget`; an
     ad-hoc payload has none, its one evaluation only the 2 s cap), then with `--trace` the traces' clock, from
     the command's context (`traceResults`; tests shorten it apart with `Deps.traceBudget`);
@@ -253,10 +253,11 @@ before `config.Load`, and its result and its checks reach core afterwards throug
 - **The bytes judged are the bytes read.** `cli.app.readProject` hands `Data` to config, and `cli.app.pin`
   hands it to the model's first load (`store.OSFiles.Pin`, an optional interface the CLI asserts, so the
   native `Files` keeps its `ReadLinkFS`). Every later read of that file goes through `foundAbove`, that is
-  `Options.ReadTrusted` bound to the search's start, never a path open.
+  `cli.Options.ReadTrusted` bound to the search's start, never a path open.
 - **Config's read.** `config.Sources.ReadProject` (`cli.app.readProject`, set on every `Sources` the CLI
   builds: setup, the TUI's session factory, `configStore`) reads `domainforge.yaml` through the project's
-  `Files` (`config.ReadProjectFS`: a regular file, 1 MiB). It replaces `os.Stat` and viper's own read
+  `Files` (`config.ReadProjectFS`: a regular file, 1 MiB), for `config.Load` and for `config.Explain` and
+  `config.FindPaths` (`config list`, `get` and `path`) alike. It replaces `os.Stat` and viper's own read
   (`mergeProjectFile` and `readLayer`), which follow a link, have no cap and block on a FIFO. A nil
   `ReadProject` (library callers, tests) reads the path with the same checks through the OS.
 - **The walk to a work tree's root** is `workTreeRoot`: a trusted `.git` by `model.Lstat`, 64 levels, home
@@ -274,16 +275,19 @@ before `config.Load`, and its result and its checks reach core afterwards throug
 
 `Deps`' search fields carry the result and the checks into core, each bound as the table says. They serve
 `init` (its outer project: `initInside`), `agent init` (its root: `agentRoot`) and the not-found message;
-init and agent init do nothing where `Deps.FindProject` is nil. `atDir` clears `Search` for another
-directory, as the TUI's `sessionDeps` does for another project.
+init and agent init do nothing where `Deps.FindProject` is nil. For another project the TUI's
+`sessionDeps` clears `Search` and binds `Trusted` again, to that project (`app.searchSeams`, which setup
+uses too); `ReadTrusted` stays on the start, since only the not-found look reads it and that needs
+`Search`. `atDir` (project show, duplicate, delete) clears `Search` and keeps `Trusted`: nothing it runs
+walks to a work tree's root.
 
 | Field | Set from | Bound to |
 |---|---|---|
 | `Search` | the `ProjectSearch` setup made (nil when no search ran) | |
-| `FindProject` | `Options.FindProject` | each call's start |
-| `Home`, `SameDir` | `Options.Home`, `Options.SameDir` | |
-| `Trusted` | `Options.Trust` | the project's directory (`ProjectDir`) |
-| `ReadTrusted` | `Options.ReadTrusted` | the search's start |
+| `FindProject` | `cli.Options.FindProject` | each call's start |
+| `Home`, `SameDir` | `cli.Options.Home`, `cli.Options.SameDir` | |
+| `Trusted` | `cli.Options.Trust` | the project's directory (`ProjectDir`) |
+| `ReadTrusted` | `cli.Options.ReadTrusted` | the search's start |
 | `CommandLine` | `cliform.Args` (cliform imports core, so the CLI sets it) | |
 
 - **The not-found message** is `notFoundHere`, and only `loadProject`'s `project.not_found` reads
@@ -291,8 +295,9 @@ directory, as the TUI's `sessionDeps` does for another project.
   (256 entries, no links, no dot directories, 16 files and 4 MiB read at most, each file through
   `Deps.ReadTrusted`, and `Deps.Projects`' entries inside the start), and repeats the command that ran.
   `Op.Envelope` puts the operation's path, name and input in `Deps`' unexported `running` fields, and
-  `commandThatRan` renders the input through `Deps.CommandLine` (nil: the path alone). The CLI and MCP get
-  one envelope.
+  `commandThatRan` renders the input through `Deps.CommandLine` (nil: the path alone). The MCP server runs
+  on the CLI's `Deps`, so it has the same `CommandLine`, and the CLI and MCP get one envelope (a parity
+  case, `TestDiscover_NotFoundHintIsTheSameOverMCP`: `rename … --kind object` over both).
 - **The stderr note** is `app.noteFound`, on the first open of `Deps.Files`, through `Env.Progress` (a no-op
   in the TUI: `openTUI`).
 - **Tests and runners are pinned.** `cli.Options.FindProject` is nil in every test but the search's own, so

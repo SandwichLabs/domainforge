@@ -391,7 +391,7 @@ action's definition.
   constraint drops included.
 - **The search** (`store.go`, `bfs.go`). Breadth first and level
   synchronous: a level's states are expanded in rounds; workers
-  (`Options.Workers`, each with its own machine, constants, decoder and
+  (`tlacheck.Options.Workers`, each with its own machine, constants, decoder and
   encoder: they share nothing mutable) take chunks of 16 consecutive
   states, generate their successors, drop those already stored (the store
   is read-only while they run), check the rest's invariants, and write
@@ -455,7 +455,7 @@ action's definition.
   (10M elements, computed before it is built), nested operator calls
   (5000), nested evaluation of any kind (100,000: the stack's bound, calls
   times nesting), and the run's time (`tla.timeout`; `-timeout`). A run
-  stops on its `Options.Context` (`tla.cancelled`), and `Options.Yield`, when
+  stops on its `tlacheck.Options.Context` (`tla.cancelled`), and `tlacheck.Options.Yield`, when
   set, is called about every 50 ms of a run (the playground's sleeps a
   millisecond, so the worker's event loop runs: a cancel, a lock callback
   or a broadcast is handled during a long check). Other codes:

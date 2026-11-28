@@ -160,6 +160,7 @@ func (a *app) sessionDeps(deps core.Deps, flags map[string]string, dir string) (
 	if dir != a.dir {
 		deps.Search = nil // the search was about the first project
 	}
+	a.searchSeams(&deps, dir) // Trusted follows the session's project
 	if !a.opts.NoConfigFiles {
 		deps.Config = &configStore{src: src, flags: flags}
 	}

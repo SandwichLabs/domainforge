@@ -110,15 +110,15 @@ cover model files only, not generated ones.
 
 The session starts on the project `--project` names, else the one the
 [project search](project-format.md#finding-the-project) finds from where
-DomainForge started: `Options.Dir` is that directory, and
-`Options.Cwd` stays where it started (typed directories resolve against
+DomainForge started: `tui.Options.Dir` is that directory, and
+`tui.Options.Cwd` stays where it started (typed directories resolve against
 it). The command log logs no `--project` for the found project
 (`ProjectFlag` is `--project`'s value only), since commands run from the
 same directory find it again. With nothing found the session's directory
 is the current one, which `n` inits by default, as today. The found
 project's stderr note is never shown: the TUI's `Env.Progress` is a
 no-op (`openTUI`), and the header names the project. When the project
-found is the start, `Options.Dir` keeps `os.Getwd`'s form, so
+found is the start, `tui.Options.Dir` keeps `os.Getwd`'s form, so
 `flagFor`'s lexical comparison logs no spurious `--project`.
 
 The Projects workspace lists the list of projects (`project list`) with a
@@ -168,7 +168,7 @@ TUI (`tui.read_only`), as are `$EDITOR` and the commit. Its Imports tab is
 The switch (epochs, `stale`, held input, reads cancelled, the old files closed) is specified in TLA+ in [docs/specs/SessionSwitch.tla](specs/SessionSwitch.tla) and checked by `task tla:check` ([docs/specs/README.md](specs/README.md)): a new message to Update needs its epoch, or a reason there it needs none. Change the spec with the code.
 
 - `switchTo` rebuilds the model with `New` on the `Session` the factory returns (Deps with that directory's Files and ProjectDir, the git seams, ProjectFlag, Close) and copies over only what belongs to the TUI: size, theme, log, toast, screen mode, `nextID`, `gen`, spinner, `keybuf`, `pj`; everything per project (undo, workspaces, caches, selections, recent palette picks) starts fresh by construction.
-  - It runs only from input, which is held while a write is in flight, so no write spans a switch. `epoch` counts sessions: every async result (`readMsg`, `snapshotMsg`, `detailMsg`, `stampMsg`, `gitMsg`, `opDoneMsg`) carries the epoch it started in and `stale` drops another's; every timer goes through `Options.Tick` wrapped by `wrapTick` (`epochMsg`; the poll, spinner, toast and which-key chains are session timers and survive).
+  - It runs only from input, which is held while a write is in flight, so no write spans a switch. `epoch` counts sessions: every async result (`readMsg`, `snapshotMsg`, `detailMsg`, `stampMsg`, `gitMsg`, `opDoneMsg`) carries the epoch it started in and `stale` drops another's; every timer goes through `tui.Options.Tick` wrapped by `wrapTick` (`epochMsg`; the poll, spinner, toast and which-key chains are session timers and survive).
   - The factory (`cli.app.tuiSession`) resolves the configuration for that project (a fresh `config.Load` with the command line's flags: flag > env > its `domainforge.yaml` > user config > default, user-only keys refused) and rebuilds Schema and Assets when it differs from the TUI's first (closed with the session); a config error is the factory's error and its problems are shown (`sessionProblems`). `tui.Run` closes the last session's files and seams (`Model.close`) when the program ends.
   - Reads are cancelled (old `rctx`), the old session's files are closed under its executor's write lock (`executor.close`: no read runs on that executor after it, so a snapshot load, detail or poll made just before the switch, which hold no cancellable context, never touches the closed files), `reloadW` holds input until the new snapshot, and `project open` records it (`noReload`). A new `Model` field that belongs to the TUI rather than the project must be copied in `switchTo`.
 - **Archived projects are read-only**, enforced in one place: `runOp` refuses every write to the session's project (`writesProject`: all but the list's own ops, duplicate and delete) with `tui.read_only`, so keys, the palette, undo, quick fixes and the mouse are all covered; `runEditor` and `gitCommit` refuse too. The footer dims exactly the keys that write (`hint.write`, set per hint where the key ends in `runOp` on a write, `$EDITOR` or the commit; `dimmed`; Projects' keys act on the project they name and are never dimmed for it) and the header says so. Core does not know about archiving beyond the flag.
@@ -179,9 +179,9 @@ The switch (epochs, `stale`, held input, reads cancelled, the old files closed) 
 
 - Projects (`projects.go`, `projects_view.go`; the session switch, `switchTo`, in `session.go`): its state is `Model.pj`, which survives a session switch.
   - `[1]` is `project list` (plus the session's project when the list lacks it, `pjList`), `[2]` `core.ProjectTemplates()`. Reads only, through `pjWants` from `wants()` (Projects runs it with or without a project): the list, then one `project show DIR` at a time for a row without a badge (the session's project through its own files, again after each snapshot), the selected project's git state and, on Activity, its log through the `GitIn` seam (never `GitRun`, which is the session's). Keys and clicks wait while the list loads (`pjWaits`), so a verb never lands on the rows before the list arrives; the selection is anchored by path.
-  - Every directory typed here resolves one way (`absDir`: `~` expanded, relative against `Options.Cwd`, where DomainForge started, then `Deps.RealPath`); it is shown absolute (`~` for home) and the form's `note` shows what a relative one resolves to.
+  - Every directory typed here resolves one way (`absDir`: `~` expanded, relative against `tui.Options.Cwd`, where DomainForge started, then `Deps.RealPath`); it is shown absolute (`~` for home) and the form's `note` shows what a relative one resolves to.
   - Verbs:
-    - `n` (`createProject`: the session's own directory, the default when it has no project, is `init` here; any other is a quiet `init --dry-run` first, on the directory as it is or, missing, a Deps whose Files is not-found (no directory made), then `init` on `Options.Session(dir, true)` with `opSpec.at`, then `switchTo`; a failed init calls `Session.Discard`, which removes the directories the factory made, deepest first, only while empty),
+    - `n` (`createProject`: the session's own directory, the default when it has no project, is `init` here; any other is a quiet `init --dry-run` first, on the directory as it is or, missing, a Deps whose Files is not-found (no directory made), then `init` on `tui.Options.Session(dir, true)` with `opSpec.at`, then `switchTo`; a failed init calls `Session.Discard`, which removes the directories the factory made, deepest first, only while empty),
     - `o`/`enter` (`openProject`), `D`, `r` and Settings' `e` (`project edit`, on another project through `opSpec.at`, which logs `--project DIR`, never pushes undo and never adopts a stamp), `a`,
     - `d` (a `confirmBox` with `options`: Cancel first and default, Remove from list, Delete files…; the latter is a quiet `project delete --dry-run` for the count, then a form where the name must be typed; the delete passes the dry run's `digest` as `--expect`, and `project.changed_since_dry_run` runs the dry run again into the same form (`deleteState`)),
     - `x`.

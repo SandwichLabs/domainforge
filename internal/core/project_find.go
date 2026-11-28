@@ -26,7 +26,7 @@ const MaxSearchLevels = 64
 
 // SearchFS is how the project search, and what core does with its result
 // (Deps' search fields), may look at the filesystem: the one declaration
-// the entry point wires (cmd/domainforge's main, cli.Options.Search).
+// the entry point wires (cmd/domainforge's main, cli.Options.SetSearch).
 // Trusted and Read are built per start directory, since who may own what
 // decides depends on the start; In binds them to one. A nil field is the
 // FindIn field's nil.

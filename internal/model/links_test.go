@@ -139,7 +139,7 @@ func TestParentDirs(t *testing.T) {
 // A model file that is a link is written through, so it stays a link, on
 // both FS shapes. Before model.Lstat an FS without fs.ReadLinkFS had the
 // link replaced by a regular file.
-func TestWriteAtomic_LinkWrittenThroughOnEveryFS(t *testing.T) {
+func TestWriteModelFile_LinkWrittenThroughOnEveryFS(t *testing.T) {
 	eachFS(t, func(t *testing.T, fsys FS) {
 		require.NoError(t, writeModelFile(fsys, "file.yaml", []byte("new")))
 		info, err := Lstat(fsys, "file.yaml")

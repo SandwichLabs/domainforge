@@ -89,7 +89,7 @@ func paragraphs(text string) []paragraph {
 			l = l[len(m):] // the marker is not a word
 		}
 		if cur == nil {
-			cur = &paragraph{line: i + 1, first: firstWords(t)}
+			cur = &paragraph{line: i + 1, first: firstWords(strings.TrimSpace(l))} // the marker is not a first word
 		}
 		cur.words += len(strings.Fields(l))
 	}
@@ -114,8 +114,10 @@ func overlong(docs map[string]string) map[string][]paragraph {
 }
 
 // checkParagraphs is the lint's findings: a doc with more overlong
-// paragraphs than its budget, and a budget above what the doc has (lower
-// it, so the count only goes down).
+// paragraphs than its budget (each one named by line, words and first
+// words, so the new one can be found), a budget above what the doc has
+// (lower it, so the count only goes down), and a budget for a doc that is
+// gone.
 func checkParagraphs(docs map[string]string, budget map[string]int) []string {
 	long := overlong(docs)
 	var findings []string
@@ -130,7 +132,11 @@ func checkParagraphs(docs map[string]string, budget map[string]int) []string {
 		}
 	}
 	for name, n := range budget {
-		if _, ok := docs[name]; ok && len(long[name]) < n {
+		if _, ok := docs[name]; !ok {
+			findings = append(findings, fmt.Sprintf("%s: in overlongBudget but not a doc the lint reads: drop its entry", name))
+			continue
+		}
+		if len(long[name]) < n {
 			findings = append(findings, fmt.Sprintf("%s: %d paragraphs over %d words, budget %d: lower overlongBudget to %d", name, len(long[name]), maxParagraphWords, n, len(long[name])))
 		}
 	}
@@ -168,17 +174,32 @@ func TestDocs_ParagraphLengthFindsLongOnes(t *testing.T) {
 	assert.Empty(t, checkParagraphs(docs, map[string]int{"docs/a.md": 1}))
 	assert.Len(t, checkParagraphs(docs, nil), 1, "over its budget")
 	assert.Len(t, checkParagraphs(docs, map[string]int{"docs/a.md": 2}), 1, "a budget above the count must come down")
+	gone := checkParagraphs(docs, map[string]int{"docs/a.md": 1, "docs/gone.md": 1})
+	assert.Equal(t, []string{"docs/gone.md: in overlongBudget but not a doc the lint reads: drop its entry"}, gone)
+
+	// Over budget, the finding names each overlong paragraph: its line,
+	// its words and how it starts.
+	over := checkParagraphs(docs, nil)
+	require.Len(t, over, 1)
+	assert.Contains(t, over[0], "docs/a.md: 1 paragraphs over 200 words, 0 allowed")
+	assert.Contains(t, over[0], fmt.Sprintf("lines 5 (%d words: %s)", maxParagraphWords+1, firstWords(long)))
 }
 
 // The Go types the docs describe field by field, by package directory: a
 // backticked `Type.Name` or `pkg.Type.Name` of one must name a field or a
 // method of it.
 var describedTypes = map[string][]string{
-	"internal/core": {"Deps", "FindIn", "SearchFS", "ProjectSearch"},
-	"internal/cli":  {"Options"}, // only as cli.Options: other packages have an Options
+	"internal/core":     {"Deps", "FindIn", "SearchFS", "ProjectSearch"},
+	"internal/cli":      {"Options"}, // only as cli.Options: other packages have an Options
+	"internal/model":    {"Options"},
+	"internal/tui":      {"Options"},
+	"internal/tlacheck": {"Options"},
+	"internal/diagram":  {"Options"},
 }
 
-// ambiguous are described types whose bare name other packages share.
+// ambiguous are type names several packages declare: a doc must cite one
+// qualified (`cli.Options.Trust`), since a bare `Options.Trust` names no
+// type the lint could check, and a rename would keep it green.
 var ambiguous = map[string]bool{"Options": true}
 
 // pkgDecls is a package's struct types and each type's methods.
@@ -284,6 +305,11 @@ func checkMembers(docs map[string]string, members map[string]map[string]bool) (f
 		}
 		for _, m := range memberRef.FindAllStringSubmatchIndex(text, -1) {
 			typ, member := text[m[2]:m[3]], text[m[4]:m[5]]
+			if ambiguous[typ] {
+				checked++
+				findings = append(findings, fmt.Sprintf("%s:%d: `%s.%s` is ambiguous: name its package (`cli.%s.%s`, `tui.%s.%s`, …)", name, lineOf(text, m[0]), typ, member, typ, member, typ, member))
+				continue
+			}
 			set, ok := members[typ]
 			if !ok {
 				continue
@@ -308,12 +334,17 @@ func TestDocs_GoMembersExist(t *testing.T) {
 }
 
 func TestDocs_GoMembersFindsStale(t *testing.T) {
-	members := map[string]map[string]bool{"FindIn": {"Trusted": true}, "core.FindIn": {"Trusted": true}}
+	members := map[string]map[string]bool{"FindIn": {"Trusted": true}, "core.FindIn": {"Trusted": true}, "cli.Options": {"Trust": true}}
 	docs := map[string]string{
 		"docs/a.md":           "`FindIn.Trusted`, `core.FindIn.Trusted(path)`, `FindIn.Owned`, `Other.Owned`, `cli.app.setup`",
-		"docs/archive/old.md": "`FindIn.Owned`",
+		"docs/b.md":           "`cli.Options.Trust`, `cli.Options.Gone`, `Options.Trust`",
+		"docs/archive/old.md": "`FindIn.Owned`, `Options.Trust`",
 	}
 	findings, checked := checkMembers(docs, members)
-	assert.Equal(t, 3, checked)
-	assert.Equal(t, []string{"docs/a.md:1: `FindIn.Owned` names no field or method of FindIn"}, findings)
+	assert.Equal(t, 6, checked)
+	assert.Equal(t, []string{
+		"docs/a.md:1: `FindIn.Owned` names no field or method of FindIn",
+		"docs/b.md:1: `Options.Trust` is ambiguous: name its package (`cli.Options.Trust`, `tui.Options.Trust`, …)",
+		"docs/b.md:1: `cli.Options.Gone` names no field or method of cli.Options",
+	}, findings)
 }

@@ -10,7 +10,7 @@ Read [docs/tui.md](../../docs/tui.md) before changing anything here (the keys as
   current query's result (`waitResults`).
 - Selections are anchored by identity (URI fragment, then name), never by index, across reloads.
 - A new `Model` field that belongs to the TUI rather than the project must be copied in `switchTo`; every async
-  result carries its `epoch`, every timer goes through `Options.Tick`.
+  result carries its `epoch`, every timer goes through `tui.Options.Tick`.
 - `View` draws a copy; every model, disk or operation string goes through `oneLine` or `clean`/`wrap`, glyphs
   through `glyphs.text`, and click boxes are recorded where they are drawn. The lifecycle and rule editors are
   shared (`lifecycle_edit.go`, `rules_edit.go`): never fork a second copy.
