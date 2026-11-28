@@ -17,6 +17,8 @@
 #   - gate.sh node, the node gates' check: .node-version's node runs
 #     quietly, any other at the gate's minimum or later runs with a warning,
 #     an older one or none refuses, saying why.
+#   - tutorials.sh on a stub binary: sh blocks share one shell, sh norun and
+#     text blocks never run, `# exit N` must be met, a failure names its block.
 # tla-check.sh's runner (its pool, scopes and self-test) is tools/tlarun,
 # tested by go test ./tools/tlarun. Needs jq and go.
 set -euo pipefail
@@ -265,6 +267,26 @@ for c in "v$want:22.6:0:quiet" "v22.99.0:22.6:0:warn" "v24.1.0:22.6:0:warn" "v22
 		bad "gate node: $v against $min exits $rc ($got), want $want_rc ($expect): $(cat "$T/out")"
 	fi
 done
+
+# --- tutorials.sh: sh blocks run in order in one shell, sh norun and other
+# blocks never, `# exit N` must exit N, a failing command fails. The binary
+# is a stub: exit 3 for `missing`, 0 otherwise.
+mkdir -p "$T/tut"
+printf '#!/bin/sh\n[ "$1" = missing ] && exit 3\necho "stub $*"\n' >"$T/tut/df"
+chmod +x "$T/tut/df"
+tut() { # NAME BODY: write a tutorial
+	printf '%b' "$2" >"$T/tut/$1"
+}
+tut 01-ok.md '# A\n```sh\nmkdir d && cd d\nX=1\n```\n```text\nnot run\n```\n```sh norun\nfalse\n```\n```sh\n[ "$(basename "$PWD")" = d ] && [ "$X" = 1 ]\ndomainforge missing   # exit 3\ndomainforge version\n```\n'
+expect_rc 0 "tutorials: blocks share a shell; norun and text not run; # exit 3 met" "$ROOT/scripts/tutorials.sh" "$T/tut/df" "$T/tut/01-ok.md"
+has "tutorials: counts only sh blocks" '01-ok.md \(2 blocks\)'
+tut 02-wrong-exit.md '```sh\ndomainforge missing   # exit 1: wrong\n```\n'
+expect_rc 1 "tutorials: a command that exits otherwise than marked fails" "$ROOT/scripts/tutorials.sh" "$T/tut/df" "$T/tut/02-wrong-exit.md"
+has "tutorials: says which exit it wanted" 'wanted exit 1, got 3'
+tut 03-fails.md '```sh\ndomainforge version\n```\n\n```sh\ndomainforge missing\necho after\n```\n'
+expect_rc 1 "tutorials: a failing command fails the tutorial" "$ROOT/scripts/tutorials.sh" "$T/tut/df" "$T/tut/03-fails.md"
+has "tutorials: names the block that failed" '03-fails.md:6'
+hasnt "tutorials: stops at the failure" '^after$'
 
 echo "scripts-test: $pass passed, $fail failed"
 [[ $fail == 0 ]]

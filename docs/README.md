@@ -5,12 +5,20 @@ spec: what a doc says is what the code does, and a change to one changes
 the other. [CLAUDE.md](../CLAUDE.md#required-reading-by-area) maps each
 area of the code to the docs to read before changing it.
 
+## Using DomainForge
+
+Start with the [README](../README.md), then the [tutorials](tutorials/README.md):
+your first model, behaviour, generating and using the output, and adding
+DomainForge to an existing codebase. Every command in them is run by
+`task tutorials`.
+
 ## Reading order
 
 For a new contributor, about 50,000 words before going by area:
 
-1. [README.md](../README.md) (2,600 words): what DomainForge is, and how
-   to try it.
+1. [README.md](../README.md) (1,700 words): what DomainForge is, what it
+   is for and how it works, then [the tutorials](tutorials/README.md)
+   (about 17,000 words with their output) to use it.
 2. [project-format.md](project-format.md) (15,400): the project's files.
    Skim [Commands](project-format.md#commands) and
    [validate](project-format.md#validate).
@@ -39,12 +47,13 @@ Then by area, the guide before the internals:
 - Imports: [project-federation.md](project-federation.md) (4,300).
 - The protocols in TLA+: [specs/README.md](specs/README.md) (3,200).
 - The schema database, embeddings and configuration:
-  [schema-db.md](schema-db.md) (500).
+  [schema-db.md](schema-db.md) (1,300).
 
 ## Every doc
 
 | Doc | What it holds |
 |---|---|
+| [tutorials/](tutorials/README.md) | Step-by-step guides for a new user: a first model, behaviour, generating and using the output, an existing codebase; `task tutorials` runs every command |
 | [project-format.md](project-format.md) | The project's files, identity and references, `apply` and `export`, the commands, validation |
 | [project-behaviour.md](project-behaviour.md) | Machines, rules (CEL, traces), exact decimals, flows and what a flow means, analysis and simulation, checking an instance |
 | [project-federation.md](project-federation.md) | Imports: the entry, who allows the read, qualified names, read-only, caps |
@@ -58,6 +67,6 @@ Then by area, the guide before the internals:
 | [tui.md](tui.md) | The TUI's internals and the rules that keep it correct |
 | [playground-guide.md](playground-guide.md) | The browser playground as a user sees it |
 | [playground.md](playground.md) | The playground's internals: the wasm build, the worker, OPFS, disk projects, each workspace, the exit test |
-| [schema-db.md](schema-db.md) | The schema.org database, the embedding server and configuration: what they must agree on, and what is easy to get wrong |
+| [schema-db.md](schema-db.md) | Installing the schema.org database, the embedding server, configuration (keys, sources, user-only keys); then what the database and server must agree on, and what is easy to get wrong |
 | [specs/README.md](specs/README.md) | The hand-written TLA+ of DomainForge's own protocols, how they run and what they found |
 | [archive/](archive/tla-native-feasibility.md) | History kept for the record, not required reading: the Go checker's feasibility study ([tla-native-feasibility.md](archive/tla-native-feasibility.md)) and how it was built ([tla-checker-build.md](archive/tla-checker-build.md)), what changed in the tla fixtures ([tla-fixtures.md](archive/tla-fixtures.md)), the migration to exact decimals ([decimal-migration.md](archive/decimal-migration.md)) |

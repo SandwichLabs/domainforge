@@ -1,12 +1,121 @@
 # The schema database, embeddings and configuration
 
-The rules for `internal/schemadb`, `internal/schemaorg`, `internal/embed` (with `embed/openai`), `internal/assets`,
+How to install and search the schema.org database, run the embedding server
+semantic search needs, and configure DomainForge; then the rules for
+`internal/schemadb`, `internal/schemaorg`, `internal/embed` (with `embed/openai`), `internal/assets`,
 `internal/config` and `tools/dbbuild`: what the database and the embedding server must agree on, and what is
-easy to get wrong. How a user installs and searches the database is in [README.md](../README.md#try-it); the
-configuration commands and keys in [contract.md](contract.md#configuration-commands).
+easy to get wrong. The configuration commands are in [contract.md](contract.md#configuration-commands).
 
+- [Installing the database](#installing-the-database)
+- [Semantic search: the embedding server](#semantic-search-the-embedding-server)
+- [Configuration](#configuration)
 - [The database](#the-database)
 - [Easy to get wrong](#easy-to-get-wrong)
+
+## Installing the database
+
+Schema search (`schema search`, `show`, `tree`) and mapping objects and
+fields to schema.org (`schema suggest`, `map`) need a local schema.org
+database. Nothing else does: without one, `validate` warns that mappings
+were not checked. There is no public download location yet (`deploy/data`
+is ready for the distribution pass), so build one, or install one from an
+internal mirror (`db.url`) or a file (`db pull --from`).
+
+Building with vectors needs the embedding server below; `KEYWORD_ONLY=1`
+builds a keyword-only database without it:
+
+```sh
+task db:build MODEL=path/to/embeddinggemma-2-Q8_0.gguf   # dist/db/v1/
+domainforge db pull --from dist/db/v1/schemaorg-30.1.db
+domainforge schema search "customer purchase with line items"
+domainforge schema show Order
+domainforge schema tree OrderStatus
+```
+
+Or keep releases in `./data`, the local stand-in for the data bucket:
+`task db:data MODEL=…` builds into it, and with
+`DOMAINFORGE_DB_URL=file://$PWD/data` the first schema command installs the
+database by itself. After that, `--offline` works (a server on localhost is
+still used).
+
+## Semantic search: the embedding server
+
+Semantic search embeds queries through any OpenAI-compatible embeddings
+server (`POST {embed.url}/embeddings`): llama-server, Ollama or Workers AI.
+DomainForge links no model runtime, so the binary is static. The server must
+run the model the database was built with, EmbeddingGemma 2. Before trusting
+a server, DomainForge embeds three stored terms and compares the vectors; a
+different model is refused and search falls back to keyword results. With
+no `embed.url`, search is keyword only.
+
+```sh
+llama-server --embeddings -m path/to/embeddinggemma-2-Q8_0.gguf --port 8080 &
+export DOMAINFORGE_EMBED_URL=http://127.0.0.1:8080/v1
+domainforge embed status   # check: ok, similarity 1.0
+```
+
+`embed pull` downloads the exact GGUF the database names, for a local server
+to load.
+
+For servers that need a key (Workers AI), put the key in
+`DOMAINFORGE_EMBED_API_KEY`, or name another variable with
+`embed.api_key_env`; keys are never config values, and are sent only over
+https or to localhost. Ollama and Workers AI need `embed.model` set to their
+name for the model. Workers AI hosts EmbeddingGemma 300m, not EmbeddingGemma
+2, so it fails the vector check against today's database.
+
+## Configuration
+
+Settings resolve in this order, first match wins:
+
+1. command flag
+2. `DOMAINFORGE_*` environment variable
+3. the project's `domainforge.yaml`
+4. the user config file: `--config`, else `$DOMAINFORGE_CONFIG`, else
+   `~/.config/domainforge/config.yaml` (`$XDG_CONFIG_HOME` is honoured)
+5. built-in default
+
+Every key has an environment variable: `DOMAINFORGE_` plus the key in
+capitals with dots as underscores. Files use the same keys, nested:
+
+```yaml
+# ~/.config/domainforge/config.yaml
+embed:
+  url: http://127.0.0.1:8080/v1     # DOMAINFORGE_EMBED_URL
+  model: ""                         # DOMAINFORGE_EMBED_MODEL; empty sends the database's model ID
+  api_key_env: DOMAINFORGE_EMBED_API_KEY
+db:
+  url: file:///path/to/domainforge/data   # DOMAINFORGE_DB_URL
+  auto_pull: true
+offline: false
+output: text                        # text | json | yaml
+```
+
+| Key | Default |
+|---|---|
+| `output` | `text` |
+| `no_input` | on when stdin is not a terminal |
+| `offline` | `false` |
+| `db.url`, `db.dir`, `db.auto_pull` | empty, `<data dir>/db`, `true` |
+| `embed.provider` | `openai` (or `none`) |
+| `embed.url`, `embed.model` | empty, empty |
+| `embed.api_key_env` | `DOMAINFORGE_EMBED_API_KEY` |
+| `embed.dir` | `<data dir>/models` |
+| `tui.theme`, `tui.mouse`, `tui.glyphs` | `auto`, `true`, `auto` |
+| `import_roots` | empty (no project may be imported) |
+
+`domainforge config list` shows every key's value and where it came from
+(flag, env, project, user or default); `config get KEY` shows one, `config
+set KEY VALUE` writes the user config file (keeping its comments), and
+`config path` shows which files are read. `embed.url` is printed as scheme
+and host only.
+
+`embed.url`, `embed.api_key_env`, `db.url`, `db.auto_pull` and
+`import_roots` are user-only: a project's `domainforge.yaml` that sets them
+is an error (a cloned repository must not choose where queries, keys and
+database downloads go, whether a command downloads, or which directories
+are read as imports). `tools/dbbuild` (and the `task db:*` builds) read the
+`embed.*` keys the same way, with their own flags on top.
 
 ## The database
 
