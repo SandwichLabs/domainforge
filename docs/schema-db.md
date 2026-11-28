@@ -17,9 +17,127 @@ easy to get wrong. The configuration commands are in [contract.md](contract.md#c
 Schema search (`schema search`, `show`, `tree`) and mapping objects and
 fields to schema.org (`schema suggest`, `map`) need a local schema.org
 database. Nothing else does: without one, `validate` warns that mappings
-were not checked. There is no public download location yet (`deploy/data`
-is ready for the distribution pass), so build one, or install one from an
-internal mirror (`db.url`) or a file (`db pull --from`).
+were not checked. `db pull` installs it from `db.url`, which is empty by
+default: point it at the repository's GitHub release (below), at a mirror
+with the `<url>/v1/manifest.json` layout, or install a file with `db pull
+--from`.
+
+### From a GitHub release
+
+The database is published as assets of one release of this repository,
+tagged `db-v1` (`v1` is the database format, `schemadb.FormatVersion`). Point
+`db.url` at the repository and pull:
+
+```sh norun
+domainforge config set db.url github://SandwichLabs/domainforge
+domainforge db pull                 # the manifest's latest; --version 30.1 for another
+```
+
+The repository is private, so the download needs a GitHub token that can
+read it (a fine-grained token needs Contents: read; an organisation with
+SAML SSO needs the token authorised for it). DomainForge takes the first
+of: `GH_TOKEN`, `GITHUB_TOKEN`, then `gh auth token --hostname github.com`
+when the GitHub CLI is installed and signed in. With none, it asks without
+a token, which only a public repository answers.
+
+The rules (`internal/assets/github.go`):
+
+- **The form.** `github://OWNER/REPO` exactly: OWNER and REPO are GitHub
+  names (letters, digits, `-`, `_`, `.`; not `.` or `..`), with no path,
+  query, fragment or user info. Anything else is `config.invalid` (exit 2)
+  when a pull reads it, and `config set db.url` refuses it. It means
+  github.com only (no Enterprise hosts). `db.url` stays user-only, so a
+  cloned project cannot choose it. Mirrors (`<url>/v1/manifest.json`) and
+  `file://` work as before.
+- **`--offline` first.** A `github://` source is a download: `--offline`
+  refuses it before any API call (`isRemote` matches only `http(s)://`, so
+  the GitHub path checks `Offline` itself).
+- **Resolution.** One API call reads the release:
+  `GET {api}/repos/OWNER/REPO/releases/tags/db-v1` (`{api}` is
+  `https://api.github.com`; tests set it through `Options`), its body
+  capped at 4 MiB. Of its assets only those with `state: uploaded` count
+  (a failed upload leaves a `starter` asset). The manifest is the asset
+  named `manifest.json`; each database's `path` in it must be a plain asset
+  name (no `/`, no `..`) of an uploaded asset of the same release, or the
+  manifest is `db.bad_manifest`. Each asset is downloaded from
+  `{api}/repos/OWNER/REPO/releases/assets/<id>`, built from its numeric
+  `id` (the URLs in the response are not followed), with
+  `Accept: application/octet-stream`. Whether to decompress is decided by
+  the manifest's `path` (the asset name ends in `.zst`), not by the URL.
+  The manifest's SHA-256 is checked as for any source.
+- **The token.** It is sent as `Authorization: Bearer` to `{api}` only.
+  GitHub answers an asset with a redirect to its storage host. The client
+  drops `Authorization` on the first redirect off `{api}`'s host and never
+  adds it back (not even if a later hop returns to it), and refuses a
+  redirect that is not https or that goes past 5 hops. The token is never
+  logged, printed, put in an error or written to a file, and is never a
+  config key, like the embedding API key. Errors name URLs only through
+  `config.RedactURL` (a storage redirect's URL is presigned; its query is
+  dropped). `gh auth token` runs with a 5 s timeout, stderr discarded, only
+  when neither variable gave a token. Its output is trimmed, and a failure,
+  an empty result or one with control characters means "no token", never an
+  error. Tests inject the token lookup through `Options`, so no test reads
+  the real variables or runs `gh`.
+- **Failures.** All are exit 4 (`ExitUnavailable`) and name
+  `github://OWNER/REPO` and the tag, never a token. In this order:
+  1. `X-RateLimit-Remaining: 0` (on 403 or 429), or 429 with
+     `Retry-After`: `download.failed`, saying the API rate limit is reached
+     and when it resets;
+  2. 401 with a token: `db.unauthorized`, hint `the token is invalid or
+     expired`;
+  3. 401, 403 or 404 with no token: `db.unauthorized`, hint `set GH_TOKEN,
+     or sign in with gh auth login (a private repository needs a token that
+     can read it)`;
+  4. 403 or 404 with a token: `db.unauthorized`, hint `the token cannot
+     read OWNER/REPO (fine-grained tokens need Contents: read; SAML SSO
+     needs the token authorised), or the repository has no release db-v1`;
+  5. anything else not 200: `download.failed` with the status, as today.
+- **No source.** With `db.url` empty, `db.no_source`'s hint becomes
+  `domainforge config set db.url github://OWNER/REPO, or domainforge db
+  pull --from FILE`.
+- **Unchanged.** `db.auto_pull` pulls through it on the first schema
+  command. `db pull --from` still takes only a file or an http(s) URL.
+  `db status` shows `db.url` as written (it holds no secret).
+
+### Publishing a database
+
+`task db:release` publishes a database to the `db-v1` release from your
+machine (`scripts/db-release.sh`; GitHub Actions is not used). It needs
+`gh` signed in with write access to the repository, and either
+`MODEL=path/to/embeddinggemma-2-Q8_0.gguf` with the embedding server below
+serving that model at `embed.url` (it builds), or `FROM=DIR` (a directory
+holding `v1/manifest.json` and its `.db.zst` files, such as `./data`: it
+publishes those as they are). It:
+
+1. reads the release's `manifest.json` as the base manifest (`gh release
+   download`) and keeps a copy. A missing release fails unless `FIRST=1`,
+   which creates it (not marked latest, so binary releases keep that). A
+   missing manifest on an existing release fails, so a publish never drops
+   published databases;
+2. with `MODEL`, builds with `tools/dbbuild -base-manifest`, as `db:publish`
+   does for the bucket. With `FROM`, the new manifest is FROM's, and it must
+   list every database the base lists (same path and SHA-256), or the
+   publish stops;
+3. lists the release's uploaded assets and uploads only the `.db.zst` files
+   the new manifest names that are missing (`gh release upload` without
+   `--clobber` fails on an existing name; it never skips). The names are
+   content hashes, so an existing asset holds the same bytes. A published
+   file is never replaced or deleted; a rebuilt version's old files stay as
+   orphans;
+4. downloads `manifest.json` again and stops if it differs from the base
+   (another publish ran meanwhile; run again), then uploads the new one
+   with `--clobber`. `--clobber` deletes the old asset before uploading,
+   so for that moment a pull fails with `db.bad_manifest` and should be
+   retried. If the upload fails, the task re-uploads the saved base
+   manifest; if that fails too, it prints the `gh release upload` line to
+   run by hand;
+5. checks the result by pulling `--version` of the database it published
+   into a temporary data directory, with `db.url=github://…`.
+
+The release is published, not a draft, because clients cannot read a
+draft. Running the task is the review.
+
+### Building one yourself
 
 Building with vectors needs the embedding server below; `KEYWORD_ONLY=1`
 builds a keyword-only database without it:
@@ -149,8 +267,8 @@ are read as imports). `tools/dbbuild` (and the `task db:*` builds) read the
   Print `openai.Redact(url)`, never the raw URL (it can hold credentials or a Cloudflare account ID).
 - API keys come from the variable `embed.api_key_env` names, never from config. A Workers AI `embed.url`
   contains the account ID, so it belongs in the environment, not a committed `domainforge.yaml`.
-- `db.url` is empty by default until the distribution pass; internally, point it at a mirror with the
+- `db.url` is empty by default; point it at the GitHub release (`github://OWNER/REPO`) or a mirror with the
   `<url>/v1/manifest.json` layout. With a URL set and `db.auto_pull` on, an `assets.Manager` built in a test
   reaches the network, so set `DB.URL` explicitly in tests.
 - Published database files are named by hash (`schemaorg-<v>-<sha12>.db.zst`) and cached for a year. Never
-  overwrite one; `task db:publish` merges the live manifest and uploads it last.
+  overwrite one; `task db:publish` (the bucket) and `task db:release` (the GitHub release) merge the live manifest and upload it last.

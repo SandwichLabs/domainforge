@@ -142,6 +142,7 @@ Codes in use (the registry is `contract.Codes` in `internal/contract/codes.go`, 
 
 ### Downloads
 
+- `db.unauthorized` (exit 4: a `github://` source answered 401, 403 or 404: no token, or one that cannot read the repository or its `db-v1` release; [schema-db.md](schema-db.md#from-a-github-release))
 - `download.failed`, `download.checksum`
 
 ### Project model
