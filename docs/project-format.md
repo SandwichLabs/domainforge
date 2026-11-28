@@ -1065,11 +1065,14 @@ pins the current directory (as any `--project` pins its directory).
      that does not read or is over 1 MiB: the search ends, nothing found;
   3. it reads, through the parser below, as a mapping whose top level
      sets a user-only key (`config.UserOnlyKeys`: `embed.url`, `db.url`,
-     …, matched as viper matches them): the search ends, nothing found,
-     and the message names the key. Using it would fail every command
-     below it with `config.invalid`, `db status` and `schema search`
-     included; a cloned repository must not do that to commands run
-     anywhere under it;
+     …, matched as viper matches them), or a value `config.Load` refuses
+     (`CheckValue`: `checkAllowed`'s vocabularies such as `output: xml`
+     or a bad `tui.theme`, a value not of its key's type,
+     `importRootsFault`): the search ends, nothing found, and the message
+     names the key (`config.ProjectFault`). Using it would fail every
+     command below it with `config.invalid`, `db status` and `schema
+     search` included; a cloned repository must not do that to commands
+     run anywhere under it;
   4. a mapping with `project:` at its top level: the project;
   5. a mapping without `project:` (tool config only, as `init` allows):
      passed over, the search goes on upwards;
@@ -1089,13 +1092,21 @@ pins the current directory (as any `--project` pins its directory).
   `hasProjectKey` (`yaml.Unmarshal` into `any`, which expands aliases)
   must not be reused. A test reads a 1 MiB alias bomb in bounded time
   and memory.
-- **Config reads the file the same way.** `config.Load` reads the
-  project's `domainforge.yaml` through the opener the model's load uses
-  (the project's `Files`: a regular file, 1 MiB, never a FIFO), not
-  `os.Stat` and viper's own read (`mergeProjectFile` follows a link, has
-  no cap and blocks on a FIFO): `config.Sources` gains `ReadProject
-  func() ([]byte, error)`, and viper reads the bytes. That holds with
-  `--project` too.
+- **Config reads the file the same way.** `config.Load`, `Explain` and
+  `FindPaths` (`config list`, `get` and `path`) read the project's
+  `domainforge.yaml` through the opener the model's load uses (the
+  project's `Files`, an `os.Root`: a regular file of at most 1 MiB), not
+  `os.Stat` and viper's own read (`mergeProjectFile` and `readLayer`
+  follow a link out of the project, have no cap and block on a FIFO):
+  `config.Sources` gains `ReadProject func() (data []byte, exists bool,
+  err error)`, set on every `Sources` the CLI builds (setup, the TUI's
+  session factory, `configStore`), and viper reads the bytes. A missing
+  file is no layer, as today. In the start directory (or `--project`'s),
+  a file that is not regular (a FIFO, a device), a link leaving the
+  project, or a file over 1 MiB is `config.invalid` naming the file (a
+  warning for the config commands, which run anyway); a link inside the
+  project reads as the model reads it. A nil `ReadProject` (library
+  callers, tests) reads the path with the same checks through the OS.
 - **Nesting.** The nearest wins: inside a project nested in another, the
   inner one; anywhere else in the outer one, the outer one. `init` looks
   for an outer project with the same search, started at the new
@@ -1194,10 +1205,11 @@ pins the current directory (as any `--project` pins its directory).
   `.git` at the fake home; a case-folded name; a nested project inside
   `contexts/` for init) and assert what is found. The runners that run
   the real binary below `/tmp` pin the stop: `scripts/tutorials.sh` and
-  the TUI smoke (`task tui:smoke`) give their scratch root an empty,
-  trusted `.git` directory (`git init -q`) so the walk stops there, and
-  point `HOME` inside it; a tutorial's own `git init` below is nearer and
-  wins. Phase 2 lists every other script that runs the binary without
+  the TUI smoke (`task tui:smoke`) run below one shared scratch parent
+  that holds a trusted `.git` (made by `git init -q`, a populated
+  repository; the smoke's per-run directories are made inside that
+  parent, not as separate `t.TempDir()`s) and `HOME`, so the walk stops
+  there; a tutorial's own `git init` below is nearer and wins. Phase 2 lists every other script that runs the binary without
   `--project` and pins it the same way.
 
 ## Commands

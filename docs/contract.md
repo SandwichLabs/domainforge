@@ -378,9 +378,7 @@ Codes in use (the registry is `contract.Codes` in `internal/contract/codes.go`, 
 - `init.inside_project` (warning: the new project is below another one, which the message names
   relative to it; commands run inside the new one use it, as the nearest
   ([Finding the project](project-format.md#finding-the-project)). Slice P)
-- `project.nested` (exit 2, nothing made, dry run too: init into, or below, another project's
-  `contexts/`, `gen/`, a target's output or a directory holding a file its `gen/.manifest` lists;
-  [Finding the project](project-format.md#finding-the-project), Nesting. Slice P)
+- `project.nested`: see [Projects](#projects-cli-only); init refuses with it too
 - `projects.unreadable` (warning: the project was written but not added to the list of projects)
 - `project.linked_dir` (exit 5: making or opening the project directory would go through a symbolic link: the nearest existing part of a missing path is one, the directory is a dangling one, or a `..` leaves one; init, `project duplicate` and their dry runs refuse, nothing is made)
 
@@ -399,7 +397,7 @@ Codes in use (the registry is `contract.Codes` in `internal/contract/codes.go`, 
 - `project.changed_files` (exit 5: `delete` found a generated file edited since)
 - `project.changed_since_dry_run` (exit 5: `delete --expect` with files that changed since the dry run)
 - `project.not_removed` (exit 4: `delete` could not remove a file; run it again)
-- `project.nested` (exit 2: `duplicate` into or around its source; `init` inside another project's model or output, above)
+- `project.nested` (exit 2, nothing made, dry runs too: `duplicate` into or around its source; `init` into, or below, another project's `contexts/`, `gen/`, a target's output or a directory holding a file its `gen/.manifest` lists ([Finding the project](project-format.md#finding-the-project), Nesting))
 - `projects.newer_version` (warning on `list`; exit 5 on a change: the list was written by a newer DomainForge)
 - `projects.locked` (exit 4: another process held the list's lock)
 
@@ -783,10 +781,11 @@ directory*):
   linked worktree, a submodule; trusted as the project search defines it,
   [project-format.md](project-format.md#finding-the-project)), at most 64
   levels up: the walk `sources.base` already makes (`checkBaseInTree`),
-  one shared helper, `workTreeRoot`. With none, the root is the project
-  directory, as today. The root is never the home directory (compared as
-  real paths): a dotfiles `~/.git` makes the project directory the root,
-  so `agent init` never writes `~/AGENTS.md`. In the browser (no
+  one shared helper, `workTreeRoot`. It stops at the home directory as
+  the search does (compared as real paths): home is never looked at, so
+  a dotfiles `~/.git` is never the root and the walk ends with none.
+  With none, the root is the project directory, as today; `agent init`
+  never writes `~/AGENTS.md` unless the project is home itself. In the browser (no
   `OpenFiles`) it is the project directory. The root's files are opened
   through `Deps.OpenFiles(root, false)`, so they are written as the
   project's are: never through a symbolic link, temporary files by

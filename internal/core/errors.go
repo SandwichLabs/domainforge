@@ -23,7 +23,7 @@ const (
 	CodeProjectBadVersion     = "project.bad_version"       // a schema.org release that is not digits and dots (exit 2)
 	CodeProjectUnavailable    = "project.unavailable"       // no project storage on this platform (exit 4)
 	CodeProjectExists         = "project.exists"            // init or duplicate into a directory that holds a project (exit 5)
-	CodeProjectNested         = "project.nested"            // duplicate into the source or a directory inside it (exit 2)
+	CodeProjectNested         = "project.nested"            // duplicate into or around its source, or init inside another project's contexts/, gen/ or outputs (exit 2)
 	CodeProjectLinkedDir      = "project.linked_dir"        // a directory to make under a symbolic link: init, duplicate (exit 5)
 	CodeSearchEmptyQuery      = "schema.search.empty_query" // schema search with no query (exit 2)
 	CodeSearchBadLimit        = "schema.search.bad_limit"   // a limit out of range (exit 2)
