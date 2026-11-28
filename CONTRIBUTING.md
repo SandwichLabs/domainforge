@@ -80,7 +80,7 @@ search and mapping use it ([docs/schema-db.md](docs/schema-db.md)).
 generated modules and on the protocol specs, the full property tests, the
 TUI and playground exit tests, the wasm smoke run, the checkout example
 and the tutorials, the docs' diagrams and the TypeScript evaluator. It
-needs every optional tool above and takes long, so it is run once, on the
+needs node, Java and Chrome and takes long, so it is run once, on the
 final tree, by whoever merges, one gate at a time
 (`scripts/gate.sh full --only GATE`, then `scripts/gate.sh status`). The
 header of `scripts/gate.sh` lists each gate and what it runs.

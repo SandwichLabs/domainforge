@@ -1,7 +1,7 @@
 # DomainForge
 
 A Go CLI, MCP server, TUI and browser playground for modelling a domain in DDD terms and generating OpenAPI,
-JSON Schema, TLA+ (for model checking), Markdown documentation and an evaluator (TypeScript and Go) from it. The product was called SpecForge in its planning docs (not in the repo); every name in code is
+JSON Schema, TLA+ (for model checking), Markdown documentation and an evaluator (TypeScript and Go) from it. The product was called SpecForge in the planning docs (the "SpecForge — Project Plan" and "SpecForge TUI — UX Brief" docs, not in the repo); every name in code is
 `domainforge`. People start at [CONTRIBUTING.md](CONTRIBUTING.md); this file is the rules it links to.
 
 ## Required reading by area
@@ -48,11 +48,11 @@ task web:serve    # build, then domainforge serve on http://127.0.0.1:8765
 task web:smoke    # the playground in headless Chrome (CI job web-smoke; task web:chrome fetches the pinned browser)
 task web:smoke:gate # web:smoke once with the flake rule (scripts/web-smoke.sh; flakes in the main checkout's dist/gates/flakes.log)
 task docs:diagrams # the docs target's Mermaid diagrams through the pinned Pele (node 22+; gate pele)
-task eval:ts      # the TS runtime against the Go one (scripts/eval-ts.mjs), eval.test.ts, tsc (node 22.6+; gate eval-ts)
+task eval:ts      # the TS runtime against the Go one (scripts/eval-ts.mjs), eval.test.ts, tsc (node 22.6+; gate and CI job eval-ts)
 task test:property # the full property tests; PROPERTY_PARALLEL=8 locally (CI keeps -parallel 2 and GOMEMLIMIT 3GiB)
 task test:eval:full # the eval target's random differential tests in full (DF_PROPERTY=full; in no gate)
 task lint:openapi # Redocly on examples/checkout/gen/openapi.yaml (network; CI job)
-task tla:check    # TLC (pinned tla2tools.jar) on the tla target's output (the fixtures, spec/) and docs/specs/*.tla, against scripts/tla-expect.txt, verdicts and distinct-state counts (java; CI job tla; TLA_CHECKER=tlc|go|both picks the checker)
+task tla:check    # TLC (pinned tla2tools.jar) on the tla target's output (checkout, hostile, condo, effects, locks, locks3, differential, spec/) and docs/specs/*.tla, against scripts/tla-expect.txt, verdicts and distinct-state counts (java; CI job tla; TLA_CHECKER=tlc|go|both picks the checker)
 task tla:check:both # the same through TLC and the Go checker (tools/tlacheck, issue #50): any disagreement fails (CI job tla: G and H)
 task tla:check:go # the Go checker alone (every core), against the expect file; no java (TLA_SCOPE, TLA_JOBS: docs/tla-checking.md#jobs-and-scopes)
 # maintainers
@@ -88,7 +88,7 @@ internal/
   apiguard/           the guards serve's JSON APIs share: loopback Host, same origin, requests in flight, a deadline,
                       capped JSON POST bodies; plain Go
   bridge/             the worker's domainforge object: requests, caps, guard/stamp, read-only refusal, zip calls, one reply
-                      shape; plain Go, tested over store.MemBackend; js.Value glue in js_js.go (store imports jsbridge)
+                      shape; plain Go, tested over store.MemBackend; js.Value glue in js_js.go (not in jsbridge: store imports jsbridge)
   jsbridge/           Await: block a goroutine on a JS promise (js only)
   mcp/                MCP server (!js); zz_tools_gen.go is generated
   tui/                Bubble Tea v2 TUI (!js): Projects, Domain, Schema, Flows, Rules and Generate workspaces, palette,
@@ -120,7 +120,7 @@ internal/
   gen/evalrt/         the eval target's Go runtime (standard library only), written into the generated package with its clause replaced
   gen/evalrt/ts/      the eval target's TypeScript runtime, a port of evalrt (docs/eval.md maps each file), into gen/eval/ts/runtime
   tlacheck/           the Go model checker for the TLA+ the tla target emits and docs/specs (issue #50): a parallel BFS,
-                      <>P under WF by SCC, caps; refuses what is outside its subset by name; plain Go, no filesystem
+                      <>P under WF by SCC, caps; refuses what is outside its subset by name; plain Go, builds for js, no filesystem
   store/              native core.Files: os.Root, WriteFile makes parent dirs, Rename replaces (!js); Trust, the project
                       search's owner check (unix); Imports, the
                       import opener (import_roots, no links); Browser:

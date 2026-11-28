@@ -123,13 +123,13 @@ terms:
   - name: Seam
     definition: 'A platform difference behind an interface in core.Deps (Files, Schema, Assets, Projects, ...): each front end wires its own implementation, and tests a fake, so core stays plain Go for the CLI and the browser alike.'
   - name: Stamp
-    definition: The fingerprint of a project's files as one run loaded them. A write that carries the stamp its dry run saw is refused (gen.changed_since_dry_run) when the files have changed since.
+    definition: The fingerprint of a project's files as one run loaded them. A write that carries the stamp its dry run (or the page or TUI that showed the element) saw is refused when the files have changed since (gen.changed_since_dry_run, page.changed_since_shown).
   - name: Unknown
     definition: In the tla target, a guard, rule or effect that has no exact TLA+ translation, modelled as an independent free choice so the module over-approximates the model; a holds is trusted only in a module with none.
   - name: Optimistic
     definition: 'A witness or holds the TLA+ checker found in a module with unknowns (or inexact effects outside InBounds): possibly only because an unknown allowed it, so a hint to check, not a proof.'
   - name: Golden file
-    definition: A test's expected output kept under testdata/golden and compared byte for byte; task test:update rewrites them, and the diff is reviewed like code.
+    definition: A test's expected output kept under testdata/golden and compared exactly (the CLI's through goldentest.MaskLines, so line numbers read <n>); task test:update rewrites them, and the diff is reviewed like code.
 meta: # written by DomainForge; do not edit
   terms:
     DomainForge: df://dev.sandwichlabs.domainforge/glossary/DomainForge#01M7NJCZBBDTVJ88XEZZS04VM3
