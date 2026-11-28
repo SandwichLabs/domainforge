@@ -31,6 +31,7 @@ func ruleTests(t *testing.T, d Deps, id string) []*model.RuleTest {
 // add and edit refuse one; validate warns of one written by hand, which
 // still loads and is still found by its name first.
 func TestRuleCase_NumberNamesAreRefused(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir := copyTree(t)
 	d := storeDeps(t, dir)
@@ -81,6 +82,7 @@ func TestRuleCase_NumberNamesAreRefused(t *testing.T) {
 
 // --case adds several cases in one write, all or none.
 func TestRuleCaseAdd_Several(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	d := storeDeps(t, copyTree(t))
 	before := len(ruleTests(t, d, "R-002"))
@@ -126,6 +128,7 @@ func TestRuleCaseAdd_Several(t *testing.T) {
 // rule unlink removes a link to a requirement that no longer exists, as
 // written, without resolving it.
 func TestRuleUnlink_DanglingLink(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	d := storeDeps(t, copyTree(t))
 	_, err := RuleEdit().Run(ctx, d, RuleEditIn{Rule: "R-002", Requirement: &[]string{"REQ-001", "REQ-077"}})
@@ -146,6 +149,7 @@ func TestRuleUnlink_DanglingLink(t *testing.T) {
 
 // rule report takes one of rule, object and context.
 func TestRuleReport_OneFilter(t *testing.T) {
+	t.Parallel()
 	d := dirDeps(t, copyTree(t))
 	for _, in := range []RuleReportIn{
 		{Rule: "R-001", Object: "Ordering.Order"},
@@ -162,6 +166,7 @@ func TestRuleReport_OneFilter(t *testing.T) {
 // integers stay within ±2^53, values satisfy bounds that can be
 // satisfied, and each violation really is outside its bound.
 func TestRuleScaffold_BoundsBomb(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir := copyTree(t)
 	bounds := []string{"", "0", "1", "-1", "0.5", "1e30", "-1e30", "1e308", "-1e308", "9007199254740992", "9007199254740993"}
@@ -282,6 +287,7 @@ func TestRuleScaffold_BoundsBomb(t *testing.T) {
 
 // validate warns of enum values that are not values of the field's type.
 func TestValidate_EnumValuesOfTheType(t *testing.T) {
+	t.Parallel()
 	dir := copyTree(t)
 	writeObject(t, dir, "levels.yaml", `name: Levels
 kind: value_object
@@ -326,6 +332,7 @@ func strPtr(s string) *string { return &s }
 
 // A sample the rule cannot evaluate gets no --expect hint: try one first.
 func TestRuleScaffold_NextForAnError(t *testing.T) {
+	t.Parallel()
 	dir := copyTree(t)
 	writeObject(t, dir, "deep.yaml", `name: Deep
 kind: value_object

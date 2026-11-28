@@ -47,6 +47,7 @@ func evalImportProject(t *testing.T) *model.Project {
 // The imported objects are in the bundle, and CheckObject and TestRule
 // agree with DomainForge through them.
 func TestEval_ImportedObjectsAgree(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	p := evalImportProject(t)
 	ev, _ := evalBundle(t, p)

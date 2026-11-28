@@ -35,6 +35,7 @@ func evalFiles(out *Output) map[string][]byte {
 // example keeps the target off); the runtime's files are its own source
 // with the package clause replaced. Every line is traced.
 func TestEval_CheckoutGolden(t *testing.T) {
+	// Not parallel: with -update it rewrites a directory other tests read.
 	p := loadExample(t)
 	evalOn(p, nil)
 	out := generate(t, p, nil)
@@ -89,6 +90,7 @@ func TestEval_CheckoutGolden(t *testing.T) {
 
 // Generating twice gives the same bytes.
 func TestEval_Deterministic(t *testing.T) {
+	t.Parallel()
 	for _, fx := range evalFixtures(t) {
 		evalOn(fx.p, nil)
 		a, b := evalFiles(generate(t, fx.p, nil)), evalFiles(generate(t, fx.p, nil))
@@ -100,6 +102,7 @@ func TestEval_Deterministic(t *testing.T) {
 // What the fixture refuses is exactly its refusals: the rules R-150 to
 // R-155, each one warning.
 func TestEval_FixtureUnsupportedIsExact(t *testing.T) {
+	t.Parallel()
 	p := evalFixtureProject(t)
 	evalOn(p, nil)
 	out := generate(t, p, nil)
@@ -173,6 +176,7 @@ func evalOverloadsIn(t *testing.T, data []byte) map[string]bool {
 // special function, so each is compared with CEL (and nothing else is
 // called).
 func TestEval_FixtureCoversTheOverloadTable(t *testing.T) {
+	t.Parallel()
 	p := evalFixtureProject(t)
 	evalOn(p, nil)
 	used := evalOverloadsIn(t, evalFiles(generate(t, p, nil))["gen/eval/bundle.json"])
@@ -190,6 +194,7 @@ func TestEval_FixtureCoversTheOverloadTable(t *testing.T) {
 // The emitted Go package builds and its test passes, in a module of its
 // own: standard library only, no network.
 func TestEval_EmittedPackageBuildsAndPasses(t *testing.T) {
+	t.Parallel()
 	if testing.Short() {
 		t.Skip("builds a module")
 	}
@@ -238,6 +243,7 @@ func evalGoTest(t *testing.T, gobin string, p *model.Project, pkg string) string
 // A Dir target with subdirectories: a file it stops writing (tests off)
 // is removed, not left stale; a manifest of its entries reads back.
 func TestEval_ManifestSubdirectories(t *testing.T) {
+	t.Parallel()
 	p := evalFixtureProject(t)
 	evalOn(p, nil)
 	fsys := modeltest.NewMemFS(map[string]string{})
@@ -284,6 +290,7 @@ func TestEval_ManifestSubdirectories(t *testing.T) {
 // Settings are checked: languages, go_package, the booleans, and an
 // output too long for its subdirectories.
 func TestEval_Settings(t *testing.T) {
+	t.Parallel()
 	bad := []map[string]string{
 		{"languages": "rust"}, {"languages": "go,go"}, {"languages": ""}, {"go_package": "9x"}, {"go_package": "func"},
 		{"go_package": "_"}, {"go_package": "é"}, {"go_package": "main"}, {"tests": "yes"}, {"strict": "1"},
@@ -305,6 +312,7 @@ func TestEval_Settings(t *testing.T) {
 // A model with a field named self: its rules are refused (the field
 // shadows the variable), its constraints still lower.
 func TestEval_SelfFieldIsRefused(t *testing.T) {
+	t.Parallel()
 	p := projectFrom(t, `
 contexts:
   - name: S
@@ -353,6 +361,7 @@ func evalTSBundleText(t *testing.T, data []byte) string {
 // bundle uses them, and no file but index.ts imports one (a part's code
 // never reaches a module without it).
 func TestEvalTS_PartsByUse(t *testing.T) {
+	t.Parallel()
 	parts := func(yaml string) []string {
 		p := projectFrom(t, yaml)
 		evalOn(p, map[string]string{"languages": "ts"})

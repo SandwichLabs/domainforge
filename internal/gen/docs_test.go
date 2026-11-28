@@ -36,6 +36,7 @@ func docsFiles(t *testing.T, p *model.Project, ov map[string]Override) ([]*File,
 // -update rewrites it), generated twice alike, every line traced; docs is
 // off in the example, so its committed gen/ does not have them.
 func TestDocs_CheckoutGolden(t *testing.T) {
+	// Not parallel: with -update it rewrites a directory other tests read.
 	p := loadExample(t)
 	cfgs, err := Resolve(p, nil)
 	require.NoError(t, err)
@@ -100,6 +101,7 @@ func TestDocs_CheckoutGolden(t *testing.T) {
 // Generating docs changes no byte of the other targets: the same model
 // with and without the docs target gives the same files.
 func TestDocs_OtherTargetsUnchanged(t *testing.T) {
+	t.Parallel()
 	p := loadExample(t)
 	p.Gen = []*model.GenTarget{{Name: TargetTLA, Enabled: new(true)}}
 	cfgs, err := Resolve(p, nil)
@@ -131,6 +133,7 @@ func TestDocs_OtherTargetsUnchanged(t *testing.T) {
 // the target but diagram notes, twice alike, every page well formed. Not
 // a golden: every slice changes a requirement's status.
 func TestDocs_Spec(t *testing.T) {
+	t.Parallel()
 	p, err := model.Load(os.DirFS("../../spec"))
 	require.NoError(t, err)
 	fs, out := docsFiles(t, p, nil)
@@ -357,6 +360,7 @@ func mutated(t *testing.T, h func() string) *model.Project {
 // (checkPage) and has exactly the headings, list items, table rows,
 // fences and Mermaid lines of the same model with plain text.
 func TestDocs_HostileText(t *testing.T) {
+	t.Parallel()
 	n := 0
 	hostile := func() string {
 		n++
@@ -385,6 +389,7 @@ func TestDocs_HostileText(t *testing.T) {
 // name, the same in any order, so adding an element never moves another's
 // anchor onto it.
 func TestDocs_PageNamesAndAnchors(t *testing.T) {
+	t.Parallel()
 	doc := func(objects string) string {
 		return `
 contexts:
@@ -449,6 +454,7 @@ contexts:
 // Sources write the keys source_keys names (default ref and url), a url
 // only when validate accepts it, a path as code, never a link.
 func TestDocs_SourceKeys(t *testing.T) {
+	t.Parallel()
 	p := loadExample(t)
 	line := 42
 	o := p.Contexts[0].Objects[0]
@@ -484,6 +490,7 @@ func TestDocs_SourceKeys(t *testing.T) {
 // a page over the byte cap is a stub (a warning). Linear: a model ten
 // times larger gives pages about ten times larger.
 func TestDocs_Caps(t *testing.T) {
+	t.Parallel()
 	p := projectFrom(t, `
 contexts:
   - name: Big
@@ -560,6 +567,7 @@ contexts:
 // reads), a hand-written page at a generated path is not overwritten
 // without yes, and a second run changes nothing.
 func TestDocs_ManifestAndOwnership(t *testing.T) {
+	t.Parallel()
 	p := loadExample(t)
 	p.Gen = []*model.GenTarget{{Name: TargetDocs, Enabled: new(true)}}
 	out := generate(t, p, nil)
@@ -631,6 +639,7 @@ func TestDocs_ManifestAndOwnership(t *testing.T) {
 // so what it holds is bounded whatever the product, and the page stays
 // linear in the model (counts, not time).
 func TestDocs_SequenceBomb(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name              string
 		instances, events int
@@ -687,6 +696,7 @@ func TestDocs_SequenceBomb(t *testing.T) {
 // clipped, so the pages stay linear, and a page past the cap stops being
 // written and is a stub whose title is clipped too.
 func TestDocs_PageBomb(t *testing.T) {
+	t.Parallel()
 	big := strings.Repeat("N", 200<<10)
 	p := projectFrom(t, "contexts:\n  - name: B\n    objects:\n      - {name: A, kind: aggregate, fields: [{name: x, type: string}]}\n")
 	o := p.Contexts[0].Objects[0]
@@ -739,6 +749,7 @@ func TestDocs_PageBomb(t *testing.T) {
 // mdText leaves no autolink, mention, emoji or template braces, and a
 // link whose text is all control characters still has text.
 func TestDocs_TextEscapes(t *testing.T) {
+	t.Parallel()
 	for in, want := range map[string]string{
 		"see https://x.example": "see https:<span></span>//x.example",
 		"www.example.com":       "w<span></span>ww.example.com",

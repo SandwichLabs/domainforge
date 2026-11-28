@@ -87,6 +87,7 @@ func evalWireModel(t *testing.T, v map[string]any) map[string]any {
 // results, leaving out what the evaluator says it does not support and
 // what is not authoritative (constraint_error, too costly).
 func TestEval_CheckObjectAgreesWithCheckInstance(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	for _, fx := range evalFixtures(t) {
 		t.Run(fx.name, func(t *testing.T) {

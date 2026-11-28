@@ -17,6 +17,7 @@ import (
 // converted against a local object of the same Context.Name, whose fields
 // differ.
 func TestMachineSimulate_ImportedEventConvertsNothing(t *testing.T) {
+	t.Parallel()
 	files := modeltest.NewMemFS(map[string]string{
 		"domainforge.yaml":               "project: {name: Condo, namespace: gov.condo}\nimports:\n" + entry("gov", "../gov", "gov.gov"),
 		"contexts/ops/context.yaml":      "name: Ops\n",

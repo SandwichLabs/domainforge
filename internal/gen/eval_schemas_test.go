@@ -49,6 +49,7 @@ func relocalRefs(v any, qualified map[string]string) any {
 // names, every reference local; it adds no finding, is written only with
 // ts, goes when the setting does, is capped and total, and deterministic.
 func TestEval_JSONSchemaSetting(t *testing.T) {
+	t.Parallel()
 	p := loadExample(t)
 	evalOn(p, nil)
 	off := generate(t, p, nil)
@@ -139,6 +140,7 @@ func TestEval_JSONSchemaSetting(t *testing.T) {
 // Every fixture's document is whole: each reference names a $defs key
 // (a missing one is what Zod's fromJSONSchema refuses), imports among them.
 func TestEval_JSONSchemaRefsResolve(t *testing.T) {
+	t.Parallel()
 	ref := regexp.MustCompile(`"\$ref": "([^"]*)"`)
 	imported := 0
 	for _, fx := range evalFixtures(t) {
@@ -174,6 +176,7 @@ func TestEval_JSONSchemaRefsResolve(t *testing.T) {
 // drops (a decimal's min, its default decimal: string) is no finding of
 // the eval target's, even when gen.jsonschema (decimal: number) keeps it.
 func TestEval_JSONSchemaAddsNoFinding(t *testing.T) {
+	t.Parallel()
 	p := projectFrom(t, "contexts:\n  - name: C\n    objects:\n      - name: O\n        kind: aggregate\n        fields: [{name: d, type: decimal, min: 1}]\n")
 	for _, tg := range []string{TargetJSONSchema, TargetOpenAPI} {
 		p.Gen = append(p.Gen, &model.GenTarget{Name: tg, Settings: map[string]string{"decimal": "number"}})
@@ -193,6 +196,7 @@ func TestEval_JSONSchemaAddsNoFinding(t *testing.T) {
 // Total: a model with errors (a type naming no object, an imported-looking
 // name, a recursive object) still gets one, each object once.
 func TestEval_JSONSchemaTotal(t *testing.T) {
+	t.Parallel()
 	p := projectFrom(t, `
 contexts:
   - name: A
@@ -231,6 +235,7 @@ contexts:
 // it (the bundle and the runtimes are written, as an oversized docs page
 // is stubbed); at the cap it is written.
 func TestEval_JSONSchemaCapped(t *testing.T) {
+	t.Parallel()
 	var fields []string
 	for i := range 300 {
 		fields = append(fields, fmt.Sprintf("{name: f%d, type: string, description: %q}", i, strings.Repeat("d", 400)))
@@ -291,6 +296,7 @@ func TestEval_JSONSchemaCapped(t *testing.T) {
 // The emitted eval.test.ts covers a passing validate: checkout's events
 // take the empty state, so its test puts {} through their validators.
 func TestEvalTS_TestCoversAPassingValidate(t *testing.T) {
+	t.Parallel()
 	p := loadExample(t)
 	evalOn(p, nil)
 	test := string(evalFiles(generate(t, p, nil))["gen/eval/ts/eval.test.ts"])

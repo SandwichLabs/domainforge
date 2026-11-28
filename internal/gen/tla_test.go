@@ -88,6 +88,7 @@ func translator(t *testing.T, scale int) (func(string) tlaResult, *tlaModule) {
 
 // Each construct that maps to TLA+ is translated, with no finding.
 func TestTLA_TranslatesTheCleanSubset(t *testing.T) {
+	t.Parallel()
 	tr, m := translator(t, -1)
 	for _, tc := range []struct{ cel, tla string }{
 		{"b", "o.b"},
@@ -132,6 +133,7 @@ func TestTLA_TranslatesTheCleanSubset(t *testing.T) {
 // set, exactly: a result that could be finer than the scale is an
 // unknown, decided on the literal's decimal text.
 func TestTLA_ScaledDecimals(t *testing.T) {
+	t.Parallel()
 	tr, _ := translator(t, 2)
 	for _, tc := range []struct{ cel, tla, why string }{
 		{"d > 1.5", "(o.d > 150)", ""},
@@ -161,6 +163,7 @@ func TestTLA_ScaledDecimals(t *testing.T) {
 // element (under-approximating): the whole comprehension is the unknown,
 // at the nearest boolean outside it. The reviewer's repros.
 func TestTLA_UnknownsNeverInsideBinders(t *testing.T) {
+	t.Parallel()
 	tr, _ := translator(t, -1)
 	for _, tc := range []struct{ cel, tla string }{
 		{`xs.filter(v, string(v).startsWith("1")).size() == 1`, "u_1"},
@@ -186,6 +189,7 @@ func TestTLA_UnknownsNeverInsideBinders(t *testing.T) {
 // is an unknown with gen.tla_optional_field; has() of a required field is
 // TRUE.
 func TestTLA_OptionalFields(t *testing.T) {
+	t.Parallel()
 	tr, _ := translator(t, -1)
 	for _, tc := range []struct{ cel, tla string }{
 		{"opt > 1", "u_1"},
@@ -210,6 +214,7 @@ func TestTLA_OptionalFields(t *testing.T) {
 // What does not map becomes an unknown at the nearest boolean, with the
 // reason.
 func TestTLA_UntranslatedBecomesUnknown(t *testing.T) {
+	t.Parallel()
 	tr, _ := translator(t, -1)
 	for _, tc := range []struct{ cel, tla, why string }{
 		{"d > 1.5", "u_1", whyDecimal},
@@ -244,6 +249,7 @@ func TestTLA_UntranslatedBecomesUnknown(t *testing.T) {
 
 // A recursive type has no finite domain: reading into one is unknown.
 func TestTLA_RecursiveTypes(t *testing.T) {
+	t.Parallel()
 	doc := strings.Replace(tlaDoc, "          - {name: other, type: ref Other, required: true}", "          - {name: other, type: ref Other, required: true}\n          - {name: node, type: Node, required: true}", 1)
 	p := projectFrom(t, doc)
 	g := newGenerator(p)
@@ -262,6 +268,7 @@ var tlaIdentRE = regexp.MustCompile(`^[A-Za-z0-9_]*[A-Za-z][A-Za-z0-9_]*$`)
 // Every name, however hostile, is a TLA+ identifier that is no keyword or
 // standard operator, and names that escape alike are told apart.
 func TestTLA_IdentifiersAreSafe(t *testing.T) {
+	t.Parallel()
 	for in, want := range map[string]string{
 		"Draft": "Draft", "IF": "x_IF", "ENABLED": "x_ENABLED", "WF_vars": "x_WF_vars", "SF_x": "x_SF_x", "Nat": "x_Nat",
 		"Seq": "x_Seq", "a-b": "a_b", "123": "x123", "": "x", "café": "caf__", "TLC": "x_TLC", "_": "x_",
@@ -308,6 +315,7 @@ func TestTLA_IdentifiersAreSafe(t *testing.T) {
 // The tla target's settings are checked one by one by gen set, and
 // together by Resolve.
 func TestTLA_Settings(t *testing.T) {
+	t.Parallel()
 	tt := TargetNamed(TargetTLA)
 	require.NotNil(t, tt)
 	assert.False(t, tt.EnabledByDefault())
@@ -371,6 +379,7 @@ func checkoutTLA(t *testing.T) *Output {
 // The checkout example's TLA+ is a golden (go test ./internal/gen
 // -update rewrites it): the reference output, byte for byte.
 func TestTLA_CheckoutGolden(t *testing.T) {
+	// Not parallel: with -update it rewrites a directory other tests read.
 	out := checkoutTLA(t)
 	dir := filepath.Join("testdata", "tla", "checkout")
 	if goldentest.Update() {
@@ -411,6 +420,7 @@ func TestTLA_CheckoutGolden(t *testing.T) {
 }
 
 func TestTLA_Checkout(t *testing.T) {
+	t.Parallel()
 	out := checkoutTLA(t)
 	var paths []string
 	byPath := map[string]*File{}
@@ -469,6 +479,7 @@ func TestTLA_Checkout(t *testing.T) {
 
 // Total: a model with errors still generates, every line traced.
 func TestTLA_AwkwardModels(t *testing.T) {
+	t.Parallel()
 	doc := `
 project: {name: Odd, namespace: com.example.odd}
 contexts:
@@ -529,6 +540,7 @@ contexts:
 // directory that could be its output; anything else makes the manifest
 // unreadable, as for the other targets.
 func TestTLA_ManifestEntries(t *testing.T) {
+	t.Parallel()
 	tt := TargetNamed(TargetTLA)
 	for p, ok := range map[string]bool{
 		"gen/tla/X.tla": true, "gen/tla/X.cfg": true, "gen/tla/X.witness.cfg": true, "other/X.tla": true,
@@ -547,6 +559,7 @@ func TestTLA_ManifestEntries(t *testing.T) {
 // back from the manifest, for a directory target old (jsonschema) and new
 // (tla).
 func TestManifest_EntriesRoundTripGenSet(t *testing.T) {
+	t.Parallel()
 	p := loadExample(t)
 	p.Gen = []*model.GenTarget{{Name: TargetTLA, Enabled: new(true)}}
 	outputs := append(hostileOutputs(), "gen/c:x", "a/b c", "x/\u00e9", "tla", strings.Repeat("d/", 100)+"t", "gen/tla.d", "gen/ a")
@@ -578,6 +591,7 @@ func TestManifest_EntriesRoundTripGenSet(t *testing.T) {
 // every line traced, nothing but printable ASCII, no reserved word
 // defined.
 func TestTLA_HostileFixture(t *testing.T) {
+	t.Parallel()
 	data, err := os.ReadFile(filepath.Join("testdata", "tla", "hostile.yaml"))
 	require.NoError(t, err)
 	p := projectFrom(t, string(data))
@@ -649,6 +663,7 @@ func TestTLA_HostileFixture(t *testing.T) {
 
 // A module over the cap is not written, and says so.
 func TestTLA_TooLargeIsNotWritten(t *testing.T) {
+	t.Parallel()
 	p := loadExample(t)
 	p.Gen = []*model.GenTarget{{Name: TargetTLA, Enabled: new(true)}}
 	cfgs, err := Resolve(p, nil)
@@ -669,6 +684,7 @@ func TestTLA_TooLargeIsNotWritten(t *testing.T) {
 // deep as CEL allows, make a module proportional to their size, with no
 // expression duplicated per level.
 func TestTLA_BombsStayLinear(t *testing.T) {
+	t.Parallel()
 	var rules strings.Builder
 	const many = 300
 	for i := range many {
@@ -717,6 +733,7 @@ contexts:
 // Take and Fire are defined once per object and event, so the module
 // grows with steps plus transitions, not their product.
 func TestTLA_FlowBombStaysLinear(t *testing.T) {
+	t.Parallel()
 	const n = 200
 	var states, trans, steps strings.Builder
 	for i := range n + 1 {
@@ -765,6 +782,7 @@ contexts:
 // decimal text, exactly; and the expressions' numeric literals (and their
 // neighbours) join Ints.
 func TestTLA_DomainsBoundsAndLiterals(t *testing.T) {
+	t.Parallel()
 	doc := `
 project: {name: Dom, namespace: com.example.dom}
 contexts:
@@ -820,6 +838,7 @@ contexts:
 // minus; past the cap they are said (a warning, and the header); a part
 // that became an unknown adds none.
 func TestTLA_LiteralUnits(t *testing.T) {
+	t.Parallel()
 	tr, m := translator(t, 1)
 	for _, x := range []string{"int(d) == 2", "n > 1.5", "n * 2 == 100", "-5 < n", `s.startsWith("a") && n == 77`, `size(s) == 88`} {
 		tr(x)
@@ -838,6 +857,7 @@ func TestTLA_LiteralUnits(t *testing.T) {
 
 // has() through a chain: TRUE only when every link is required.
 func TestTLA_HasThroughChains(t *testing.T) {
+	t.Parallel()
 	doc := strings.Replace(tlaDoc, "          - {name: opt, type: integer}", "          - {name: opt, type: integer}\n          - {name: oi, type: Item}", 1)
 	p := projectFrom(t, doc)
 	g := newGenerator(p)
@@ -859,6 +879,7 @@ func TestTLA_HasThroughChains(t *testing.T) {
 // Init's, and an interruption delivers to every instance and ends the flow
 // interrupted.
 func TestTLA_InstancesAndInterruptions(t *testing.T) {
+	t.Parallel()
 	data, err := os.ReadFile(filepath.Join("testdata", "tla", "hostile.yaml"))
 	require.NoError(t, err)
 	p := projectFrom(t, string(data))
@@ -899,6 +920,7 @@ func TestTLA_InstancesAndInterruptions(t *testing.T) {
 // bounded (the module is over the size cap and not written, with a
 // finding), and finishes.
 func TestTLA_InstancesTimesInterruptionsIsBounded(t *testing.T) {
+	t.Parallel()
 	var b strings.Builder
 	b.WriteString("contexts:\n  - name: B\n    objects:\n      - name: A\n        kind: aggregate\n        fields: [{name: status, type: string, required: true}]\n" +
 		"        machines:\n          - name: lifecycle\n            field: status\n            states: [{name: X, initial: true}, {name: Y}]\n" +
@@ -925,6 +947,7 @@ func TestTLA_InstancesTimesInterruptionsIsBounded(t *testing.T) {
 // instance's with: fixes its record in Init; two machines with effects on
 // one event take any value. tla:check runs TLC on the fixture.
 func TestTLA_EffectsFixture(t *testing.T) {
+	t.Parallel()
 	data, err := os.ReadFile(filepath.Join("testdata", "tla", "effects.yaml"))
 	require.NoError(t, err)
 	p := projectFrom(t, string(data))
@@ -995,6 +1018,7 @@ func TestTLA_EffectsFixture(t *testing.T) {
 // the bounds refuses the module (gen.tla_out_of_range), predicted from the
 // bounds, rather than TLC stopping on an overflow.
 func TestTLA_DecimalMagnitudeRefuses(t *testing.T) {
+	t.Parallel()
 	p := projectFrom(t, `
 contexts:
   - name: M
@@ -1026,6 +1050,7 @@ contexts:
 // past them the module is refused at generation (gen.tla_out_of_range),
 // never left for TLC to overflow on.
 func TestTLA_RescaleMagnitudeRefuses(t *testing.T) {
+	t.Parallel()
 	p := projectFrom(t, `
 contexts:
   - name: M
@@ -1067,6 +1092,7 @@ contexts:
 // tenths (-0.2 to 0.3 for Ints -2..3), not hundredths that are tenths
 // (only 0).
 func TestTLA_CoarserScaleRangesOverItsMultiples(t *testing.T) {
+	t.Parallel()
 	p := projectFrom(t, `
 contexts:
   - name: M
@@ -1092,6 +1118,7 @@ contexts:
 // is reached at d = 0.3, which is neither an integer of hundredths in
 // IntMin..IntMax nor a literal's neighbour.
 func TestTLA_CoarserScaleIsExplored(t *testing.T) {
+	t.Parallel()
 	p := projectFrom(t, `
 contexts:
   - name: M

@@ -19,6 +19,7 @@ import (
 // double) formatting, code points, nulls, absent fields, indexes and
 // keys. Every one must lower (none unsupported) and agree.
 func TestEval_EdgeCasesAgreeWithCEL(t *testing.T) {
+	t.Parallel()
 	exprs, payloads := evalEdgeExprs(), evalEdgePayloads()
 	p := projectFrom(t, evalFuzzObject)
 	c, o := p.Contexts[0], p.Contexts[0].Objects[1]

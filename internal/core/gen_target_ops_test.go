@@ -30,6 +30,7 @@ func storeDeps(t *testing.T, dir string) Deps {
 // gen disable and enable write gen.<target>.enabled and nothing else of
 // domainforge.yaml; enabling a target with no entry changes nothing.
 func TestGenEnableDisable(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir := copyTree(t)
 	d := storeDeps(t, dir)
@@ -67,6 +68,7 @@ func TestGenEnableDisable(t *testing.T) {
 
 // An existing gen: entry keeps its other keys and comments.
 func TestGenDisable_KeepsTheEntry(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir := copyTree(t)
 	path := filepath.Join(dir, model.ProjectFile)
@@ -82,6 +84,7 @@ func TestGenDisable_KeepsTheEntry(t *testing.T) {
 // gen locate lists the lines an object (and its fields) generate, in path
 // order.
 func TestGenLocate(t *testing.T) {
+	t.Parallel()
 	res, err := GenLocate().Run(context.Background(), storeDeps(t, copyTree(t)), GenLocateIn{Element: "Ordering.Money"})
 	require.NoError(t, err)
 	assert.Equal(t, "object Ordering.Money", res.Data.Element.Label)
@@ -120,6 +123,7 @@ func restoreDoc(t *testing.T, files ...RestoreDocFile) string {
 // project restore puts recorded bytes back when each file still holds
 // what the record says; anything else is a conflict and writes nothing.
 func TestProjectRestore(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir := copyTree(t)
 	d := storeDeps(t, dir)
@@ -167,6 +171,7 @@ func TestProjectRestore(t *testing.T) {
 
 // A rename moves an object's file; restoring both paths puts it back.
 func TestProjectRestore_UndoesAMove(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir := copyTree(t)
 	d := storeDeps(t, dir)
@@ -196,12 +201,14 @@ func TestProjectRestore_UndoesAMove(t *testing.T) {
 }
 
 func TestProjectRestore_CapsTheDocument(t *testing.T) {
+	t.Parallel()
 	_, err := ProjectRestore().Run(context.Background(), storeDeps(t, copyTree(t)), RestoreIn{Document: strings.Repeat(" ", MaxDocumentBytes+1), Yes: true})
 	assert.Equal(t, CodeBadRestore, contract.ProblemsOf(err)[0].Code)
 	assert.Contains(t, contract.ProblemsOf(err)[0].Message, "16 MiB")
 }
 
 func TestGenTargets_ListsTheGeneratedFiles(t *testing.T) {
+	t.Parallel()
 	res, err := GenTargets().Run(context.Background(), storeDeps(t, copyTree(t)), EmptyIn{})
 	require.NoError(t, err)
 	assert.Contains(t, res.Data.Generated, "gen/openapi.yaml")
@@ -214,6 +221,7 @@ func TestGenTargets_ListsTheGeneratedFiles(t *testing.T) {
 // either way), and its output overlaps another's only while it would
 // write.
 func TestGenTLA_OffUnlessEnabled(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir := copyTree(t)
 	d := storeDeps(t, dir)
@@ -330,6 +338,7 @@ func TestGenTLA_OffUnlessEnabled(t *testing.T) {
 // leaves the off target out of its generation, and gen trace generates
 // only the target that writes the file.
 func TestGenTLA_OffCostsNothing(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir := copyTree(t)
 	d := storeDeps(t, dir)
@@ -399,6 +408,7 @@ func TestGenTLA_OffCostsNothing(t *testing.T) {
 // trace and locate, and disabling it writes enabled: false and nothing
 // else.
 func TestGenDocs_EnableRoundTrip(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir := copyTree(t)
 	d := storeDeps(t, dir)

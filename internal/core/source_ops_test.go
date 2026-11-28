@@ -33,6 +33,7 @@ func orderSources(t *testing.T, d Deps) []model.Source {
 }
 
 func TestSourceOps_AddSetClear(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	_, d := checkoutDeps(t, nil)
 	add := func(in SourceAddIn) (Result[EditOut], error) { return SourceAdd().Run(ctx, d, in) }
@@ -79,6 +80,7 @@ func TestSourceOps_AddSetClear(t *testing.T) {
 
 // What no command may write is refused before anything is written.
 func TestSourceOps_RefusesHostileSources(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	_, d := checkoutDeps(t, nil)
 	many := make([]string, model.MaxSources+1)
@@ -113,6 +115,7 @@ func TestSourceOps_RefusesHostileSources(t *testing.T) {
 }
 
 func TestSourceOps_List(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir, d := checkoutDeps(t, nil)
 	set := func(ref string, src ...string) {
@@ -163,6 +166,7 @@ func TestSourceOps_List(t *testing.T) {
 }
 
 func TestReq_ExternalID(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	_, d := checkoutDeps(t, nil)
 	_, err := ReqEdit().Run(ctx, d, ReqEditIn{ID: "REQ-001", ExternalID: ptr("MCC-13-72")})
@@ -216,6 +220,7 @@ func shardDeps(t *testing.T) (string, Deps) {
 }
 
 func TestTerm_Shards(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir, d := shardDeps(t)
 	res, err := TermAdd().Run(ctx, d, TermAddIn{Name: "Refund"})
@@ -252,6 +257,7 @@ func TestTerm_Shards(t *testing.T) {
 
 // apply refuses (exit 2) a source it writes that no command could.
 func TestApply_RefusesBadSources(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	_, d := checkoutDeps(t, nil)
 	_, err := Apply().Run(ctx, d, ApplyIn{Document: "requirements:\n  - {id: REQ-001, sources: [{url: \"javascript:x\"}]}\n"})
@@ -267,6 +273,7 @@ func ptr[T any](v T) *T { return &v }
 // refuses a foreign file in a declared shard directory; duplicate keeps
 // the layout.
 func TestShards_DeleteAndDuplicate(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir, d := shardDeps(t)
 	_, err := TermAdd().Run(ctx, d, TermAddIn{Name: "Refund", Shard: ptr("payments")})
@@ -297,6 +304,7 @@ func TestShards_DeleteAndDuplicate(t *testing.T) {
 // A term moved by hand to another shard keeps its identity when an
 // unrelated edit comes first (the edit writes the moved meta line too).
 func TestShards_HandMoveThenEdit(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir, d := shardDeps(t)
 	_, err := TermAdd().Run(ctx, d, TermAddIn{Name: "Refund", Shard: ptr("payments"), Definition: "money back"})
@@ -357,6 +365,7 @@ func TestSourceOps_ListRebasesRelativePaths(t *testing.T) {
 }
 
 func TestShards_RestoreAndBundlePaths(t *testing.T) {
+	t.Parallel()
 	for _, p := range []string{"glossary/ordering.yaml", "requirements/ch-13-72.yaml"} {
 		assert.True(t, model.IsModelPath(p), p)
 	}
@@ -367,6 +376,7 @@ func TestShards_RestoreAndBundlePaths(t *testing.T) {
 
 // The req lookup folds as validate does: ſ1 does not find s1.
 func TestReq_ExternalIDFold(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	_, d := checkoutDeps(t, nil)
 	_, err := ReqEdit().Run(ctx, d, ReqEditIn{ID: "REQ-001", ExternalID: ptr("s1")})
@@ -383,6 +393,7 @@ func TestReq_ExternalIDFold(t *testing.T) {
 // A hidden rune in a source is a bad value (exit 2), over a limit too
 // large; the shard_default info counts in totals.
 func TestSourceOps_CodesAndTotals(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	_, d := checkoutDeps(t, nil)
 	_, err := SourceAdd().Run(ctx, d, SourceAddIn{Ref: "Ordering.Order", Source: []string{"{ref: \"a\\x01b\"}"}})

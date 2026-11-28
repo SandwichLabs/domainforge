@@ -71,6 +71,7 @@ func oldCheckOutput(p string, dir bool) string {
 	return ""
 }
 func TestHidden_SameRunesAsBefore(t *testing.T) {
+	t.Parallel()
 	for r := rune(0); r <= unicode.MaxRune; r++ {
 		if oldHidden(r) != model.HiddenRune(r) {
 			t.Fatalf("U+%04X: hidden %v, HiddenRune %v", r, oldHidden(r), model.HiddenRune(r))
@@ -81,6 +82,7 @@ func TestHidden_SameRunesAsBefore(t *testing.T) {
 // checkOutput accepts and refuses exactly what it did, with the same
 // message, over the corpus and outputs that pass every other rule but one.
 func TestCheckOutput_SameAsBeforeOverHostileNames(t *testing.T) {
+	t.Parallel()
 	for _, dir := range []bool{false, true} {
 		for _, n := range append(modeltest.HostileNames(), hostileOutputs()...) {
 			if before, got := oldCheckOutput(n, dir), checkOutput(n, dir); got != before {
@@ -101,6 +103,7 @@ func hostileOutputs() []string {
 }
 
 func TestCheckText_HiddenAsGenSet(t *testing.T) {
+	t.Parallel()
 	for _, v := range modeltest.HostileNames() {
 		before, now := oldCheckText(v), checkText(v)
 		switch {
@@ -131,6 +134,7 @@ var _ = utf8.ValidString
 // A hidden api_version from domainforge.yaml says what Target.Check says,
 // and its hint is gen set (gen targets fails the same way).
 func TestResolve_HiddenAPIVersionHint(t *testing.T) {
+	t.Parallel()
 	p := loadExample(t)
 	q := model.Clone(p)
 	q.Gen = []*model.GenTarget{{Name: "openapi", Settings: map[string]string{"api_version": "1.0‮"}}}
@@ -143,6 +147,7 @@ func TestResolve_HiddenAPIVersionHint(t *testing.T) {
 
 // Seeded random outputs, old against new: the same verdict and message.
 func TestCheckOutput_RandomDifferential(t *testing.T) {
+	t.Parallel()
 	r := rand.New(rand.NewPCG(0xC6A, 0x0947))
 	pieces := []string{"gen", "/", "/", ".", "..", "\\", ":", "C:", "c", " ", "\x00", "\u202e", "\u2028", "\xff", "é",
 		"contexts", ".manifest", "glossary.yaml", "domainforge.yaml", ".yaml", ".json", "x", strings.Repeat("s", 200)}

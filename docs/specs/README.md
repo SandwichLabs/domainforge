@@ -35,7 +35,7 @@ TLA_SCOPE=H task tla:check:go     # these through the Go checker alone: no Java
 TLA_SCOPE=auto task tla:check     # these only when the change touches them or what they model
 ```
 
-`TLA_SCOPE=auto` (and `scripts/gate.sh full`'s `tla-h`) decides by the
+`TLA_SCOPE=auto` (and `scripts/gate.sh full`'s `tla-h-opfs` and `tla-h-rest`) decides by the
 files in `hPaths` in `tools/tlarun/scope.go`: these specs, the files they
 cite, the Go checker and the script. A spec that starts modelling another
 file adds it there (tla-checking.md, *Jobs and scopes*).

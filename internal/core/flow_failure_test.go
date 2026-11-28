@@ -14,6 +14,7 @@ import (
 )
 
 func TestFailureIndex(t *testing.T) {
+	t.Parallel()
 	fs := []*model.Failure{{When: "The order has no lines"}, {When: "Second"}, {When: "\u00852"}, {When: " padded "}, {When: "7"}}
 	for ref, want := range map[string]int{
 		"The order has no lines":   0,
@@ -40,6 +41,7 @@ func TestFailureIndex(t *testing.T) {
 // not to JS) is removed by its text, never read as the index its trimmed
 // text spells: the bomb the browser found.
 func TestFlowFailureRm_NeverAnIndexForANamedFailure(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir, d := checkoutDeps(t, nil)
 	path := filepath.Join(dir, "contexts", "ordering", "flows", "place-order.yaml")

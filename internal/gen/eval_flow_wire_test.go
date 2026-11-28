@@ -17,6 +17,7 @@ import (
 // digits' text, as TypeScript's JsonNumber does), and that state goes
 // back into step, simulate and runFlow.
 func TestEval_BigIntStateRoundTrips(t *testing.T) {
+	t.Parallel()
 	ev, _ := evalBundle(t, evalFlowsFixture(t))
 	const big = int64(1) << 60
 	st, err := ev.Step("Fl.Lamp", map[string]any{"power": big, "status": "On"}, "Stop", nil, evalrt.StepOptions{})
@@ -62,6 +63,7 @@ func TestEval_BigIntStateRoundTrips(t *testing.T) {
 // payload given (bad_value for an interruption with no event), as in
 // TypeScript.
 func TestEval_RunFlowInputFromJSON(t *testing.T) {
+	t.Parallel()
 	ev, _ := evalBundle(t, evalFlowsFixture(t))
 	decode := func(t *testing.T, text string, useNumber bool) evalrt.FlowInput {
 		t.Helper()

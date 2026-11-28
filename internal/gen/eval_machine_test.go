@@ -20,9 +20,9 @@ import (
 )
 
 // evalSimRuns is how many random simulations each machine gets: a few in
-// task check, many more under the eval-ts gate or the property tests.
+// task test, many more under DF_PROPERTY=full (task test:eval:full).
 func evalSimRuns() int {
-	if os.Getenv("DOMAINFORGE_EVAL_TS") == "1" || os.Getenv("DF_PROPERTY") == "full" {
+	if os.Getenv("DF_PROPERTY") == "full" {
 		return 1500
 	}
 	return 120
@@ -268,6 +268,7 @@ func evalStepUnsure(ws model.SimStep, gs evalrt.StepResult) bool {
 // Across the fixtures the runs reach every outcome and reason, and rule
 // changes in several fixtures.
 func TestEval_SimulateAgreesWithModel(t *testing.T) {
+	t.Parallel()
 	totals := map[string]int{}
 	for _, fx := range evalFixtures(t) {
 		t.Run(fx.name, func(t *testing.T) {
@@ -458,6 +459,7 @@ func evalMachinesFixture(t *testing.T) *model.Project {
 // The machine fixture is a valid model (no errors), so a bundle is
 // written for it.
 func TestEval_MachinesFixtureIsValid(t *testing.T) {
+	t.Parallel()
 	for _, pr := range model.Validate(context.Background(), evalMachinesFixture(t), model.Options{Expressions: expr.New()}) {
 		assert.NotEqual(t, "error", string(pr.Severity), "%s %s", pr.Code, pr.Message)
 	}
@@ -466,6 +468,7 @@ func TestEval_MachinesFixtureIsValid(t *testing.T) {
 // The edges the semantics doc names, each against model.Simulate and
 // with the reason the evaluator gives.
 func TestEval_SimulateEdges(t *testing.T) {
+	t.Parallel()
 	p := evalMachinesFixture(t)
 	ev, _ := evalBundle(t, p)
 	or := newEvalOracle(t, p)
@@ -612,6 +615,7 @@ func TestEval_SimulateEdges(t *testing.T) {
 
 // Step and Simulate never change their inputs.
 func TestEval_SimulateLeavesInputs(t *testing.T) {
+	t.Parallel()
 	ev, _ := evalBundle(t, evalMachinesFixture(t))
 	state := map[string]any{"balance": int64(5), "tags": []any{"t"}, "total": map[string]any{"amount": int64(5), "cur": "EUR"}}
 	payload := map[string]any{"amount": int64(10)}
@@ -637,6 +641,7 @@ func TestEval_SimulateLeavesInputs(t *testing.T) {
 // the event, has a candidate DomainForge decided past its cost or time
 // limit (the others' notes never carry the error).
 func TestEval_ExamplesSkipCostlyOthers(t *testing.T) {
+	t.Parallel()
 	ten := "[0, 1, 2, 3, 4, 5, 6, 7, 8, 9]"
 	costly := "true"
 	for _, v := range []string{"a", "b", "c", "d", "e", "f"} {

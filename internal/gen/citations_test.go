@@ -59,6 +59,7 @@ func fileByTarget(t *testing.T, out *Output, target, suffix string) *File {
 }
 
 func TestSources_OpenAPIAndJSONSchema(t *testing.T) {
+	t.Parallel()
 	p := projectFrom(t, sourcesDoc)
 	out := generate(t, p, nil)
 	doc := openAPIDoc(t, out)
@@ -111,6 +112,7 @@ func TestSources_OpenAPIAndJSONSchema(t *testing.T) {
 }
 
 func TestSources_SourceKeysWidens(t *testing.T) {
+	t.Parallel()
 	p := projectFrom(t, sourcesDoc)
 	out := generate(t, p, map[string]Override{TargetOpenAPI: {Set: map[string]string{"source_keys": "note,path,line,symbol,ref,url"}}})
 	order := object(t, object(t, object(t, openAPIDoc(t, out)["components"])["schemas"])["Order"])
@@ -145,6 +147,7 @@ func tlaOut(t *testing.T, p *model.Project, cap int) (*generator, []*File) {
 }
 
 func TestSources_TLAComments(t *testing.T) {
+	t.Parallel()
 	g, files := tlaOut(t, projectFrom(t, sourcesDoc), 0)
 	byPath := map[string]string{}
 	for _, f := range files {
@@ -182,6 +185,7 @@ func TestSources_TLAComments(t *testing.T) {
 // A module over the cap with its source comments is written without
 // them (gen.tla_sources_dropped); a check is never lost to a comment.
 func TestSources_TLADroppedBeforeRefused(t *testing.T) {
+	t.Parallel()
 	_, files := tlaOut(t, projectFrom(t, sourcesDoc), 0)
 	var full, bare int
 	for _, f := range files {

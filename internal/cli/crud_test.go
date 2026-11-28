@@ -374,6 +374,7 @@ func TestCRUD_ConfirmsOnATerminal(t *testing.T) {
 
 // Every command group has help of its own.
 func TestGroupsHaveSummaries(t *testing.T) {
+	t.Parallel()
 	root := newRootCmd(newApp(Options{}, io.Discard, io.Discard))
 	var walk func(c *cobra.Command)
 	walk = func(c *cobra.Command) {

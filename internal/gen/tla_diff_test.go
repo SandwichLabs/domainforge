@@ -493,6 +493,7 @@ func diffRecord(m *tlaModule, o *model.Object, in map[string]any) string {
 }
 
 func TestTLA_DifferentialGolden(t *testing.T) {
+	// Not parallel: with -update it rewrites a directory other tests read.
 	mod, cfg := diffModule(t)
 	dir := filepath.Join("testdata", "tla", "differential")
 	files := map[string][]byte{"Differential.tla": mod.data, "Differential.cfg": cfg.data}
@@ -509,6 +510,7 @@ func TestTLA_DifferentialGolden(t *testing.T) {
 // grid (us = [0.25]) the module never explores, and there the verdict
 // differs from every on-grid one.
 func TestTLA_LooseListsNeverTrusted(t *testing.T) {
+	t.Parallel()
 	p := projectFrom(t, diffDoc)
 	g := newGenerator(p)
 	g.tla()
@@ -540,6 +542,7 @@ func TestTLA_LooseListsNeverTrusted(t *testing.T) {
 // holds what the grid cannot) is any value, never a misscaled one; ints
 // are rescaled into the field's units.
 func TestTLA_DecimalListEffects(t *testing.T) {
+	t.Parallel()
 	p := projectFrom(t, diffDoc)
 	g := newGenerator(p)
 	g.tla()

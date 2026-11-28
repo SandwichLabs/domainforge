@@ -25,6 +25,7 @@ func top(s []PropertySuggestion) string {
 
 // Keyword-only scoring still ranks the obvious property first.
 func TestRankProperties_KeywordOnly(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		field  model.Field
 		target string
@@ -55,6 +56,7 @@ func TestRankProperties_KeywordOnly(t *testing.T) {
 // With embeddings the semantic part can lift a property whose name shares
 // nothing with the field.
 func TestRankProperties_Semantic(t *testing.T) {
+	t.Parallel()
 	f := &model.Field{Name: "boughtBy", Type: "string"}
 	sims := []float64{0.2, 0.2, 0.9, 0.3, 0.25}
 	got := rankProperties(f, fieldContext{}, orderProps, sims, 2)
@@ -65,6 +67,7 @@ func TestRankProperties_Semantic(t *testing.T) {
 }
 
 func TestNameTokens(t *testing.T) {
+	t.Parallel()
 	assert.Equal(t, []string{"plac", "at"}, nameTokens("placedAt"), "a past -ed is dropped, as in descriptions")
 	assert.Equal(t, "placed at", splitWords("placedAt"), "for embedding: not stemmed")
 	assert.Equal(t, []string{"order", "item"}, nameTokens("orderedItem"))
@@ -77,6 +80,7 @@ func TestNameTokens(t *testing.T) {
 }
 
 func TestIdentifierLike(t *testing.T) {
+	t.Parallel()
 	text := []string{"schema:Text"}
 	owner := []string{"order", "order"}
 	for label, want := range map[string]bool{

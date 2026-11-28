@@ -17,6 +17,7 @@ import (
 // takes): a table of edges, then every string of up to five characters
 // over the grammar's alphabet.
 func TestDurationPattern_IsParseDuration(t *testing.T) {
+	t.Parallel()
 	re := regexp.MustCompile(DurationPattern)
 	assert.False(t, re2Only(DurationPattern), "ECMA-262 and RE2 alike")
 	for _, s := range []string{
@@ -59,6 +60,7 @@ func TestDurationPattern_IsParseDuration(t *testing.T) {
 // jsonschema and openapi targets, a list's items too; a field's own
 // pattern replaces it.
 func TestDurationSchema_PatternNotFormat(t *testing.T) {
+	t.Parallel()
 	p := projectFrom(t, `
 contexts:
   - name: C

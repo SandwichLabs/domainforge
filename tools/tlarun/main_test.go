@@ -312,6 +312,8 @@ func TestCheckAll_Scope(t *testing.T) {
 	}{
 		{"G", []string{"checkout", "spec"}, "18 checks violated and 14 holding as listed, with their distinct-state counts, over 34 runs by the Go checker (a violated invariant's states= not compared), scope G (the generated modules; docs/specs left out);"},
 		{"H", []string{"specs"}, "1 checks violated and 1 holding as listed, with their distinct-state counts, over 2 runs by the Go checker (a violated invariant's states= not compared), scope H (docs/specs only);"},
+		{"H-rest", []string{"specs"}, "1 checks violated and 1 holding as listed, with their distinct-state counts, over 2 runs by the Go checker (a violated invariant's states= not compared), scope H-rest (docs/specs but OpfsProjects.cfg);"},
+		{"H-opfs", []string{"specs"}, "0 checks violated and 0 holding as listed, with their distinct-state counts, over 0 runs by the Go checker (a violated invariant's states= not compared), scope H-opfs (docs/specs: OpfsProjects.cfg only);"},
 	} {
 		t.Run(tc.scope, func(t *testing.T) {
 			r, stderr := testRunner(t, "go", 4)
@@ -321,6 +323,20 @@ func TestCheckAll_Scope(t *testing.T) {
 			assert.Contains(t, stdout.String(), tc.out)
 		})
 	}
+}
+
+// TLA_TIMES=1 prints one time line a run, each checker's share named;
+// without it nothing (the other tests compare stderr whole).
+func TestCheckAll_Times(t *testing.T) {
+	r, stderr := testRunner(t, "both", 4)
+	r.times, r.scope = true, "H"
+	var stdout bytes.Buffer
+	require.Equal(t, 0, r.checkAll(t.Context(), []string{"specs"}, &stdout), stderr.String())
+	assert.Contains(t, stderr.String(), "run times, slowest first (2 runs, ")
+	assert.Equal(t, 2, strings.Count(stderr.String(), "  tlc "), stderr.String())
+	assert.Contains(t, stderr.String(), "  specs/S.cfg Safe\n")
+	assert.Contains(t, stderr.String(), "  specs/S.cfg Bad\n")
+	assert.NotContains(t, stderr.String(), "tla:check: run times", "gate.sh's note takes the first tla:check: line")
 }
 
 // A run past its deadline fails as one that did not finish (TLC) or a Go
@@ -485,6 +501,10 @@ func TestExpectAndOrderFree(t *testing.T) {
 	}
 	assert.Equal(t, []string{"specs/S.cfg x"}, scoped([]string{"a/X.cfg x", "specs/S.cfg x"}, "H"))
 	assert.Equal(t, []string{"a/X.cfg x"}, scoped([]string{"a/X.cfg x", "specs/S.cfg x"}, "G"))
+	lines := []string{"a/X.cfg x", "specs/OpfsProjects.cfg x", "specs/OpfsProjects.three.cfg y", "specs/PageSwitch.cfg x", "specs/New.cfg x"}
+	assert.Equal(t, []string{"specs/OpfsProjects.cfg x"}, scoped(lines, "H-opfs"))
+	assert.Equal(t, []string{"specs/OpfsProjects.three.cfg y", "specs/PageSwitch.cfg x", "specs/New.cfg x"}, scoped(lines, "H-rest"), "a variant and a new spec are in H-rest")
+	assert.Equal(t, scoped(lines, "H"), append(scoped(lines, "H-opfs"), scoped(lines, "H-rest")...))
 }
 
 // TLA_SCOPE=auto against a scratch repository (tla-check.sh's
@@ -547,7 +567,7 @@ func TestRun_Settings(t *testing.T) {
 		wantStdout bool
 	}{
 		{name: "checker", env: map[string]string{"TLA_CHECKER": "x"}, code: 2, err: "tla:check: TLA_CHECKER is tlc, go or both, not x\n"},
-		{name: "scope", env: map[string]string{"TLA_SCOPE": "x"}, code: 2, err: "tla:check: TLA_SCOPE is all, G, H or auto, not x\n"},
+		{name: "scope", env: map[string]string{"TLA_SCOPE": "x"}, code: 2, err: "tla:check: TLA_SCOPE is all, G, H, H-opfs, H-rest or auto, not x\n"},
 		{name: "jobs 0", env: map[string]string{"TLA_CHECKER": "go", "TLA_JOBS": "0"}, code: 2, err: "tla:check: TLA_JOBS is a positive number, not 0\n"},
 		{name: "jobs 00", env: map[string]string{"TLA_CHECKER": "go", "TLA_JOBS": "00"}, code: 2, err: "TLA_JOBS is a positive number"},
 		{name: "jobs x", env: map[string]string{"TLA_CHECKER": "go", "TLA_JOBS": "2x"}, code: 2, err: "TLA_JOBS is a positive number"},

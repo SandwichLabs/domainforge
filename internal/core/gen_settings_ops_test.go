@@ -45,6 +45,7 @@ func targetValue(t *testing.T, d Deps, target, key string) (string, string) {
 // gen set takes each kind of key, typed and checked as gen.Resolve does;
 // gen unset returns it to its default.
 func TestGenSetUnset_Kinds(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name, target, key, value string
 		file                     string // gen: as written
@@ -108,6 +109,7 @@ func TestGenSetUnset_Kinds(t *testing.T) {
 // Every value gen set accepts resolves: for each target and key, the
 // default and each listed value.
 func TestGenSet_AcceptedValuesResolve(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir := copyTree(t)
 	d := storeDeps(t, dir)
@@ -132,6 +134,7 @@ func TestGenSet_AcceptedValuesResolve(t *testing.T) {
 
 // What gen set refuses, and with which code.
 func TestGenSet_Refuses(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name               string
 		target, key, value string
@@ -203,6 +206,7 @@ func TestGenSet_Refuses(t *testing.T) {
 // Unsetting an output whose default lands inside another target's output
 // is refused like setting it.
 func TestGenUnset_RefusesAnOverlap(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir := copyTree(t)
 	d := storeDeps(t, dir)
@@ -218,6 +222,7 @@ func TestGenUnset_RefusesAnOverlap(t *testing.T) {
 // A gen: section a hand edit broke can be repaired with gen set and gen
 // unset: a change is refused only for problems it adds.
 func TestGenSet_RepairsAHandEdit(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir := copyTree(t)
 	d := storeDeps(t, dir)
@@ -270,6 +275,7 @@ func TestGenSet_RepairsAHandEdit(t *testing.T) {
 
 // Unsetting one of two broken keys is not refused for the other one.
 func TestGenUnset_OneOfTwoBrokenKeys(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir := copyTree(t)
 	d := storeDeps(t, dir)
@@ -286,6 +292,7 @@ func TestGenUnset_OneOfTwoBrokenKeys(t *testing.T) {
 
 // Every output gen set accepts leaves gen targets and a dry run working.
 func TestGenSet_AcceptedOutputKeepsGenTargetsWorking(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	for _, c := range []struct {
 		target, out string
@@ -320,6 +327,7 @@ func TestGenSet_AcceptedOutputKeepsGenTargetsWorking(t *testing.T) {
 // and a change after which gen targets could not plan (a directory the
 // default output needs is a file now) are refused.
 func TestGenSetUnset_OutputAgainstTheFiles(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir := copyTree(t)
 	d := storeDeps(t, dir)
@@ -365,6 +373,7 @@ func TestGenSetUnset_OutputAgainstTheFiles(t *testing.T) {
 // project's pending normalisation (a hand rename moves a file) says it
 // changed something, and lists the move.
 func TestGenUnset_NoOpThatNormalises(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir := copyTree(t)
 	d := storeDeps(t, dir)
@@ -389,6 +398,7 @@ func TestGenUnset_NoOpThatNormalises(t *testing.T) {
 // entries) is kept byte for byte when the file is already in the form
 // the model writes.
 func TestGenSet_KeepsTheRestOfTheFile(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir := copyTree(t)
 	path := filepath.Join(dir, model.ProjectFile)
@@ -404,6 +414,7 @@ func TestGenSet_KeepsTheRestOfTheFile(t *testing.T) {
 // A write the file changed under since load is a conflict; project
 // restore undoes a set with the bytes it reports.
 func TestGenSet_ConflictAndUndo(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir := copyTree(t)
 	d := storeDeps(t, dir)
@@ -452,6 +463,7 @@ func (c *changeAfterRead) ReadFile(name string) ([]byte, error) {
 // A change that would drop an anchor another key aliases is refused as a
 // conflict (never a crash) and writes nothing.
 func TestGenSet_AnchoredValue(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir := copyTree(t)
 	path := filepath.Join(dir, model.ProjectFile)
@@ -473,6 +485,7 @@ func TestGenSet_AnchoredValue(t *testing.T) {
 // dry run lists it (never removed, gen.stale_output says to remove it by
 // hand), a run leaves it, and gen targets does not count it.
 func TestGenSet_MovedOutputLeavesAStaleFile(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir := copyTree(t)
 	d := storeDeps(t, dir)
@@ -506,6 +519,7 @@ func TestGenSet_MovedOutputLeavesAStaleFile(t *testing.T) {
 // Without gen/ on disk, an output under another target's file path is
 // still refused: no file is there to trip on, but no run could write it.
 func TestGenSet_OutputUnderAFileOutput(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir := copyTree(t)
 	require.NoError(t, os.RemoveAll(filepath.Join(dir, "gen")))
@@ -524,6 +538,7 @@ func TestGenSet_OutputUnderAFileOutput(t *testing.T) {
 // or control characters, are removed with gen unset TARGET settings.KEY;
 // output alone still means the output.
 func TestGenUnset_SettingsPrefix(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir := copyTree(t)
 	d := storeDeps(t, dir)
@@ -553,6 +568,7 @@ func TestGenUnset_SettingsPrefix(t *testing.T) {
 // target's. Only a configured output that moved leaves stale files, one
 // gen.stale_output per target listing them.
 func TestGen_OneOffOutputIsNotStale(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir := copyTree(t)
 	d := storeDeps(t, dir)
@@ -598,6 +614,7 @@ func countDeps(t *testing.T, dir string) (Deps, *atomic.Int64) {
 // gen set and unset generate only for a real change that resolves, once
 // when it plans; no-ops and refusals generate nothing.
 func TestGenSet_GeneratesOnlyWhenItMatters(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	d, n := countDeps(t, copyTree(t))
 	_, err := GenSet().Run(ctx, d, GenSetIn{Target: "openapi", Key: "version", Value: "3.1.1"})
@@ -621,6 +638,7 @@ func TestGenSet_GeneratesOnlyWhenItMatters(t *testing.T) {
 // lists at most 64 of them and names the target's settings once, and an
 // unset of one key generates nothing (gen: still does not resolve).
 func TestGenSettings_ManyKeysBomb(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir := copyTree(t)
 	d, n := countDeps(t, dir)
@@ -657,6 +675,7 @@ func TestGenSettings_ManyKeysBomb(t *testing.T) {
 // Messages cut a long value they repeat, and name files as the project
 // does, never by absolute path.
 func TestGenSet_MessagesStayShort(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir := copyTree(t)
 	d := storeDeps(t, dir)

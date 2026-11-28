@@ -65,6 +65,7 @@ func stepDoc(step, failure string) string {
 // event, is a dangling reference the commands can leave behind: reported
 // (validate's codes), and the apply goes ahead.
 func TestApply_RefusesOnlyMalformedEvents(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, doc, code string
 		refused         bool
@@ -113,6 +114,7 @@ func TestApply_RefusesOnlyMalformedEvents(t *testing.T) {
 // transition add) and never refused (unlike flow step add): validate
 // reports it. An event the document defines itself passes.
 func TestApply_UnknownEventsAreReportedNotCreated(t *testing.T) {
+	t.Parallel()
 	dir := copyTree(t)
 	d := storeDeps(t, dir)
 	res, err := Apply().Run(context.Background(), d, ApplyIn{Document: transitionDoc("RefundIssued")})
@@ -161,6 +163,7 @@ func yamlFiles(t *testing.T, dir string) map[string]string {
 // project too, for the dangling and kind-changed events the edit commands
 // leave behind (rm never rewrites references). apply reports them, ok.
 func TestApply_StatesTheCommandsWriteRoundTrip(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	str := func(s string) *string { return &s }
 	mv := func(t *testing.T, d Deps) {
@@ -249,6 +252,7 @@ func TestApply_StatesTheCommandsWriteRoundTrip(t *testing.T) {
 // then apply of a project with a hand-written bad event is still a no-op
 // (validate keeps reporting it).
 func TestApply_LeavesHandWrittenEventsToValidate(t *testing.T) {
+	t.Parallel()
 	dir := copyTree(t)
 	path := filepath.Join(dir, "contexts", "ordering", "objects", "order.yaml")
 	b, err := os.ReadFile(path)
@@ -275,6 +279,7 @@ func TestApply_LeavesHandWrittenEventsToValidate(t *testing.T) {
 // init + apply and project duplicate agree on a malformed event name a
 // hand edit wrote: both refuse it (machine.bad_event), nothing is made.
 func TestDuplicate_RefusesMalformedEventsLikeApply(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir, d := checkoutDeps(t, nil)
 	path := filepath.Join(dir, "contexts", "ordering", "objects", "order.yaml")

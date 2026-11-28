@@ -36,6 +36,7 @@ contexts:
 // under each unit, checked by the Go checker. Leap days, the turn of a
 // year and of a century, dates before 2000 (the epoch) and before 1970.
 func TestTLA_TimeTicksDifferential(t *testing.T) {
+	t.Parallel()
 	rows := []string{
 		"at < timestamp('2024-03-01T00:00:00Z')", "at + duration('24h') > timestamp('2024-02-29T12:00:00Z')",
 		"at - on > duration('1h')", "on + ttl <= at", "ttl > duration('2h')", "ttl + ttl == duration('4h')",
@@ -141,6 +142,7 @@ func TestTLA_TimeTicksDifferential(t *testing.T) {
 
 // With time_ticks off, timestamps and durations stay unknowns, as before.
 func TestTLA_TimeTicksOff(t *testing.T) {
+	t.Parallel()
 	p := projectFrom(t, timeDoc)
 	g := newGenerator(p)
 	g.tla()
@@ -154,6 +156,7 @@ func TestTLA_TimeTicksOff(t *testing.T) {
 // whole days, translated exactly under day ticks; a duration's seconds
 // past TLC's integers refuse the module.
 func TestTLA_TimeFarDatesAndSeconds(t *testing.T) {
+	t.Parallel()
 	p := projectFrom(t, timeDoc)
 	c, o := p.Contexts[0], p.Contexts[0].Objects[0]
 	for _, tc := range []struct {
@@ -186,6 +189,7 @@ func TestTLA_TimeFarDatesAndSeconds(t *testing.T) {
 // integers in the record estimate (the over-cap fallback's), as an
 // integer is; without, one value (Opaque).
 func TestTLA_RecordEstimateCountsTime(t *testing.T) {
+	t.Parallel()
 	p := projectFrom(t, timeDoc)
 	o := p.Contexts[0].Objects[0]
 	for _, ticks := range []int64{0, tlaTickUnits["hour"]} {

@@ -149,6 +149,7 @@ func evalImportedNames(p *model.Project) []string {
 // The two fixtures are valid models (warnings only), and resolve as they
 // say: Paid to the renamed Settled, gov:Ops.Tick to the imported event.
 func TestEval_MachineFixturesResolve(t *testing.T) {
+	t.Parallel()
 	for _, p := range []*model.Project{evalMachineImportProject(t), evalStaleRefsProject(t)} {
 		for _, pr := range model.Validate(context.Background(), p, model.Options{Expressions: expr.New()}) {
 			assert.NotEqual(t, "error", string(pr.Severity), "%s %s", pr.Code, pr.Message)

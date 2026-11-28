@@ -30,6 +30,7 @@ func (l lateFS) Remove(name string) error {
 // the manifest are written, the directory stays (with what was added) and
 // the result's dirs leaves it out.
 func TestPlan_FailedPruneIsAWarning(t *testing.T) {
+	t.Parallel()
 	p := evalFixtureProject(t)
 	evalOn(p, nil)
 	mem := modeltest.NewMemFS(map[string]string{})
@@ -60,6 +61,7 @@ func TestPlan_FailedPruneIsAWarning(t *testing.T) {
 // another writer) keeps its directory, and Apply does not fail on it.
 // Without one, the plan's directory goes and the output stays.
 func TestPlan_EmptiedDirsAreRecheckedAtApply(t *testing.T) {
+	t.Parallel()
 	for _, late := range []bool{false, true} {
 		p := evalFixtureProject(t)
 		evalOn(p, nil)

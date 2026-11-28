@@ -1228,6 +1228,7 @@ func (g fzGrammar) boolean(depth int) string {
 
 // The seeds and fixed-seed random cases, under every oracle.
 func TestTLA_RulesDomainsSound(t *testing.T) {
+	t.Parallel()
 	ran := 0
 	seen := map[string]int{}
 	count := func(res fzResult) {
@@ -1268,6 +1269,7 @@ func TestTLA_RulesDomainsSound(t *testing.T) {
 // Each way to break narrowing is caught by some seed: the oracles can
 // see what they are for.
 func TestTLA_RulesDomainsFuzzerCatchesBrokenNarrowing(t *testing.T) {
+	t.Parallel()
 	for _, mut := range []rulesMutation{mutateKOne, mutateNoBounds, mutateArithmetic, mutateCounts, mutateOnePart, mutateNoListFactor} {
 		caught := ""
 		for _, c := range fzSeeds() {
