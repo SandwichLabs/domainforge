@@ -1050,12 +1050,16 @@ layer, imports and every path in the output follow from that one rule.
     that does not read, is over the cap or is not YAML. Loading then
     reports it exactly as it does with `--project` (a broken project file
     is still the project you are in).
-  - Natively, on a platform with file owners, a `domainforge.yaml` in a
-    *parent* owned by neither the current user nor root ends the search
-    with nothing found, and the not-found message names it: a file
-    planted in a shared directory (`/tmp`) must never choose where writes
-    go. The start directory is not checked (that is today's behaviour, and
-    the user chose it). Windows has no such check.
+  - Natively, on a platform with file owners, and only when the start is
+    in no git work tree: a `domainforge.yaml` in a *parent* owned by
+    neither the current user nor root ends the search with nothing
+    found, and the not-found message names it. A file planted in a shared
+    directory (`/tmp`) must never choose where writes go. Inside a work
+    tree the repository is the boundary and there is no owner check (a
+    container running as root over a bind-mounted checkout owned by
+    someone else must still find its project: git's `safe.directory`
+    trouble). The start directory is never checked (that is today's
+    behaviour, and the user chose it). Windows has no such check.
 - **Nesting.** The nearest wins: inside a project nested in another, the
   inner one; anywhere else in the outer one, the outer one. `init` in a
   directory below another project warns `init.inside_project` (naming
@@ -1093,21 +1097,27 @@ layer, imports and every path in the output follow from that one rule.
   project's directory, as from `--project`'s.
 - **Nothing found.** The command runs in the current directory, and a
   command that needs a project fails as today, `project.not_found` (exit
-  3), with a message that says where it looked: `not a DomainForge
-  project: there is no domainforge.yaml here or above (searched up to
-  /repo, the git work tree's root)`. The CLI, which knows its command
-  line, then looks one level down: the current directory's subdirectories
-  (at most 256 entries listed, dot directories and symbolic links
-  skipped) holding a `domainforge.yaml` with `project:`, and the projects
-  in the list of projects that are inside the current directory; at most
-  three, nearest (then by name) first. With exactly one, the hint is the
-  same command with `--project` (`domainforge validate --project
-  domain`); with more, the message names them and the hint is
-  `domainforge validate --project <dir>`; with none, it is `domainforge
-  init <name>, or domainforge validate --project <dir> for a project
-  elsewhere`. That rewrite is the CLI's (core names no flag); MCP keeps
-  core's message and hint. `--project` given turns the search, and the
-  rewrite, off.
+  3), with a message that says where it looked and what is nearby. The
+  search also looks one level down for that message (only once nothing
+  was found, and only for it): the start's subdirectories (at most 256
+  entries listed, dot directories and symbolic links skipped) holding a
+  `domainforge.yaml` with `project:`, and the projects in the list of
+  projects inside the start; at most three, nearest (then by name)
+  first. The facts reach core as `Deps.Search` (below), so core writes
+  the message, with no flag in it, for the CLI and MCP alike: `not a
+  DomainForge project: there is no domainforge.yaml here or above
+  (searched up to /repo, the git work tree's root); domain/ holds one`.
+  Core's hint is `domainforge init <name>` when nothing is nearby and
+  none otherwise (over MCP the fix is the server's `--project`, which an
+  agent cannot pass; the message names the directory). The CLI, which
+  knows its command line, then sets the hint, in text and in `--json`
+  alike: with exactly one nearby, the same command with `--project`
+  (`domainforge validate --project domain`); with more, `domainforge
+  validate --project <dir>`; with none, `domainforge init <name>, or
+  domainforge validate --project <dir> for a project elsewhere`. This
+  hint is the one place the CLI's envelope differs from MCP's, which the
+  parity test does not reach (it runs with the search off).
+  `--project` given turns the search, and both, off.
 - **The MCP server and the TUI** search once, when they start, like any
   command; the project is then fixed for the session (the TUI's Projects
   workspace still opens others). The TUI's command log logs commands
@@ -1721,12 +1731,19 @@ the hints that led newcomers astray.
   `machine transition add` that creates the event also says so in its
   result, `also object Lending.HandOut (created, no fields)`, and its
   problems carry that hint: the guard fails to type-check until the
-  field is added, which is expected while building.
+  field is added, which is expected while building. `model.ExprIssue`
+  carries only a message and a position today, so the Expressions seam
+  gains the select's field name (`ExprIssue.EventField`, filled by
+  `internal/expr` from the checked AST when the undefined field is a
+  select on `event`); `rule check --new-event` reports the same type
+  error before the add, and gets the same hint.
 - **No schema database.** The hint of every "the database is not
   installed" problem (`db.unavailable`, `model.schema_unchecked`, `schema
   map`'s) is the Schema seam's: core copies it from the seam's exit-4
   error instead of writing `domainforge db pull` itself, since only the
-  seam knows `db.url`. With `db.url` set it is `domainforge db pull`; with
+  seam knows `db.url`. model's `checkSchema` writes the hint today with
+  a nil lookup; `model.Options` gains `SchemaHint`, which core's
+  `validateWith` fills from `schemaLookup`'s error. With `db.url` set it is `domainforge db pull`; with
   it empty, `domainforge config set db.url github://SandwichLabs/domainforge,
   then domainforge db pull` (the published source:
   [schema-db.md](schema-db.md#from-a-github-release)), which `db.no_source`

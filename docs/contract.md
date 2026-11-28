@@ -677,7 +677,9 @@ checkout example's). Run them from the project directory, or add `--project DIR`
 
 `domainforge mcp` serves the same operations over stdio, on the project
 `--project` names, else the one [found](project-format.md#finding-the-project)
-from the directory it starts in (once, at start; slice P). Each tool's structured
+from the directory it starts in (once, at start; slice P). Its envelopes
+are the CLI's but for one hint: a `project.not_found` with no
+`--project`, which the CLI fills with its own command line. Each tool's structured
 content is the same envelope the CLI prints with `--json`, and the tool result
 has `isError: true` exactly when `ok` is false. A parity test
 (`internal/cli/parity_test.go`) runs every case through both and compares the
@@ -806,6 +808,11 @@ directory*):
 - **Paths in the result** (`files[].path`, the diffs' `a/` and `b/`) are
   relative to the root; `data.root` (new) is the root relative to the
   project directory (`..`, or `.`).
+- **No project in the directory** (`agent init` at a repository root
+  before `--project` or any project: tutorial 4 runs it so today) is
+  unchanged: the root is the work tree's, `REL` is the path from it to
+  the current directory (`.` at the root), and the guidance names no
+  `--project`.
 - **One section per file.** A second project at the same root replaces
   the section (its `REL` wins); a repository with several projects
   keeps its own lines outside the markers.
