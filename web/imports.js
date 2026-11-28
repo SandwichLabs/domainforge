@@ -90,10 +90,10 @@ export function importedTerms(P, page) {
       return { reads: P.imports.reads, read: P.imports.read, have: have ? { gen: have.gen, error: have.error } : null };
     },
     // want asks when the snapshot's project is on disk and declares
-    // imports.
+    // imports, never while a write or a reload is about to run (holding).
     want() {
       const s = P.S;
-      if (!s || !s.snap || !isDiskKey(page.project) || !((s.snap.doc && s.snap.doc.imports) || []).length) return;
+      if (P.holding() || !s || !s.snap || !isDiskKey(page.project) || !((s.snap.doc && s.snap.doc.imports) || []).length) return;
       P.imports.want();
     },
     // count is how many imported terms the snapshot's list carries (each

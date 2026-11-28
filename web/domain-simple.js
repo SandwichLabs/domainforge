@@ -15,7 +15,8 @@
 // - Fields are cards; a tap opens the field's edit sheet: one
 //   object field edit with only what changed, refused when the field
 //   changed since the sheet opened (another tab, the command bar); the
-//   field has an identity, so no shown stamp is sent.
+//   write names the field by its meta URI (its identity), so no shown
+//   stamp is sent.
 import { h, $, fill, oneLine, cell } from "./dom.js";
 import { frag, cmd, cliOf, WIN, windowStart, plural } from "./session.js";
 import { openForm } from "./forms.js";
@@ -285,7 +286,7 @@ export function simpleOf(D) {
     if (!r) return gone(t);
     const f = r.f;
     // What the sheet shows, captured: a change to it since is refused.
-    const cap = { shape: shape(f) };
+    const cap = { shape: shape(f), uri: (f.meta && f.meta.uri) || "" };
     const card = segmented(cardOf(f));
     // An identity field is required, fixed: only 1 and 1..* are offered.
     if (f.identity) for (const b of card.el.children) if (!b.dataset.v.startsWith("1")) b.disabled = true;
@@ -317,10 +318,16 @@ export function simpleOf(D) {
         }
         const flags = flagsOf(v, was, !!f.identity);
         if (!flags.length) return nothing();
-        // The field has an identity (its fragment, re-resolved above), so
-        // the write sends no shown stamp (docs/playground.md, Writes aimed
-        // at what was shown): core resolves it by name.
-        return edit(cmd(["object", "field", "edit"], [n.ref], flags), null);
+        // The field has an identity: the write names it by its meta URI,
+        // which core resolves by that identity (a field removed and made
+        // again under its name behind the page is gone, exit 3), so it
+        // sends no shown stamp (docs/playground.md, Writes aimed at what
+        // was shown). A field without one (no meta yet) is named by its
+        // name under the stamp it was shown with.
+        const uri = (n.f.meta && n.f.meta.uri) || "";
+        if (uri && uri !== cap.uri) return { error: oneLine(n.ref) + " is another field now (made again since this sheet opened): nothing was changed; close it and look again" };
+        if (uri) return edit(cmd(["object", "field", "edit"], [uri], flags), null);
+        return edit(cmd(["object", "field", "edit"], [n.ref], flags), null, { shown: (D.P.S.snap && D.P.S.snap.stamp) || "" });
       },
     });
     // The mapping hint, the line it will run, and the rest of the field.

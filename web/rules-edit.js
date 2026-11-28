@@ -368,12 +368,11 @@ export function ruleEditor(host) {
     return null;
   }
 
-  // removeCase asks to remove case i of a rule. A case has no identity but
-  // its name (else its number), so an unnamed case's removal holds only
+  // removeCase asks to remove case i of a rule. A case has no identity (no
+  // ULID, no URI) but its name, else its number, so its removal holds only
   // while the project is as it was when the row was shown: its dry run and
   // its write carry the snapshot's stamp (the session write's shown:
-  // page.changed_since_shown, and the list reloads). A named case is
-  // named by its name, which core resolves: no shown stamp.
+  // page.changed_since_shown, and the list reloads).
   async function removeCase(t, i) {
     const r = resolve(t);
     if (!r) return gone(t);
@@ -383,9 +382,9 @@ export function ruleEditor(host) {
     const c = caseRefOf(tests, i);
     if (!c.ok) return host.toast(c.why);
     const shown = stamp();
-    if (!tc.name && !shown) return host.toast("The snapshot has no stamp, so the case cannot be named safely: remove it from the command bar");
+    if (!shown) return host.toast("The snapshot has no stamp, so the case cannot be named safely: remove it from the command bar");
     const what = tc.name ? "case " + c.ref + " of " + r.ref : "case " + (i + 1) + " of " + r.ref + " (" + oneLine(payloadText(tc.payload, lossyOf()), 80) + ")";
-    const guard = tc.name ? {} : { shown };
+    const guard = { shown };
     const dry = await host.write(cmd(["rule", "case", "rm"], [r.ref, c.ref], [["--dry-run"]]), { dryRun: true, ...guard });
     if (dry.refused) return null;
     if (!dry.ok) {

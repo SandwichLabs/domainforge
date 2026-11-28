@@ -61,7 +61,7 @@ func TestBrowser_ImportsMarkedInFlows(t *testing.T) {
 	b := s.tab(t, nil)
 	b.fedProject("fed")
 	b.plant("fed", "contexts/units/flows/lease.yaml", []byte("name: Lease\nrequirements: ['RLTO:REQ-001', REQ-404]\n"+
-		"instances:\n  - name: unit\n    aggregate: Unit\n    with: {rent: 9007199254740993, id: \"<b>x</b>\\u202e\"}\n"+
+		"instances:\n  - name: unit\n    aggregate: Unit\n    with: {rent: 9007199254740993, id: \"<b>x</b>\\u202e\", \"a=1, b\": 2}\n"+
 		"steps:\n  - command: Sign\n    instance: unit\n    event: Signed\n"))
 	b.ping()
 	b.flows()
@@ -75,14 +75,14 @@ func TestBrowser_ImportsMarkedInFlows(t *testing.T) {
 	assert.Equal(t, 1, eval[int](b, `document.querySelectorAll("#fw-reqs .chip.import").length`))
 	assert.Equal(t, "imported from RLTO, read-only", eval[string](b, `document.querySelector("#fw-reqs .chip.import").title`))
 	inst := eval[string](b, `document.querySelector("#fw-instances li[data-instance=unit]").textContent`)
-	assert.Contains(t, inst, `with id="<b>x</b>\u202e", rent=9007199254740993`, "keys sorted, the format character escaped, the number as written")
+	assert.Contains(t, inst, `with "a=1, b"=2, id="<b>x</b>\u202e", rent=9007199254740993`, "keys sorted, a key that is no field name quoted, the format character escaped, the number as written")
 	assert.NotContains(t, inst, "\u202e")
 	assert.Zero(t, eval[int](b, `document.querySelectorAll("#fw-instances b").length`), "text, never markup")
-	assert.Contains(t, eval[string](b, `document.querySelector("#fw-instances li[data-instance=unit]").getAttribute("aria-label")`), "starts with id=")
+	assert.Contains(t, eval[string](b, `document.querySelector("#fw-instances li[data-instance=unit]").getAttribute("aria-label")`), "starts with \"a=1, b\"=2, id=")
 	// Run flow's payload form names them.
 	b.fkeys("p")
 	b.dialog("Run")
-	assert.Contains(t, eval[string](b, `document.querySelector("dialog[open]").textContent`), `Starts with id="<b>x</b>\u202e", rent=9007199254740993 (with:, set with the CLI)`)
+	assert.Contains(t, eval[string](b, `document.querySelector("dialog[open]").textContent`), `Starts with "a=1, b"=2, id="<b>x</b>\u202e", rent=9007199254740993 (with:, set with the CLI)`)
 	b.do(chromedp.KeyEvent(kb.Escape))
 	b.closed()
 	// Simplified: the summary marks the imported requirement the same way.

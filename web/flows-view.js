@@ -16,9 +16,11 @@ import { jsonText } from "./rules-edit.js";
 const LINE = 20; // px per diagram row (style.css .diagram's line-height)
 const WITH_SHOWN = 8; // an instance's with: pairs drawn before "and N more"
 const WITH_CHARS = 200; // and at most this many characters of them
+const FIELD_NAME = /^[A-Za-z][A-Za-z0-9_]*$/; // a with: key shown bare; any other is quoted
 
 // withText is an instance's with: values (the field values it starts
-// with, read-only: set with the CLI) as field=value pairs, keys sorted,
+// with, read-only: set with the CLI) as field=value pairs, keys sorted
+// (one that is not a plain field name quoted, so "a=1, b" reads as one),
 // each value one line of JSON (a number the page cannot hold exactly as
 // the export wrote it: the snapshot's lossy), the first WITH_SHOWN, then
 // how many more; "" for none. Callers draw it through cell or oneLine,
@@ -28,7 +30,7 @@ export function withText(w, lossy) {
   const keys = Object.keys(w).sort();
   if (!keys.length) return "";
   const m = lossy && lossy.get(w);
-  const pairs = keys.slice(0, WITH_SHOWN).map((k) => k + "=" + (typeof w[k] === "number" && m && m.has(k) ? m.get(k) : jsonText(w[k], lossy, "?")));
+  const pairs = keys.slice(0, WITH_SHOWN).map((k) => (FIELD_NAME.test(k) ? k : JSON.stringify(k)) + "=" + (typeof w[k] === "number" && m && m.has(k) ? m.get(k) : jsonText(w[k], lossy, "?")));
   return pairs.join(", ") + (keys.length > WITH_SHOWN ? ", and " + (keys.length - WITH_SHOWN) + " more" : "");
 }
 

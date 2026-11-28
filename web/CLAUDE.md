@@ -23,6 +23,8 @@ Read [docs/playground.md](../docs/playground.md) before changing anything here (
   `problems.js`) share one host `D` and call it late (`via`, checked by `viaCheck` once `D` is assembled). A new module goes in `web.go`'s embed line,
   or the page fails to load (`TestFS_EmbedsEveryServedFile` checks); this file is not embedded.
 - The lifecycle and rule editors are shared (`lifecycle.js`, `rules-edit.js`): Domain, Flows and Rules call them,
-  never a copy. A write aimed at an element without a stable identity (a case or a failure named by its number,
-  a source by its position) passes the session write's `shown` (the stamp of the snapshot it was drawn from:
-  `page.changed_since_shown`, and the snapshot reloads); one aimed at an element with an identity sends none.
+  never a copy. A write aimed at an element without a stable identity (a test case, a failure named by its number,
+  a source by its position, a field named by name in `schema map --field`) passes the session write's `shown` (the
+  stamp of the snapshot it was drawn from: `page.changed_since_shown`, and the snapshot reloads); one aimed at an
+  element with an identity names it by its meta URI (`df://…#ULID`) or another identity core resolves, never a bare
+  name, and sends none.

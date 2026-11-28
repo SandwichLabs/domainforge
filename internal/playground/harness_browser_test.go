@@ -5,6 +5,7 @@ package playground
 import (
 	"context"
 	"encoding/json"
+	"flag"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -309,7 +310,10 @@ func busyMatrix(t *testing.T, causes []cause, triggers []trigger, want int, open
 			})
 		}
 	}
-	assert.Equal(t, want, ran, "every cause × every trigger ran")
+	// A -run that picks cells (a subtest pattern) runs fewer, on purpose.
+	if f := flag.Lookup("test.run"); f == nil || !strings.Contains(f.Value.String(), "/") {
+		assert.Equal(t, want, ran, "every cause × every trigger ran")
+	}
 }
 
 // releaseWhere delivers the held replies a JS predicate on the reply's

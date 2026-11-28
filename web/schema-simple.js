@@ -5,12 +5,13 @@
 // for the object Schema was opened for a box per field with its mapping or
 // best candidate. "Map N to Object" is one write, schema map OBJ TYPE
 // --field F=P …, all or none, one undo step; the line it runs is shown,
-// built from the same argv it sends (the object and its fields have
-// identities: no shown stamp, core resolves them by name). All props
+// built from the same argv it sends, and sent with the stamp of the
+// snapshot the rows were drawn from (--field names fields by name:
+// page.changed_since_shown). All props
 // (the Properties tab) and Batch suggest are the main pane, behind ‹ Back.
 // Nothing here runs in Advanced.
 import { h, $, fill, oneLine, cell } from "./dom.js";
-import { cmd, cliOf, done, plural } from "./session.js";
+import { cmd, cliOf, done, plural, changedSinceShown } from "./session.js";
 import { confirm, problemText } from "./forms.js";
 import { simple, needs } from "./layout.js";
 import { refused } from "./workspace.js";
@@ -92,11 +93,14 @@ export function schemaSimpleOf(host) {
       if (SS.open !== x || !now || now.cli !== shown.cli || now.stamp !== shown.stamp) return host.toast("The project changed while asking: nothing was changed; look again");
     }
     SS.maps++;
-    // The object and its fields have identities (the argv drawn is
-    // checked above): no shown stamp (docs/playground.md, Writes aimed at
-    // what was shown); core resolves them by name.
-    const res = await P.write(p.argv);
+    // --field names each field by its name (schema map has no other way):
+    // the write is aimed at what the rows showed, so it carries the stamp
+    // they were drawn from (docs/playground.md, Writes aimed at what was
+    // shown): a field removed and made again under its name behind the
+    // page refuses it, and the page reloads.
+    const res = await P.write(p.argv, { shown: shown.stamp });
     if (res.refused) return null;
+    if (changedSinceShown(res)) return host.toast("The project changed since the sheet showed this (another tab, the command bar): nothing was changed; look again");
     if (res.ok) {
       SS.want.clear();
       host.toast(done("Mapped " + oneLine(p.r.ref) + " to " + oneLine(x.id) + (p.picks.length ? " and " + plural(p.picks.length, "field") : ""), res.problems));
