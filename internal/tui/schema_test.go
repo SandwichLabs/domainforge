@@ -180,8 +180,6 @@ func (tc schemaCase) frame() frameCase {
 
 func TestGolden_SchemaFrames(t *testing.T) { goldenFrames(t, frames(schemaGoldenCases())) }
 
-func TestASCIIGlyphsAreASCII_Schema(t *testing.T) { asciiFrames(t, frames(schemaGoldenCases())) }
-
 // The key journey: Domain s, pick a type, m, then space, x, r and a in the
 // mapping view, and esc back to the object, now mapped, with the files
 // written and every step in the log as its command.

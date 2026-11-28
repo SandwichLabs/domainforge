@@ -186,6 +186,10 @@ type formField struct {
 	// key that is not a field name): drawn muted, skipped by tab, never
 	// changed by a key or a paste.
 	readOnly bool
+	// sub is a muted line under the field in a stacked form, focused or
+	// not: what the value goes with (a run's instance starts with its
+	// with: values). Plain text, made one line and cut where drawn.
+	sub string
 }
 
 func (f *formField) filtered() []string {
@@ -581,6 +585,9 @@ func (f *form) renderIn(st styles, g glyphs, w, h int) []string {
 			focusFrom = len(body)
 		}
 		body = append(body, label+"  "+fl.view(st, g, focused, w-lw-2))
+		if fl.sub != "" {
+			body = append(body, pad(lw+2)+st.muted.Render(fitStyled(oneLine(fl.sub), max(w-lw-2, 1), g.ellipsis)))
+		}
 		if focused {
 			body = append(body, fl.extra(st, g, lw+2, w)...)
 		}

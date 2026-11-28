@@ -103,6 +103,11 @@ func (m *Model) importedTerms(w int, filter string) []string {
 		return nil
 	}
 	var out []string
+	if len(im.err) > 0 {
+		// As the page says it: the local terms stand, the imported ones
+		// could not be read (the Imports tab has the problem in full).
+		return []string{" " + fitStyled(st.muted.Render(g.text(g.imported+"Imported terms could not be read: "+oneLine(im.err[0].Message))), w-1, g.ellipsis)}
+	}
 	for _, v := range im.out {
 		var ts []core.ImportTerm
 		for _, t := range v.Terms {
@@ -116,6 +121,9 @@ func (m *Model) importedTerms(w int, filter string) []string {
 		out = append(out, " "+fitStyled(st.muted.Render(g.text(g.imported+oneLine(v.Name)+" imported, read-only ("+strconv.Itoa(v.TermCount)+")")), w-1, g.ellipsis))
 		for _, t := range ts[:min(len(ts), maxUsesShown)] {
 			out = append(out, "  "+fitStyled(m.importedTermLine(v.Name, t), w-2, g.ellipsis))
+		}
+		if n := len(ts) - maxUsesShown; n > 0 {
+			out = append(out, "  "+fitStyled(st.muted.Render(strconv.Itoa(n)+" more (domainforge import list lists them)"), w-2, g.ellipsis))
 		}
 	}
 	return out
@@ -248,11 +256,14 @@ func (m *Model) markImported(names []string) string {
 // RLTO:…), and which: an imported element, read-only here. Syntactic,
 // from the snapshot: no import is loaded.
 func (m *Model) importedName(name string) (string, bool) {
+	imp, ok := "", false
 	if t, err := model.ParseType(name); err == nil && t.Import != "" {
-		name = t.Import + ":"
+		imp, ok = t.Import, true
+	} else {
+		// Core's rule: NAME:rest, rest never empty (RLTO: is no name).
+		imp, _, ok = model.SplitImport(name)
 	}
-	imp, _, ok := strings.Cut(name, ":")
-	if !ok || !model.IsIdentifier(imp) {
+	if !ok {
 		return "", false
 	}
 	for _, i := range m.snap.doc.Imports {
