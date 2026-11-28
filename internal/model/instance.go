@@ -32,11 +32,11 @@ const (
 // MaxInstanceIssues is the most issues CheckInstance lists.
 const MaxInstanceIssues = 1000
 
-// maxIssueMessage bounds one issue's message, and maxIssueQuote the model
+// MaxIssueMessage bounds one issue's message, and maxIssueQuote the model
 // text (a compile error, an evaluation error) a message quotes: with up to
 // MaxInstanceIssues issues, model text must not be repeated whole.
 const (
-	maxIssueMessage = 1024
+	MaxIssueMessage = 1024
 	maxIssueQuote   = 256
 )
 
@@ -109,7 +109,7 @@ func (ic *instanceChecker) add(path, kind, format string, args ...any) {
 		ic.truncated = true
 		return
 	}
-	ic.issues = append(ic.issues, InstanceIssue{Path: path, Kind: kind, Message: ClipAt(fmt.Sprintf(format, args...), maxIssueMessage)})
+	ic.issues = append(ic.issues, InstanceIssue{Path: path, Kind: kind, Message: ClipAt(fmt.Sprintf(format, args...), MaxIssueMessage)})
 }
 
 // object checks m's fields as o's; top is the top-level field m is inside

@@ -269,7 +269,7 @@ func (c *Check) EvalBound(ctx context.Context, vars map[string]any) (bool, error
 const (
 	MaxPayloadBytes = 64 << 10 // the payload's size, counting strings, keys and 8 bytes per other value
 	MaxPayloadItems = 1024     // the items of one list, or the keys of one mapping
-	maxPayloadDepth = 32       // how deeply a payload may nest
+	MaxPayloadDepth = 32       // how deeply a payload may nest
 )
 
 // CodeTooLarge is a payload (or a simulation) over the limits.
@@ -289,8 +289,8 @@ func CheckPayload(v any, what string) error {
 }
 
 func payloadSize(v any, depth int) (int, error) {
-	if depth > maxPayloadDepth {
-		return 0, fmt.Errorf("it nests more than %d levels deep", maxPayloadDepth)
+	if depth > MaxPayloadDepth {
+		return 0, fmt.Errorf("it nests more than %d levels deep", MaxPayloadDepth)
 	}
 	switch x := v.(type) {
 	case string:
@@ -339,7 +339,7 @@ func (s *Scope) Coerce(t ExprType, v any, path string) (any, error) {
 }
 
 func (s *Scope) coerce(t ExprType, v any, path string, depth int) (any, error) {
-	if v == nil || depth > maxPayloadDepth {
+	if v == nil || depth > MaxPayloadDepth {
 		return v, nil
 	}
 	switch t.Kind {
@@ -560,7 +560,7 @@ func (s *Scope) UnknownKeys(t ExprType, v any, path string, allow ...string) []s
 }
 
 func (s *Scope) unknownKeys(t ExprType, v any, path string, allow []string, out *[]string, depth int) {
-	if depth > maxPayloadDepth {
+	if depth > MaxPayloadDepth {
 		return
 	}
 	switch t.Kind {

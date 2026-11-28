@@ -208,9 +208,9 @@ func decEqual(a, b ref.Val) ref.Val {
 	return decDeepEqual(a, b, 0)
 }
 
-// maxEqualDepth bounds decDeepEqual's nesting (a payload is at most 32
+// MaxEqualDepth bounds decDeepEqual's nesting (a payload is at most 32
 // levels deep).
-const maxEqualDepth = 64
+const MaxEqualDepth = 64
 
 // decDeepEqual is value equality, symmetric in a and b: a decimal equals
 // a decimal or an int exactly and errs beside a double; lists and maps
@@ -223,8 +223,8 @@ func decDeepEqual(a, b ref.Val, depth int) ref.Val {
 	if types.IsUnknownOrError(b) {
 		return b
 	}
-	if depth > maxEqualDepth {
-		return types.NewErr("values nest more than %d levels deep", maxEqualDepth)
+	if depth > MaxEqualDepth {
+		return types.NewErr("values nest more than %d levels deep", MaxEqualDepth)
 	}
 	if _, ok := b.(decVal); ok {
 		if _, isDecA := a.(decVal); !isDecA {
