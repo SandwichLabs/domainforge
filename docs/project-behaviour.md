@@ -249,6 +249,11 @@ rules:
   `rule.case_space`) is the case it names, never a sibling. `rule case
   add` and `rule case edit --name` refuse a name another case of the rule
   has, or has once trimmed (`core.exists`, exit 5).
+- **The word is "case".** The file's key is `tests:` (it stays: the
+  format does not change), but every message, from `validate` as from
+  the commands, calls one a case and names it as `rule case` does: `case
+  2 (lines add up) of R-001 expects "maybe"; a case expects pass or fail`,
+  never `test 2`. `rule test` keeps its name: it tests the cases.
 - **Payloads are plain YAML values.** Mapping keys are written sorted, small
   mappings of plain values inline, and a whole number is an integer however
   it was written (`25.0` is `25`), so YAML and JSON documents read the same.
@@ -1147,6 +1152,15 @@ event instead.
 Structural problems that are not errors are warnings because a lifecycle is
 built up a state at a time; the errors are what a generator could not emit.
 
+`machine analyze` reports and exits 0 (`errors: 2` is a count, not a
+verdict). `machine analyze --check` is the gate ([contract.md,
+Checks](contract.md#checks)): exit 1 when the machine has an error
+finding (those above, and a guard that does not type-check), the errors
+first, then the warnings; warnings alone pass, since a lifecycle under
+construction has them. The errors are the ones `validate` reports for
+the machine, so a project's `validate --check` fails on them too: the
+machine's gate is for a job or an agent that checks one machine.
+
 `machine simulate` steps a machine through events: from `--from` (default
 the initial state), with the object's payload (`--object`, whose status
 field is set to each state as it goes) and each event's payload
@@ -1674,4 +1688,21 @@ null field stays in, as it does in a simulation. Only the object's own
 rules run, not those of embedded objects. `ok` is true when there is no
 issue and no rule of severity `error` is `fail` or `error`; `unchecked`,
 `prose` and a warning's or info's failure leave it true. A check reports:
-`object check` exits 0 whatever it finds.
+`object check` exits 0 whatever it finds, unless it is made a gate.
+
+`object check --check` is the gate ([contract.md,
+Checks](contract.md#checks)): it fails, exit 1, exactly when `ok` is
+false, so a fixture can gate CI. Its findings are the report's, as
+problems, in the report's order: an `object.bad_field` error per field
+issue (the issue's path and message, at the field), one more when the
+list was truncated, then an `object.rule_failed` error per rule of
+severity `error` that is `fail` or `error`, then the warnings (an
+unknown key). An `unchecked` rule is not a finding: a state that leaves
+out an optional field the rule reads is a valid state the rule does not
+judge, which is not a check left unrun (the reason `rule test` fails on
+cases its budget did not reach). In text mode the report prints too, as
+without the check. The state can come from a file (`--payload
+@fixture.json`, or `-` for stdin: [contract.md, Payloads from a
+file](contract.md#payloads-from-a-file)), so `object check Support.Ticket
+--payload @fixtures/ticket-1042.json --check` replaces `--payload "$(cat
+…)"`.

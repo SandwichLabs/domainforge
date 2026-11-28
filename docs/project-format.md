@@ -227,7 +227,9 @@ right after `project:` when it is missing) and a `gen:` target's
 `enabled` (`gen enable`, `gen disable`), `output` and `settings` keys
 (`gen set`, `gen unset`), adding `gen:`, the target's entry and its
 `settings:` when missing and removing a `settings:`, entry or `gen:` that
-an unset leaves empty; it keeps every other key and comment, including
+an unset leaves empty (an entry holding only an `enabled` equal to the
+target's default counts as empty, after any of the four commands:
+[generation.md, Output and settings](generation.md#output-and-settings)); it keeps every other key and comment, including
 comments on the values it changes, and the comments of a key it removes
 (above it, on its line, after it, and those that end the file after it)
 move to the next key, else to the end of the key before it. When nothing has
@@ -671,7 +673,10 @@ rules:
   (structural). Natively, `source list` also refuses a base that leaves
   the git work tree holding the project (the nearest directory above it
   with a `.git`; the project directory itself when there is none):
-  `source.bad_base` (exit 2). Nothing is ever read at the base; it says
+  `source.bad_base` (exit 2). With no work tree at all, its message says
+  that is why and its hint is the `git init` that would make one holding
+  the project and the base (`git init ..` for `base: ..`;
+  [contract.md, Project model](contract.md#project-model)). Nothing is ever read at the base; it says
   how to read the paths. `sources:` is model data read strictly (an
   unknown key is a `model.parse_error`), written only by hand, and copied
   by `project duplicate`.

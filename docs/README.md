@@ -70,3 +70,15 @@ Then by area, the guide before the internals:
 | [schema-db.md](schema-db.md) | Installing the schema.org database, the embedding server, configuration (keys, sources, user-only keys); then what the database and server must agree on, and what is easy to get wrong |
 | [specs/README.md](specs/README.md) | The hand-written TLA+ of DomainForge's own protocols, how they run and what they found |
 | [archive/](archive/tla-native-feasibility.md) | History kept for the record, not required reading: the Go checker's feasibility study ([tla-native-feasibility.md](archive/tla-native-feasibility.md)) and how it was built ([tla-checker-build.md](archive/tla-checker-build.md)), what changed in the tla fixtures ([tla-fixtures.md](archive/tla-fixtures.md)), the migration to exact decimals ([decimal-migration.md](archive/decimal-migration.md)) |
+
+## Checking the docs
+
+`go test ./docs/` (`docs/docs_test.go`, part of `task test`) checks the
+docs' cross-references: every link to a doc's anchor and every prose
+citation (`x.md, Section`), in the docs and in the code, names a heading
+that exists, and a doc with a table of contents lists every `##` and
+`###` heading. It reads the files git tracks and the untracked files git
+does not ignore (`git ls-files` and `git ls-files --others
+--exclude-standard`), so a new doc is checked, and can be linked to,
+before it is added; an ignored file (`dist/`, a scratch file) is never
+read. Without git it walks the tree, less the directories it skips.
