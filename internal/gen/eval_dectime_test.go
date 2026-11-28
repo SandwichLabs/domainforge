@@ -19,11 +19,11 @@ import (
 	"github.com/SandwichLabs/domainforge/internal/model"
 )
 
-// E4: decimals, timestamps and durations (eval.md, Decimals
+// Decimals, timestamps and durations (eval.md, Decimals
 // and Timestamps and durations), fuzzed against CEL over an object with
 // every such field, and the edges the doc names one by one.
 
-const evalE4Object = `
+const evalDecTimeObject = `
 contexts:
   - name: Fz
     objects:
@@ -52,27 +52,27 @@ contexts:
           - {name: dl, type: list duration}
 `
 
-// evalE4Gen writes random typed CEL over evalE4Object: decimals,
+// evalDecTimeGen writes random typed CEL over evalDecTimeObject: decimals,
 // timestamps and durations, mixed with the core kinds at their leaves.
-type evalE4Gen struct {
+type evalDecTimeGen struct {
 	evalExprGen
 }
 
-var evalE4Decimals = []string{"1.5", "0.1", "-2.25", "0.0", "1e-30", "3", "decimal('99999999999999999999999999999999999999')",
+var evalDecTimeDecimals = []string{"1.5", "0.1", "-2.25", "0.0", "1e-30", "3", "decimal('99999999999999999999999999999999999999')",
 	"decimal('-0.000000000000000000000000000000000001')", "decimal('1e37')", "12345678901234567890.123456789"}
 
-var evalE4Times = []string{"'2024-01-02T03:04:05.5+05:30'", "'2024-03-09T12:00:00-06:00'", "'0001-01-01T00:00:00Z'",
+var evalDecTimeTimes = []string{"'2024-01-02T03:04:05.5+05:30'", "'2024-03-09T12:00:00-06:00'", "'0001-01-01T00:00:00Z'",
 	"'9999-12-31T23:59:59.999999999Z'", "'1970-01-01T00:00:00Z'", "'2024-02-29T23:59:59-23:59'", "'2024-01-01t00:00:00Z'", "'2024-01-01T00:00:60Z'"}
 
-var evalE4Durations = []string{"'1h30m'", "'-1.5s'", "'9223372036854775807ns'", "'-9223372036854775808ns'", "'0'", "'1ns'", "'2562047h'", "'1x'"}
+var evalDecTimeDurations = []string{"'1h30m'", "'-1.5s'", "'9223372036854775807ns'", "'-9223372036854775808ns'", "'0'", "'1ns'", "'2562047h'", "'1x'"}
 
-var evalE4Zones = []string{"'+05:30'", "'-08:00'", "'5:30'", "'-00:30'", "'+05:+30'", "'UTC'", "''", "'+24:00'", "'+23:59'", "'-23:59'"}
+var evalDecTimeZones = []string{"'+05:30'", "'-08:00'", "'5:30'", "'-00:30'", "'+05:+30'", "'UTC'", "''", "'+24:00'", "'+23:59'", "'-23:59'"}
 
-var evalE4Getters = []string{"getFullYear", "getMonth", "getDayOfYear", "getDayOfMonth", "getDate", "getDayOfWeek", "getHours", "getMinutes", "getSeconds", "getMilliseconds"}
+var evalDecTimeGetters = []string{"getFullYear", "getMonth", "getDayOfYear", "getDayOfMonth", "getDate", "getDayOfWeek", "getHours", "getMinutes", "getSeconds", "getMilliseconds"}
 
-func (g evalE4Gen) of(kind string, d int) string {
+func (g evalDecTimeGen) of(kind string, d int) string {
 	if d <= 0 || g.r.IntN(3) == 0 {
-		return g.leafE4(kind)
+		return g.leafDecTime(kind)
 	}
 	switch kind {
 	case "dec":
@@ -127,7 +127,7 @@ func (g evalE4Gen) of(kind string, d int) string {
 		case 0:
 			return "int(" + g.of(g.pick("dec", "ts", "dur"), d-1) + ")"
 		case 1:
-			return g.of("ts", d-1) + "." + g.pick(evalE4Getters...) + "(" + g.pick("", g.pick(evalE4Zones...)) + ")"
+			return g.of("ts", d-1) + "." + g.pick(evalDecTimeGetters...) + "(" + g.pick("", g.pick(evalDecTimeZones...)) + ")"
 		case 2:
 			return g.of("dur", d-1) + "." + g.pick("getHours", "getMinutes", "getSeconds", "getMilliseconds") + "()"
 		}
@@ -143,12 +143,12 @@ func (g evalE4Gen) of(kind string, d int) string {
 		}
 		return g.evalExprGen.of("string", d)
 	case "bool":
-		return g.boolE4(d)
+		return g.boolDecTime(d)
 	}
 	return g.evalExprGen.of(kind, d)
 }
 
-func (g evalE4Gen) boolE4(d int) string {
+func (g evalDecTimeGen) boolDecTime(d int) string {
 	x := func(k string) string { return g.of(k, d-1) }
 	switch g.r.IntN(14) {
 	case 0:
@@ -182,40 +182,40 @@ func (g evalE4Gen) boolE4(d int) string {
 	return g.evalExprGen.of("bool", d)
 }
 
-// evalE4SafeTimes and evalE4SafeDurations are the literals well inside the
+// evalDecTimeSafeTimes and evalDecTimeSafeDurations are the literals well inside the
 // limits: most leaves are one of them (or a field), so an expression
 // reaches its operators instead of erring at a leaf; the edges above stay
 // one leaf in four.
 var (
-	evalE4SafeTimes     = []string{"'2024-01-02T03:04:05.5+05:30'", "'2024-03-09T12:00:00-06:00'", "'1970-01-01T00:00:00Z'", "'2024-02-29T23:59:59-23:59'"}
-	evalE4SafeDurations = []string{"'1h30m'", "'-1.5s'", "'0'", "'1ns'", "'24h'"}
+	evalDecTimeSafeTimes     = []string{"'2024-01-02T03:04:05.5+05:30'", "'2024-03-09T12:00:00-06:00'", "'1970-01-01T00:00:00Z'", "'2024-02-29T23:59:59-23:59'"}
+	evalDecTimeSafeDurations = []string{"'1h30m'", "'-1.5s'", "'0'", "'1ns'", "'24h'"}
 )
 
-func (g evalE4Gen) leafE4(kind string) string {
+func (g evalDecTimeGen) leafDecTime(kind string) string {
 	edge := g.r.IntN(4) == 0
 	switch kind {
 	case "dec":
 		if edge {
-			return g.pick(evalE4Decimals...)
+			return g.pick(evalDecTimeDecimals...)
 		}
 		return g.pick("d", "e", "self.d", "total.amount", "ds[0]", "decimal(q)", "1.5", "0.1", "-2.25", "3")
 	case "ts":
 		if edge {
-			return g.pick("tl[0]", "timestamp("+g.pick(evalE4Times...)+")", "timestamp(253402300800)")
+			return g.pick("tl[0]", "timestamp("+g.pick(evalDecTimeTimes...)+")", "timestamp(253402300800)")
 		}
-		return g.pick("t", "day", "self.t", "timestamp("+g.pick(evalE4SafeTimes...)+")", "timestamp(1700000000)")
+		return g.pick("t", "day", "self.t", "timestamp("+g.pick(evalDecTimeSafeTimes...)+")", "timestamp(1700000000)")
 	case "dur":
 		if edge {
-			return g.pick("dl[0]", "duration("+g.pick(evalE4Durations...)+")")
+			return g.pick("dl[0]", "duration("+g.pick(evalDecTimeDurations...)+")")
 		}
-		return g.pick("du", "self.du", "duration("+g.pick(evalE4SafeDurations...)+")", "duration('1h')")
+		return g.pick("du", "self.du", "duration("+g.pick(evalDecTimeSafeDurations...)+")", "duration('1h')")
 	case "bool", "int", "double", "string", "uint", "list":
 		return g.evalExprGen.leaf(kind)
 	}
 	return g.evalExprGen.leaf(kind)
 }
 
-func evalE4Payload(r *rand.Rand) map[string]any {
+func evalDecTimePayload(r *rand.Rand) map[string]any {
 	dec := decimal.MustParse
 	vals := map[string][]any{
 		"q":     {int64(0), int64(1), int64(-1), int64(2), int64(9223372036854775807), int64(-9223372036854775808), nil},
@@ -275,10 +275,10 @@ func evalE4Payload(r *rand.Rand) map[string]any {
 	return out
 }
 
-// evalE4Compare runs each rule of p over the payloads through the
+// evalDecTimeCompare runs each rule of p over the payloads through the
 // evaluator and DomainForge: the same result, or the evaluator says
 // unsupported (counted, and none may be once the expression lowered).
-func evalE4Compare(t *testing.T, p *model.Project, payloads func() []map[string]any, refused map[string]int) (compared int, results map[string]int) {
+func evalDecTimeCompare(t *testing.T, p *model.Project, payloads func() []map[string]any, refused map[string]int) (compared int, results map[string]int) {
 	t.Helper()
 	c, o := p.Contexts[0], p.Contexts[0].Objects[1]
 	ev, _ := evalBundle(t, p)
@@ -310,9 +310,9 @@ func evalE4Compare(t *testing.T, p *model.Project, payloads func() []map[string]
 	return compared, results
 }
 
-// evalE4Rounds is how many rounds of random expressions run: a few in task
+// evalDecTimeRounds is how many rounds of random expressions run: a few in task
 // test, more under DF_PROPERTY=full (task test:eval:full).
-func evalE4Rounds() int {
+func evalDecTimeRounds() int {
 	if os.Getenv("DF_PROPERTY") == "full" {
 		return 12
 	}
@@ -325,11 +325,11 @@ func evalE4Rounds() int {
 func TestEval_DecimalTimeFuzzAgreesWithCEL(t *testing.T) {
 	t.Parallel()
 	rnd := rand.New(rand.NewPCG(54, 2028))
-	g := evalE4Gen{evalExprGen{r: rnd}}
+	g := evalDecTimeGen{evalExprGen{r: rnd}}
 	total, typeErrors, valued := 0, 0, 0
 	results, refused := map[string]int{}, map[string]int{}
-	for round := range evalE4Rounds() {
-		p := projectFrom(t, evalE4Object)
+	for round := range evalDecTimeRounds() {
+		p := projectFrom(t, evalDecTimeObject)
 		c, o := p.Contexts[0], p.Contexts[0].Objects[1]
 		or := newEvalOracle(t, p)
 		vars := model.RuleVars(or.r, c, o)
@@ -341,11 +341,11 @@ func TestEval_DecimalTimeFuzzAgreesWithCEL(t *testing.T) {
 			}
 			o.Rules = append(o.Rules, &model.Rule{ID: fmt.Sprintf("R-%d-%d", round, i), Expression: src})
 		}
-		values := evalE4ValueRules(t, p, g, rnd, 60, strconv.Itoa(round))
-		n, res := evalE4Compare(t, p, func() []map[string]any {
+		values := evalDecTimeValueRules(t, p, g, rnd, 60, strconv.Itoa(round))
+		n, res := evalDecTimeCompare(t, p, func() []map[string]any {
 			out := make([]map[string]any, 10)
 			for i := range out {
-				out[i] = evalE4Payload(rnd)
+				out[i] = evalDecTimePayload(rnd)
 			}
 			return out
 		}, refused)
@@ -354,7 +354,7 @@ func TestEval_DecimalTimeFuzzAgreesWithCEL(t *testing.T) {
 			results[k] += v
 		}
 		ev, _ := evalBundle(t, p)
-		valued += evalE4CheckValues(t, p, ev, values)
+		valued += evalDecTimeCheckValues(t, p, ev, values)
 	}
 	t.Logf("%d compared %v, %d values compared, %d generated expressions did not type-check, refused %v", total, results, valued, typeErrors, refused)
 	// Most comparisons reach an operator's result (pass or fail), not an
@@ -369,9 +369,9 @@ func TestEval_DecimalTimeFuzzAgreesWithCEL(t *testing.T) {
 	}
 }
 
-// evalE4Edges are the edges the semantics doc names for decimals,
+// evalDecTimeEdges are the edges the semantics doc names for decimals,
 // timestamps and durations.
-func evalE4Edges() []string {
+func evalDecTimeEdges() []string {
 	return []string{
 		// decimals
 		"q > 0.5", "uint(q) > 0.5", "d + n > 0.0", "n + d < 1.0", "d * 3 == 7.035", "0.5 * 0.2 == 0.1", "d - 2.345 == 0.0",
@@ -430,7 +430,7 @@ func evalE4Edges() []string {
 	}
 }
 
-func evalE4EdgePayloads() []map[string]any {
+func evalDecTimeEdgePayloads() []map[string]any {
 	dec := decimal.MustParse
 	return []map[string]any{
 		{}, {"q": int64(3), "n": dec("0.5"), "d": dec("2.345"), "t": "2024-03-09T12:00:00-06:00", "day": "2024-02-29", "du": "1h30m",
@@ -447,20 +447,20 @@ func evalE4EdgePayloads() []map[string]any {
 // lowers and agrees.
 func TestEval_DecimalTimeEdgesAgreeWithCEL(t *testing.T) {
 	t.Parallel()
-	p := projectFrom(t, evalE4Object)
+	p := projectFrom(t, evalDecTimeObject)
 	o := p.Contexts[0].Objects[1]
 	or := newEvalOracle(t, p)
 	vars := model.RuleVars(or.r, p.Contexts[0], o)
 	checked := 0
-	for i, src := range evalE4Edges() {
+	for i, src := range evalDecTimeEdges() {
 		_, iss := or.sc.Compile(vars, src)
 		require.Empty(t, iss, src)
 		o.Rules = append(o.Rules, &model.Rule{ID: fmt.Sprintf("E-%d", i), Expression: src})
 		checked++
 	}
-	n, results := evalE4Compare(t, p, evalE4EdgePayloads, nil)
+	n, results := evalDecTimeCompare(t, p, evalDecTimeEdgePayloads, nil)
 	t.Logf("%d compared %v", n, results)
-	assert.Equal(t, checked*len(evalE4EdgePayloads()), n)
+	assert.Equal(t, checked*len(evalDecTimeEdgePayloads()), n)
 }
 
 // Decimal and time effects through Simulate and model.Simulate, directed
@@ -512,20 +512,20 @@ func TestEval_SimulateDecimalTime(t *testing.T) {
 	t.Logf("%d steps, %d changes, %d rule changes, %v", steps, changes, rules, reasons)
 }
 
-// CheckObject against CheckInstance on E4's object (a decimal of scale 2 in
+// CheckObject against CheckInstance on the decimal and time object (a decimal of scale 2 in
 // an embedded object, decimals, dates, datetimes, durations and their
-// lists) over E4's random payloads and mutations of them: the same issues
+// lists) over its random payloads and mutations of them: the same issues
 // (path and kind).
 func TestEval_CheckObjectDecimalTimeAgrees(t *testing.T) {
 	t.Parallel()
-	p := projectFrom(t, evalE4Object)
+	p := projectFrom(t, evalDecTimeObject)
 	c, o := p.Contexts[0], p.Contexts[0].Objects[1]
 	ev, _ := evalBundle(t, p)
 	or := newEvalOracle(t, p)
 	rnd := rand.New(rand.NewPCG(4, 4))
 	compared, issues := 0, 0
 	for range 200 {
-		for _, pl := range evalMutations(o, evalE4Payload(rnd), rnd, 2) {
+		for _, pl := range evalMutations(o, evalDecTimePayload(rnd), rnd, 2) {
 			got, gerr := ev.CheckObject(c.Name+"."+o.Name, evalWire(t, pl))
 			fields, werr := model.CheckInstance(context.Background(), p, or.sc, o, evalWireModel(t, pl))
 			require.Equal(t, werr != nil, gerr != nil, "%v: %v / %v", pl, werr, gerr)
@@ -549,10 +549,10 @@ func TestEval_CheckObjectDecimalTimeAgrees(t *testing.T) {
 	assert.Positive(t, issues)
 }
 
-// evalE4Bombs are string conversions of a long string (non-ASCII, so its
+// evalDecTimeBombs are string conversions of a long string (non-ASCII, so its
 // UTF-8 bytes are what is charged) inside nested comprehensions, and a
 // nest of decimal sums: each would scan or add far past the budget.
-var evalE4Bombs = [][2]string{
+var evalDecTimeBombs = [][2]string{
 	{"B-1", "ss.all(a, ss.all(b, duration(s) > duration('0s')))"},
 	{"B-2", "ss.all(a, ss.all(b, timestamp(s) > timestamp(0)))"},
 	{"B-3", "ss.all(a, ss.all(b, int(s) > 0 || double(s) > 0.0 || uint(s) > 0u))"},
@@ -560,9 +560,9 @@ var evalE4Bombs = [][2]string{
 	{"B-5", "ds.map(a, ds.map(b, ds.map(c, [a, b, c].sum()).sum()).sum()).sum() > 0.0"},
 }
 
-// evalE4BombPayload is a bomb's payload: a string of k copies of a
+// evalDecTimeBombPayload is a bomb's payload: a string of k copies of a
 // multi-byte text, a list of k strings and a list of k decimals.
-func evalE4BombPayload(k int) map[string]any {
+func evalDecTimeBombPayload(k int) map[string]any {
 	ss, ds := make([]any, k), make([]any, k)
 	for i := range ss {
 		ss[i], ds[i] = "x", decimal.MustParse("1.5")
@@ -570,35 +570,35 @@ func evalE4BombPayload(k int) map[string]any {
 	return map[string]any{"s": strings.Repeat("é😀", k), "ss": ss, "ds": ds}
 }
 
-// The E4 bombs are stopped by the step budget (too_costly).
+// The decimal and time bombs are stopped by the step budget (too_costly).
 func TestEval_DecimalTimeBombsAreCostly(t *testing.T) {
 	t.Parallel()
-	p := projectFrom(t, evalE4Object)
+	p := projectFrom(t, evalDecTimeObject)
 	o := p.Contexts[0].Objects[1]
-	for _, b := range evalE4Bombs {
+	for _, b := range evalDecTimeBombs {
 		o.Rules = append(o.Rules, &model.Rule{ID: b[0], Expression: b[1]})
 	}
 	ev, _ := evalBundle(t, p)
-	for _, b := range evalE4Bombs {
-		res, err := ev.TestRule(b[0], evalWire(t, evalE4BombPayload(1000)))
+	for _, b := range evalDecTimeBombs {
+		res, err := ev.TestRule(b[0], evalWire(t, evalDecTimeBombPayload(1000)))
 		require.NoError(t, err)
 		require.NotNil(t, res.Error, b[1])
 		assert.Equal(t, evalrt.KindTooCostly, res.Error.Kind, "%s: %s", b[1], res.Error.Message)
 	}
 }
 
-// budgetE4: each E4 bomb at the sizes either side of where it turns
+// budgetDecTime: each decimal and time bomb at the sizes either side of where it turns
 // too_costly, so both runtimes turn on the same input.
-func (c *tsCorpus) budgetE4(t *testing.T) {
-	p := projectFrom(t, evalE4Object)
+func (c *tsCorpus) budgetDecTime(t *testing.T) {
+	p := projectFrom(t, evalDecTimeObject)
 	o := p.Contexts[0].Objects[1]
-	for _, b := range evalE4Bombs {
+	for _, b := range evalDecTimeBombs {
 		o.Rules = append(o.Rules, &model.Rule{ID: b[0], Expression: b[1]})
 	}
 	ev := c.bundle("budget-e4", p)
-	for _, b := range evalE4Bombs {
+	for _, b := range evalDecTimeBombs {
 		costly := func(k int) bool {
-			res, err := ev.TestRule(b[0], evalWire(t, evalE4BombPayload(k)))
+			res, err := ev.TestRule(b[0], evalWire(t, evalDecTimeBombPayload(k)))
 			require.NoError(t, err)
 			require.NotEqual(t, evalrt.ResultUnsupported, res.Result, "%s: %v", b[0], res.Error)
 			return res.Error != nil && res.Error.Kind == evalrt.KindTooCostly
@@ -615,7 +615,7 @@ func (c *tsCorpus) budgetE4(t *testing.T) {
 			}
 		}
 		for _, k := range []int{lo - 1, lo, hi, hi + 1} {
-			c.testRule("budget-e4", b[0], evalE4BombPayload(k))
+			c.testRule("budget-e4", b[0], evalDecTimeBombPayload(k))
 		}
 	}
 }
@@ -644,7 +644,7 @@ func evalClockCases() []evalSimCase {
 	return out
 }
 
-// The checkout example lowers whole since E4: no expression is refused,
+// The checkout example lowers whole: no expression is refused,
 // every rule case gives its expected result, and a case's order is a valid
 // instance (checkObject's ok) where its rules hold.
 func TestEval_CheckoutLowersWhole(t *testing.T) {
@@ -688,13 +688,13 @@ type evalValueCase struct {
 	payload map[string]any
 }
 
-// evalE4ValueRules adds n value rules to E4's object: random decimal,
+// evalDecTimeValueRules adds n value rules to evalDecTimeObject: random decimal,
 // timestamp, duration and int expressions X whose string(X) DomainForge
 // evaluates on a random payload without error, written as the rule
 // string(X) == "v". The rule passes on its payload exactly when a runtime
 // computes the value DomainForge does, so the comparison is of values,
 // not only of pass, fail or error.
-func evalE4ValueRules(t *testing.T, p *model.Project, g evalE4Gen, rnd *rand.Rand, n int, prefix string) []evalValueCase {
+func evalDecTimeValueRules(t *testing.T, p *model.Project, g evalDecTimeGen, rnd *rand.Rand, n int, prefix string) []evalValueCase {
 	t.Helper()
 	c, o := p.Contexts[0], p.Contexts[0].Objects[1]
 	r := model.Resolve(p)
@@ -714,7 +714,7 @@ func evalE4ValueRules(t *testing.T, p *model.Project, g evalE4Gen, rnd *rand.Ran
 		if len(iss) > 0 {
 			continue
 		}
-		pl := evalE4Payload(rnd)
+		pl := evalDecTimePayload(rnd)
 		bound, err := binder.Bind(model.ObjectVars(evalWireModel(t, pl)))
 		if err != nil {
 			continue
@@ -731,11 +731,11 @@ func evalE4ValueRules(t *testing.T, p *model.Project, g evalE4Gen, rnd *rand.Ran
 	return out
 }
 
-// evalE4CheckValues runs each value rule on its payload through the
+// evalDecTimeCheckValues runs each value rule on its payload through the
 // evaluator and DomainForge: both pass (the same value), unless the
 // evaluator refuses the expression at generation (a string() of a dyn,
 // say). It returns the cases compared.
-func evalE4CheckValues(t *testing.T, p *model.Project, ev *evalrt.Evaluator, cases []evalValueCase) (compared int) {
+func evalDecTimeCheckValues(t *testing.T, p *model.Project, ev *evalrt.Evaluator, cases []evalValueCase) (compared int) {
 	t.Helper()
 	c, o := p.Contexts[0], p.Contexts[0].Objects[1]
 	or := newEvalOracle(t, p)
