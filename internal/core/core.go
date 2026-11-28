@@ -27,6 +27,15 @@ import (
 	"github.com/SandwichLabs/domainforge/internal/model"
 )
 
+// rulesBudget is the time running a validation's rule cases may take:
+// model.ValidateTimeout unless a test shortens it.
+func (d Deps) rulesBudget() time.Duration {
+	if d.ruleBudget > 0 {
+		return d.ruleBudget
+	}
+	return model.ValidateTimeout
+}
+
 // Deps are the platform seams and services an operation may use. Each front
 // end builds one Deps and passes it to every operation.
 type Deps struct {
@@ -46,6 +55,13 @@ type Deps struct {
 	suggestBudget time.Duration
 	// importCaps, when set (tests), replaces the imports' caps.
 	importCaps *importCaps
+	// ruleBudget, when set (tests), bounds running a validation's rule
+	// cases in place of model.ValidateTimeout (rulesBudget).
+	ruleBudget time.Duration
+	// traceBudget, when set (tests), bounds tracing rule results (rule
+	// test and rule report's trace) after the verdicts, apart from
+	// ruleBudget.
+	traceBudget time.Duration
 
 	Build buildinfo.Info
 	// Schema is the schema.org database. It opens lazily, so commands that
@@ -86,13 +102,6 @@ type Deps struct {
 	// Expressions checks and evaluates rule and guard expressions; nil
 	// means CEL (internal/expr), the same natively and in the browser.
 	Expressions model.Expressions
-	// RuleBudget bounds running a validation's rule cases; zero means
-	// model.ValidateTimeout. Tests shorten it.
-	RuleBudget time.Duration
-	// TraceBudget bounds tracing rule results (rule test and rule
-	// report's trace), after the verdicts; zero means RuleBudget's.
-	// Tests shorten it apart from the verdicts'.
-	TraceBudget time.Duration
 	// CheckCaps are the most gen check may take whatever its options say;
 	// nil means DefaultCheckCaps (native). The playground sets a
 	// browser's.

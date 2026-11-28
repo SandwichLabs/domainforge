@@ -64,7 +64,7 @@ func TestEdit_RuleBudgetIsPaidOnceAndAgrees(t *testing.T) {
 	d := Deps{
 		Files:       func() (Files, error) { return files, nil },
 		Expressions: slowEngine{fast: 7, calls: &calls},
-		RuleBudget:  20 * time.Millisecond,
+		ruleBudget:  20 * time.Millisecond,
 	}
 	res, err := TermAdd().Run(context.Background(), d, TermAddIn{Name: "Widget"})
 	require.NoError(t, err)
