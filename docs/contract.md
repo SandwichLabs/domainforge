@@ -133,8 +133,8 @@ core never reads a file or stdin (as for `apply -f`).
   object), `rule case edit --payload`, `machine simulate --object` and
   `--interrupt-payload`, `flow simulate --interrupt-payload`. The value
   after the first `=` of a `NAME=PAYLOAD` flag: `machine simulate --event`
-  (`Name=@F`; a bare `Name` has no payload), and `flow simulate --object`,
-  `--payload` and `--failure-payload` (over MCP, `machine_simulate`'s `instance_object`, `payload`
+  (`Name=@F`; a bare `Name` has no payload), and `flow simulate --instance-payload`,
+  `--payload` and `--failure-payload` (over MCP, `machine_simulate`'s `instance_payload`, `payload`
   and `failure_payload`). A `NAME=…` value with no `=` is
   passed on untouched, for core to refuse as today. Not these (their
   values are not payloads, and stay inline): `source add|set --source`,
@@ -636,10 +636,6 @@ plain command's success envelope.
 | `machine analyze MACHINE` | `--check` (CLI only) | the machine has no error finding (`data.errors` is 0); warnings pass | each error finding, as `machine analyze` reports it, then its warnings; the report is the analysis |
 | `gen check` | always (CLI only; `--report` is the same run as data at exit 0) | every check of every module the tla target generates finished, and each that should hold (a `.cfg`'s) holds; witnesses (a `.witness.cfg`'s) may be violated, as they should | `tla.violated` per check that should hold and is violated, `tla.check_fail` per check not finished (a cap, an evaluation error), `tla.unchecked` per module the generator refused and per check the time budget left unrun; `gen.blocked` when the model has errors; a witness that holds is a `tla.unreached` warning, never a failure |
 
-A gate has one flag, `--check` (or none, for the gates that always are): the old names
-(`validate --strict`, `apply --check-unchanged`, and `rule check --expr` for `--expression`) were
-removed before the first release, with no alias ([Tool descriptions](#tool-descriptions)).
-
 - `gen diff --check` is a dry run: it never writes, and with `--dry-run=false`
   (`dry_run: false`) it is `model.bad_value` (exit 2).
   `apply --check` is a dry run whatever `--dry-run` says.
@@ -786,27 +782,32 @@ An input the CLI reads from a file is a string argument over MCP: `apply
 
 The initialize result carries `instructions`: what an agent needs to find the loop from the tool
 list alone. They are generated in core from the pieces `agent init`'s guidance is built from (the
-reference grammar, the field types, the loop), spelled for MCP, so the two cannot disagree. In
-order:
+reference grammar, the field types, the grounding loop), spelled for MCP, so the two cannot
+disagree: `agentGuide`, one string literal today, becomes named consts that both join. In order:
 
 1. The loop: `model_get` to read the model; write a document with only what changes;
    `model_apply` with `dry_run: true`, then without; `validate`; `generate` (a dry run unless
-   `dry_run` is false). `model_rm` (with `yes: true`) and `model_rename` remove and rename, which
-   `model_apply` never does.
+   `dry_run` is false; with `dry_run: false` it writes, as `gen all` does). `model_rm` (with
+   `yes: true`) and `model_rename` remove, rename and move, which `model_apply` never does.
 2. The apply document: a compact example (an object with two fields and a rule with one case,
    under ten lines of YAML) and one sentence on its shape: the document `model_get` returns,
    `contexts[].objects[].fields[]`, matched by `meta:` identity, else by name.
 3. The reference grammar and the field types, as `agent init` writes them.
 4. Reading results: branch on `ok` and problem `code`s (`isError` is `ok` false), never on
-   `message`. A `hint` or a `next` entry is a CLI command. Its MCP form is `model_apply` for an
-   `add` or `edit` command (the same change, as a document), `model_rm` for an `rm`,
-   `model_rename` for a `rename` or `mv`, and the tool of the same name for the rest (`validate`,
-   `schema map` → `schema_map`, …). The instructions say so in one sentence; hints stay CLI
-   commands.
-5. Simulation: `rule_test` for a rule's cases or an expression on a payload, `machine_simulate`
+   `message`. A `hint` or a `next` entry is a CLI command. The instructions carry, generated from
+   `Meta.Tool`, the commands that have a tool (`validate` → `validate`, `schema map` →
+   `schema_map`, `gen diff` → `generate`, …), and one sentence for the rest: an `add` or `edit`
+   command (and `object field mv`, a reorder) is `model_apply` with the same change as a
+   document, an `rm` is `model_rm`, an `object mv` or `rename` is `model_rename`, and a read
+   (`object show`, `… list`) is `model_get`. Hints stay CLI commands.
+5. Grounding in schema.org, as tutorial 05 §13 found a small model needs it: one object per
+   request, the objects other objects hold first; `schema_suggest` with `object`, then with
+   `type` for its fields; `schema_map` with `field` and `dry_run: true`, then without;
+   `schema_unmap` with `custom: true` where nothing fits; `validate`.
+6. Simulation: `rule_test` for a rule's cases or an expression on a payload, `machine_simulate`
    for a lifecycle, and, with `flow` and no `machine`, for a flow run.
 
-They are at most 3 KiB (a test), and a test applies the example to a new project, as it does
+They are at most 4 KiB (a test), and a test applies the example to a new project, as it does
 `agent init`'s. They name `domainforge agent describe --json` (CLI) for the full output schemas.
 
 ### Tool descriptions
@@ -825,8 +826,9 @@ the parity cases' inputs.
   `machine.simulate`'s flow runs the other: its summary and its `flow` and `interrupt`
   descriptions say what they do with no machine inside `{{mcp: …}}`, so `machine simulate --help`
   never describes a mode the command does not have.
-- opgen fails on a `{{name}}` the operation has no input for, on one naming an [MCP-only
-  input](#mcp-only-inputs) outside `{{mcp: …}}`, and on a brace it cannot read.
+- Only `{{` opens markup, up to the next `}}`; a `}}` outside markup is literal (payload
+  examples end in them). opgen fails on a `{{name}}` the operation has no input for, on one naming
+  an [MCP-only input](#mcp-only-inputs) outside `{{mcp: …}}`, and on a `{{` it cannot read.
 - The MCP server builds each input schema itself and renders the descriptions with the same
   function, in core, that opgen uses for `--help` and the catalog's `input_schema`.
 
@@ -837,9 +839,9 @@ holding only what changes; elements match by meta: identity, else by name; e.g. 
 Ordering, objects: [{name: Order, fields: [{name: notes, type: text}]}]}]}". On the CLI that is
 the `-f` flag's usage, after "read". A test applies the inline example to the checkout example.
 
-There are no deprecated inputs. Old names were removed outright before the first release
-(`validate`'s `strict`, `model_apply`'s `check_unchanged`, `rule check`'s `expr`;
-[CHANGELOG.md](../CHANGELOG.md)), and opgen has no `deprecated` tag.
+There are no deprecated inputs on MCP: a field tagged `deprecated:` (`validate`'s `strict`,
+`model_apply`'s `check_unchanged`) is left out of the tool's input schema, so the SDK refuses it
+as an unknown property. S6 removes the old names from the CLI too.
 
 ### MCP-only inputs
 
@@ -854,14 +856,13 @@ tool takes both:
 | `flow` | `--flow` (simulate in this flow) | `<flow>` |
 | `instance` | `--instance` | |
 | `interrupt`, `interrupt_payload` | `--interrupt`, `--interrupt-payload` | `--interrupt`, `--interrupt-payload` |
-| `instance_object` (an instance's starting object, `INSTANCE=PAYLOAD`; D3 renames it, S6) | | `--object` |
+| `instance_payload` (an instance's starting object, `INSTANCE=PAYLOAD`; was `instance_object`) | | `--instance-payload` (was `--object`) |
 | `payload`, `failure`, `failure_payload`, `interrupt_at`, `expect`, `held`, `check` | | `--payload`, `--failure`, `--failure-payload`, `--interrupt-at`, `--expect`, `--held`, `--check` |
 
 - The flow-run fields are tagged MCP-only on `machine.simulate`'s input, and `machine` optional on
   MCP only (required on the CLI). The operation names `flow.simulate` as the command that offers
-  them on the CLI, and opgen checks that each MCP-only field has a field of the same type there:
-  the one of the same JSON name, or the one the tag names (`instance_object`'s is `object`), so
-  the pairing holds whatever either is called.
+  them on the CLI, and opgen checks that each MCP-only field has a field of the same JSON name
+  and type there, so the two cannot drift.
 - Core is unchanged: with no machine, `machine.simulate` runs the flow, and a flow-run input given
   with a machine is still `model.bad_value`.
 - The parity test runs a flow run as `flow simulate … --json` on the CLI and as `machine_simulate`
@@ -879,18 +880,20 @@ KB), and even `version`'s was 1.8 KB, mostly the envelope and its problem defini
 
 - **No output schema** for `version`, `db_status`, `db_pull`, `embed_status`, `embed_pull` and
   `model_fmt`: an agent reads their data and does not branch on its fields. Their structured
-  content is unchanged (the same envelope): the tool is registered with an untyped output, so the
-  SDK neither advertises nor checks a schema.
-- **Collapsed sub-schemas**: a simulation's steps, its interruption and a flow run
-  (`model.SimStep`, `model.SimInterruption`, `model.FlowRunOutput`) and a rule's trace
-  (`model.Trace`) are each listed as `{"type": "object"}` with a one-line description naming
-  their fields. Every other output schema is the full one.
+  content is unchanged (the same envelope): their handler's output type is `any` (where the
+  others' is `contract.Envelope[Out]`), so the SDK neither advertises nor checks a schema.
+- **Every other output schema is cut below two levels under `data`**: `data`'s properties and
+  their own properties (or their items' properties) keep their schemas; anything deeper is
+  `{"description": "…"}`, its description kept. The SDK checks a tool's output against the schema
+  it advertises, and a cut part accepts any value, `null` (a nil pointer or slice) included, so
+  the check can never fail on it. The envelope's `ok`, `problems` and `next` are kept whole.
 - **The budget**: `TestMCP_ToolListBytes`, beside `TestMCP_ToolCount`, measures the compact JSON
   of the `tools/list` result plus the server instructions, and fails above its cap. The cap is
-  set when it lands, at the measured size rounded up to the next KiB (about 100 KB is expected),
+  set when it lands, at the measured size rounded up to the next KiB (about 87 KB is expected),
   and raising it needs a reason, as a new tool does.
 - `agent describe` keeps the full schemas. The catalog test compares each tool's input schema with
-  the catalog's as it is, and its output schema with the catalog's after the same collapsing; for
+  the catalog's as it is (a `deprecated:` field left out), and its output schema with the
+  catalog's after the same cut; for
   the six tools above it checks that none is listed.
 
 ## Agents

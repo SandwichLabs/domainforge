@@ -45,26 +45,25 @@ Commands, flags and help (the CLI):
 ### Added
 
 - `rm` under every noun that lacked one: `machine rm`, `machine state rm`, `machine transition rm`,
-  `rule rm`, `flow rm` and `flow step rm`; and `rename` under every named noun that lacked one:
-  `machine rename`, `machine state rename`, `rule rename`, `flow rename` and `flow step rename`. Each
-  is the generic `rm` or `rename` narrowed to its noun (CLI only).
+  `rule rm`, `flow rm` and `flow step rm`, each the generic `rm` narrowed to its noun (CLI only).
 - The MCP server sends `instructions` on initialize: the `model_get` → `model_apply` → `validate`
   → `generate` loop, a compact apply document, the reference grammar and how to read a hint.
 
 ### Removed
 
-Old names, removed with no alias (an agent or script that used one must change):
+Renamed, with no alias:
 
-| Old | Use |
+| Old | New |
 |---|---|
-| `validate --strict` (`strict`) | `--check` (`check`) |
-| `apply --check-unchanged` (`model_apply`'s `check_unchanged`) | `--check` (`check`) |
-| `rule check --expr` | `--expression` |
+| `machine_simulate`'s `instance_object` | `instance_payload` |
+| `flow simulate --object INSTANCE=PAYLOAD` | `--instance-payload` |
+| `machine simulate --instance-object` (CLI) | `flow simulate --instance-payload` |
 
 MCP tool list, slimmed for small models (the tool count stays 22):
 
 - `version`, `db_status`, `db_pull`, `embed_status`, `embed_pull` and `model_fmt` list no output
   schema; their structured content is unchanged.
-- `machine_simulate`'s steps, interruption and flow run, and `rule_test`'s traces, are listed as
-  plain objects in the output schemas (`agent describe` keeps the full schemas).
-- Property descriptions no longer name CLI flags or say "repeat the flag".
+- Property descriptions no longer name CLI flags or say "repeat the flag", and the old names
+  `strict` and `check_unchanged` are not in the input schemas.
+- Every output schema is cut below two levels under `data` (a cut part is `{"description": …}`),
+  and a test caps the tool list's bytes.

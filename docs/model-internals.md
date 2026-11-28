@@ -19,7 +19,7 @@ format, the commands and what an edit does as a user sees it are the spec,
 ## Where the operations live
 
 - The project commands (`init`, `validate`, `export`, `apply`, `fmt`) live in `internal/core/project_ops.go` (`project restore` in `restore_ops.go`; `project list|show|open|archive|unarchive|forget` in `project_registry_ops.go`, `project edit` in `project_edit_ops.go`, `project duplicate` in `project_duplicate.go`, `project delete` in `project_delete.go`; `gen enable|disable|set|unset|locate` in `gen_target_ops.go`);
-  the edit commands in `context_ops.go`, `object_ops.go`, `field_ops.go`, `glossary_ops.go`, `req_ops.go`, `schema_map.go`, `schema_suggest.go` (the batch in `schema_suggest_batch.go`), `machine_ops.go` (`machine simulate` in `machine_simulate.go`), `flow_ops.go`, `source_ops.go` (`source add|set|clear|list`), `shard_ops.go` (the term and req commands' `--shard` and `--external-id`), `rule_ops.go` (`rule link|unlink` too; `rule test` in `rule_test_ops.go`; `rule check` in `rule_check.go`, `rule report` in `rule_report.go`, `rule scaffold` in `rule_scaffold.go`) and `element_ops.go` (`rm`, `rename`, and each noun's `rm` and `rename`, built from them).
+  the edit commands in `context_ops.go`, `object_ops.go`, `field_ops.go`, `glossary_ops.go`, `req_ops.go`, `schema_map.go`, `schema_suggest.go` (the batch in `schema_suggest_batch.go`), `machine_ops.go` (`machine simulate` in `machine_simulate.go`), `flow_ops.go`, `source_ops.go` (`source add|set|clear|list`), `shard_ops.go` (the term and req commands' `--shard` and `--external-id`), `rule_ops.go` (`rule link|unlink` too; `rule test` in `rule_test_ops.go`; `rule check` in `rule_check.go`, `rule report` in `rule_report.go`, `rule scaffold` in `rule_scaffold.go`) and `element_ops.go` (`rm`, `rename`, and the noun `rm`s built from `remove`).
 
 - References on the command line resolve in `internal/core/refs.go` (`resolve`): `Ctx.Obj`, bare
   `Obj` if unique, `Ctx.Obj.field`, terms, `REQ-nnn`, `From -> To`,
@@ -40,7 +40,8 @@ the MCP tool from its tags.
   end ([contract.md, Tool descriptions](contract.md#tool-descriptions)): no flag spelling, no "repeat the
   flag". Another input is named `{{json_name}}`, which opgen renders `--flag-name` (or `<arg>`) for the CLI
   and the MCP server renders `json_name`; `{{mcp: …}}` and `{{cli: …}}` hold text one front end alone shows.
-  `Meta.Summary` takes the same markup.
+  `Meta.Summary` takes the same markup. Only `{{` opens markup; a `}}` outside it is literal (payload examples
+  hold them). `agent init`'s guide has no `{{…}}` placeholders: it is named consts joined in Go.
 - `arg` binds a positional argument (strings only). An `arg` field whose json tag has `omitempty` is
   optional (`[dir]` in usage, `cobra.RangeArgs`, `cliform` leaves it out when empty); optional ones come
   last (opgen checks).
@@ -62,12 +63,12 @@ the MCP tool from its tags.
 - `mcp:"only"` marks an input only the MCP tool takes, and `mcp:"optional"` an `arg` that is optional on MCP
   (its json tag has `omitempty`) but required on the CLI. Either needs `Meta.MCPOnlyVia`, the CLI-only
   operation that offers those inputs on the CLI: opgen checks that it exists, has no tool, and has a field of
-  the same type for each MCP-only one, the one of the same JSON name or the one the tag names
-  (`mcp:"only=object"`). `machine.simulate` (via `flow.simulate`) is the one
+  the same JSON name and type for each MCP-only one. `machine.simulate` (via `flow.simulate`) is the one
   user ([contract.md, MCP-only inputs](contract.md#mcp-only-inputs)).
 
 Every field needs `arg`, `flag` or `file`, or `mcp:"only"`, so the CLI and MCP surfaces cannot drift apart
-unnoticed. There is no `deprecated` tag: an old name is removed, never kept as an alias.
+unnoticed. A `deprecated:"NEW"` field (an old flag name, hidden from help) is left out of the MCP input
+schema; S6 removes the three there are.
 
 ### What opgen renders
 
@@ -79,7 +80,7 @@ command ([contract.md, Help and usage errors](contract.md#help-and-usage-errors)
 - `Example` comes from `Meta.Examples`, a list of a command line (after `domainforge`) and a one-line
   comment, for the commonly used operations: `object add`, `object field add` (a primitive, `list T` and
   `ref X`), `machine add`, `machine transition add` (a guard), `machine simulate`, `flow simulate`, `rule
-  add`, `rule test`, `apply`, `rm`, `rename`, `schema map` and `gen diff`. Each runs on the checkout example;
+  add`, `rule test`, `apply`, `rm`, `rename`, `schema map` and `gen diff` (`gen run` after S6). Each runs on the checkout example;
   `TestExamples_Run` (`internal/cli`) runs every one on a fresh copy. The catalog carries them.
 - A flag's usage is its `jsonschema` text rendered for the CLI, then " (repeat the flag)" for a repeatable
   list, " (comma-separated)" for a `split` one, and the payload note for a payload flag.

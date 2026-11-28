@@ -1200,14 +1200,14 @@ search](model-internals.md#the-project-search).
 | `apply -f FILE` | `model_apply` | Merge a document into the model; `--check`: exit 1 if it would change anything |
 | `fmt` | `model_fmt` | Rewrite stale names, give elements without an identity one, and write every file in canonical form |
 | `rm <ref>` | `model_rm` | Remove any element; needs `--yes` ([Edit commands](#edit-commands); each noun's `rm` is this narrowed to the noun, [One spelling per action](#one-spelling-per-action)) |
-| `rename <ref> <new>` | `model_rename` | Rename any element, or move an object (`Context.Name`); each noun's `rename` is this narrowed to the noun, with a bare new name |
+| `rename <ref> <new>` | `model_rename` | Rename any element, or move an object (`Context.Name`) |
 | `schema map <target> <term>`, `schema unmap <target>` | `schema_map`, `schema_unmap` | Map an object to a type (`--field F=P`: and fields of it, one write) or a field to a property; unmap |
 | `schema suggest <object>`, `schema suggest --all \| --context C` | `schema_suggest` | Rank mappings for an object and its fields; a batch: every unmapped object and field |
 | `rule test [rule]` | `rule_test` | Run a rule's cases, or evaluate a rule, field constraint, guard or ad-hoc expression on a payload; with no rule, every rule's cases; exit 1 on a failing case; `--trace` (`trace: true`) adds why each result is what it is ([Why a rule failed: traces](project-behaviour.md#why-a-rule-failed-traces)) |
 | `object check <object> --payload P` | (CLI only) | Check a state against an object: required fields, types, enums, constraints and its rules ([Checking an instance](project-behaviour.md#checking-an-instance)) |
 | `machine simulate <machine>` | `machine_simulate` | Step a lifecycle through events with sample payloads (`--flow`: in a flow, starting where it starts the machine); a flow run is `flow simulate` ([contract.md, MCP-only inputs](contract.md#mcp-only-inputs)) |
 | `flow simulate <flow>` | `machine_simulate` with `flow` and no `machine` | Run a flow's steps end to end ([Running a flow](project-behaviour.md#analysis-and-simulation)); `--expect END[@STEP]`: exit 1 on another end |
-| `machine`, `flow`, `rule` … | (CLI only) | Add, list, show, edit, rename, remove, analyze; see [Edit commands](#edit-commands) |
+| `machine`, `flow`, `rule` … | (CLI only) | Add, list, show, edit, remove, analyze; see [Edit commands](#edit-commands) |
 | `context`, `object`, `object field`, `term`, `req` … | (CLI only) | Add, list, show, edit, rename, move and remove one element at a time |
 | `source add\|set\|clear REF`, `source list [--path P] [--url U] [--ref T] [--within REF]` | (CLI only) | Change an element's sources; list every element's sources, filtered: which elements cite a file, a URL or a citation ([Sources](#sources-citations-and-code-locations)) |
 | `import list\|add\|rm\|pin` | (CLI only: `model_apply` sets `imports:`, `model_get` with `import` reads an import's project) | Import other projects read-only ([Federation](#federation-imports)) |
@@ -1308,14 +1308,14 @@ problems that are the ones the change introduces).
 | `term` | `add NAME [--definition] [--synonym …] [--forbidden …] [--shard S]`, `list`, `show NAME`, `edit NAME …`, `rename OLD NEW`, `rm NAME` |
 | `req` | `add --title T [--body] [--status] [--acceptance …] [--external-id X] [--shard S]`, `list [--status]`, `show ID`, `edit ID …`, `link ID OBJ`, `unlink ID OBJ`, `rm ID` |
 | `schema` | `map TARGET TERM`, `unmap TARGET [--custom]`, `suggest OBJ [--type T] [-n N]`, `suggest --all\|--context C [-n N]` |
-| `machine` | `add OBJ[#name] [--field] [--description]`, `list [--context] [--object]`, `show M`, `edit M [--field] [--description]`, `rename M NEW`, `rm M`, `analyze M`, `simulate M [--from S] [--event E[=PAYLOAD]]… [--object PAYLOAD] [--flow FLOW [--instance NAME] [--interrupt WHEN [--interrupt-payload P]]]` |
-| `machine state` | `add M NAME [--initial] [--terminal] [--description]`, `edit M/STATE [--initial] [--terminal] [--description]`, `rename M/STATE NEW`, `rm M/STATE` |
+| `machine` | `add OBJ[#name] [--field] [--description]`, `list [--context] [--object]`, `show M`, `edit M [--field] [--description]`, `rm M`, `analyze M`, `simulate M [--from S] [--event E[=PAYLOAD]]… [--object PAYLOAD] [--flow FLOW [--instance NAME] [--interrupt WHEN [--interrupt-payload P]]]` |
+| `machine state` | `add M NAME [--initial] [--terminal] [--description]`, `edit M/STATE [--initial] [--terminal] [--description]`, `rm M/STATE` |
 | `machine transition` | `add M FROM TO --event E [--command VERB] [--guard CEL] [--effect FIELD=CEL …] [--action …] [--description]`, `edit M/FROM:EVENT:TO [--event] [--command] [--guard] [--effect FIELD=CEL …] [--effects-clear] [--action …] [--description]`, `rm M/FROM:EVENT:TO` (`--effect` repeats and splits at the first `=`; `FIELD=` with nothing after removes that effect; `--effects-clear` removes them all first, so `--effects-clear --effect a=1` replaces them) |
-| `flow` | `add Ctx.Name [--description] [--requirement …]`, `list [--context]`, `show FLOW`, `rename FLOW NEW`, `rm FLOW` |
-| `flow step`, `flow failure` | `step add FLOW COMMAND [--actor] [--aggregate \| --instance \| --instances A,B] [--event] [--policy]`, `step edit FLOW/COMMAND [--actor] [--aggregate] [--instance] [--instances A,B] [--event] [--policy]`, `step rename FLOW/COMMAND NEW`, `step rm FLOW/COMMAND` (setting one of `--aggregate`, `--instance` and `--instances` to a value clears the others; `--instances` with one name writes `instance:`), `failure add FLOW/COMMAND --when T [--event] [--instance \| --instances A,B] [--compensation]`, `failure edit FLOW/COMMAND WHEN [--when] [--event] [--instance] [--instances A,B] [--compensation]` (an empty value clears; setting `--instance` or `--instances` clears the other), `failure rm FLOW/COMMAND WHEN` (its text or number) |
+| `flow` | `add Ctx.Name [--description] [--requirement …]`, `list [--context]`, `show FLOW`, `rm FLOW` |
+| `flow step`, `flow failure` | `step add FLOW COMMAND [--actor] [--aggregate \| --instance \| --instances A,B] [--event] [--policy]`, `step edit FLOW/COMMAND [--actor] [--aggregate] [--instance] [--instances A,B] [--event] [--policy]`, `step rm FLOW/COMMAND` (setting one of `--aggregate`, `--instance` and `--instances` to a value clears the others; `--instances` with one name writes `instance:`), `failure add FLOW/COMMAND --when T [--event] [--instance \| --instances A,B] [--compensation]`, `failure edit FLOW/COMMAND WHEN [--when] [--event] [--instance] [--instances A,B] [--compensation]` (an empty value clears; setting `--instance` or `--instances` clears the other), `failure rm FLOW/COMMAND WHEN` (its text or number) |
 | `flow instance` | `add FLOW NAME --aggregate OBJ [--start STATE] [--with FIELD=VALUE …] [--shared]`, `edit FLOW NAME [--name NEW] [--aggregate] [--start] [--with FIELD=VALUE …] [--with-clear] [--shared=true\|false]` (`--name` renames it: every step's, failure path's and interruption's `instance:`/`instances:` that names it follows, listed as rewritten) (`--start ''` clears; `--with` repeats, splits at the first `=`, reads VALUE as a YAML or JSON value, `FIELD=` removes it; `--with-clear` removes them all first), `rm FLOW NAME` (lists the steps, failure paths and interruptions that name it, which become `flow.unknown_instance`) |
 | `flow interruption` | `add FLOW --when T [--event] [--instance \| --instances A,B] [--compensation]`, `edit FLOW WHEN [--when] [--event] [--instance] [--instances A,B] [--compensation]` (as `failure edit`), `rm FLOW WHEN` (its text or number) |
-| `rule` | `add OBJ [--expression CEL] [--message] [--severity] [--requirement …] [--id]`, `list [--context] [--object] [--kind] [--enforcement]`, `show R`, `edit R …`, `rename R NEW-ID`, `rm R`, `test R [--payload] [--expect] [--expression]` |
+| `rule` | `add OBJ [--expression CEL] [--message] [--severity] [--requirement …] [--id]`, `list [--context] [--object] [--kind] [--enforcement]`, `show R`, `edit R …`, `rm R`, `test R [--payload] [--expect] [--expression]` |
 | `rule case` | `add R [--payload P] --expect pass\|fail [--name]` (no payload: `{}`), `edit R CASE [--payload] [--expect] [--name]`, `rm R CASE` (CASE: its name or number) |
 | `object field` (constraints) | `add`/`edit … [--min N] [--max N] [--min-length N] [--max-length N] [--pattern RE] [--format F]` (on edit, `''` clears) |
 | (root) | `rm REF [--kind K]`, `rename REF NEW [--kind K]` |
@@ -1410,52 +1410,50 @@ A field is mapped or custom, not both: mapping a field clears `custom`,
 ### One spelling per action
 
 Before the first release names change outright, with no aliases ([CHANGELOG.md](../CHANGELOG.md)),
-and each action has one spelling per noun. The two exceptions are the generic `rm` and `rename`,
-kept beside the noun forms for the reason below.
+and each action has one spelling per noun. The exceptions are the generic `rm` and `rename`, kept
+beside the noun forms for the reason below, and the global `--json` (`-o json`'s short form).
 
 - **Removal.** Every kind of element has a `rm` under its noun: `context`, `object`, `object
   field`, `term`, `req`, `machine`, `machine state`, `machine transition`, `rule`, `flow` and
   `flow step`; the values that live inside a flow or rule have theirs (`flow instance`, `flow
   interruption`, `flow failure`, `rule case`), and `import rm` removes an import. A relation's
   is `context unrelate` (a relation has no noun of its own).
-- **Renaming.** Every kind that has a name has a `rename` under its noun, taking a bare new name:
-  `context`, `object`, `object field`, `term`, `machine`, `machine state`, `rule` (its new ID),
-  `flow` and `flow step` (its new command). A transition has no name: change its event with
-  `machine transition edit --event`. Moving an object to another context is `object mv`, and an
-  object `rename` given `Context.Name` is refused with the hint `domainforge object mv …`, as
-  today.
+- **Renaming.** `context rename`, `object rename`, `object field rename` and `term rename` stay,
+  each taking a bare new name; every other kind (a machine, a state, a rule's ID, a flow, a step's
+  command) is renamed with the generic `rename`. Moving an object to another context is `object
+  mv`, and an object `rename` given `Context.Name` is refused with the hint `domainforge object mv
+  …`, as today.
 - **The generic forms.** `rm <ref> [--kind K]` and `rename <ref> <new> [--kind K]` take any
   reference, a meta URI from a problem's `uri` included, without knowing its kind first, and are
   `model_rm` and `model_rename`'s CLI forms, which the parity test runs. `rename` alone also moves
   an object (`Context.Name`), since `model_rename` is the only way an agent can. Removing a
   relation is `rm 'A -> B'` there.
-- **How they are built.** A noun's `rm` and `rename` are core operations like `object rm` today:
-  each is the generic one with the kind fixed (`remove` and `rename` in `element_ops.go`), CLI
-  only (`Tool: ""`), with its own three- or four-field input so its argument has the noun's name
-  in `--help`. A test fails when a kind in `ElementKinds()` but `relation` has no noun `rm`, or a
-  renameable kind no noun `rename`. Their results' hints name the noun form; the generic ones'
-  name `rm` and `rename`.
-- **Help.** Each group's summary lists its verbs, `rename` and `rm` included (`machine`: "Add,
-  show, change, rename, remove, analyze and simulate state machines (lifecycles)"), and the root
-  help says, in one sentence, that each noun's `rm` and `rename` are the generic ones narrowed to
-  that noun.
+- **How they are built.** A noun's `rm` is a core operation like `object rm` today: the generic
+  `remove` (`element_ops.go`) with the kind fixed, CLI only (`Tool: ""`), with its own
+  three-field input so its argument has the noun's name in `--help`. A test fails when a kind in
+  `ElementKinds()` but `relation` has no noun `rm`. A noun `rm`'s hints name the noun form; the
+  generic one's name `rm`.
+- **Help.** Each group's summary lists its verbs, `rm` included (`machine`: "Add, show, change,
+  remove, analyze and simulate state machines (lifecycles)"), and the root help says, in one
+  sentence, that `rm` and `rename` take any element and each noun's `rm` is `rm` narrowed to that
+  noun.
 
 Spellings and short flags, as they were and as they are:
 
 | Was | Is |
 |---|---|
 | `machine analyze`, summarised "Analyse a state machine", and "analyse" in the `machine` group's summary | "Analyze" in both: a word that names a command is spelled as the command. Other prose keeps the docs' British spelling (behaviour, `cancelled`) |
-| `-y` on the `rm` family's `--yes` only, not on `gen all`, `gen diff`, `gen <target>`, `project delete` or `project restore` | `-y` on every `--yes` |
+| `-y` on the `rm` family's `--yes` only, not on `gen all`, `gen diff` (`gen run` after S6), `gen <target>`, `project delete` or `project restore` | `-y` on every `--yes` |
 | `short:` tags chosen field by field (`-n` on `--limit`, `-d` on `--depth`, `-f` on `-f FILE`) | a closed table in opgen, by flag name: `-y` `--yes`, `-n` `--limit` (as `head -n`), `-d` `--depth`, `-f` `--file`; every flag of that name has it and no other flag has one, beside the global `-o`, `-q`, `-v` and `-h`. There is no `short` tag |
 | `(repeat the flag)` and `comma-separated` in the tags' text, so on MCP too | appended by opgen to the CLI's usage only ([contract.md, Help and usage errors](contract.md#help-and-usage-errors)) |
 | field names in summaries and descriptions (`unless dry_run is false`, `the step interrupt_at names`) | `{{dry_run}}`, rendered `--dry-run` on the CLI and `dry_run` on MCP ([contract.md, Tool descriptions](contract.md#tool-descriptions)) |
-| `--object` as a filter (`Context.Object` on `machine list`, `rule list`, `rule report`, `rule check`), a payload (`machine simulate`) and an `INSTANCE=PAYLOAD` list (`flow simulate`) | kept: the CLI no longer shows the last two on one command. Its MCP twin `instance_object` is renamed by D3 (S6); `instances` already means a list of instance names on `flow step`, `flow failure` and `flow interruption` |
+| `--object` as a filter (`Context.Object` on `machine list`, `rule list`, `rule report`, `rule check`), a payload (`machine simulate`) and an `INSTANCE=PAYLOAD` list (`flow simulate`, and `machine_simulate`'s `instance_object` over MCP) | the filter and the payload stay; the list is `flow simulate --instance-payload` and `machine_simulate`'s `instance_payload`, beside `payload`, `failure_payload` and `interrupt_payload` (`instances` already means a list of instance names on `flow step`, `flow failure` and `flow interruption`) |
 | `--event`: an event object (one, on the edit commands and `rule check`) or the events to apply (repeatable, `machine simulate`) | kept: both name events, and the type shows in help |
 | `--field`: the state field (`machine add`, `machine edit`), the field an effect sets (`rule check`), and `FIELD=PROPERTY` pairs (`schema map`, repeatable) | kept: each names fields of the object the command is about |
-| `--name`: a new name (`project edit`, `rule case edit`, and `flow instance edit`, whose input field is `new_name`) or a name to give (`project duplicate`, `rule case add`) | kept on the CLI; `flow instance edit`'s field becomes `name`, as on the others (CLI only, so no tool changes) |
+| `--name`: a new name (`project edit`, `rule case edit`, and `flow instance edit`, whose input field is `new_name`) or a name to give (`project duplicate`, `rule case add`) | kept: each sets the name of the thing the command is about |
 | `--payload`: the object's fields (`object check`, `rule test`, `rule case`) or `STEP=PAYLOAD` pairs (`flow simulate`, repeatable) | kept: the type shows in help, and `machine simulate` no longer has the second |
 | `--source`: a boolean (`object show`: also return the file) or sources to add (`source add`, `source set`, repeatable) | kept: `object show --source` reads as "with its source" |
-| `--strict`, `--check-unchanged`, `rule check --expr` (hidden old names) | removed |
+| `--strict`, `--check-unchanged`, `rule check --expr` (hidden old names) | not on MCP (the tool's input schema leaves a `deprecated:` field out); removed from the CLI by S6 |
 
 `object field mv` (which reorders), `gen diff`, `rule check` and `rule report` change names in
 the same pass; their entries are in [CHANGELOG.md](../CHANGELOG.md).
@@ -1883,8 +1881,8 @@ the hints that led newcomers astray.
     The message ends `(did you mean Lending.Loan?)`, as for types; the hint stays the list, which
     runs whatever was meant. `rename Lending.User Address` in a project whose `Lending` holds
     `Loan` and `Copy` is `Lending.User is not in this project`, hint `domainforge context show
-    Lending`, and with `Lending.Usr` given for `Lending.User` the message gains `(did you mean
-    Lending.User?)`.
+    Lending` (no name is near), and `rename Lending.Lon Loan2` there gains `(did you mean
+    Lending.Loan?)`.
 - **A hint is the next step that works.** Following a hint as printed must not end in a second
   error the first could have named.
   - A command checks what exists before what is missing from its input, when the missing part's
@@ -1896,7 +1894,8 @@ the hints that led newcomers astray.
     cannot import `internal/cliform` (which imports core), so the front end hands core the
     renderer: a new Deps seam, CommandLine (cliform's `Args`). Every front end wires the same
     one (the CLI, `mcp`, the bridge, the TUI and the parity harness), so a hint is the same text
-    over the CLI and MCP; with none, core writes the short form it writes today.
+    over the CLI and MCP. With none, or when cliform refuses the input (one with an MCP-only
+    input set), core writes the short form it writes today.
   - A placeholder in a hint is `<Name>` in the reference's own casing (`<State>`,
     `<Context.Object.field>`), and stands only for a value only the user knows. A hint about one
     field names it when core knows it: `rule.number_equality` names the compared field from
@@ -1906,7 +1905,9 @@ the hints that led newcomers astray.
     shows it, not `domainforge validate`.
   - A test follows the hints: a table of failing commands (these cases and the usage errors of
     [contract.md, Help and usage errors](contract.md#help-and-usage-errors)) runs each one's
-    hint in the same project and fails when it exits 2 or 3.
+    hint and fails when it exits 2 or 3. Each case runs in a fresh copy of its project, with a
+    temporary `XDG_CONFIG_HOME` and data directory, `--offline` and `--no-input`; a `<Placeholder>`
+    in a hint is replaced by the case's value for it, or the case says the hint is not run.
 
 ## Generation
 
