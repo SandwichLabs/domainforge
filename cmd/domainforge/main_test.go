@@ -18,7 +18,7 @@ import (
 	"github.com/SandwichLabs/domainforge/internal/cli"
 	"github.com/SandwichLabs/domainforge/internal/config"
 	"github.com/SandwichLabs/domainforge/internal/core"
-	"github.com/SandwichLabs/domainforge/internal/embedding"
+	"github.com/SandwichLabs/domainforge/internal/embedding/embeddingtest"
 	"github.com/SandwichLabs/domainforge/internal/schemadb"
 	"github.com/SandwichLabs/domainforge/internal/schemaorg"
 )
@@ -31,7 +31,7 @@ func miniDB(t *testing.T, version string) string {
 	v, err := schemaorg.Parse(f)
 	require.NoError(t, err)
 	path := filepath.Join(t.TempDir(), "schemaorg-"+version+".db")
-	require.NoError(t, schemadb.Build(context.Background(), path, v, embedding.Fake{}, schemadb.BuildInfo{
+	require.NoError(t, schemadb.Build(context.Background(), path, v, embeddingtest.Fake{}, schemadb.BuildInfo{
 		SchemaOrgVersion: version, BuiltAt: time.Date(2026, 11, 16, 0, 0, 0, 0, time.UTC),
 		ModelURL: "file:///nonexistent/model.gguf", ModelBytes: 1,
 	}))

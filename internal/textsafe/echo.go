@@ -2,6 +2,7 @@ package textsafe
 
 import (
 	"strconv"
+	"strings"
 	"unicode/utf8"
 )
 
@@ -32,6 +33,14 @@ func Echo(s string, maxBytes int) string {
 // through Echo uses it.
 func Plain(s string, maxBytes int) bool {
 	return len(s) <= maxBytes && strconv.Quote(s) == `"`+s+`"`
+}
+
+// Printable reports whether s fits in maxBytes and is valid UTF-8 of
+// printable runes only (strconv.IsPrint: no control or format character),
+// so it may be shown in another quoting (a shell word) unescaped; " and \
+// may be in it, unlike Plain.
+func Printable(s string, maxBytes int) bool {
+	return len(s) <= maxBytes && utf8.ValidString(s) && !strings.ContainsFunc(s, func(r rune) bool { return !strconv.IsPrint(r) })
 }
 
 // cut is s's longest prefix of at most n bytes that does not end inside a

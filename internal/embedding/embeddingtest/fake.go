@@ -1,10 +1,14 @@
-package embedding
+// Package embeddingtest holds the tests' embedder, Fake: a test double,
+// never used outside tests.
+package embeddingtest
 
 import (
 	"context"
 	"hash/fnv"
 	"strings"
 	"unicode"
+
+	"github.com/SandwichLabs/domainforge/internal/embedding"
 )
 
 // Fake is a deterministic bag-of-words embedder for tests: texts that share
@@ -16,7 +20,7 @@ type Fake struct {
 	ModelID string
 }
 
-// Embed implements Embedder.
+// Embed implements embedding.Embedder.
 func (f Fake) Embed(_ context.Context, texts []string) ([][]float32, error) {
 	dims := f.dims()
 	out := make([][]float32, len(texts))
@@ -27,22 +31,22 @@ func (f Fake) Embed(_ context.Context, texts []string) ([][]float32, error) {
 			_, _ = h.Write([]byte(w))
 			v[h.Sum32()%uint32(dims)]++
 		}
-		Normalize(v)
+		embedding.Normalize(v)
 		out[i] = v
 	}
 	return out, nil
 }
 
-// Model implements Embedder.
-func (f Fake) Model() Model {
+// Model implements embedding.Embedder.
+func (f Fake) Model() embedding.Model {
 	id := f.ModelID
 	if id == "" {
 		id = "fake"
 	}
-	return Model{ID: id, SHA256: "fake", Dims: f.dims()}
+	return embedding.Model{ID: id, SHA256: "fake", Dims: f.dims()}
 }
 
-// Close implements Embedder.
+// Close implements embedding.Embedder.
 func (Fake) Close() error { return nil }
 
 func (f Fake) dims() int {

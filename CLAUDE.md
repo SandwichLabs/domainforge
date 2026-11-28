@@ -104,7 +104,7 @@ internal/
   schemaorg/          parse a schema.org JSON-LD release into terms; plain Go
   schemadb/           build, open and search the SQLite database (!js), MatchProperties, manifest format, Unavailable
   schemadb/schemadbtest/ the tests' embedded checkout fixture vocabulary and BuildCheckout
-  embedding/          Embedder seam, prompt formats, Fake for tests
+  embedding/          Embedder seam, prompt formats (embeddingtest.Fake for tests)
   embedding/openai/   OpenAI-compatible /embeddings client (llama-server, Ollama, Workers AI); plain Go
   assets/             native core.Assets: download, verify, install db/model; lazy SchemaDB; github.go, the
                       github://OWNER/REPO source (the db-v1 release, the token, the redirect policy) (!js)

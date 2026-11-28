@@ -27,7 +27,7 @@ import (
 	"github.com/creack/pty"
 	"github.com/stretchr/testify/require"
 
-	"github.com/SandwichLabs/domainforge/internal/embedding"
+	"github.com/SandwichLabs/domainforge/internal/embedding/embeddingtest"
 	"github.com/SandwichLabs/domainforge/internal/goldentest"
 	"github.com/SandwichLabs/domainforge/internal/schemadb/schemadbtest"
 )
@@ -119,7 +119,7 @@ func smokeLocale() string {
 // embedder at 1024 dimensions.
 func buildSmokeDB(t *testing.T, path string) {
 	t.Helper()
-	require.NoError(t, schemadbtest.BuildCheckout(path, embedding.Fake{Dims: 1024}))
+	require.NoError(t, schemadbtest.BuildCheckout(path, embeddingtest.Fake{Dims: 1024}))
 }
 
 // run runs the binary with args in dir and returns its stdout.

@@ -18,6 +18,7 @@ import (
 	"github.com/SandwichLabs/domainforge/internal/contract/contracttest"
 	"github.com/SandwichLabs/domainforge/internal/core"
 	"github.com/SandwichLabs/domainforge/internal/embedding"
+	"github.com/SandwichLabs/domainforge/internal/embedding/embeddingtest"
 	"github.com/SandwichLabs/domainforge/internal/schemadb"
 	"github.com/SandwichLabs/domainforge/internal/schemadb/schemadbtest"
 	"github.com/SandwichLabs/domainforge/internal/schemaorg"
@@ -42,7 +43,7 @@ func buildFixtureDB(t *testing.T) string {
 	v, err := schemaorg.Parse(f)
 	require.NoError(t, err)
 	path := filepath.Join(t.TempDir(), "mini.db")
-	require.NoError(t, schemadb.Build(context.Background(), path, v, embedding.Fake{}, schemadb.BuildInfo{
+	require.NoError(t, schemadb.Build(context.Background(), path, v, embeddingtest.Fake{}, schemadb.BuildInfo{
 		SchemaOrgVersion: "0.test", BuiltAt: time.Date(2026, 11, 16, 0, 0, 0, 0, time.UTC),
 	}))
 	return path
@@ -53,7 +54,7 @@ func buildFixtureDB(t *testing.T) string {
 func fixtureDB(t *testing.T) core.SchemaDB {
 	t.Helper()
 	db, err := schemadb.Open(buildFixtureDB(t), schemadb.Options{
-		Embedder: func(context.Context, embedding.Model) (embedding.Embedder, error) { return embedding.Fake{}, nil },
+		Embedder: func(context.Context, embedding.Model) (embedding.Embedder, error) { return embeddingtest.Fake{}, nil },
 	})
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = db.Close() })
@@ -194,7 +195,7 @@ type unclosable struct {
 func TestSchemaSuggest_RealVocabulary(t *testing.T) {
 	// The fake embedder with 64 dimensions collides words enough to rank
 	// noise; 1024 keeps its bag of words honest.
-	for name, emb := range map[string]embedding.Embedder{"keyword": nil, "hybrid": embedding.Fake{Dims: 1024}} {
+	for name, emb := range map[string]embedding.Embedder{"keyword": nil, "hybrid": embeddingtest.Fake{Dims: 1024}} {
 		t.Run(name, func(t *testing.T) {
 			suggest := func(object string) map[string][]string {
 				p := newProject(t, copyExample(t))
@@ -237,7 +238,7 @@ func TestSchemaSuggest_RealVocabulary(t *testing.T) {
 // mapping. Two objects share a type (PaymentReceived mapped as Payment is),
 // so their fields go in one call and each must read its own similarities.
 func TestSchemaSuggest_BatchMatchesSingle(t *testing.T) {
-	for name, emb := range map[string]embedding.Embedder{"keyword": nil, "hybrid": embedding.Fake{Dims: 1024}} {
+	for name, emb := range map[string]embedding.Embedder{"keyword": nil, "hybrid": embeddingtest.Fake{Dims: 1024}} {
 		t.Run(name, func(t *testing.T) {
 			p := newProject(t, copyExample(t))
 			p.schema = checkoutVocabDB(t, emb)

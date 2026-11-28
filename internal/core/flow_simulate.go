@@ -620,9 +620,10 @@ func (rp *runProblems) unchecked(fo model.FlowRunObject) {
 const maxEcho = 80
 
 // echo is user text as such a message repeats it: shell-quoted (quote)
-// when it is plain, else escaped, quoted and cut (textsafe.Echo).
+// when it is printable and fits, else escaped, quoted and cut
+// (textsafe.Echo).
 func echo(s string) string {
-	if textsafe.Plain(s, maxEcho) {
+	if textsafe.Printable(s, maxEcho) {
 		return quote(s)
 	}
 	return textsafe.Echo(s, maxEcho)
