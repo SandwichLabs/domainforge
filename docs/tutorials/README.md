@@ -51,12 +51,12 @@ install the database.
   the tutorial was written. When no `text` block follows, the commands
   print only a short summary of what each one wrote (`Created …`,
   `Wrote 1 file: …`).
-- `--quiet` (`-q`) prints only the result. It hides warnings, info and
-  progress lines, and every problem of a command that succeeds, errors
-  included. It does not hide the result itself: what a write did, a
-  report, a diff. A command that fails still prints its errors, but a
-  failed check (`--check`) leaves out the report it would print with
-  them. Tutorial 1 first uses it in section 8.
+- `--quiet` (`-q`) prints only the result and the errors. It hides
+  warnings, info and progress lines, never an error, whether the command
+  failed or went ahead with errors to resolve. It does not hide the
+  result itself: what a write did, a report, a diff; but a failed check
+  (`--check`) leaves out the report it would print with its errors.
+  Tutorial 1 first uses it in section 8.
 - Every command takes `--help`. `--dry-run` shows what a write would change
   without writing it, and `--json` gives the output as JSON.
 

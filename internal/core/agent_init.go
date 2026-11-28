@@ -3,9 +3,11 @@ package core
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -22,7 +24,8 @@ const (
 	AgentEndMarker   = "<!-- domainforge:end -->"
 )
 
-// Files agent init writes, relative to the project directory.
+// Files agent init writes, relative to the root it writes at (the work
+// tree's root holding the project, else the project directory).
 const (
 	AgentsFile = "AGENTS.md"
 	SkillFile  = ".claude/skills/domainforge/SKILL.md"
@@ -38,7 +41,8 @@ type AgentInitIn struct {
 type AgentInitOut struct {
 	DryRun bool         `json:"dry_run" jsonschema:"true when nothing was written"`
 	Action string       `json:"action" jsonschema:"created, updated, or unchanged when every file was already current"`
-	Files  []FileChange `json:"files" jsonschema:"files written, or that would be; empty when nothing changed"`
+	Root   string       `json:"root" jsonschema:"the directory the files are relative to (the work tree's root, else the project directory), relative to the project directory: ., .., ../.., and so on"`
+	Files  []FileChange `json:"files" jsonschema:"files written, or that would be, relative to root; empty when nothing changed"`
 	MCP    []MCPConfig  `json:"mcp" jsonschema:"how to connect common MCP clients to domainforge mcp (not written anywhere)"`
 }
 
@@ -64,9 +68,26 @@ func runAgentInit(_ context.Context, d Deps, in AgentInitIn) (Result[AgentInitOu
 	if err != nil {
 		return Result[AgentInitOut]{}, err
 	}
-	targets := []struct{ name, fresh string }{{AgentsFile, "# Agent instructions\n\n" + agentSection() + "\n"}}
+	rel, up, err := agentRoot(d)
+	if err != nil {
+		return Result[AgentInitOut]{}, err
+	}
+	var probs []contract.Problem
+	if rel != "." {
+		probs = oldSections(files, rel)
+		proj := realOf(d.RealPath, projectDirOf(d))
+		rootFiles, err := d.OpenFiles(filepath.Join(proj, filepath.FromSlash(up)), false)
+		if err != nil {
+			return Result[AgentInitOut]{}, contract.Fail(contract.ExitUnavailable, model.CodeUnreadable,
+				fmt.Sprintf("cannot open %s, the work tree's root: %v", up, err), "")
+		}
+		defer closeFiles(rootFiles)
+		files = rootFiles
+	}
+	section := agentSection(rel)
+	targets := []struct{ name, fresh string }{{AgentsFile, "# Agent instructions\n\n" + section + "\n"}}
 	if in.Skill {
-		targets = append(targets, struct{ name, fresh string }{SkillFile, skillFrontmatter + agentSection() + "\n"})
+		targets = append(targets, struct{ name, fresh string }{SkillFile, skillFrontmatter + section + "\n"})
 	}
 	ch := &model.Changes{Files: []model.Change{}}
 	for _, t := range targets {
@@ -78,7 +99,7 @@ func runAgentInit(_ context.Context, d Deps, in AgentInitIn) (Result[AgentInitOu
 		}
 		data := []byte(t.fresh)
 		if exists {
-			if data, err = upsertSection(t.name, old, agentSection()); err != nil {
+			if data, err = upsertSection(t.name, old, section); err != nil {
 				return Result[AgentInitOut]{}, err
 			}
 			if t.name == SkillFile {
@@ -92,7 +113,7 @@ func runAgentInit(_ context.Context, d Deps, in AgentInitIn) (Result[AgentInitOu
 			ch.Files = append(ch.Files, model.Change{Op: model.OpUpdate, Path: t.name, Old: old, Data: data})
 		}
 	}
-	out := AgentInitOut{DryRun: in.DryRun, Action: ActionUnchanged, MCP: mcpConfigs()}
+	out := AgentInitOut{DryRun: in.DryRun, Action: ActionUnchanged, Root: up, MCP: mcpConfigs(rel, realOf(d.RealPath, projectDirOf(d)))}
 	for _, c := range ch.Files {
 		if c.Op == model.OpCreate {
 			out.Action = ActionCreated
@@ -111,7 +132,52 @@ func runAgentInit(_ context.Context, d Deps, in AgentInitIn) (Result[AgentInitOu
 		}
 		next = []string{cmd}
 	}
-	return Result[AgentInitOut]{Data: out, Next: next}, nil
+	return Result[AgentInitOut]{Data: out, Problems: probs, Next: next}, nil
+}
+
+// agentRoot is where agent init writes (docs/contract.md, Agents): the
+// project's path from the work tree's root (rel, "." when the root is the
+// project directory) and the root's path from the project (up). Natively
+// only, where the project search is wired (Deps.FindProject: never in a
+// test that does not set it); elsewhere the root is the project directory.
+func agentRoot(d Deps) (rel, up string, err error) {
+	if d.OpenFiles == nil || d.FindProject == nil {
+		return ".", ".", nil
+	}
+	proj := realOf(d.RealPath, projectDirOf(d))
+	root := workTreeRoot(treeOf(d), proj)
+	if root == "" || root == proj {
+		return ".", ".", nil
+	}
+	r, rerr := filepath.Rel(root, proj)
+	u, uerr := filepath.Rel(proj, root)
+	if rerr != nil || uerr != nil {
+		return ".", ".", nil
+	}
+	rel, up = filepath.ToSlash(r), filepath.ToSlash(u)
+	if !model.CleanRelPath(rel, false).OK() || strings.ContainsAny(rel, "`") || strings.IndexFunc(rel, model.HiddenRune) >= 0 {
+		return "", "", contract.Fail(contract.ExitUsage, CodeAgentBadDir,
+			fmt.Sprintf("the project's path from the work tree's root, %q, cannot be written into the guidance or the MCP snippets", rel),
+			"")
+	}
+	return rel, up, nil
+}
+
+// oldSections reports an earlier run's marked sections in the project
+// directory, now that agent init writes at the root: they are left alone.
+func oldSections(files Files, rel string) []contract.Problem {
+	var out []contract.Problem
+	for _, name := range []string{AgentsFile, SkillFile} {
+		data, err := fs.ReadFile(files, name)
+		if err != nil || !bytes.Contains(data, []byte(AgentBeginMarker)) {
+			continue
+		}
+		out = append(out, contract.Problem{
+			Code: CodeAgentOldSection, Severity: contract.SeverityInfo, Location: name,
+			Message: fmt.Sprintf("%s/%s still holds the section an earlier agent init wrote there; agents read the one at the repository root now, so remove it by hand", rel, name),
+		})
+	}
+	return out
 }
 
 // applyChanges shows plain file changes (dry run) or makes them. Both list
@@ -228,15 +294,29 @@ func withFrontmatter(data []byte) []byte {
 	return append([]byte(fm), body...)
 }
 
-func mcpConfigs() []MCPConfig {
+// mcpConfigs are the MCP client snippets for a project at rel from the
+// root ("." adds no --project), whose real path is abs. Codex's config is
+// global (~/.codex/config.toml), so its --project is abs, never rel: a
+// relative one would name a different directory in every other session.
+func mcpConfigs(rel, abs string) []MCPConfig {
+	cmd, args, desktop := "", `"mcp"`, "the client's MCP config, e.g. .cursor/mcp.json"
+	codexArgs, codexFile := args, "~/.codex/config.toml"
+	if rel != "." {
+		q, _ := json.Marshal(rel)
+		cmd, args = " --project "+model.QuoteArg(rel), `"mcp", "--project", `+string(q)
+		desktop += "; give --project as an absolute path to a client that starts the server elsewhere, as Claude Desktop does"
+		qa, _ := json.Marshal(abs)
+		codexArgs = `"mcp", "--project", ` + string(qa)
+		codexFile += "; global, so --project is the project's absolute path"
+	}
 	return []MCPConfig{
-		{Client: "Claude Code", Command: "claude mcp add domainforge -- domainforge mcp"},
-		{Client: "mcpServers JSON (Claude Desktop, Cursor, Windsurf, and others)", File: "the client's MCP config, e.g. .cursor/mcp.json",
-			Config: "{\n  \"mcpServers\": {\n    \"domainforge\": {\n      \"command\": \"domainforge\",\n      \"args\": [\"mcp\"]\n    }\n  }\n}\n"},
+		{Client: "Claude Code", Command: "claude mcp add domainforge -- domainforge mcp" + cmd},
+		{Client: "mcpServers JSON (Claude Desktop, Cursor, Windsurf, and others)", File: desktop,
+			Config: "{\n  \"mcpServers\": {\n    \"domainforge\": {\n      \"command\": \"domainforge\",\n      \"args\": [" + args + "]\n    }\n  }\n}\n"},
 		{Client: "VS Code", File: ".vscode/mcp.json",
-			Config: "{\n  \"servers\": {\n    \"domainforge\": {\n      \"type\": \"stdio\",\n      \"command\": \"domainforge\",\n      \"args\": [\"mcp\"]\n    }\n  }\n}\n"},
-		{Client: "Codex", File: "~/.codex/config.toml",
-			Config: "[mcp_servers.domainforge]\ncommand = \"domainforge\"\nargs = [\"mcp\"]\n"},
+			Config: "{\n  \"servers\": {\n    \"domainforge\": {\n      \"type\": \"stdio\",\n      \"command\": \"domainforge\",\n      \"args\": [" + args + "]\n    }\n  }\n}\n"},
+		{Client: "Codex", File: codexFile,
+			Config: "[mcp_servers.domainforge]\ncommand = \"domainforge\"\nargs = [" + codexArgs + "]\n"},
 	}
 }
 
@@ -249,7 +329,7 @@ description: Model a domain in domain-driven design terms with the domainforge C
 
 // agentSection is the marked section agent init writes. It carries no
 // version or date, so a second run changes nothing.
-func agentSection() string {
+func agentSection(rel string) string {
 	var exits strings.Builder
 	for _, e := range ExitCodes() {
 		exits.WriteString("| " + strconv.Itoa(e.Code) + " | " + e.Meaning + " |\n")
@@ -260,6 +340,13 @@ func agentSection() string {
 		prims = append(prims, "`"+p+"`")
 	}
 	guide = strings.Replace(guide, "{{primitives}}", strings.Join(prims, ", "), 1)
+	where := ""
+	if rel != "." {
+		q := model.QuoteArg(rel)
+		where = "The DomainForge project is in `" + rel + "/`: run `domainforge` from there, or pass `--project " + q +
+			"` from here (the commands below leave it out). Start the MCP server with `--project " + q + "` too.\n\n"
+	}
+	guide = strings.Replace(guide, "{{where}}", where, 1)
 	return AgentBeginMarker + "\n" + guide + AgentEndMarker
 }
 
@@ -270,6 +357,7 @@ const agentGuide = "## DomainForge\n\n" +
 	"kept as YAML under the directory holding `domainforge.yaml`. Objects and fields can be mapped to " +
 	"schema.org terms, and OpenAPI 3.1 and JSON Schema 2020-12 are generated from the model into `gen/`. " +
 	"Change the model through `domainforge`, not by editing its YAML by hand.\n\n" +
+	"{{where}}" +
 	"### Start with these commands\n\n" +
 	"- `domainforge agent describe --json`: every command, its flags, input and output JSON Schemas, and the exit codes (`--op 'object add'` for one).\n" +
 	"- `domainforge schema search \"<noun>\" --json`: schema.org types and properties for a concept.\n" +

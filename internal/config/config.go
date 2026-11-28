@@ -152,6 +152,10 @@ type Sources struct {
 	UserFile string
 	// ProjectDir is the project root; its domainforge.yaml is optional.
 	ProjectDir string
+	// ReadProject reads ProjectDir's domainforge.yaml (the CLI: through
+	// the project's files, as the model loads it). Nil reads it through
+	// the OS with the same checks (ReadProjectOS).
+	ReadProject ProjectRead
 	// Interactive is true when stdin is a terminal; it sets the no_input
 	// default.
 	Interactive bool
@@ -173,7 +177,7 @@ func Load(v *viper.Viper, src Sources) (Config, error) {
 			return Config{}, err
 		}
 		if src.ProjectDir != "" {
-			if err := mergeProjectFile(v, filepath.Join(src.ProjectDir, ProjectFile)); err != nil {
+			if err := mergeProjectFile(v, src); err != nil {
 				return Config{}, err
 			}
 		}
@@ -248,24 +252,28 @@ func readUserFile(v *viper.Viper, explicit string) error {
 	return invalid(fmt.Sprintf("read config %s: %v", path, err))
 }
 
-func mergeProjectFile(v *viper.Viper, path string) error {
-	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
+func mergeProjectFile(v *viper.Viper, src Sources) error {
+	path := filepath.Join(src.ProjectDir, ProjectFile)
+	data, exists, err := src.readProject()
+	if !exists {
 		return nil
+	}
+	if err != nil {
+		return invalid(fmt.Sprintf("read project file %s: %v", path, err))
 	}
 	// A project file comes with whatever repo was cloned, so it may not
 	// choose where queries go or which environment variable is sent as a
 	// key: that would let a repo send any secret to any host.
-	probe := viper.New()
-	probe.SetConfigFile(path)
-	if err := probe.ReadInConfig(); err != nil {
+	probe, err := yamlViper(data)
+	if err != nil {
 		return invalid(fmt.Sprintf("read project file %s: %v", path, err))
 	}
 	if k := userOnlyKeyOf(probe); k != "" {
 		return invalid(fmt.Sprintf("%s cannot be set in a project file (%s); set it in your user config or as %s",
 			k, path, EnvVar(k)))
 	}
-	v.SetConfigFile(path)
-	if err := v.MergeInConfig(); err != nil {
+	v.SetConfigType("yaml")
+	if err := v.MergeConfig(bytes.NewReader(data)); err != nil {
 		return invalid(fmt.Sprintf("read project file %s: %v", path, err))
 	}
 	return nil

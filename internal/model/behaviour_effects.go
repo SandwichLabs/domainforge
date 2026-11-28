@@ -172,12 +172,17 @@ func (v *validator) checkEffectTypes(sc *Scope, c *Context, o *Object, m *Machin
 			continue // checkEffects reported it
 		}
 		_, issues := CompileEffect(sc, v.r, c, o, t, f, src)
+		evHint := v.eventFieldHint(o, t)
 		for _, is := range issues {
 			at := ""
 			if is.Line > 0 {
 				at = fmt.Sprintf(" (line %d, column %d)", is.Line, is.Column)
 			}
-			v.add(CodeEffectType, contract.SeverityError, loc, "domainforge machine transition edit "+QuoteArg(ref)+" --effect "+QuoteArg(name+"=…"),
+			hint := evHint(is)
+			if hint == "" {
+				hint = "domainforge machine transition edit " + QuoteArg(ref) + " --effect " + QuoteArg(name+"=…")
+			}
+			v.add(CodeEffectType, contract.SeverityError, loc, hint,
 				"%s: the effect on %s does not type-check%s: %s", t.Key(), name, at, is.Message)
 			v.probs[len(v.probs)-1].Field = EffectProblemField(name)
 		}

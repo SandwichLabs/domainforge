@@ -43,6 +43,22 @@ type smokeEnv struct {
 	bin  string
 	home string
 	env  []string
+	// root is the shared scratch parent of home and every run directory:
+	// it holds an empty .git, which the project search stops at (git
+	// ignores it), so a leftover /tmp/domainforge.yaml never reaches a run
+	// (docs/project-format.md, Finding the project).
+	root string
+	runs int
+}
+
+// runDir is a new run directory below the scratch parent, in a directory
+// of its own (the journey puts a store beside it).
+func (e *smokeEnv) runDir(t *testing.T) string {
+	t.Helper()
+	e.runs++
+	dir := filepath.Join(e.root, fmt.Sprintf("run%d", e.runs), "work")
+	require.NoError(t, os.MkdirAll(dir, 0o755))
+	return dir
 }
 
 var buildBinary = sync.OnceValues(func() (string, error) {
@@ -65,7 +81,10 @@ func newSmokeEnv(t *testing.T) *smokeEnv {
 	t.Helper()
 	bin, err := buildBinary()
 	require.NoError(t, err)
-	home := t.TempDir()
+	root := t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Join(root, ".git"), 0o755))
+	home := filepath.Join(root, "home")
+	require.NoError(t, os.MkdirAll(home, 0o755))
 	data := filepath.Join(home, "data")
 	dbDir := filepath.Join(data, "domainforge", "db", "v1")
 	require.NoError(t, os.MkdirAll(dbDir, 0o755))
@@ -85,7 +104,7 @@ func newSmokeEnv(t *testing.T) *smokeEnv {
 		"GIT_CONFIG_NOSYSTEM=1",
 		"GIT_CONFIG_GLOBAL=" + filepath.Join(home, "gitconfig"),
 	}
-	return &smokeEnv{bin: bin, home: home, env: env}
+	return &smokeEnv{bin: bin, home: home, env: env, root: root}
 }
 
 // smokeLocale is a UTF-8 locale the platform has: macOS has no C.UTF-8.
@@ -312,7 +331,7 @@ func TestSmoke_Journey(t *testing.T) {
 	preflight(t, e)
 	for _, sz := range [][2]int{{120, 36}, {80, 24}} {
 		t.Run(fmt.Sprintf("%dx%d", sz[0], sz[1]), func(t *testing.T) {
-			dir := t.TempDir()
+			dir := e.runDir(t)
 			s := e.start(t, dir, sz[0], sz[1])
 			journey(t, s, dir)
 			require.Equal(t, 0, s.exit(), "q quits cleanly")
@@ -691,7 +710,7 @@ func checkStore(t *testing.T, e *smokeEnv, dir string) {
 
 func preflight(t *testing.T, e *smokeEnv) {
 	t.Helper()
-	out, code := e.run(t, t.TempDir(), "db", "status", "--json")
+	out, code := e.run(t, e.runDir(t), "db", "status", "--json")
 	require.Equal(t, 0, code, out)
 	var env struct {
 		Data struct {
@@ -708,7 +727,7 @@ func TestSmoke_TooSmall(t *testing.T) {
 		t.Skip("no pseudo-terminals")
 	}
 	e := newSmokeEnv(t)
-	s := e.start(t, t.TempDir(), 39, 10)
+	s := e.start(t, e.runDir(t), 39, 10)
 	s.waitText("Enlarge the terminal")
 	s.press("n")
 	s.press("q")

@@ -187,10 +187,13 @@ glossary: [{name: Order}]
 			res := applyDoc(t, p, tc.doc)
 			assert.Equal(t, tc.want, codesAt(res.Problems))
 			for _, pr := range res.Problems {
-				assert.Equal(t, contract.SeverityWarning, pr.Severity)
+				// Info with no hint: a partial document is a patch, and the
+				// message says how to remove it if that was meant.
+				assert.Equal(t, contract.SeverityInfo, pr.Severity)
+				assert.Empty(t, pr.Hint)
+				assert.Contains(t, pr.Message, "apply keeps it (list it in the document, or remove it with domainforge ")
 				if !strings.Contains(pr.Location, "->") {
 					assert.Contains(t, pr.Message, "df://com.example.checkout/")
-					assert.True(t, strings.HasPrefix(pr.Hint, "domainforge "), pr.Hint)
 				}
 			}
 		})
@@ -697,11 +700,12 @@ func TestApply_NotInDocumentHintQuotesAnEmptyName(t *testing.T) {
 	p.Contexts[0].Relations = append(p.Contexts[0].Relations, &Relation{To: "", Kind: "partnership"})
 	res, err := ApplyDocument(p, doc)
 	require.NoError(t, err)
-	var hints []string
+	var msgs []string
 	for _, pr := range res.Problems {
 		if pr.Code == CodeNotInDocument && strings.Contains(pr.Message, "relation") {
-			hints = append(hints, pr.Hint)
+			msgs = append(msgs, pr.Message)
 		}
 	}
-	assert.Equal(t, []string{"domainforge context unrelate " + p.Contexts[0].Name + " ''"}, hints)
+	require.Len(t, msgs, 1)
+	assert.Contains(t, msgs[0], "remove it with domainforge context unrelate "+p.Contexts[0].Name+" '')")
 }

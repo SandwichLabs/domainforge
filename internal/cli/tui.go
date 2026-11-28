@@ -125,6 +125,7 @@ func (a *app) tuiSession(cmd *cobra.Command, deps core.Deps) func(dir string, cr
 			discard()
 			return tui.Session{}, err
 		}
+		files = a.pin(files, dir, nil) // the found parent's file: checked reads
 		closeFiles := func() {
 			if c, ok := files.(io.Closer); ok {
 				_ = c.Close()
@@ -151,10 +152,13 @@ func (a *app) tuiSession(cmd *cobra.Command, deps core.Deps) func(dir string, cr
 // with the schema database and installer built again when it differs from
 // the one the TUI started with. closeSeams releases what was built here.
 func (a *app) sessionDeps(deps core.Deps, flags map[string]string, dir string) (core.Deps, func(), error) {
-	src := config.Sources{UserFile: a.configFile, ProjectDir: dir, Interactive: a.opts.Interactive, NoFiles: a.opts.NoConfigFiles}
+	src := config.Sources{UserFile: a.configFile, ProjectDir: dir, ReadProject: a.readProject(dir), Interactive: a.opts.Interactive, NoFiles: a.opts.NoConfigFiles}
 	cfg, err := config.Load(withFlags(flags), src)
 	if err != nil {
 		return deps, nil, err
+	}
+	if dir != a.dir {
+		deps.Search = nil // the search was about the first project
 	}
 	if !a.opts.NoConfigFiles {
 		deps.Config = &configStore{src: src, flags: flags}

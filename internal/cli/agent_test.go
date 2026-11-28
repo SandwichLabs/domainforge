@@ -332,7 +332,7 @@ func TestFieldAdd_ForwardReference(t *testing.T) {
 	r := p.run("object", "field", "add", "Ordering.Order", "gifts", "list Ordering.GiftCard")
 	require.Equal(t, contract.ExitOK, r.code, r.stderr)
 	assert.Contains(t, r.stderr, "fix: domainforge object add Ordering.GiftCard --kind <kind>; the type resolves once it exists")
-	assert.True(t, strings.HasPrefix(r.stdout, "Created field Ordering.Order.gifts, with 1 error to resolve (shown above).\n"), r.stdout)
+	assert.True(t, strings.HasPrefix(r.stdout, "Created field Ordering.Order.gifts; 1 error to resolve.\n"), r.stdout)
 }
 
 // A self-relation is refused by relate and apply, and a project file

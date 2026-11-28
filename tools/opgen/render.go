@@ -140,7 +140,7 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 			Use:         {{q (use .)}},
 			Short:       {{q .Summary}},
 			Args:        usageArgs({{argsCheck .}}),
-			Annotations: map[string]string{"operation": {{q .Name}}, "read_only": "{{.ReadOnly}}"},
+			Annotations: map[string]string{"operation": {{q .Name}}, "read_only": "{{.ReadOnly}}"{{if .NoDiscover}}, "no_discover": "true"{{end}}},
 			RunE: func(cmd *cobra.Command, args []string) error {
 {{- range $i, $a := .Args}}{{if $a.Optional}}
 				if len(args) > {{$i}} {

@@ -13,7 +13,7 @@
       "severity": "error",
       "message": "OrderLine.price: type Money is neither a primitive nor an object in Ordering",
       "location": "contexts/ordering/objects/order-line.yaml:<n> (OrderLine.price)",
-      "hint": "domainforge object add Ordering.Money --kind <kind>; the type resolves once it exists",
+      "hint": "domainforge object field edit Ordering.OrderLine.price --type <type>, or domainforge object field rm Ordering.OrderLine.price",
       "uri": "df://com.example.checkout/ordering/OrderLine/price#01M7N59SS6TT8J6Y96E33J38DE"
     },
     {
@@ -21,7 +21,7 @@
       "severity": "error",
       "message": "OrderPlaced.total: type Money is neither a primitive nor an object in Ordering",
       "location": "contexts/ordering/objects/order-placed.yaml:<n> (OrderPlaced.total)",
-      "hint": "domainforge object add Ordering.Money --kind <kind>; the type resolves once it exists",
+      "hint": "domainforge object field edit Ordering.OrderPlaced.total --type <type>, or domainforge object field rm Ordering.OrderPlaced.total",
       "uri": "df://com.example.checkout/ordering/OrderPlaced/total#01M7N59SS6MKZ7SQY8Q5BMQJ29"
     },
     {
@@ -29,7 +29,7 @@
       "severity": "error",
       "message": "Order.total: type Money is neither a primitive nor an object in Ordering",
       "location": "contexts/ordering/objects/order.yaml:<n> (Order.total)",
-      "hint": "domainforge object add Ordering.Money --kind <kind>; the type resolves once it exists",
+      "hint": "domainforge object field edit Ordering.Order.total --type <type>, or domainforge object field rm Ordering.Order.total",
       "uri": "df://com.example.checkout/ordering/Order/total#01M7N59SS6HHSE0FTB2K8QDBHC"
     },
     {
@@ -37,7 +37,7 @@
       "severity": "error",
       "message": "PaymentReceived.amount: type Money is neither a primitive nor an object in Ordering",
       "location": "contexts/ordering/objects/payment-received.yaml:<n> (PaymentReceived.amount)",
-      "hint": "domainforge object add Ordering.Money --kind <kind>; the type resolves once it exists",
+      "hint": "domainforge object field edit Ordering.PaymentReceived.amount --type <type>, or domainforge object field rm Ordering.PaymentReceived.amount",
       "uri": "df://com.example.checkout/ordering/PaymentReceived/amount#01M7NQ08PW91DV4KSAWHAJD9BH"
     },
     {
@@ -45,7 +45,7 @@
       "severity": "error",
       "message": "Payment.amount: type Ordering.Money is neither a primitive nor an object in Payments",
       "location": "contexts/payments/objects/payment.yaml:<n> (Payment.amount)",
-      "hint": "domainforge object add Ordering.Money --kind <kind>; the type resolves once it exists",
+      "hint": "domainforge object field edit Payments.Payment.amount --type <type>, or domainforge object field rm Payments.Payment.amount",
       "uri": "df://com.example.checkout/payments/Payment/amount#01M7N59SS62239E1A4H25PQQTG"
     },
     {

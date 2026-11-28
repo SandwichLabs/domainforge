@@ -26,6 +26,9 @@ func newServeCmd(a *app) *cobra.Command {
 			"browser's own storage; --project DIR (repeatable) also serves that directory to the page " +
 			"(read and written in place; its imports read only under your import_roots), through a token printed in the URL. Stop it with ctrl+c.",
 		Args: usageArgs(cobra.NoArgs),
+		// serve's --project names what it serves; it never searches for one
+		// (docs/project-format.md, Finding the project).
+		Annotations: map[string]string{"no_discover": "true"},
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if len(projects) > 0 && o.AllowRemote {
 				return filesapi.RemoteFiles()

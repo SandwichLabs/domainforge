@@ -116,24 +116,26 @@ Wrote 3 files:
   create  requirements.yaml  +1 -0
 ```
 
-`--project DIR` is a flag every command takes. DomainForge does not search
-upwards for `domainforge.yaml`: it looks in the current directory, or in
-the directory `--project` names. From the repository root, without the
-flag, there is no project:
+`--project DIR` is a flag every command takes. Without it, DomainForge
+looks for `domainforge.yaml` the way git looks for `.git`: in the current
+directory, then in each parent up to the repository's root, and uses the
+nearest project it finds ([project-format.md, Finding the
+project](../project-format.md#finding-the-project)). It looks up, never
+down, so from the repository root there is no project, and the error says
+where one is:
 
 ```sh
 domainforge validate # exit 3
 ```
 
 ```text
-error: not a DomainForge project: there is no domainforge.yaml here
-  fix: domainforge init <name>
+error: not a DomainForge project: there is no domainforge.yaml here or above (the search stopped at /tmp/tmp.bxreUrWNIN/home/helpdesk, the git work tree's root); domain/ holds one
+  fix: domainforge validate --project domain
 ```
 
-Ignore the hint here: it would create a second project. Either pass
-`--project domain` to every command, or work from inside `domain/`. This
-tutorial does the second, and goes back to the repository root for the
-code:
+Either pass `--project domain` to every command, or work from inside
+`domain/` or any directory below it. This tutorial does the second, and
+goes back to the repository root for the code:
 
 ```sh
 cd domain
@@ -363,9 +365,8 @@ domainforge apply -f lifecycle.yaml
 ```
 
 ```text
-warning: object Support.Customer (df://com.example.helpdesk/support/Customer#01M8H7BT4BNV05AKV1XMGV44DC) is not in the document; apply keeps it
+info: object Support.Customer (df://com.example.helpdesk/support/Customer#01M8H7BT4BNV05AKV1XMGV44DC) is not in the document; apply keeps it (list it in the document, or remove it with domainforge object rm Support.Customer)
   at:  contexts/support/objects/customer.yaml:1 (Customer)
-  fix: domainforge object rm Support.Customer
 Created 15 elements, updated 0.
   + object Support.TicketAssigned
   + field Support.TicketAssigned.agent
@@ -392,7 +393,7 @@ Wrote 5 files:
 
 The state names (`InProgress`) match the enum's values (`in_progress`)
 ignoring case, `_` and `-`, and a simulation writes the enum's spelling
-into `status`. The warning is `apply` being careful: `lifecycle.yaml` lists
+into `status`. The info line is `apply` being careful: `lifecycle.yaml` lists
 the context's `objects:` without `Customer`, so `apply` reports that the
 document leaves it out, in case you meant to remove it (with `rm`). It
 keeps it.
@@ -791,7 +792,7 @@ info: 4 sources are left out of openapi by default (published documents carry re
 Would generate: 0 new, 0 changed, 24 unchanged, 0 removed.
 ```
 
-The fourth passes on `model.yaml`, with a warning for each event object
+The fourth passes on `model.yaml`, with an info line for each event object
 it does not list (`apply` keeps what a document leaves out, as in section
 4), and fails on `lifecycle.yaml`:
 
@@ -801,26 +802,21 @@ domainforge --project domain apply -f domain/lifecycle.yaml --check # exit 1
 ```
 
 ```text
-warning: object Support.TicketAssigned (df://com.example.helpdesk/support/TicketAssigned#01M8H8SR0FP4QSYAYQK192F0FR) is not in the document; apply keeps it
+info: object Support.TicketAssigned (df://com.example.helpdesk/support/TicketAssigned#01M8H8SR0FP4QSYAYQK192F0FR) is not in the document; apply keeps it (list it in the document, or remove it with domainforge object rm Support.TicketAssigned)
   at:  contexts/support/objects/ticket-assigned.yaml:1 (TicketAssigned)
-  fix: domainforge object rm Support.TicketAssigned
-warning: object Support.TicketClosed (df://com.example.helpdesk/support/TicketClosed#01M8H8SR0FSC5QW3NSTMH4PHEP) is not in the document; apply keeps it
+info: object Support.TicketClosed (df://com.example.helpdesk/support/TicketClosed#01M8H8SR0FSC5QW3NSTMH4PHEP) is not in the document; apply keeps it (list it in the document, or remove it with domainforge object rm Support.TicketClosed)
   at:  contexts/support/objects/ticket-closed.yaml:1 (TicketClosed)
-  fix: domainforge object rm Support.TicketClosed
-warning: object Support.TicketReopened (df://com.example.helpdesk/support/TicketReopened#01M8H8SR0FFYW9A61A4CEWDG0D) is not in the document; apply keeps it
+info: object Support.TicketReopened (df://com.example.helpdesk/support/TicketReopened#01M8H8SR0FFYW9A61A4CEWDG0D) is not in the document; apply keeps it (list it in the document, or remove it with domainforge object rm Support.TicketReopened)
   at:  contexts/support/objects/ticket-reopened.yaml:1 (TicketReopened)
-  fix: domainforge object rm Support.TicketReopened
-warning: object Support.TicketResolved (df://com.example.helpdesk/support/TicketResolved#01M8H8SR0F53N3W91X5ATTYRPA) is not in the document; apply keeps it
+info: object Support.TicketResolved (df://com.example.helpdesk/support/TicketResolved#01M8H8SR0F53N3W91X5ATTYRPA) is not in the document; apply keeps it (list it in the document, or remove it with domainforge object rm Support.TicketResolved)
   at:  contexts/support/objects/ticket-resolved.yaml:1 (TicketResolved)
-  fix: domainforge object rm Support.TicketResolved
 Would create 0 elements and update 0.
 No files to change.
 error: the document would update rule R-001
 error: contexts/support/objects/ticket.yaml would change (+0 -10)
   at:  contexts/support/objects/ticket.yaml
-warning: object Support.Customer (df://com.example.helpdesk/support/Customer#01M8H8SR06DWXXEFFCC399E4ZH) is not in the document; apply keeps it
+info: object Support.Customer (df://com.example.helpdesk/support/Customer#01M8H8SR06DWXXEFFCC399E4ZH) is not in the document; apply keeps it (list it in the document, or remove it with domainforge object rm Support.Customer)
   at:  contexts/support/objects/customer.yaml:1 (Customer)
-  fix: domainforge object rm Support.Customer
 Would create 0 elements and update 1.
   ~ rule R-001
 Would write 1 file:
@@ -927,33 +923,30 @@ agent's work as it checks yours.
 `agent init` writes guidance for agents into `AGENTS.md`, between markers
 so that it can update its own section and leave the rest of the file
 alone; `--skill` also writes a Claude Code skill
-([contract.md, Agents](../contract.md#agents)). It writes into the
-current directory, or the project with `--project`. Agents read
-`AGENTS.md` at the repository root, so run it there, and add a line
-outside the markers that says where the model is:
+([contract.md, Agents](../contract.md#agents)). Agents start at the
+repository root, so that is where it writes, whichever project you name:
+the root of the git work tree holding the project. With the project in
+`domain/`, the guidance says so (`--project domain`), and so do the MCP
+snippets it prints:
 
 ```sh
-domainforge agent init --skill
-cat >> AGENTS.md <<'EOF'
-
-The DomainForge project is in `domain/`: run every `domainforge` command with `--project domain`, or from `domain/`.
-EOF
+domainforge agent init --skill --project domain
 ```
 
 ```text
 Wrote 2 files:
-  create  .claude/skills/domainforge/SKILL.md  +120 -0
-  create  AGENTS.md                            +117 -0
+  create  .claude/skills/domainforge/SKILL.md  +122 -0
+  create  AGENTS.md                            +119 -0
 
 Connect an MCP client:
   Claude Code:
-    claude mcp add domainforge -- domainforge mcp
-  mcpServers JSON (Claude Desktop, Cursor, Windsurf, and others) (the client's MCP config, e.g. .cursor/mcp.json):
+    claude mcp add domainforge -- domainforge mcp --project domain
+  mcpServers JSON (Claude Desktop, Cursor, Windsurf, and others) (the client's MCP config, e.g. .cursor/mcp.json; give --project as an absolute path to a client that starts the server elsewhere, as Claude Desktop does):
     {
       "mcpServers": {
         "domainforge": {
           "command": "domainforge",
-          "args": ["mcp"]
+          "args": ["mcp", "--project", "domain"]
         }
       }
     }
@@ -963,15 +956,18 @@ Connect an MCP client:
         "domainforge": {
           "type": "stdio",
           "command": "domainforge",
-          "args": ["mcp"]
+          "args": ["mcp", "--project", "domain"]
         }
       }
     }
-  Codex (~/.codex/config.toml):
+  Codex (~/.codex/config.toml; global, so --project is the project's absolute path):
     [mcp_servers.domainforge]
     command = "domainforge"
-    args = ["mcp"]
+    args = ["mcp", "--project", "/home/you/helpdesk/domain"]
 ```
+
+Codex reads one config for every directory, so its snippet names the
+project by its real path (yours in place of `/home/you/helpdesk`).
 
 The guidance points the agent at `agent describe`, which returns every
 command with its flags, its input and output JSON Schemas and the exit
@@ -1004,11 +1000,12 @@ document, as a string), and removes and renames with `model_rm` and
 `model_rename`; `validate`, `rule_test`, `machine_simulate` and `generate`
 check its work. The fine-grained edit commands, `object check` and
 `source add` are CLI only. Register the server with your client from the
-repository root; `agent init` printed snippets for several clients, but
-they do not carry `--project`, so add it:
+repository root, with the snippet `agent init` printed for it; each
+carries `--project domain`, since a server started at the root would not
+find the project below it:
 
 ```sh norun
-claude mcp add domainforge -- domainforge --project "$PWD/domain" mcp
+claude mcp add domainforge -- domainforge mcp --project domain
 ```
 
 Then a request like this one, in the agent, does sections 3 to 5 for a

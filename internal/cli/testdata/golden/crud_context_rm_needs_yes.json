@@ -37,7 +37,7 @@
       "severity": "error",
       "message": "the transition Pending:Ordering.PaymentReceived:Captured of Payment#lifecycle is fired by Ordering.PaymentReceived, which is not an object in Ordering",
       "location": "contexts/payments/objects/payment.yaml:<n> (Payment#lifecycle/Pending:Ordering.PaymentReceived:Captured)",
-      "hint": "domainforge object add Ordering.PaymentReceived --kind event",
+      "hint": "domainforge machine transition edit 'Payments.Payment#lifecycle/Pending:Ordering.PaymentReceived:Captured' --event <Event>, or domainforge rm 'Payments.Payment#lifecycle/Pending:Ordering.PaymentReceived:Captured'",
       "uri": "df://com.example.checkout/payments/Payment/machine:lifecycle/Pending:Ordering.PaymentReceived:Captured#01M823KSDZ7W25VXCRVFD3PN1G"
     }
   ],

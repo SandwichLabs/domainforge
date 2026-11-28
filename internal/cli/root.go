@@ -12,8 +12,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"os"
+	"path/filepath"
 	"runtime/debug"
 	"sync"
 
@@ -21,6 +23,7 @@ import (
 	"github.com/spf13/viper"
 
 	"github.com/SandwichLabs/domainforge/internal/buildinfo"
+	"github.com/SandwichLabs/domainforge/internal/cliform"
 	"github.com/SandwichLabs/domainforge/internal/config"
 	"github.com/SandwichLabs/domainforge/internal/contract"
 	"github.com/SandwichLabs/domainforge/internal/core"
@@ -76,6 +79,26 @@ type Options struct {
 	NoConfigFiles bool
 	// Stdin is the MCP server's input, and what a file flag of "-" reads.
 	Stdin io.Reader
+	// FindProject searches a start directory and its parents for the
+	// project when --project is not given (core.FindProject natively; nil
+	// in the browser and in tests that do not set it: no search).
+	FindProject func(start string) core.ProjectSearch
+	// Home is the home directory: agent init's walk to the work tree's
+	// root stops there (core.Deps.Home).
+	Home string
+	// Trust builds, for a start directory, the predicate saying whether an
+	// entry may decide the search or agent init's root (core.FindIn's
+	// Trusted); nil trusts everything.
+	Trust func(start string) func(path string) bool
+	// ReadTrusted builds, for a start directory, the checked read of a
+	// file the search judges (store.ReadTrusted: one open, no link, no
+	// FIFO, a trusted owner, capped; core.Deps.ReadTrusted). A project
+	// found above is read through it, never by path; nil reads through
+	// the project's files.
+	ReadTrusted func(start string) func(path string) ([]byte, error)
+	// SameDir reports whether two directories are one (store.SameDir;
+	// core.Deps.SameDir); nil compares the names.
+	SameDir func(a, b string) bool
 	// WorkDir is the project directory when --project is not given; empty
 	// means the current directory (the browser has none: the playground
 	// passes the open project's directory).
@@ -147,7 +170,9 @@ type app struct {
 	// global flags that are not config keys
 	configFile string
 	projectDir string
-	dir        string // the project directory setup resolved
+	dir        string              // the project directory setup resolved
+	search     *core.ProjectSearch // what the project search found, when it ran
+	start      string              // the directory the search started at (the current one)
 	jsonFlag   bool
 	quiet      bool
 	verbose    bool
@@ -266,10 +291,20 @@ func (a *app) setup(cmd *cobra.Command) error {
 			dir = wd
 		}
 	}
+	a.search = nil
+	a.start = dir
+	if a.projectDir == "" && a.opts.FindProject != nil && cmd.Annotations["no_discover"] != "true" {
+		s := a.opts.FindProject(dir)
+		a.search = &s
+		if s.Dir != "" {
+			dir = s.Dir
+		}
+	}
 	a.dir = dir
 	src := config.Sources{
 		UserFile:    a.configFile,
 		ProjectDir:  dir,
+		ReadProject: a.readProject(dir),
 		Interactive: a.opts.Interactive,
 		NoFiles:     a.opts.NoConfigFiles,
 	}
@@ -307,7 +342,9 @@ func (a *app) setup(cmd *cobra.Command) error {
 		level = slog.LevelDebug
 	}
 	log := slog.New(slog.NewJSONHandler(a.stderr, &slog.HandlerOptions{Level: level}))
-	a.deps = core.Deps{Build: a.opts.Build, IDs: a.opts.IDs, Log: log, ProjectDir: dir, RealPath: a.opts.RealPath, CheckCaps: a.opts.CheckCaps}
+	a.deps = core.Deps{Build: a.opts.Build, IDs: a.opts.IDs, Log: log, ProjectDir: dir, RealPath: a.opts.RealPath, CheckCaps: a.opts.CheckCaps,
+		Search: a.search, Home: a.opts.Home, FindProject: a.opts.FindProject, SameDir: a.opts.SameDir, CommandLine: cliform.Args}
+	a.searchSeams(dir)
 	if store != nil {
 		a.deps.Config = store
 	}
@@ -325,10 +362,125 @@ func (a *app) setup(cmd *cobra.Command) error {
 	}
 	if a.opts.OpenFiles != nil {
 		a.deps.OpenFiles = a.openFiles
-		a.deps.Files = sync.OnceValues(func() (core.Files, error) { return a.projectFiles(dir) })
+		a.deps.Files = sync.OnceValues(func() (core.Files, error) { return a.sessionFiles(dir) })
 	}
 	log.Debug("configured", "command", cmd.CommandPath(), "output", cfg.Output)
 	return nil
+}
+
+// searchSeams sets the project search's trust seams on a.deps: who may
+// own what decides, and the checked read (from the search's start).
+func (a *app) searchSeams(dir string) {
+	if a.opts.Trust != nil {
+		a.deps.Trusted = a.opts.Trust(dir)
+	}
+	if a.opts.ReadTrusted != nil {
+		a.deps.ReadTrusted = a.opts.ReadTrusted(a.start)
+	}
+}
+
+// readProject reads dir's domainforge.yaml for the config layer through
+// the project's files, as the model loads it (config.Sources.ReadProject);
+// nil where there is no project storage (config then reads the OS).
+func (a *app) readProject(dir string) config.ProjectRead {
+	if a.opts.OpenFiles == nil || dir == "" {
+		return nil
+	}
+	if read := a.foundAbove(dir); read != nil {
+		// The project the search found in a parent: the bytes it judged,
+		// then the same checked read (never a path open).
+		seed := a.search.Data
+		return func() ([]byte, bool, error) {
+			if seed != nil {
+				data := seed
+				seed = nil
+				return data, true, nil
+			}
+			data, err := read()
+			if errors.Is(err, fs.ErrNotExist) {
+				return nil, false, nil
+			}
+			if err != nil {
+				return nil, true, err
+			}
+			return data, true, nil
+		}
+	}
+	return func() ([]byte, bool, error) {
+		files, err := a.opts.OpenFiles(dir)
+		if err != nil {
+			return nil, false, nil // no directory: no project file
+		}
+		defer func() {
+			if c, ok := files.(io.Closer); ok {
+				_ = c.Close()
+			}
+		}()
+		return config.ReadProjectFS(files)
+	}
+}
+
+// foundAbove is the checked read of dir's domainforge.yaml when dir is
+// the project the search found in a parent (nil otherwise): config, the
+// model's load and a write's check read that file through it, so what
+// the search judged is what they read, and nothing opens it by path
+// (docs/project-format.md, Finding the project).
+func (a *app) foundAbove(dir string) func() ([]byte, error) {
+	s := a.search
+	if s == nil || !s.Above || s.Dir == "" || dir != s.Dir || a.opts.ReadTrusted == nil {
+		return nil
+	}
+	read := a.opts.ReadTrusted(a.start)
+	name := filepath.Join(dir, model.ProjectFile)
+	return func() ([]byte, error) { return read(name) }
+}
+
+// pin routes files' reads of domainforge.yaml through foundAbove's read
+// when files are the found parent's (store.OSFiles.Pin), the first read
+// returning the bytes the search judged (seed; nil starts with a read).
+func (a *app) pin(files core.Files, dir string, seed []byte) core.Files {
+	read := a.foundAbove(dir)
+	p, ok := files.(interface {
+		Pin(name string, seed []byte, read func() ([]byte, error))
+	})
+	if read == nil || !ok {
+		return files
+	}
+	p.Pin(model.ProjectFile, seed, read)
+	return files
+}
+
+// noteFound writes the found-project note (a progress line) when the
+// project search found the project above the current directory.
+func (a *app) noteFound() {
+	s := a.search
+	if s == nil || !s.Above {
+		return
+	}
+	from := s.Start
+	if a.opts.RealPath != nil {
+		from = a.opts.RealPath(from)
+	}
+	rel, err := filepath.Rel(from, s.Dir)
+	if err != nil {
+		rel = s.Dir
+	}
+	a.progress("using the project in %s (found above the current directory)", filepath.ToSlash(rel))
+}
+
+// sessionFiles is core.Deps.Files: the project's files, with the found
+// parent's domainforge.yaml pinned to the bytes the search judged.
+func (a *app) sessionFiles(dir string) (core.Files, error) {
+	a.noteFound()
+	files, err := a.projectFiles(dir)
+	if err != nil {
+		return nil, err
+	}
+	var seed []byte
+	if a.search != nil {
+		seed = a.search.Data
+	}
+	return a.pin(files, dir, seed), nil
 }
 
 // projectFiles opens the project directory for core.Deps.Files.
@@ -368,8 +520,9 @@ func (a *app) openFiles(dir string, create bool) (core.Files, error) {
 			if lerr := linkedMissing(dir); lerr != nil {
 				return nil, lerr
 			}
+			return files, err
 		}
-		return files, err
+		return a.pin(files, dir, nil), nil
 	}
 	abs, made, err := makeDir(a.opts.MakeDir, dir)
 	if err != nil {

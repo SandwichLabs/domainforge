@@ -10,6 +10,15 @@ import (
 	"github.com/SandwichLabs/domainforge/internal/model"
 )
 
+// ErrUntrusted and ErrNotRegular are a checked read's refusals
+// (Deps.ReadTrusted, FindIn.Read): the file's owner is not a trusted one,
+// or it is not a regular file (a symbolic link, a FIFO, a device, a
+// directory).
+var (
+	ErrUntrusted  = errors.New("is not owned by you, root or the owner of the current directory")
+	ErrNotRegular = errors.New("is not a regular file")
+)
+
 // Problem codes of the operations here (the rest are beside their ops and
 // in model).
 const (
@@ -23,7 +32,7 @@ const (
 	CodeProjectBadVersion     = "project.bad_version"       // a schema.org release that is not digits and dots (exit 2)
 	CodeProjectUnavailable    = "project.unavailable"       // no project storage on this platform (exit 4)
 	CodeProjectExists         = "project.exists"            // init or duplicate into a directory that holds a project (exit 5)
-	CodeProjectNested         = "project.nested"            // duplicate into the source or a directory inside it (exit 2)
+	CodeProjectNested         = "project.nested"            // duplicate into or around its source, or init inside another project's contexts/, gen/ or outputs (exit 2)
 	CodeProjectLinkedDir      = "project.linked_dir"        // a directory to make under a symbolic link: init, duplicate (exit 5)
 	CodeSearchEmptyQuery      = "schema.search.empty_query" // schema search with no query (exit 2)
 	CodeSearchBadLimit        = "schema.search.bad_limit"   // a limit out of range (exit 2)
@@ -45,6 +54,8 @@ const (
 	CodeAgentUnknownOperation = "agent.unknown_operation"   // agent describe of an operation that is not one (exit 3)
 	CodeAgentNotText          = "agent.not_text"            // agent init over a file that is not text (exit 5)
 	CodeAgentBadMarkers       = "agent.bad_markers"         // agent init over a file whose markers do not pair (exit 5)
+	CodeAgentBadDir           = "agent.bad_dir"             // the project's path from the root cannot go into the guidance (exit 2)
+	CodeAgentOldSection       = "agent.old_section"         // an earlier run's section left in the project directory (info)
 )
 
 // CheckFailure is a check that did not pass (a command's check: gen diff,

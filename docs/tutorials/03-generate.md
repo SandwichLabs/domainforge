@@ -312,18 +312,15 @@ error: gen/schemas/Member.json is out of date: generating would replace it (+7 -
 error: gen/.manifest is out of date: generating would replace it (+2 -2)
   at:  gen/.manifest
   fix: domainforge gen all
-info: rule R-001 is a CEL expression: the schemas carry it as x-domainforge-rules, which JSON Schema validators ignore; only aware tools enforce it
-  at:  contexts/lending/objects/loan.yaml:66 (R-001)
-  … and 4 more gen.rule_extension (--verbose lists them)
 ```
 
 `gen diff --check` is the CI gate: it fails (exit 1) when the committed
 output is not what the model generates. A failed check prints its errors
 and then the report it checked, here every file's diff; `--quiet` leaves
-the report out (the errors and info still show, as the check failed).
-`gen diff` without `--check` is a dry run that prints each file's diff;
-`--target` keeps it to one target. This run succeeds, so `--quiet` hides
-the five info lines you have just read:
+the report and the info lines out, and keeps the errors. `gen diff`
+without `--check` is a dry run that prints each file's diff; `--target`
+keeps it to one target. `--quiet` hides the five info lines it would
+print here too (`gen diff` without it shows them):
 
 ```sh
 domainforge gen diff --target jsonschema --quiet

@@ -64,6 +64,11 @@ for f in "${files[@]}"; do
 	name=${f#"$ROOT"/}
 	work=$(mktemp -d)
 	mkdir -p "$work/bin" "$work/home" "$work/config" "$work/data" "$work/cache"
+	# The project search walks up from the tutorial's directory: an empty
+	# .git at the scratch root stops it there (git ignores an empty one),
+	# so a leftover /tmp/domainforge.yaml never decides what a tutorial
+	# acts on (docs/project-format.md, Finding the project).
+	mkdir "$work/.git"
 	ln -s "$BIN" "$work/bin/domainforge"
 	{
 		echo 'set -euo pipefail'

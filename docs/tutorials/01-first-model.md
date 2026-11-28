@@ -205,7 +205,7 @@ domainforge object field add Catalogue.Book copies "list Copy"
 error: Book.copies: type list Copy is neither a primitive nor an object in Catalogue
   at:  contexts/catalogue/objects/book.yaml (Book.copies)
   fix: domainforge object add Catalogue.Copy --kind <kind>; the type resolves once it exists
-Created field Catalogue.Book.copies, with 1 error to resolve (shown above).
+Created field Catalogue.Book.copies; 1 error to resolve.
 Wrote 1 file:
   update  contexts/catalogue/objects/book.yaml  +3 -0
 ```
@@ -425,15 +425,12 @@ domainforge apply -f patch.yaml --dry-run
 ```
 
 ```text
-warning: field Lending.Member.id (df://org.example.library/lending/Member/id#01M8H7CWA18VX680XKMHS9DDPN) is not in the document; apply keeps it
+info: field Lending.Member.id (df://org.example.library/lending/Member/id#01M8H7CWA18VX680XKMHS9DDPN) is not in the document; apply keeps it (list it in the document, or remove it with domainforge object field rm Lending.Member.id)
   at:  contexts/lending/objects/member.yaml:5 (Member.id)
-  fix: domainforge object field rm Lending.Member.id
-warning: field Lending.Member.name (df://org.example.library/lending/Member/name#01M8H7CWA8Q2N0S29S26CN45YW) is not in the document; apply keeps it
+info: field Lending.Member.name (df://org.example.library/lending/Member/name#01M8H7CWA8Q2N0S29S26CN45YW) is not in the document; apply keeps it (list it in the document, or remove it with domainforge object field rm Lending.Member.name)
   at:  contexts/lending/objects/member.yaml:8 (Member.name)
-  fix: domainforge object field rm Lending.Member.name
-warning: object Lending.Loan (df://org.example.library/lending/Loan#01M8H7CWANAZQ2SN2AYY4R8H5V) is not in the document; apply keeps it
+info: object Lending.Loan (df://org.example.library/lending/Loan#01M8H7CWANAZQ2SN2AYY4R8H5V) is not in the document; apply keeps it (list it in the document, or remove it with domainforge object rm Lending.Loan)
   at:  contexts/lending/objects/loan.yaml:1 (Loan)
-  fix: domainforge object rm Lending.Loan
 Would create 3 elements and update 1.
   + object Lending.CopyReturned
   + field Lending.CopyReturned.loan
@@ -477,14 +474,13 @@ Would write 2 files:
 ```
 
 A dry run shows every file it would write, as a diff, and writes nothing.
-The warnings are worth reading once. `apply` never deletes: the patch lists
+The info lines are worth reading once. `apply` never deletes: the patch lists
 Lending's objects and Member's fields, so `apply` points out the ones it
 left out, keeps them, and shows how you would remove them if you meant to.
-Here you did not, so apply it, twice. You have read the warnings, so
-`--quiet` (`-q`) leaves them out. It hides warnings and info, and every
-problem of a command that succeeds, errors included, so use it only when
-you know what it would hide. It never hides the result: what was written,
-or a diff. A command that fails still prints its errors.
+Here you did not, so apply it, twice. You have read them, so
+`--quiet` (`-q`) leaves them out. It hides warnings, info and progress
+lines, never an error, and never the result: what was written, or a
+diff.
 
 ```sh
 domainforge apply -f patch.yaml --quiet
@@ -593,7 +589,7 @@ error: removing object Lending.Address needs confirmation: confirm the removal t
   fix: domainforge rm Lending.Address --yes
 error: Member.address: type Address is neither a primitive nor an object in Lending
   at:  contexts/lending/objects/member.yaml:15 (Member.address)
-  fix: domainforge object add Lending.Address --kind <kind>; the type resolves once it exists
+  fix: domainforge object field edit Lending.Member.address --type <type>, or domainforge object field rm Lending.Member.address
 ```
 
 Unlike a rename, a removal does not rewrite references: `Member.address`

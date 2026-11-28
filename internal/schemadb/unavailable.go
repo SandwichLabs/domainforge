@@ -25,11 +25,12 @@ func (u Unavailable) Lookup(context.Context, []string) (core.TermSet, error) {
 	return core.TermSet{}, u.Err()
 }
 
-// NotInstalled is the error for a machine with no database yet.
-func NotInstalled() Unavailable {
+// NotInstalled is the error for a machine with no database yet; dbURL
+// is the configured db.url, which decides the hint (core.DBPullHint).
+func NotInstalled(dbURL string) Unavailable {
 	return Unavailable{
 		Message: "the schema.org database is not installed",
-		Hint:    "domainforge db pull",
+		Hint:    core.DBPullHint(dbURL),
 	}
 }
 

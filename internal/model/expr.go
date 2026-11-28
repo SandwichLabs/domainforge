@@ -57,6 +57,10 @@ type ExprIssue struct {
 	Message string
 	Line    int
 	Column  int
+	// EventField is set when the issue is a select event.F the checker
+	// refused (the event has no field F): read from the parsed AST by the
+	// expression's ID, never from the message.
+	EventField string
 }
 
 // ErrEvalLimit is what an evaluation that stopped at the engine's cost or

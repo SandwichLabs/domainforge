@@ -6,7 +6,7 @@
       "code": "db.unavailable",
       "severity": "error",
       "message": "the schema.org database is not installed",
-      "hint": "domainforge db pull"
+      "hint": "domainforge config set db.url github://SandwichLabs/domainforge, then domainforge db pull"
     }
   ],
   "next": []

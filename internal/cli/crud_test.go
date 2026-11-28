@@ -156,10 +156,12 @@ func TestCRUD_ProblemsAreWhatValidateSees(t *testing.T) {
 		{[]string{"object", "field", "add", "Ordering.Refund", "amount", "Monee"}, []string{"model.unknown_type"}},
 		{[]string{"object", "field", "edit", "Ordering.Refund.amount", "--type", "Mony"}, []string{"model.unknown_type"}}, // another unknown type
 		{[]string{"object", "edit", "Ordering.Refund", "--aggregate", "Nope"}, []string{"ddd.entity_without_aggregate"}},
-		// Five fields lose their type; R-001's case, which multiplies a price
-		// that is no longer a Money of decimals, cannot be evaluated.
+		// Five fields lose their type, and Refund.amount's Mony no longer
+		// suggests Money (its message changes); R-001's case, which
+		// multiplies a price that is no longer a Money of decimals, cannot
+		// be evaluated.
 		{[]string{"object", "rm", "Ordering.Money", "--yes"}, []string{"model.unknown_type", "model.unknown_type", "model.unknown_type",
-			"model.unknown_type", "model.unknown_type", "rule.test_failed"}},
+			"model.unknown_type", "model.unknown_type", "model.unknown_type", "rule.test_failed"}},
 		{[]string{"context", "relate", "Ordering", "Payments", "--note", "Changed."}, []string{}},
 		{[]string{"rename", "Ordering.Order", "Purchase", "--kind", "object"}, []string{}}, // Purchase is a synonym, and the old problems keep their identity
 		{[]string{"schema", "map", "Ordering.Refund", "schema:MonetaryAmount"}, []string{"model.schema_unchecked"}},

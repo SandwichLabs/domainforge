@@ -541,11 +541,7 @@ func (v *validator) checkMachine(c *Context, o *Object, m *Machine) {
 	}
 	switch {
 	case len(initial) == 0:
-		first := "<State>"
-		if len(m.States) > 0 {
-			first = m.States[0].Name
-		}
-		v.add(CodeNoInitial, contract.SeverityError, loc, "domainforge machine state edit "+QuoteArg(mref+"/"+first)+" --initial",
+		v.add(CodeNoInitial, contract.SeverityError, loc, noInitialHint(o, m, mref),
 			"%s has no initial state: mark the state a new %s starts in", MachineRef(o, m), o.Name)
 	case len(initial) > 1:
 		v.add(CodeMultipleInitial, contract.SeverityError, loc, "domainforge machine state edit "+QuoteArg(mref+"/"+initial[1])+" --initial=false",
@@ -623,6 +619,9 @@ func (v *validator) checkMachineField(c *Context, o *Object, m *Machine, loc, mr
 		return
 	}
 	v.checkSameValue(c, o, m, f, loc)
+	if len(m.States) == 0 {
+		return // nothing to compare yet: machine.no_initial says what to add
+	}
 	var missing, extra []string
 	for _, s := range m.States {
 		if !slices.ContainsFunc(f.Enum, func(e string) bool { return sameValue(e, s.Name) }) {
@@ -644,9 +643,63 @@ func (v *validator) checkMachineField(c *Context, o *Object, m *Machine, loc, mr
 	if len(extra) > 0 {
 		parts = append(parts, "enum values that are not states: "+strings.Join(extra, ", "))
 	}
-	v.add(CodeStateMismatch, contract.SeverityWarning, loc,
-		"domainforge object field edit "+QuoteArg(c.Name+"."+o.Name+"."+f.Name)+" --enum "+QuoteArg(stateEnum(m, f)),
+	// One hint that never removes what was written (docs/project-format.md,
+	// Hints): enum values with no state yet add the next state; states
+	// missing from the enum add them to it; both, the states' values.
+	field := QuoteArg(c.Name + "." + o.Name + "." + f.Name)
+	hint := "domainforge object field edit " + field + " --enum " + QuoteArg(stateEnum(m, f))
+	switch {
+	case len(missing) == 0:
+		if s := stateFromValue(extra[0]); s != "" {
+			hint = "domainforge machine state add " + QuoteArg(c.Name+"."+MachineRef(o, m)) + " " + QuoteArg(s)
+		}
+	case len(extra) == 0:
+		union := slices.Clone(f.Enum)
+		for _, s := range missing {
+			union = append(union, strings.ToLower(s))
+		}
+		hint = "domainforge object field edit " + field + " --enum " + QuoteArg(strings.Join(union, ","))
+	}
+	v.add(CodeStateMismatch, contract.SeverityWarning, loc, hint,
 		"%s.%s holds the state of %s, but they differ (%s)", o.Name, f.Name, MachineRef(o, m), strings.Join(parts, "; "))
+}
+
+// noInitialHint is machine.no_initial's fix: mark the first state
+// initial, or, with no states yet and a status field with an enum, add its
+// first value as the initial state (docs/project-format.md, Hints).
+func noInitialHint(o *Object, m *Machine, mref string) string {
+	first := "<State>"
+	if len(m.States) > 0 {
+		first = m.States[0].Name
+	} else if f := FieldNamed(o, m.Field); f != nil && len(f.Enum) > 0 {
+		if s := stateFromValue(f.Enum[0]); s != "" {
+			return "domainforge machine state add " + QuoteArg(mref) + " " + QuoteArg(s) + " --initial"
+		}
+	}
+	return "domainforge machine state edit " + QuoteArg(mref+"/"+first) + " --initial"
+}
+
+// stateFromValue is the state an enum value names: requested is
+// Requested, in_progress InProgress; "" when that is no identifier.
+func stateFromValue(v string) string {
+	var b strings.Builder
+	upper := true
+	for _, r := range v {
+		if r == '_' || r == '-' || r == ' ' {
+			upper = true
+			continue
+		}
+		if upper {
+			b.WriteString(strings.ToUpper(string(r)))
+			upper = false
+		} else {
+			b.WriteRune(r)
+		}
+	}
+	if s := b.String(); IsIdentifier(s) {
+		return s
+	}
+	return ""
 }
 
 // sameValue compares an enum value with a state name ignoring case,

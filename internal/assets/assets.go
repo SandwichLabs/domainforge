@@ -192,7 +192,7 @@ func (m *Manager) release(ctx context.Context, version string) (schemadb.Release
 	if m.cfg.DB.URL == "" {
 		return schemadb.Release{}, source{}, contract.Fail(contract.ExitUnavailable, "db.no_source",
 			"no database download location is configured (db.url) yet",
-			"domainforge config set db.url github://OWNER/REPO, or domainforge db pull --from FILE")
+			core.DBPullHint("")+" (or domainforge db pull --from FILE)")
 	}
 	if config.IsGitHub(m.cfg.DB.URL) {
 		return m.gitHubRelease(ctx, version)
@@ -244,7 +244,7 @@ func (m *Manager) activeModel() (modelFile, error) {
 		return modelFile{}, err
 	}
 	if len(inst) == 0 {
-		return modelFile{}, schemadb.NotInstalled().Err()
+		return modelFile{}, schemadb.NotInstalled(m.cfg.DB.URL).Err()
 	}
 	db, err := schemadb.Open(inst[0].Path, schemadb.Options{})
 	if err != nil {

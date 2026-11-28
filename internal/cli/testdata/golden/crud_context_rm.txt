@@ -1,4 +1,4 @@
-Removed context Payments, with 4 errors to resolve (shown above).
+Removed context Payments; 4 errors to resolve.
   also object Payments.PaymentDeclined (removed)
   also object Payments.Payment (removed)
   also relation Ordering -> Payments (broken)

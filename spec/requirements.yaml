@@ -569,7 +569,14 @@ requirements:
   - id: REQ-062
     title: Reports as CI gates, payloads from files, quieter generation output
     status: done
-    body: 'object check --check and machine analyze --check exit 1 on what they find; payload flags read @FILE, - and @- (the CLI reads, capped; core refuses @); gen text output collapses unchanged files and folds advisory infos; gen diff --stat; gen check names witnesses reached/unreached; camelCase OpenAPI summaries; gen targets shows what is on disk (issue #112; docs/contract.md, docs/generation.md).'
+    body: 'object check --check and machine analyze --check exit 1 on what they find; payload flags read @FILE, - and @- (the CLI reads, capped; core refuses @); gen text output collapses unchanged files and folds advisory infos; gen diff --stat; gen check names witnesses reached/unreached; camelCase OpenAPI summaries; gen targets shows what is on disk (issue #112; docs/contract.md and docs/generation.md).'
     acceptance:
       - A CI step can gate recorded fixtures with object check --check --payload @FILE.
       - gen all with nothing changed prints a count, not a line per file.
+  - id: REQ-063
+    title: Finding the project, and hints that lead somewhere
+    status: done
+    body: 'Without --project a command finds its project the way git finds a repository: the current directory, then each parent up to the git work tree''s root, the home directory or a volume''s root, a parent counting only for a trusted (owner checked), regular domainforge.yaml with project: and no user-only key, judged and read through one checked open. init refuses inside another project''s model or output and warns elsewhere inside it; agent init writes at the git work tree''s root, with --project in the guidance and the MCP snippets; --quiet hides warnings and info but never an error; project.not_found says where the search stopped, names the projects nearby and hints the command that ran with --project, and new hints lead to a runnable fix. Issue #112; docs/project-format.md, Finding the project.'
+    acceptance:
+      - A command run below a project's directory acts on it exactly as --project would, and an untrusted, linked or non-regular file in a parent ends the search with nothing found.
+      - A not-found error's hint is the command that ran with --project added, identical over the CLI and MCP.

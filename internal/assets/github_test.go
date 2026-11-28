@@ -764,5 +764,5 @@ func TestGHAuthToken(t *testing.T) {
 func TestNoSourceHint(t *testing.T) {
 	_, err := manager(t, nil).DBPull(context.Background(), core.DBPullQuery{})
 	assert.Equal(t, "db.no_source", code(err))
-	assert.Equal(t, "domainforge config set db.url github://OWNER/REPO, or domainforge db pull --from FILE", hint(err))
+	assert.Equal(t, "domainforge config set db.url github://SandwichLabs/domainforge, then domainforge db pull (or domainforge db pull --from FILE)", hint(err))
 }

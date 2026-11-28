@@ -270,6 +270,10 @@ func newSession(t *testing.T, env ...string) session {
 	}
 	bin, assets := build(t)
 	tmp := t.TempDir()
+	// The native runs below start in tmp: an empty .git pins the project
+	// search there, so a leftover /tmp/domainforge.yaml never decides the
+	// config they report (docs/project-format.md, Finding the project).
+	require.NoError(t, os.Mkdir(filepath.Join(tmp, ".git"), 0o755))
 	home := filepath.Join(tmp, "home")
 	env = append(isolated(t, home), env...) // later entries win
 	url := serve(t, bin, assets, env)
