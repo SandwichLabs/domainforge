@@ -106,8 +106,8 @@ export function simOf(host) {
         // The whole --event argument (Name=PAYLOAD) within the bridge's
         // per-argument cap, which is core's payload cap too.
         if (bytes(v.event + "=" + v.payload.trim()) > limits.payload) return { error: "The payload is over 64 KiB, the most a simulation takes" };
-        const ref = payloadRef(v.payload, "the payload of " + oneLine(v.event));
-        if (ref) return { error: ref };
+        const refused = payloadRef(v.payload, "the payload of " + oneLine(v.event));
+        if (refused) return { error: refused };
         sim.events.push({ name: v.event, payload: v.payload });
         sim.evDraft = null;
         sim.row = sim.events.length - 1;
@@ -151,8 +151,8 @@ export function simOf(host) {
         if (sim !== mine || !active()) return { error: "The simulation was restarted or its machine changed: nothing was run" };
         const t = v.object.trim();
         if (bytes(t) > limits.payload) return { error: "The payload is over 64 KiB, the most a simulation takes" };
-        const ref = payloadRef(t, "the object payload");
-        if (ref) return { error: ref };
+        const refused = payloadRef(t, "the object payload");
+        if (refused) return { error: refused };
         const was = sim.object;
         sim.object = t === "{}" ? "" : t;
         sim.draft = "";

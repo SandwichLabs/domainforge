@@ -316,8 +316,8 @@ export function ruleEditor(host) {
         const twin = name && (!tc || name !== (tc.name || "")) ? siblingNamed(now0, name, self) : -1;
         if (twin >= 0) return { error: "case " + (twin + 1) + " of " + oneLine(n.ref) + " is named \"" + oneLine(n.r.tests[twin].name, 40) + "\" already: give this one another name" };
         if (bytes(v.payload) > limits.payload) return { error: "the payload is " + bytes(v.payload) + " bytes: at most " + limits.payload + " (64 KiB)" };
-        const ref = payloadRef(v.payload);
-        if (ref) return { error: ref };
+        const refused = payloadRef(v.payload);
+        if (refused) return { error: refused };
         if (!tc) {
           const flags = [];
           if (v.payload.trim()) flags.push(["--payload", v.payload.trim()]);
