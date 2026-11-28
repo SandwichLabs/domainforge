@@ -13,7 +13,8 @@ import { panel } from "./forms.js";
 
 
 // rulesSimpleOf: host is Rules' (rules.js): W, entry(), entries(),
-// verb(name): the verb's own function under its gate (never the key map,
+// verb(id): the verb's action record, by id, under its own gate (workspace.js's
+// frame verb; never the key map,
 // whose meaning depends on the tab and the focus), pickRule(i), worst(e),
 // shows(), tabs, V (views).
 export function rulesSimpleOf(host) {
@@ -74,8 +75,8 @@ export function rulesSimpleOf(host) {
     };
     if (e.kind === "rule") {
       out.push(h("div", { class: "mono small runs", id: "rs-runs" }, "Runs: " + cliOf(cmd(["rule", "report"], [], [["--rule", e.id]]))));
-      out.push(h("div", { class: "sfoot", id: "rs-foot" }, btn("rs-add", "+ Add case", "newCase"), btn("rs-edit", "Edit rule", "editEntry"), btn("rs-suggest", "Suggest cases", "scaffold"), btn("rs-test", "Run tests", "test", "btn primary grow")));
-    } else if (e.kind === "guard") out.push(h("div", { class: "sfoot", id: "rs-foot" }, btn("rs-edit", "Edit guard", "editEntry", "btn primary grow")));
+      out.push(h("div", { class: "sfoot", id: "rs-foot" }, btn("rs-add", "+ Add case", "case"), btn("rs-edit", "Edit rule", "edit"), btn("rs-suggest", "Suggest cases", "scaffold"), btn("rs-test", "Run tests", "test", "btn primary grow")));
+    } else if (e.kind === "guard") out.push(h("div", { class: "sfoot", id: "rs-foot" }, btn("rs-edit", "Edit guard", "edit", "btn primary grow")));
     return out;
   }
 
@@ -112,7 +113,7 @@ export function rulesSimpleOf(host) {
   }
 
   // The new-rule button under the lists.
-  $("rs-new").addEventListener("click", () => host.verb("newRule"));
+  $("rs-new").addEventListener("click", () => host.verb("new"));
   $("r-back").addEventListener("click", () => {
     if (W.focus === "main") host.focusPanel(W.last === "sets" ? "rules" : W.last);
     else host.focusPanel("sets");

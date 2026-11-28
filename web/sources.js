@@ -20,9 +20,10 @@
 //     (`source clear` when none is left), clear `source clear`.
 import { h, put, oneLine, clean, cell } from "./dom.js";
 import { confirm, panel, problemText } from "./forms.js";
-import { cmd, cliOf, plural, done, summary, changedSinceShown } from "./session.js";
+import { cmd, cliOf, plural, done, summary } from "./session.js";
 import { limits } from "./limits.js";
 import { refused } from "./workspace.js";
+import { hostOf } from "./layout.js";
 
 // limits.sources is an element's most sources (model.MaxSources);
 // limits.argBytes the bridge's cap on a run's arguments in all
@@ -140,6 +141,7 @@ function formSource(v) {
 // session), openForm, toast, render, label(t), resolve(t) -> {ref, el} or
 // null (gone), gone(t), afterWrite?()}.
 export function sourcesEditor(host) {
+  host = hostOf("sources", host); // a missing name throws, naming the part
   const P = host.P;
 
   // capture is what an editor holds from its opening: the element by
@@ -179,16 +181,12 @@ export function sourcesEditor(host) {
     if (size > limits.argBytes) {
       return { error: "These sources are over the page's " + (limits.argBytes >> 10) + " KiB command (a source set sends the whole list): nothing was changed; Clear all (one source clear) still works, or edit them with the CLI, or with the command bar's apply -f - and a document" };
     }
-    const opts = guarded && c.stamp ? { guard: c.stamp, guardShown: true } : {};
-    const r = await P.write(argv, opts);
+    const r = await P.write(argv, guarded ? { shown: c.stamp } : {});
     if (r.refused) return { error: r.refused };
-    if (!r.ok) {
-      if (changedSinceShown(r)) P.reload("foreign");
-      return { problems: r.problems };
-    }
+    if (!r.ok) return { problems: r.problems };
     host.toast(done(oneLine(summary(r.data)), r.problems));
     host.render();
-    if (host.afterWrite) host.afterWrite();
+    if ("afterWrite" in host) host.afterWrite();
     return true;
   }
 

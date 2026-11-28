@@ -5,6 +5,7 @@ package playground
 import (
 	"context"
 	"encoding/json"
+	"flag"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -12,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/chromedp/chromedp"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -228,6 +230,90 @@ type trigger struct {
 	name    string
 	input   func(one tab)
 	counted bool // its events reach the workspace (a disabled button gets none)
+}
+
+// busyOn is what a workspace's busy matrix holds it with (one helper for
+// the seven matrices: docs/playground.md, The exit test): state is the
+// dfPage state whose hold and writing say a cause holds (domain, schema
+// or generate), wsTab the workspace's tab button a command-bar cause goes
+// back to, focus the list it then focuses.
+type busyOn struct{ state, wsTab, focus string }
+
+// status delivers a worker status message (another tab's write, the lock
+// let go) and waits for the reload it holds.
+func (w busyOn) status(msg string) func(tab) {
+	return func(one tab) {
+		eval[bool](one, `(() => { dfPage.bridge.worker.onmessage({data: Object.assign({type: "status"}, `+msg+`)}); return true })()`)
+		poll[bool](one, `dfPage.`+w.state+`.state.hold > 0`, wait)
+	}
+}
+
+// key presses a write key and waits for its write.
+func (w busyOn) key(k string) func(tab) {
+	return func(one tab) {
+		one.press(k)
+		poll[bool](one, `dfPage.`+w.state+`.state.writing`, wait)
+	}
+}
+
+// cmd runs line from the command bar and goes back to the workspace while
+// it runs.
+func (w busyOn) cmd(line string) func(tab) {
+	return func(one tab) {
+		one.do(chromedp.SetValue(chromedp.ID("cmd"), line), chromedp.Click(chromedp.ID("run")))
+		poll[bool](one, `!!dfPage.running`, wait)
+		one.rawClick(`#` + w.wsTab)
+		one.do(chromedp.Focus(chromedp.ID(w.focus)))
+	}
+}
+
+// common are the causes every workspace shares, each after prep (nil for
+// none): another tab's write (ping), the lock let go (lock), a command-bar
+// write and a command-bar read.
+func (w busyOn) common(prep func(tab)) []cause {
+	return []cause{
+		{name: "ping", prep: prep, start: w.status(`{files: "changed"}`)},
+		{name: "lock", prep: prep, start: w.status(`{project: dfPage.project, writable: true, changed: true}`)},
+		{name: "cmdwrite", prep: prep, start: w.cmd("term add Zed")},
+		{name: "cmdread", prep: prep, start: w.cmd("validate")},
+	}
+}
+
+// busyCovered are the causes every busy matrix covers: the shared ones and
+// an undo of a write of its own.
+var busyCovered = []string{"undo", "ping", "lock", "cmdwrite", "cmdread"}
+
+// busyMatrix runs every cause × every trigger: open makes the cause's tab
+// and sets it up (its cells then run in order on it), cell is one cell on
+// it (one.t the cell's subtest). The causes must cover busyCovered, want
+// is the matrix's size as the test states it, and the cells run are
+// counted, so dropping a cause or a trigger is a failure, never a smaller
+// matrix that passes.
+func busyMatrix(t *testing.T, causes []cause, triggers []trigger, want int, open func(c cause) tab, cell func(one tab, c cause, tr trigger)) {
+	t.Helper()
+	names := map[string]bool{}
+	for _, c := range causes {
+		require.False(t, names[c.name], "cause %s twice", c.name)
+		names[c.name] = true
+	}
+	for _, n := range busyCovered {
+		require.True(t, names[n], "the matrix covers %s", n)
+	}
+	require.Equal(t, want, len(causes)*len(triggers), "the matrix's size")
+	ran := 0
+	for _, c := range causes {
+		one := open(c)
+		for _, tr := range triggers {
+			t.Run(c.name+"-"+tr.name, func(t *testing.T) {
+				ran++
+				cell(tab{t: t, ctx: one.ctx}, c, tr)
+			})
+		}
+	}
+	// A -run that picks cells (a subtest pattern) runs fewer, on purpose.
+	if f := flag.Lookup("test.run"); f == nil || !strings.Contains(f.Value.String(), "/") {
+		assert.Equal(t, want, ran, "every cause × every trigger ran")
+	}
 }
 
 // releaseWhere delivers the held replies a JS predicate on the reply's

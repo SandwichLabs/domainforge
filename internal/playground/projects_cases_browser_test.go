@@ -17,18 +17,7 @@ import (
 // flight (o), the undo of a Settings edit, another tab's write, the lock
 // arriving, and a command-bar run (writing or not).
 func pjCauses() []cause {
-	status := func(one tab, msg string) {
-		eval[bool](one, `(() => { dfPage.bridge.worker.onmessage({data: Object.assign({type: "status"}, `+msg+`)}); return true })()`)
-		poll[bool](one, `dfPage.domain.state.hold > 0`, wait)
-	}
-	cmd := func(line string) func(tab) {
-		return func(one tab) {
-			one.do(chromedp.SetValue(chromedp.ID("cmd"), line), chromedp.Click(chromedp.ID("run")))
-			poll[bool](one, `!!dfPage.running`, wait)
-			one.rawClick(`#ws-tab-projects`)
-			one.do(chromedp.Focus(chromedp.ID("l-projects")))
-		}
-	}
+	w := busyOn{state: "domain", wsTab: "ws-tab-projects", focus: "l-projects"}
 	none := func(tab) {}
 	n := 0
 	edit := func(one tab) { // a Settings edit, so u has something to undo
@@ -41,7 +30,7 @@ func pjCauses() []cause {
 		one.pjSettled()
 		one.pkeys("1")
 	}
-	return []cause{
+	return append([]cause{
 		{name: "open", prep: func(one tab) { one.pick(other(one)) }, start: func(one tab) {
 			one.press("o")
 			poll[bool](one, `dfPage.switching > 0`, wait)
@@ -50,11 +39,7 @@ func pjCauses() []cause {
 			one.press("u")
 			poll[bool](one, `dfPage.domain.state.writing`, wait)
 		}},
-		{name: "ping", prep: none, start: func(one tab) { status(one, `{files: "changed"}`) }},
-		{name: "lock", prep: none, start: func(one tab) { status(one, `{project: dfPage.project, writable: true, changed: true}`) }},
-		{name: "cmdwrite", prep: none, start: cmd("term add Zed")},
-		{name: "cmdread", prep: none, start: cmd("validate")},
-	}
+	}, w.common(none)...)
 }
 
 // other is the listed project that is not open.
@@ -101,52 +86,50 @@ func pjTriggers() []trigger {
 func TestBrowser_ProjectsBusyMatrix(t *testing.T) {
 	t.Parallel()
 	s := newSession(t)
-	for _, c := range pjCauses() {
+	busyMatrix(t, pjCauses(), pjTriggers(), 78, func(c cause) tab {
 		one := s.tab(t, nil)
 		one.create("b-" + c.name)
 		one.create("a-" + c.name)
 		one.projectsWS()
-		for _, tr := range pjTriggers() {
-			t.Run(c.name+"-"+tr.name, func(t *testing.T) {
-				one := tab{t: t, ctx: one.ctx}
-				one.pick(eval[string](one, `dfPage.project`))
-				one.pkeys("1")
-				c.prep(one)
-				sel := one.pj().Sel
-				ptab := one.pj().Tab
-				open := eval[string](one, `dfPage.project`)
-				list := one.opfsList()
-				before := one.actions()
-				one.hold()
-				c.start(one)
-				tr.input(one)
-				st := one.pj()
-				if tr.counted {
-					assert.Greater(t, st.Ignored, 0)
-					assert.Contains(t, st.Toast, fmt.Sprintf("Busy — input ignored (%d)", st.Ignored))
-				}
-				assert.False(t, one.dialogOpen(), "nothing opened")
-				one.release()
-				one.pjSettled()
-				st = one.pj()
-				assert.Equal(t, before+c.writes, one.actions(), "no write from the busy input")
-				assert.Equal(t, sel, st.Sel, "the selection did not move")
-				assert.Equal(t, ptab, st.Tab, "the tab did not change")
-				assert.Equal(t, "projects", st.Focus)
-				assert.Equal(t, "projects", eval[string](one, `dfPage.workspace`))
-				assert.Equal(t, list, one.opfsList(), "no project made, renamed or removed")
-				if c.name != "open" {
-					assert.Equal(t, open, eval[string](one, `dfPage.project`))
-				}
-				assert.NotContains(t, st.Toast, "input ignored", "the status clears when idle")
-				assert.False(t, one.dialogOpen())
-				// Idle again: input works.
-				one.pkeys("2")
-				assert.Equal(t, "examples", one.pj().Focus)
-				one.pkeys("1")
-			})
+		return one
+	}, func(one tab, c cause, tr trigger) {
+		t := one.t
+		one.pick(eval[string](one, `dfPage.project`))
+		one.pkeys("1")
+		c.prep(one)
+		sel := one.pj().Sel
+		ptab := one.pj().Tab
+		open := eval[string](one, `dfPage.project`)
+		list := one.opfsList()
+		before := one.actions()
+		one.hold()
+		c.start(one)
+		tr.input(one)
+		st := one.pj()
+		if tr.counted {
+			assert.Greater(t, st.Ignored, 0)
+			assert.Contains(t, st.Toast, fmt.Sprintf("Busy — input ignored (%d)", st.Ignored))
 		}
-	}
+		assert.False(t, one.dialogOpen(), "nothing opened")
+		one.release()
+		one.pjSettled()
+		st = one.pj()
+		assert.Equal(t, before+c.writes, one.actions(), "no write from the busy input")
+		assert.Equal(t, sel, st.Sel, "the selection did not move")
+		assert.Equal(t, ptab, st.Tab, "the tab did not change")
+		assert.Equal(t, "projects", st.Focus)
+		assert.Equal(t, "projects", eval[string](one, `dfPage.workspace`))
+		assert.Equal(t, list, one.opfsList(), "no project made, renamed or removed")
+		if c.name != "open" {
+			assert.Equal(t, open, eval[string](one, `dfPage.project`))
+		}
+		assert.NotContains(t, st.Toast, "input ignored", "the status clears when idle")
+		assert.False(t, one.dialogOpen())
+		// Idle again: input works.
+		one.pkeys("2")
+		assert.Equal(t, "examples", one.pj().Focus)
+		one.pkeys("1")
+	})
 }
 
 // Two tabs: the list follows another tab's create and rename; a project

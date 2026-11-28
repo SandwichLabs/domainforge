@@ -25,7 +25,7 @@
 //     so); the Check tab lists every check and the trace of the one under
 //     the cursor. A change of the snapshot marks the result stale: C runs
 //     it again (a check is never started on its own).
-import { oneLine, $ } from "./dom.js";
+import { oneLine, $, clamp } from "./dom.js";
 import { confirm, openForm, problemText } from "./forms.js";
 import { b64bytes } from "./undo.js";
 import { cmd, cliOf, plural, done as doneText, envOf, cancelled } from "./session.js";
@@ -98,7 +98,7 @@ export function createGenerate(ctx, P) {
 
   let GS = null; // the Simplified layout's (generate-simple.js)
   const visible = () => page.workspace === "generate";
-  const holding = () => P.S.writing || P.S.hold > 0 || P.S.chain > 0 || P.loading || page.switching > 0;
+  const holding = () => P.holding();
   // current: the run shown is the current snapshot's.
   const current = () => !!G.run && !G.running && !G.again && G.run.gen === P.S.gen;
   const files = () => (G.run && G.run.data ? G.run.data.files || [] : []);
@@ -260,26 +260,14 @@ export function createGenerate(ctx, P) {
     });
   }
 
-  // trace reads gen trace FILE:LINE for the Trace tab (one at a time: a
-  // newer one cancels the read in flight).
+  // trace reads gen trace FILE:LINE for the Trace tab (a lazyRead, one at
+  // a time: a newer one cancels the read in flight, a write's writing hook
+  // drops it).
   function trace(at) {
     const have = G.traces.get(at);
     if (have) return have;
-    if (!visible() || holding() || (G.traceRead && G.traceRead.key === at)) return null;
-    if (G.traceRead) bridge.send("cancel", { target: G.traceRead.id });
-    const { id, done } = bridge.start("run", { argv: ["--json", ...cmd(["gen", "trace"], [at])], files: {} });
-    G.traceRead = { key: at, id };
-    page.busy++;
-    done.then((res) => {
-      if (!G.traceRead || G.traceRead.id !== id) return;
-      G.traceRead = null;
-      const e = envOf(res);
-      if (cancelled(e)) return;
-      G.traces.set(at, { data: e && e.ok ? e.data : null, problems: (e && e.problems) || [], error: e ? "" : res.error || res.stderr || "failed" });
-    }).finally(() => {
-      page.busy--;
-      render();
-    });
+    if (!visible() || holding()) return null;
+    P.lazyRead({ holder: G, slot: "traceRead", cache: G.traces, key: at, argv: cmd(["gen", "trace"], [at]), latestOnly: true, settled: () => render() });
     return null;
   }
 
@@ -718,7 +706,6 @@ export function createGenerate(ctx, P) {
   }
 
   function move(d) {
-    const clamp = (v, n) => Math.min(Math.max(v, 0), Math.max(n - 1, 0));
     if (G.focus === "targets") {
       const ts = targetRows();
       G.tCur = clamp(G.tCur + d, ts.length);

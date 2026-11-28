@@ -6,7 +6,8 @@
 // best candidate. "Map N to Object" is one write, schema map OBJ TYPE
 // --field F=P …, all or none, one undo step; the line it runs is shown,
 // built from the same argv it sends, and sent with the stamp of the
-// snapshot the rows were drawn from (page.changed_since_shown). All props
+// snapshot the rows were drawn from (--field names fields by name:
+// page.changed_since_shown). All props
 // (the Properties tab) and Batch suggest are the main pane, behind ‹ Back.
 // Nothing here runs in Advanced.
 import { h, $, fill, oneLine, cell } from "./dom.js";
@@ -80,9 +81,6 @@ export function schemaSimpleOf(host) {
     if (p.why === "gone") return host.goneFor();
     if (p.why === "loading") return host.toast("The mapping suggestions are updating: try again when they land");
     if (!p.argv) return host.toast("Nothing to map: check a field, or the object is mapped to " + oneLine(x.id) + " already");
-    // Never unguarded: rows drawn from no snapshot stamp cannot say what
-    // they showed.
-    if (shown && !shown.stamp) return host.toast("The page has no stamp of the snapshot it showed: nothing was changed; try again once it reloads");
     if (!shown || cliOf(p.argv) !== shown.cli) {
       render();
       return host.toast("The project changed since the sheet showed this: nothing was changed; look again");
@@ -95,12 +93,14 @@ export function schemaSimpleOf(host) {
       if (SS.open !== x || !now || now.cli !== shown.cli || now.stamp !== shown.stamp) return host.toast("The project changed while asking: nothing was changed; look again");
     }
     SS.maps++;
-    const res = await P.write(p.argv, { guard: shown.stamp, guardShown: true });
+    // --field names each field by its name (schema map has no other way):
+    // the write is aimed at what the rows showed, so it carries the stamp
+    // they were drawn from (docs/playground.md, Writes aimed at what was
+    // shown): a field removed and made again under its name behind the
+    // page refuses it, and the page reloads.
+    const res = await P.write(p.argv, { shown: shown.stamp });
     if (res.refused) return null;
-    if (changedSinceShown(res)) {
-      P.reload("foreign");
-      return host.toast("The project changed since the sheet showed this (another tab, the command bar): nothing was changed; look again");
-    }
+    if (changedSinceShown(res)) return host.toast("The project changed since the sheet showed this (another tab, the command bar): nothing was changed; look again");
     if (res.ok) {
       SS.want.clear();
       host.toast(done("Mapped " + oneLine(p.r.ref) + " to " + oneLine(x.id) + (p.picks.length ? " and " + plural(p.picks.length, "field") : ""), res.problems));

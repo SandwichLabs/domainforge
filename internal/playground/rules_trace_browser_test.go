@@ -229,15 +229,17 @@ func TestBrowser_RulesWhyAstralAndHostile(t *testing.T) {
 	w := one.rw().Why
 	require.NotNil(t, w)
 	require.True(t, w.Shown)
-	assert.Equal(t, 7, w.Nodes)
+	assert.Equal(t, 5, w.Nodes, "the two literals are left out")
+	assert.Equal(t, 0, eval[int](one, `document.querySelectorAll("#rw-why-n-4, #rw-why-n-7").length`), "no literal node is drawn")
 	one.click("#rw-why-n-5")
 	one.rsettled()
 	assert.Equal(t, `status == "x"`, one.rw().Why.Sel)
 	assert.Equal(t, `status == "x"`, one.rw().Why.Mark)
 	assert.Equal(t, `status == "x"`, one.marked("rw-why-src"))
-	one.click("#rw-why-n-4")
+	one.click("#rw-why-n-6")
 	one.rsettled()
-	assert.Equal(t, `"😀"`, one.marked("rw-why-src"))
+	assert.Equal(t, `status`, one.rw().Why.Sel)
+	assert.Equal(t, `status`, one.marked("rw-why-src"), "the second status, past the astral character")
 
 	// The hostile case: shown as text.
 	one.toCase(1)
@@ -251,6 +253,33 @@ func TestBrowser_RulesWhyAstralAndHostile(t *testing.T) {
 	assert.Contains(t, box, `<img src=x onerror=alert(1)>\u202e`, "the format character escaped")
 	assert.NotContains(t, box, "\u202e")
 	assert.Equal(t, 0, eval[int](one, `document.querySelectorAll("#rw-why img, #rw-why b:not(.why-head > b)").length`))
+}
+
+// x draws core's own values and text (in process: shown, text_line), as
+// the TUI does: a decimal reads 7.5, not "7.5", and the literals are left
+// out; the why lines say the same.
+func TestBrowser_RulesWhyShownValues(t *testing.T) {
+	t.Parallel()
+	s := newSession(t)
+	one := s.tab(t, nil)
+	one.checkout("rw-why-shown")
+	ok(t, one.run(`rule add Ordering.Order --expression 'total.amount == total.amount && status != "x"'`))
+	ok(t, one.run(`rule case add R-003 --payload '{"total":{"amount":"7.5","currency":"EUR"},"status":"draft"}' --expect pass --name dec`))
+	one.rules()
+	one.toSet("Ordering.Order")
+	one.toRule("R-003")
+	one.rTab("Tests")
+	one.toCase(0)
+	one.rkeys("x")
+	w := one.rw().Why
+	require.NotNil(t, w)
+	require.True(t, w.Shown)
+	assert.Equal(t, "pass", w.Result)
+	assert.Equal(t, 6, w.Nodes, "the literal \"x\" is left out")
+	assert.Equal(t, 6, eval[int](one, `document.querySelectorAll("#rw-why-tree [role=treeitem]").length`))
+	assert.Equal(t, "7.5", eval[string](one, `document.querySelector("#rw-why-n-3 .tval").textContent`), "core's shown value")
+	assert.Equal(t, `"draft"`, eval[string](one, `document.querySelector("#rw-why-n-6 .tval").textContent`))
+	assert.Contains(t, eval[string](one, `document.getElementById("rw-why-lines").textContent`), "total.amount = 7.5")
 }
 
 // A read-only tab traces too (a read).

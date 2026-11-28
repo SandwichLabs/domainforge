@@ -23,18 +23,7 @@ import (
 func (b tab) entries() int { return eval[int](b, `document.querySelectorAll("#output .entry").length`) }
 
 func rulesCauses() []cause {
-	status := func(one tab, msg string) {
-		eval[bool](one, `(() => { dfPage.bridge.worker.onmessage({data: Object.assign({type: "status"}, `+msg+`)}); return true })()`)
-		poll[bool](one, `dfPage.domain.state.hold > 0`, wait)
-	}
-	cmd := func(line string) func(tab) {
-		return func(one tab) {
-			one.do(chromedp.SetValue(chromedp.ID("cmd"), line), chromedp.Click(chromedp.ID("run")))
-			poll[bool](one, `!!dfPage.running`, wait)
-			one.rawClick(`#ws-tab-rules`)
-			one.do(chromedp.Focus(chromedp.ID("l-rrules")))
-		}
-	}
+	w := busyOn{state: "domain", wsTab: "ws-tab-rules", focus: "l-rrules"}
 	// linked: a Rules write (rule link through its form), so u has one to
 	// undo.
 	linked := func(one tab) {
@@ -47,16 +36,12 @@ func rulesCauses() []cause {
 		one.do(chromedp.Focus(chromedp.ID("l-rrules")))
 		one.rsettled()
 	}
-	return []cause{
+	return append([]cause{
 		{name: "undo", writes: 1, prep: linked, start: func(one tab) {
 			one.press("u")
 			poll[bool](one, `dfPage.domain.state.writing`, wait)
 		}},
-		{name: "ping", start: func(one tab) { status(one, `{files: "changed"}`) }},
-		{name: "lock", start: func(one tab) { status(one, `{project: dfPage.project, writable: true, changed: true}`) }},
-		{name: "cmdwrite", start: cmd("term add Zed")},
-		{name: "cmdread", start: cmd("validate")},
-	}
+	}, w.common(nil)...)
 }
 
 func rulesTriggers() []trigger {
@@ -92,49 +77,47 @@ func rulesTriggers() []trigger {
 func TestBrowser_RulesBusyMatrix(t *testing.T) {
 	t.Parallel()
 	s := newSession(t)
-	for _, c := range rulesCauses() {
+	busyMatrix(t, rulesCauses(), rulesTriggers(), 80, func(c cause) tab {
 		one := s.tab(t, nil)
 		one.checkout("rw-busy-" + c.name)
 		one.rules()
 		one.toSet("Ordering.Order")
-		for _, tr := range rulesTriggers() {
-			t.Run(c.name+"-"+tr.name, func(t *testing.T) {
-				one := tab{t: t, ctx: one.ctx}
-				one.toRule("R-001")
-				if c.prep != nil {
-					c.prep(one)
-				}
-				require.Equal(t, "R-001", one.rw().Rule)
-				require.Equal(t, "rules", one.rw().Focus)
-				before, logged, tabWas := one.actions(), one.entries(), one.rw().Tab
-				one.hold()
-				c.start(one)
-				tr.input(one)
-				st := one.rw()
-				if tr.counted {
-					assert.Greater(t, st.Ignored, 0)
-					assert.Contains(t, st.Toast, fmt.Sprintf("Busy — input ignored (%d)", st.Ignored))
-				}
-				assert.False(t, one.dialogOpen(), "nothing opened")
-				one.release()
-				one.rsettled()
-				assert.Equal(t, before+c.writes, one.actions(), "no write from the busy input")
-				if c.name != "cmdwrite" && c.name != "cmdread" {
-					assert.Equal(t, logged+c.writes, one.entries(), "no read either")
-				}
-				st = one.rw()
-				assert.Equal(t, "R-001", st.Rule, "the cursor did not move")
-				assert.Equal(t, "rules", st.Focus)
-				assert.Equal(t, tabWas, st.Tab, "the tab did not change")
-				assert.Equal(t, "rules", eval[string](one, `dfPage.workspace`))
-				assert.Nil(t, st.Scaf, "no proposal")
-				assert.Nil(t, st.Why, "no trace")
-				assert.NotContains(t, st.Toast, "input ignored", "the status clears when idle")
-				one.rkeys("j")
-				assert.Equal(t, "R-002", one.rw().Rule, "idle again: keys work")
-			})
+		return one
+	}, func(one tab, c cause, tr trigger) {
+		t := one.t
+		one.toRule("R-001")
+		if c.prep != nil {
+			c.prep(one)
 		}
-	}
+		require.Equal(t, "R-001", one.rw().Rule)
+		require.Equal(t, "rules", one.rw().Focus)
+		before, logged, tabWas := one.actions(), one.entries(), one.rw().Tab
+		one.hold()
+		c.start(one)
+		tr.input(one)
+		st := one.rw()
+		if tr.counted {
+			assert.Greater(t, st.Ignored, 0)
+			assert.Contains(t, st.Toast, fmt.Sprintf("Busy — input ignored (%d)", st.Ignored))
+		}
+		assert.False(t, one.dialogOpen(), "nothing opened")
+		one.release()
+		one.rsettled()
+		assert.Equal(t, before+c.writes, one.actions(), "no write from the busy input")
+		if c.name != "cmdwrite" && c.name != "cmdread" {
+			assert.Equal(t, logged+c.writes, one.entries(), "no read either")
+		}
+		st = one.rw()
+		assert.Equal(t, "R-001", st.Rule, "the cursor did not move")
+		assert.Equal(t, "rules", st.Focus)
+		assert.Equal(t, tabWas, st.Tab, "the tab did not change")
+		assert.Equal(t, "rules", eval[string](one, `dfPage.workspace`))
+		assert.Nil(t, st.Scaf, "no proposal")
+		assert.Nil(t, st.Why, "no trace")
+		assert.NotContains(t, st.Toast, "input ignored", "the status clears when idle")
+		one.rkeys("j")
+		assert.Equal(t, "R-002", one.rw().Rule, "idle again: keys work")
+	})
 }
 
 // caseDoc has a rule whose second case has no name while the first is

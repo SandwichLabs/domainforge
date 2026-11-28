@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/chromedp/chromedp"
+	"github.com/chromedp/chromedp/kb"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -47,6 +48,48 @@ func (b tab) fedProject(name string) {
 		"fields:\n  - {name: id, type: uuid, identity: true}\n  - {name: rent, type: 'RLTO:Leasing.Money'}\n  - {name: lease, type: 'ref RLTO:Leasing.RentalAgreement'}\n"+
 		"rules:\n  - {id: R-001, expression: 'size(id) > 0', requirements: ['RLTO:REQ-001']}\n"))
 	b.ping()
+}
+
+// Flows: a flow's requirements over its Swimlane, an imported one marked
+// and a missing local one said so (Advanced and Simplified); an
+// instance's with: values read-only on its line (field=value, keys
+// sorted, text only, a number the page cannot hold exactly as written)
+// and named in Run flow's payload form.
+func TestBrowser_ImportsMarkedInFlows(t *testing.T) {
+	t.Parallel()
+	s := newSession(t)
+	b := s.tab(t, nil)
+	b.fedProject("fed")
+	b.plant("fed", "contexts/units/flows/lease.yaml", []byte("name: Lease\nrequirements: ['RLTO:REQ-001', REQ-404]\n"+
+		"instances:\n  - name: unit\n    aggregate: Unit\n    with: {rent: 9007199254740993, id: \"<b>x</b>\\u202e\", \"a=1, b\": 2}\n"+
+		"steps:\n  - command: Sign\n    instance: unit\n    event: Signed\n"))
+	b.ping()
+	b.flows()
+	b.fkeys("3")
+	b.fTo2Flow("Units.Lease")
+	b.fkeys(kb.Enter)
+	require.Equal(t, "Swimlane", b.fw().Tab)
+	reqs := eval[string](b, `document.getElementById("fw-reqs").textContent`)
+	assert.Contains(t, reqs, "RLTO:REQ-001 ⇲ RLTO")
+	assert.Contains(t, reqs, "REQ-404 (missing)")
+	assert.Equal(t, 1, eval[int](b, `document.querySelectorAll("#fw-reqs .chip.import").length`))
+	assert.Equal(t, "imported from RLTO, read-only", eval[string](b, `document.querySelector("#fw-reqs .chip.import").title`))
+	inst := eval[string](b, `document.querySelector("#fw-instances li[data-instance=unit]").textContent`)
+	assert.Contains(t, inst, `with "a=1, b"=2, id="<b>x</b>\u202e", rent=9007199254740993`, "keys sorted, a key that is no field name quoted, the format character escaped, the number as written")
+	assert.NotContains(t, inst, "\u202e")
+	assert.Zero(t, eval[int](b, `document.querySelectorAll("#fw-instances b").length`), "text, never markup")
+	assert.Contains(t, eval[string](b, `document.querySelector("#fw-instances li[data-instance=unit]").getAttribute("aria-label")`), "starts with \"a=1, b\"=2, id=")
+	// Run flow's payload form names them.
+	b.fkeys("p")
+	b.dialog("Run")
+	assert.Contains(t, eval[string](b, `document.querySelector("dialog[open]").textContent`), `Starts with "a=1, b"=2, id="<b>x</b>\u202e", rent=9007199254740993 (with:, set with the CLI)`)
+	b.do(chromedp.KeyEvent(kb.Escape))
+	b.closed()
+	// Simplified: the summary marks the imported requirement the same way.
+	b.size(390, 844, "simple")
+	poll[bool](b, `!!document.querySelector("#fs-sum .chip.import")`, wait)
+	assert.Contains(t, eval[string](b, `document.getElementById("fs-sum").textContent`), "REQ-404 (missing)")
+	b.size(1360, 1000, "advanced")
 }
 
 // dTab shows a Domain main-pane tab by its label.

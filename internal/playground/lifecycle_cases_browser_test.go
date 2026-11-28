@@ -17,34 +17,14 @@ import (
 )
 
 func lcCauses() []cause {
-	status := func(one tab, msg string) {
-		eval[bool](one, `(() => { dfPage.bridge.worker.onmessage({data: Object.assign({type: "status"}, `+msg+`)}); return true })()`)
-		poll[bool](one, `dfPage.domain.state.hold > 0`, wait)
-	}
-	key := func(k string) func(tab) {
-		return func(one tab) {
-			one.press(k)
-			poll[bool](one, `dfPage.domain.state.writing`, wait)
-		}
-	}
-	cmd := func(line string) func(tab) {
-		return func(one tab) {
-			one.do(chromedp.SetValue(chromedp.ID("cmd"), line), chromedp.Click(chromedp.ID("run")))
-			poll[bool](one, `!!dfPage.running`, wait)
-			one.rawClick(`#ws-tab-domain`)
-			one.do(chromedp.Focus(chromedp.ID("d-lc")))
-		}
-	}
+	w := busyOn{state: "domain", wsTab: "ws-tab-domain", focus: "d-lc"}
+	key := w.key
 	marked := func(one tab) { one.keys("T") } // an undo entry
-	return []cause{
+	return append([]cause{
 		{name: "own", writes: 1, start: key("T")},
 		{name: "undo", writes: 1, prep: marked, start: key("u")},
 		{name: "redo", writes: 1, prep: func(one tab) { marked(one); one.keys("u") }, start: key("U")},
-		{name: "ping", start: func(one tab) { status(one, `{files: "changed"}`) }},
-		{name: "lock", start: func(one tab) { status(one, `{project: dfPage.project, writable: true, changed: true}`) }},
-		{name: "cmdwrite", start: cmd("term add Zed")},
-		{name: "cmdread", start: cmd("validate")},
-	}
+	}, w.common(nil)...)
 }
 
 func lcTriggers() []trigger {
@@ -73,43 +53,41 @@ func lcTriggers() []trigger {
 func TestBrowser_LifecycleBusyMatrix(t *testing.T) {
 	t.Parallel()
 	s := newSession(t)
-	for _, c := range lcCauses() {
+	busyMatrix(t, lcCauses(), lcTriggers(), 70, func(c cause) tab {
 		one := s.tab(t, nil)
 		one.checkout("lc-busy-" + c.name)
 		one.lifecycleOf("Ordering", "Order")
-		for _, tr := range lcTriggers() {
-			t.Run(c.name+"-"+tr.name, func(t *testing.T) {
-				one := tab{t: t, ctx: one.ctx}
-				one.do(chromedp.Focus(chromedp.ID("d-lc")))
-				one.idle()
-				one.lcTo("s:lifecycle/Placed")
-				if c.prep != nil {
-					c.prep(one)
-				}
-				require.Equal(t, "s:lifecycle/Placed", one.lc().Lc)
-				before := one.actions()
-				one.hold()
-				c.start(one)
-				tr.input(one)
-				st := one.state()
-				if tr.counted {
-					assert.Greater(t, st.Ignored, 0)
-					assert.Contains(t, st.Toast, fmt.Sprintf("Busy — input ignored (%d)", st.Ignored))
-				}
-				assert.False(t, one.dialogOpen(), "nothing opened")
-				one.release()
-				one.idle()
-				assert.Equal(t, before+c.writes, one.actions(), "no write from the busy input")
-				assert.Equal(t, "s:lifecycle/Placed", one.lc().Lc, "the cursor did not move")
-				assert.Equal(t, "main", one.state().Focus)
-				assert.Equal(t, "domain", eval[string](one, `dfPage.workspace`))
-				assert.False(t, one.dialogOpen())
-				assert.NotContains(t, one.state().Toast, "input ignored", "the status clears when idle")
-				one.keys("j")
-				assert.Equal(t, "s:lifecycle/Paid", one.lc().Lc, "idle again: keys work")
-			})
+		return one
+	}, func(one tab, c cause, tr trigger) {
+		t := one.t
+		one.do(chromedp.Focus(chromedp.ID("d-lc")))
+		one.idle()
+		one.lcTo("s:lifecycle/Placed")
+		if c.prep != nil {
+			c.prep(one)
 		}
-	}
+		require.Equal(t, "s:lifecycle/Placed", one.lc().Lc)
+		before := one.actions()
+		one.hold()
+		c.start(one)
+		tr.input(one)
+		st := one.state()
+		if tr.counted {
+			assert.Greater(t, st.Ignored, 0)
+			assert.Contains(t, st.Toast, fmt.Sprintf("Busy — input ignored (%d)", st.Ignored))
+		}
+		assert.False(t, one.dialogOpen(), "nothing opened")
+		one.release()
+		one.idle()
+		assert.Equal(t, before+c.writes, one.actions(), "no write from the busy input")
+		assert.Equal(t, "s:lifecycle/Placed", one.lc().Lc, "the cursor did not move")
+		assert.Equal(t, "main", one.state().Focus)
+		assert.Equal(t, "domain", eval[string](one, `dfPage.workspace`))
+		assert.False(t, one.dialogOpen())
+		assert.NotContains(t, one.state().Toast, "input ignored", "the status clears when idle")
+		one.keys("j")
+		assert.Equal(t, "s:lifecycle/Paid", one.lc().Lc, "idle again: keys work")
+	})
 }
 
 // An action acts on what was shown: removed in another tab while its form

@@ -21,11 +21,13 @@ import { h, put, fill, oneLine, cell } from "./dom.js";
 import { problemText } from "./forms.js";
 import { frag, cmd, cliOf, plural, pick, done, summary, envOf, cancelled, IGNORED } from "./session.js";
 import { limits } from "./limits.js";
+import { hostOf } from "./layout.js";
 
 const SHOW = 3; // candidates shown per row
 // limits.suggestTargets is core's cap (schema.suggest.too_large).
 
 export function batchOf(host) {
+  host = hostOf("schema-batch", host); // a missing name throws, naming the part
   const { bridge, page, P } = host;
   const B = {
     on: false,

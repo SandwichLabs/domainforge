@@ -14,74 +14,25 @@
 //     captured by identity and re-resolved when the action fires. Rules
 //     and cases through the shared rule editor (rules-edit.js), guards
 //     through the shared lifecycle editor's guard form (lifecycle.js).
-import { h, fill, oneLine, cell, $, windowed, pageFrom } from "./dom.js";
-import { openForm as openFormRaw, confirm, anyOpen, problemText } from "./forms.js";
-import { frag, uriFrag, cmd, cliOf, plural, summary, pick, AMBIG, done, envOf, envExact, cancelled, bytes } from "./session.js";
+import { h, fill, oneLine, cell, $, windowed, pageFrom, clamp, matches, sevMark } from "./dom.js";
+import { openForm as openFormRaw, confirm, anyOpen } from "./forms.js";
+import { frag, cmd, cliOf, plural, summary, pick, AMBIG, done } from "./session.js";
 import { lifecycleEditor, resolveMachine, machineLabel, removalLines, trKey } from "./lifecycle.js";
-import { ruleEditor, ruleCap, caseRef, lossyIn, payloadText } from "./rules-edit.js";
-import { limits } from "./limits.js";
+import { ruleEditor, ruleCap, caseRef } from "./rules-edit.js";
 import { cancelChecks } from "./expr.js";
-import { createFrame, act, undoActions, navActions, refused } from "./workspace.js";
+import { createFrame, act, undoActions, navActions } from "./workspace.js";
 import { viewsOf, enfGlyph, ENF } from "./rules-view.js";
 import { sourcesEditor } from "./sources.js";
 import { rulesSimpleOf } from "./rules-simple.js";
-import { spanU16, visibleNodes, defaultNode } from "./rules-trace.js";
+import { spanU16, visibleNodes, defaultNode, traceNodes } from "./rules-trace.js";
 import { simple } from "./layout.js";
+import { ruleIndex, probKey, locElement, constraintParts, enforcement, severity, kindName, entrySummary } from "./rules-index.js";
+import { readsOf } from "./rules-reads.js";
 
 const TABS = ["Expression", "Tests", "Output", "Links"];
 const PANELS = ["sets", "rules", "probs"];
 const LIST = { sets: "l-rsets", rules: "l-rrules", probs: "l-rprobs" };
 const FILTER = { sets: "f-rsets", rules: "f-rrules" };
-
-// isRuleProblem: a problem [3] lists (the TUI's isRuleProblem).
-const isRuleProblem = (p) => String(p.code || "").startsWith("rule.") || p.code === "model.unknown_payload_key";
-const probKey = (p) => [p.code, p.uri || "", p.message].join("\u0000");
-// locElement is the element a problem's location names in parentheses.
-const locElement = (loc) => {
-  const m = /\(([^()]*)\)$/.exec(String(loc || ""));
-  return m ? m[1] : "";
-};
-const num = (v) => String(v);
-
-// constraintParts are a field's constraints, one each.
-function constraintParts(f) {
-  const out = [];
-  if (f.min !== undefined && f.min !== null) out.push("min " + num(f.min));
-  if (f.max !== undefined && f.max !== null) out.push("max " + num(f.max));
-  if (f.min_length !== undefined && f.min_length !== null) out.push("min_length " + f.min_length);
-  if (f.max_length !== undefined && f.max_length !== null) out.push("max_length " + f.max_length);
-  if (f.pattern) out.push("pattern " + JSON.stringify(f.pattern));
-  if (f.format) out.push("format " + f.format);
-  return out;
-}
-const hasConstraints = (f) => constraintParts(f).length > 0;
-
-// entry builders: one per rule-like element (the TUI's ruleEntry).
-function fieldEntry(c, o, f) {
-  return { kind: "field", c, o, f, meta: f.meta, ref: c.name + "." + o.name + "." + f.name, id: o.name + "." + f.name, loc: o.name + "." + f.name };
-}
-function ruleEntry(c, o, r) {
-  return { kind: "rule", c, o, r, meta: r.meta, ref: r.id, id: r.id, loc: r.id };
-}
-function guardEntry(c, o, m, tr) {
-  return { kind: "guard", c, o, m, tr, meta: tr.meta, ref: c.name + "." + o.name + "#" + m.name + "/" + trKey(tr), id: trKey(tr), loc: o.name + "#" + m.name + "/" + trKey(tr) };
-}
-// objectRules: an object's entries in rule list's order.
-function objectRules(c, o) {
-  const out = [];
-  for (const f of o.fields || []) if (hasConstraints(f)) out.push(fieldEntry(c, o, f));
-  for (const r of o.rules || []) out.push(ruleEntry(c, o, r));
-  for (const m of o.machines || []) for (const tr of m.transitions || []) if (tr.guard) out.push(guardEntry(c, o, m, tr));
-  return out;
-}
-const enforcement = (e) => (e.kind === "field" ? "native" : e.kind === "guard" ? "extension" : e.r.expression ? "extension" : "docs");
-const severity = (e) => (e.kind === "rule" && e.r.severity ? e.r.severity : "error");
-const kindName = (e) => (e.kind === "field" ? "field" : e.kind === "guard" ? "guard" : "rule");
-function entrySummary(e) {
-  if (e.kind === "field") return e.f.name + ": " + constraintParts(e.f).join(", ");
-  if (e.kind === "guard") return e.tr.guard || "";
-  return e.r.expression || e.r.message || "";
-}
 
 export function createRules(ctx, P) {
   const { bridge, page } = ctx;
@@ -111,14 +62,15 @@ export function createRules(ctx, P) {
     entryKey: "", // the entry the main pane's cursors were set for
     runs: new Map(), // rule ID -> its last run, with the stamp it ran on
     scaf: null, // {id, stamp, busy, out, err}: S's proposal
-    scafRead: null, // {id}
+    scafRead: null, // {key, id, gen}: S's lazyRead
     // x's (Why?) case: the rule's capture and R-nnn, the case (its index and
     // name) and the stamp it was asked on; sel, fold, all: the tree's
     // selected node, folded nodes and (Simplified) show-all. The trace is
     // the rule's traced run (runs); shown only while all of it is current.
     why: null,
     out: new Map(), // entry ref -> {stamp, data, problems, error}: gen locate
-    outRead: null, // {key, id}
+    outRead: null, // {key, id, gen}: a lazyRead
+    whyRead: null, // {key, id, gen}: x's lazyRead
     outAsked: "", // the entry and stamp Output last asked for
     lex: new Map(), // expression text -> roles (the Go lexer's)
     lexing: 0,
@@ -127,7 +79,7 @@ export function createRules(ctx, P) {
     toast: "",
   };
   const visible = () => page.workspace === "rules";
-  const holding = () => P.S.writing || P.S.hold > 0 || P.S.chain > 0 || P.loading || page.switching > 0;
+  const holding = () => P.holding();
   const doc = () => P.doc();
   const stamp = () => (P.S.snap && P.S.snap.stamp) || "";
   const openForm = (o) => openFormRaw({ onDone: () => focusPanel(W.focus, true), ...o });
@@ -159,69 +111,8 @@ export function createRules(ctx, P) {
   let X = null;
   function index() {
     if (X && X.gen === P.S.gen && X.snap === P.S.snap) return X;
-    const x = { gen: P.S.gen, snap: P.S.snap, sets: [], problems: [], entryFrag: new Map(), entryLoc: new Map() };
-    const push = (m, k, v) => { if (!m.has(k)) m.set(k, []); m.get(k).push(v); };
-    // Every entry by fragment and by the element a location names (a guard
-    // with or without its context), each a list: a copied file shares its
-    // original's fragments, and a name may be shared too.
-    const objs = [];
-    for (const c of doc().contexts) {
-      for (const o of c.objects || []) {
-        const rs = objectRules(c, o);
-        if (!rs.length) continue;
-        for (const e of rs) {
-          const f = frag(e.meta);
-          if (f) push(x.entryFrag, f, e);
-          push(x.entryLoc, e.loc, e);
-          if (e.kind === "guard") push(x.entryLoc, c.name + "." + e.loc, e);
-        }
-        objs.push([c, o, rs]);
-      }
-    }
-    const one = (es) => (es && es.length === 1 ? es[0] : null);
-    // ofProblem is the entry a problem is about, as the problems list's
-    // behaviourOf: by its URI's fragment when exactly one entry has it,
-    // else (a fragment a copy shares) by its location's element when
-    // exactly one entry is that and has the fragment; a fragment nothing
-    // has is gone, never a namesake. Without a fragment, by the location.
-    const ofProblem = (p) => {
-      const f = uriFrag(p.uri);
-      const el = locElement(p.location);
-      if (f) {
-        const es = x.entryFrag.get(f) || [];
-        if (es.length <= 1) return es[0] || null;
-        const l = (x.entryLoc.get(el) || []).filter((e) => es.includes(e));
-        return l.length === 1 ? l[0] : null;
-      }
-      return p.uri ? null : one(x.entryLoc.get(el));
-    };
-    x.ofProblem = ofProblem;
-    const problems = (P.S.snap && P.S.snap.problems) || [];
-    const errs = [];
-    const rest = [];
-    const mine = new Map(); // entry -> its problems, errors first
-    const warns = new Map();
-    for (const p of problems) {
-      if (isRuleProblem(p)) (p.severity === "error" ? errs : rest).push(p);
-      if (p.severity !== "error" && p.severity !== "warning") continue;
-      const e = ofProblem(p);
-      if (e) push(p.severity === "error" ? mine : warns, e, p);
-    }
-    for (const [e, ws] of warns) for (const p of ws) push(mine, e, p);
-    x.problems = [...errs, ...rest];
-    const probsOf = (e) => mine.get(e) || [];
-    x.probsOf = probsOf;
-    const add = (c, o, rules) => {
-      const bad = rules.some((e) => probsOf(e).some((p) => p.severity === "error"));
-      x.sets.push({ c, o, rules, bad, ref: o ? c.name + "." + o.name : c.name, id: frag(o ? o.meta : c.meta) });
-    };
-    for (const c of doc().contexts) {
-      const mineC = objs.filter(([cc]) => cc === c);
-      add(c, null, mineC.flatMap(([, , rs]) => rs));
-      for (const [, o, rs] of mineC) add(c, o, rs);
-    }
-    X = x;
-    return x;
+    X = ruleIndex(doc().contexts, (P.S.snap && P.S.snap.problems) || [], P.S.gen, P.S.snap);
+    return X;
   }
   const entryProblems = (e) => index().probsOf(e);
   function worst(e) {
@@ -230,7 +121,6 @@ export function createRules(ctx, P) {
     return ps.some((p) => p.severity === "warning") ? "warning" : "";
   }
 
-  const matches = (s, q) => !q || s.toLowerCase().includes(q.toLowerCase());
   const sets = () => index().sets.filter((s) => matches(s.ref, W.filter.sets));
   const set = () => sets()[W.setCur] || null;
   const entries = () => {
@@ -524,122 +414,6 @@ export function createRules(ctx, P) {
     return why();
   }
 
-  // why traces the case under the Tests cursor, alone: rule test R-nnn
-  // --payload P --trace with the case's payload as the snapshot has it
-  // (a read, latest-wins: a newer x replaces it, a write cancels it). The
-  // case is captured now (the rule by identity, the case by its index and
-  // name, the snapshot's stamp) and its trace is drawn only while the rule
-  // resolves to it, the stamp is the snapshot's and the files' the read
-  // loaded, and the case at that index has that name: a read that loaded
-  // other files, an edit, or another rule or case selected never shows it
-  // elsewhere.
-  function why() {
-    const t = ruleOnly("x shows why a case of an object rule (R-nnn) got its result: select one in [2]");
-    if (!t) return null;
-    const r = resolve(t);
-    if (!r) return gone(t);
-    const id = r.r.id;
-    const tests = r.r.tests || [];
-    if (!(r.r.expression || "")) return toast(id + " is a rule in prose only: there is nothing to trace");
-    if (!tests.length) return toast(id + " has no test cases yet: c adds one, S scaffolds two");
-    if (W.caseCur >= tests.length) return toast("Select a case: x shows why it got its result");
-    const at = W.caseCur;
-    const tc = tests[at];
-    const name = tc.name || "";
-    const shown = name || "case " + (at + 1);
-    const lossy = (P.S.snap && P.S.snap.lossy) || null;
-    // The payload goes back as the snapshot wrote it: one the page cannot
-    // hold exactly, or over the argument cap, is refused (nothing sent).
-    if (lossyIn(tc.payload, lossy)) return toast(oneLine(shown, 80) + " holds a number the page cannot hold exactly: domainforge rule report --rule " + id + " --trace traces it");
-    const payload = payloadText(tc.payload, lossy);
-    if (bytes(payload) > limits.payload) return toast(oneLine(shown, 80) + "'s payload is over 64 KiB: domainforge rule report --rule " + id + " --trace traces it");
-    cancelWhy();
-    W.tab = TABS.indexOf("Tests");
-    const st = stamp();
-    const { id: rid, done: reply } = bridge.start("run", { argv: ["--json", ...cmd(["rule", "test"], [id], [["--payload", payload], ["--trace"]])], files: {}, stamp: true });
-    const w = { t, id, caseAt: at, caseName: name, expect: tc.expect, stamp: st, ran: "", read: rid, res: null, lossy: null, failure: "", sel: 0, fold: new Set(), all: false };
-    W.why = w;
-    W.reads++;
-    page.busy++;
-    reply.then((res) => {
-      if (W.why !== w || w.read !== rid) return;
-      w.read = null;
-      const { env, lossy: lz } = envExact(res);
-      if (cancelled(env)) {
-        W.why = null;
-        return;
-      }
-      w.ran = (typeof res.stamp === "string" && res.stamp) || st;
-      const line = String(res.line || "").replace(/^domainforge --json /, "domainforge ");
-      const r0 = env && env.ok && env.data ? (env.data.results || [])[0] : null;
-      if (!r0) {
-        w.failure = problemText((env && env.problems && env.problems.length ? env.problems : [{ severity: "error", message: res.error || res.stderr || "rule test failed" }]));
-        ctx.logRead("rules:why", { shown: line, exit: res.exit || 1, summary: w.failure });
-        return;
-      }
-      // rule test --payload has no expectation: ok is the case's (as
-      // model's TestResult: the result is what it expects).
-      w.res = { ...r0, expect: w.expect, ok: r0.result === w.expect };
-      w.lossy = lz;
-      const tr = r0.trace || {};
-      const say = tr.why && tr.why[0] ? "Why: " + tr.why[0] : tr.omitted ? "No trace: " + tr.omitted : "Traced " + id;
-      ctx.logRead("rules:why", { shown: line, exit: 0, summary: id + " " + oneLine(shown, 80) + ": " + r0.result });
-      if (whyShown()) toast(say);
-    }).finally(() => {
-      page.busy--;
-      render();
-    });
-    if (simple()) RS.openWhy();
-    render();
-    return null;
-  }
-  // cancelWhy drops a trace in flight (a newer x, a write, the sheet closed).
-  function cancelWhy() {
-    if (!W.why || !W.why.read) return false;
-    bridge.send("cancel", { target: W.why.read });
-    W.why = null;
-    return true;
-  }
-  // whyShown is x's case, when e is its rule and everything is current:
-  // {w} (w.read set while it is traced, then w.res or w.failure).
-  function whyShown(e = entry()) {
-    const w = W.why;
-    if (!w || !e || e.kind !== "rule" || e.r.id !== w.id || frag(e.r.meta) !== w.t.id || w.stamp !== stamp()) return null;
-    const tc = (e.r.tests || [])[w.caseAt];
-    if (!tc || (tc.name || "") !== w.caseName) return null;
-    if (!w.read && w.ran !== w.stamp) return null; // it loaded other files
-    return { w };
-  }
-  // The tree's controls (buttons: the busy rule ignores them while busy).
-  const whyClick = (fn) => {
-    if (P.busy()) return P.ignoreOne();
-    if (!W.why) return null;
-    fn(W.why);
-    render();
-    return null;
-  };
-  const whySel = (id) => whyClick((w) => { w.sel = id; });
-  const whyFold = (id) => whyClick((w) => { if (w.fold.has(id)) w.fold.delete(id); else w.fold.add(id); });
-  const whyAll = (sheet, nodes) => whyClick((w) => {
-    if (sheet) w.all = !w.all;
-    else if (w.fold.size) w.fold.clear();
-    else for (const n of nodes) if (nodes.some((m) => m.parent === n.id)) w.fold.add(n.id);
-  });
-  // whyCase is a Simplified case card's Why?: the cursor on the case (the
-  // card tapped is shown), then why.
-  function whyCase(i) {
-    const e = entry();
-    if (!e || e.kind !== "rule") return null;
-    W.caseCur = i;
-    W.caseKey = ((e.r.tests || [])[i] || {}).name || "";
-    return why();
-  }
-  // whyClosed: the sheet was closed; a trace still running is dropped.
-  function whyClosed() {
-    cancelWhy();
-    W.why = null;
-    render();
-  }
 
   // testAll is T: every rule's cases.
   function testAll() {
@@ -647,65 +421,6 @@ export function createRules(ctx, P) {
     return RE.testAll();
   }
 
-  // scaffold is S: rule scaffold proposes a valid and an invalid sample,
-  // shown in the Tests tab; a accepts them as cases.
-  function scaffold() {
-    const t = ruleOnly("S scaffolds cases of an object rule (R-nnn): select one in [2]");
-    if (!t) return null;
-    const r = resolve(t);
-    if (!r) return gone(t);
-    const id = r.r.id;
-    if (!r.r.expression) return toast(id + " is a rule in prose only: there is nothing to sample");
-    W.tab = TABS.indexOf("Tests");
-    cancelScaffold();
-    const st = stamp();
-    W.scaf = { id, stamp: st, busy: true, out: null, err: null };
-    // stamp: the proposal is kept with the stamp of the files the read
-    // loaded, not the snapshot's at the time it was asked.
-    const { id: rid, done: reply } = bridge.start("run", { argv: ["--json", ...cmd(["rule", "scaffold"], [id])], files: {}, stamp: true });
-    W.scafRead = { id: rid };
-    W.reads++;
-    page.busy++;
-    render();
-    reply.then((res) => {
-      if (!W.scafRead || W.scafRead.id !== rid) return;
-      W.scafRead = null;
-      const env = envOf(res);
-      if (cancelled(env)) {
-        W.scaf = null;
-        return;
-      }
-      const sc = W.scaf;
-      if (!sc || sc.id !== id || sc.stamp !== st) return;
-      sc.busy = false;
-      if (typeof res.stamp === "string" && res.stamp) sc.stamp = res.stamp;
-      const shown = String(res.line || "").replace(/^domainforge --json /, "domainforge ");
-      if (!env || !env.ok) {
-        sc.err = (env && env.problems && env.problems.length ? env.problems : [{ severity: "error", message: res.error || res.stderr || "rule scaffold failed" }]);
-        ctx.logRead("rules:scaffold", { shown, exit: res.exit || 1, summary: problemText(sc.err) });
-        return;
-      }
-      sc.out = env.data;
-      ctx.logRead("rules:scaffold", { shown, exit: 0, summary: "proposed " + (env.data.invalid ? "2 samples" : "1 sample") + " for " + id });
-    }).finally(() => {
-      page.busy--;
-      render();
-    });
-    return null;
-  }
-  function cancelScaffold() {
-    if (!W.scafRead) return;
-    bridge.send("cancel", { target: W.scafRead.id });
-    W.scafRead = null;
-    if (W.scaf && W.scaf.busy) W.scaf = null;
-  }
-  // scaffoldShown is the proposal for the rule shown, if it is the
-  // current snapshot's.
-  function scaffoldShown(e = entry()) {
-    const sc = W.scaf;
-    if (!e || e.kind !== "rule" || !sc || sc.id !== e.r.id || sc.stamp !== stamp()) return null;
-    return sc;
-  }
 
   // accept is a: the scaffolded samples as new cases, through the shared
   // editor's form (one rule case add --case … --case …: one write, one
@@ -784,56 +499,13 @@ export function createRules(ctx, P) {
 
   // ---- reads ------------------------------------------------------------------
 
-  // rolesOf is the Go lexer's roles for an expression (cached; asked once).
-  function rolesOf(text) {
-    if (W.lex.has(text)) return W.lex.get(text);
-    W.lex.set(text, "");
-    W.lexing++;
-    bridge.send("exprLex", { text, cursor: 0 }).then((r) => {
-      if (r && r.ok && typeof r.roles === "string" && r.roles.length === text.length) W.lex.set(text, r.roles);
-      while (W.lex.size > 64) W.lex.delete(W.lex.keys().next().value);
-    }).finally(() => {
-      W.lexing--;
-      render();
-    });
-    return "";
-  }
+  // The reads (rules-reads.js): x's trace, S's proposal, Output, the lexer.
+  const { why, cancelWhy, whyShown, whySel, whyFold, whyAll, whyCase, whyClosed, scaffold, cancelScaffold, scaffoldShown, rolesOf, outputShown, wants } = readsOf({
+    W, P, bridge, page, ctx, toast, stamp, entry, shows, visible, holding, ruleOnly, resolve, gone, simple, tabs: TABS,
+    render: () => render(),
+    openWhy: () => RS.openWhy(),
+  });
 
-  // outputShown is the Output tab's locations of e, for this snapshot.
-  function outputShown(e) {
-    const o = W.out.get(e.ref);
-    return o && o.stamp === stamp() ? o : null;
-  }
-  function wants() {
-    if (!visible() || holding() || !P.S.snap) return;
-    const e = entry();
-    if (!e || shows() !== "Output") return;
-    if (outputShown(e) || (W.outRead && W.outRead.key === e.ref + "\u0000" + stamp())) return;
-    // Asked once per entry and snapshot: a read that loaded other files
-    // (its stamp is not the snapshot's) is not asked again until the
-    // snapshot moves.
-    if (W.outAsked === e.ref + "\u0000" + stamp()) return;
-    if (W.outRead) bridge.send("cancel", { target: W.outRead.id });
-    const st = stamp();
-    const key = e.ref + "\u0000" + st;
-    const ref = e.ref;
-    const { id, done: reply } = bridge.start("run", { argv: ["--json", "gen", "locate", ref], files: {}, stamp: true });
-    W.outRead = { key, id };
-    W.outAsked = key;
-    W.reads++;
-    page.busy++;
-    reply.then((res) => {
-      if (!W.outRead || W.outRead.id !== id) return;
-      W.outRead = null;
-      const env = envOf(res);
-      if (cancelled(env)) return;
-      W.out.set(ref, { stamp: (typeof res.stamp === "string" && res.stamp) || st, data: env && env.ok ? env.data : null, problems: (env && env.problems) || [], error: env ? "" : res.error || res.stderr || "it failed" });
-      while (W.out.size > 64) W.out.delete(W.out.keys().next().value);
-    }).finally(() => {
-      page.busy--;
-      render();
-    });
-  }
 
   // writing: a write or reload is about to queue; reads in flight are
   // cancelled (Output asked again after; a test run or a proposal is not).
@@ -861,14 +533,9 @@ export function createRules(ctx, P) {
     clickLink: (i) => { W.linkCur = i; W.linkKey = ((entry() || {}).r?.requirements || [])[i] || ""; W.focus = "main"; render(); V.focusEl()?.focus({ preventScroll: true }); },
   });
 
-  // verb runs one of the Simplified buttons' verbs, by name, under the
-  // write gate when it writes (the tests and the proposal are reads).
-  const VERBS = new Map([["newCase", [newCase, true]], ["editEntry", [editEntry, true]], ["newRule", [newRule, true]], ["scaffold", [scaffold, false]], ["test", [test, false]]]);
-  const verb = (name) => {
-    const [fn, writes] = VERBS.get(name);
-    if (writes && refused(P, toast)) return null;
-    return fn();
-  };
+  // verb runs one of the Simplified buttons' verbs: its action record, by
+  // id, under the record's own write gate (the frame's verb).
+  const verb = (id) => F.verb(id);
   const RS = rulesSimpleOf({
     W, entry, entries, verb, worst, shows, tabs: TABS, V, whyShown, whyClosed,
     focusPanel: (p) => focusPanel(p),
@@ -900,7 +567,6 @@ export function createRules(ctx, P) {
     F.chrome();
   }
 
-  const sevMark = (sev) => (sev ? h("span", { class: sev === "error" ? "err-t" : "warn-t", "aria-label": sev }, sev === "error" ? "✖" : "⚠") : null);
 
   function filterBox(p) {
     const fl = $(FILTER[p]);
@@ -1109,7 +775,6 @@ export function createRules(ctx, P) {
     return null;
   }
 
-  const clamp = (v, n) => Math.min(Math.max(v, 0), Math.max(n - 1, 0));
   function selSet() {
     const s = sets()[W.setCur];
     W.setSel = s ? { id: s.id, name: s.ref } : { id: "", name: "" };
@@ -1396,7 +1061,7 @@ export function createRules(ctx, P) {
     if (!s) return W.why ? { asked: true, shown: false } : null;
     const res = s.w.res;
     const tr = res && res.trace;
-    const nodes = (tr && tr.nodes) || [];
+    const nodes = traceNodes(tr);
     const selId = s.w.sel || defaultNode(nodes);
     const sel = nodes.find((n) => n.id === selId);
     const [a, b] = sel ? spanU16(tr.source, sel.start, sel.end) : [0, 0];

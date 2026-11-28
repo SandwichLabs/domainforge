@@ -205,7 +205,7 @@ func TestBrowser_SimplifiedDomain(t *testing.T) {
 	assert.Regexp(t, `name: basket\s+type: string\s+required: true`, after)
 	assert.Equal(t, undo+1, one.state().Undo, "one write, one undo step")
 	assert.Equal(t, counts+1, eval[int](one, `dfPage.counts`), "one write")
-	assert.Contains(t, one.lastLine(), "object field edit Shop.Order.basket --required")
+	assert.Regexp(t, `object field edit '?df://[^ ]*/Order/basket#[0-9A-Z]{26}'? --required`, one.lastLine(), "named by its identity")
 	one.click("#tb-undo")
 	one.idle()
 	_, restored := one.shopFile()
@@ -244,7 +244,10 @@ func TestBrowser_SimplifiedDomain(t *testing.T) {
 	assert.Equal(t, changed, now, "nothing written")
 	one.click("dialog[open] .actions .btn:not(.primary)")
 	one.closed()
-	// A change no reload has shown yet: the shown guard refuses it.
+	// A change no reload has shown yet: the field has an identity, so the
+	// sheet sends no shown stamp (docs/playground.md, Writes aimed at what
+	// was shown); core resolves it by name and the edit lands on the file
+	// as it is, the unseen change kept; undo restores that file.
 	one.click(`#d-body .fcard[data-field="basket"]`)
 	one.dialog("Edit field")
 	one.click(`dialog[open] .card-seg [data-v="1"]`)
@@ -252,11 +255,32 @@ func TestBrowser_SimplifiedDomain(t *testing.T) {
 	require.NotEqual(t, changed, unseen)
 	one.plant("mdom", path, []byte(unseen))
 	one.rawClick("dialog[open] button[type=submit]")
-	poll[bool](one, `(document.querySelector("dialog[open] [role=alert]") || {textContent: ""}).textContent.length > 0`, wait)
+	one.closed()
+	one.idle()
 	_, now = one.shopFile()
-	assert.Equal(t, unseen, now, "the guard refused: nothing written")
+	assert.Regexp(t, `name: basket\s+type: boolean\s+required: true`, now, "the edit lands on what is there")
+	one.undo()
+	_, now = one.shopFile()
+	assert.Equal(t, unseen, now, "undo restores the file the edit found")
+
+	// The field removed and made again under its name behind the page
+	// (another tab, not reloaded yet): the sheet names the field by its
+	// meta URI, so core finds no such field (exit 3) and the new one is
+	// never edited.
+	one.click(`#d-body .fcard[data-field="basket"]`)
+	one.dialog("Edit field")
+	one.click(`dialog[open] .card-seg [data-v="1"]`)
+	one.behind("rm", "Shop.Order.basket", "--kind", "field", "--yes")
+	one.behind("object", "field", "add", "Shop.Order", "basket", "string")
+	_, remade := one.shopFile()
+	one.rawClick("dialog[open] button[type=submit]")
+	poll[bool](one, `(document.querySelector("dialog[open] [role=alert]") || {textContent: ""}).textContent.length > 0`, wait)
+	assert.Contains(t, eval[string](one, `document.querySelector("dialog[open] [role=alert]").textContent`), "not in this project")
+	_, now = one.shopFile()
+	assert.Equal(t, remade, now, "the field made again is not edited")
 	one.click("dialog[open] .actions .btn:not(.primary)")
 	one.closed()
+	one.ping()
 	one.idle()
 
 	// Hold/release: a held write; a tap on Back is ignored and counted;
@@ -272,7 +296,7 @@ func TestBrowser_SimplifiedDomain(t *testing.T) {
 	one.idle()
 	one.shows("objects", true)
 	_, now = one.shopFile()
-	assert.Regexp(t, `name: basket\s+type: boolean\s+required: true`, now)
+	assert.Regexp(t, `name: basket\s+type: string\s+required: true`, now)
 	// A command held in flight: a tap on a card opens nothing, a tap on
 	// Back goes nowhere; both are counted; release lands the command.
 	one.hold()

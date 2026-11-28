@@ -4,10 +4,12 @@ import { oneLine } from "./dom.js";
 import { confirm, problemText } from "./forms.js";
 import { frag, cmd, plural, pick, done } from "./session.js";
 import { refused } from "./workspace.js";
+import { hostOf } from "./layout.js";
 
 const ACCEPT_FLOOR = 0.6; // a: suggest's own floor for proposing a mapping
 
 export function mapsOf(host) {
+  host = hostOf("schema-map", host); // a missing name throws, naming the part
   const { ctx, P, page, SC, SUGG_UPDATING, TYPE_TABS, isTypeKind, short, curTab, focusPanel, forObj, hit, propRows, render, suggestions, term, toast, wanted, wantKey } = host;
   // mapWrite runs one mapping op through the session's gate. schema map and
   // unmap never ask first (they take no --yes: core cannot answer

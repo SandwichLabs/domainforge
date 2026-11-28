@@ -3,11 +3,13 @@
 import { h, put, fill, oneLine, cell, $, windowed, pageFrom } from "./dom.js";
 import { problemText } from "./forms.js";
 import { WIN, plural, windowStart } from "./session.js";
+import { hostOf } from "./layout.js";
 
 const STATE = new Map([["up_to_date", ["✓", "up to date"]], ["stale", ["~", "stale"]], ["edited", ["✎", "edited by hand"]], ["never", ["·", "never generated"]], ["failing", ["✖", "failing: generating it fails"]]]);
 const stateOf = (s) => STATE.get(s) || ["?", String(s || "")];
 
 export function genViewOf(host) {
+  host = hostOf("generate-view", host); // a missing name throws, naming the part
   const { ctx, P, page, G, F, wsEl, TABS, SIDE_MIN, statusOf, checkError, checkRows, clickOutput, clickTarget, current, errors, file, files, focusPanel, followTarget, jumpLint, jumpSource, linesOf, lintProblems, remap, render, rowsOf, setCur, sideOn, target, targetRows, toast, trace, traceAt, wide } = host;
   function renderTargets() {
     const ul = $("l-targets");

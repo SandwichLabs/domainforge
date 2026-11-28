@@ -14,7 +14,7 @@ import { via, refused } from "./workspace.js";
 
 export function problemsOf(D) {
   const { S, P, ctx, page, fieldBy, TABS, KIND_OF } = D;
-  const { doc, shared, resolve, gone, toast, render, restore, focusMain, quietFocus, editItem, renameItem, newTerm, lcSelect, lcGuard, lcEffects, write } = via(D, ["doc", "shared", "resolve", "gone", "toast", "render", "restore", "focusMain", "quietFocus", "editItem", "renameItem", "newTerm", "lcSelect", "lcGuard", "lcEffects", "write"]);
+  const { doc, shared, resolve, gone, toast, render, restore, focusMain, quietFocus, editItem, renameItem, newTerm, lcSelect, lcGuard, lcEffects, write } = via(D);
 
   // problemList draws problems as rows (the main pane's too); with jump,
   // each row is a button that goes to the element, shows its quick fix

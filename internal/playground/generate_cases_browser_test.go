@@ -193,24 +193,8 @@ func TestBrowser_GenerateRunUpdating(t *testing.T) {
 }
 
 func genCauses() []cause {
-	status := func(one tab, msg string) {
-		eval[bool](one, `(() => { dfPage.bridge.worker.onmessage({data: Object.assign({type: "status"}, `+msg+`)}); return true })()`)
-		poll[bool](one, `dfPage.generate.state.hold > 0`, wait)
-	}
-	key := func(k string) func(tab) {
-		return func(one tab) {
-			one.press(k)
-			poll[bool](one, `dfPage.generate.state.writing`, wait)
-		}
-	}
-	cmd := func(line string) func(tab) {
-		return func(one tab) {
-			one.do(chromedp.SetValue(chromedp.ID("cmd"), line), chromedp.Click(chromedp.ID("run")))
-			poll[bool](one, `!!dfPage.running`, wait)
-			one.rawClick(`#ws-tab-generate`)
-			one.do(chromedp.Focus(chromedp.ID("l-targets")))
-		}
-	}
+	w := busyOn{state: "generate", wsTab: "ws-tab-generate", focus: "l-targets"}
+	key := w.key
 	none := func(tab) {}
 	n := 0
 	pending := func(one tab) { // a model change, so w has something to write
@@ -219,15 +203,11 @@ func genCauses() []cause {
 		one.ping()
 		one.genSettled()
 	}
-	return []cause{
+	return append([]cause{
 		{name: "write", writes: 1, prep: pending, start: key("w")},
 		{name: "toggle", writes: 1, prep: none, start: key(" ")},
 		{name: "undo", writes: 1, prep: func(one tab) { one.gkeys(" ") }, start: key("u")},
-		{name: "ping", prep: none, start: func(one tab) { status(one, `{files: "changed"}`) }},
-		{name: "lock", prep: none, start: func(one tab) { status(one, `{project: dfPage.project, writable: true, changed: true}`) }},
-		{name: "cmdwrite", prep: none, start: cmd("term add Zed")},
-		{name: "cmdread", prep: none, start: cmd("validate")},
-	}
+	}, w.common(none)...)
 }
 
 func genTriggers() []trigger {
@@ -254,47 +234,45 @@ func genTriggers() []trigger {
 func TestBrowser_GenerateBusyMatrix(t *testing.T) {
 	t.Parallel()
 	s := newSession(t)
-	for _, c := range genCauses() {
+	busyMatrix(t, genCauses(), genTriggers(), 56, func(c cause) tab {
 		one := s.tab(t, nil)
 		one.generated("busy-" + c.name)
-		for _, tr := range genTriggers() {
-			t.Run(c.name+"-"+tr.name, func(t *testing.T) {
-				one := tab{t: t, ctx: one.ctx}
-				one.gkeys("1", "<", "j") // jsonschema: toggling it keeps gen/openapi.yaml
-				one.click(`#l-outputs [data-path="gen/openapi.yaml"]`)
-				one.gkeys("1")
-				c.prep(one)
-				require.Equal(t, "jsonschema", one.gen().Target)
-				require.Equal(t, "gen/openapi.yaml", one.gen().Sel)
-				before := one.actions()
-				one.hold()
-				c.start(one)
-				tr.input(one)
-				st := one.gen()
-				if tr.counted {
-					assert.Greater(t, st.Ignored, 0)
-					assert.Contains(t, st.Toast, fmt.Sprintf("Busy — input ignored (%d)", st.Ignored))
-				}
-				assert.False(t, one.dialogOpen(), "nothing opened")
-				one.release()
-				one.genSettled()
-				st = one.gen()
-				assert.Equal(t, before+c.writes, one.actions(), "no write from the busy input")
-				assert.Equal(t, "jsonschema", st.Target, "the cursor did not move")
-				assert.Equal(t, "gen/openapi.yaml", st.Sel)
-				assert.Equal(t, "targets", st.Focus)
-				assert.Equal(t, "generate", eval[string](one, `dfPage.workspace`))
-				assert.NotContains(t, st.Toast, "input ignored", "the status clears when idle")
-				// Idle again: input works.
-				one.gkeys("k")
-				assert.Equal(t, "openapi", one.gen().Target)
-				// Leave jsonschema enabled for the next case.
-				if !st.Targets[1].Enabled {
-					one.gkeys("<", "j", " ")
-				}
-			})
+		return one
+	}, func(one tab, c cause, tr trigger) {
+		t := one.t
+		one.gkeys("1", "<", "j") // jsonschema: toggling it keeps gen/openapi.yaml
+		one.click(`#l-outputs [data-path="gen/openapi.yaml"]`)
+		one.gkeys("1")
+		c.prep(one)
+		require.Equal(t, "jsonschema", one.gen().Target)
+		require.Equal(t, "gen/openapi.yaml", one.gen().Sel)
+		before := one.actions()
+		one.hold()
+		c.start(one)
+		tr.input(one)
+		st := one.gen()
+		if tr.counted {
+			assert.Greater(t, st.Ignored, 0)
+			assert.Contains(t, st.Toast, fmt.Sprintf("Busy — input ignored (%d)", st.Ignored))
 		}
-	}
+		assert.False(t, one.dialogOpen(), "nothing opened")
+		one.release()
+		one.genSettled()
+		st = one.gen()
+		assert.Equal(t, before+c.writes, one.actions(), "no write from the busy input")
+		assert.Equal(t, "jsonschema", st.Target, "the cursor did not move")
+		assert.Equal(t, "gen/openapi.yaml", st.Sel)
+		assert.Equal(t, "targets", st.Focus)
+		assert.Equal(t, "generate", eval[string](one, `dfPage.workspace`))
+		assert.NotContains(t, st.Toast, "input ignored", "the status clears when idle")
+		// Idle again: input works.
+		one.gkeys("k")
+		assert.Equal(t, "openapi", one.gen().Target)
+		// Leave jsonschema enabled for the next case.
+		if !st.Targets[1].Enabled {
+			one.gkeys("<", "j", " ")
+		}
+	})
 }
 
 // A read-only tab has no dry run (the bridge refuses it without the

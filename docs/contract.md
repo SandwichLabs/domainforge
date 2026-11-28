@@ -1025,7 +1025,8 @@ envelope. A file flag (`apply -f NAME`) reads `files[NAME]` and `-f -`
 reads `stdin`; a missing name is `file.not_found` (exit 3), content over
 16 MiB is `apply.too_large`, at most 16 files. `inproc: true` adds `inproc`:
 the operation's data as JSON with its in-process fields (`FileChange.old`
-and `new`, `GenFile.hunks`, `data`, `full_diff`; bytes base64); stdout is
+and `new`, `GenFile.hunks`, `data`, `full_diff`, a trace node's `shown` and
+`text_line`; bytes base64); stdout is
 unchanged. In a tab that does not hold the project's lock every operation
 that is not read-only (dry runs included) fails `project.read_only` (exit 5).
 Project names are `[a-z0-9][a-z0-9._-]{0,63}`; the project directory is

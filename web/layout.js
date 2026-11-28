@@ -20,18 +20,19 @@
 //     workspace's state (D's S, W, SC, G), toast(text) (the frame's),
 //     render() (the workspace's: the view draws inside it), its verbs and
 //     its reads.
-//   - An Advanced verb runs through the host's function for it (verb(name)
+//   - An Advanced verb runs through the host's function for it (verb(id)
 //     in Flows and Rules, the named verb in Domain, Schema and Generate),
 //     which applies that verb's own gate; never through the key map, whose
 //     meaning follows the tab and the focus.
 //   - A write the view makes itself (Domain's field sheet, Schema's Map N,
 //     Generate's target toggle) is gated with workspace.js's gated or
 //     refused (P.blocked()), goes through the session's write (Domain's
-//     edit), and, aimed at what was shown, carries the snapshot's stamp
-//     with guardShown; a page.changed_since_shown refusal reloads
-//     (session.js's changedSinceShown).
+//     edit); one aimed at an element without a stable identity passes
+//     the session write's shown (the stamp it was drawn from), which
+//     reloads on a page.changed_since_shown refusal.
 //   - A host whose functions are assigned after the view is made (Domain's
-//     D) is passed through workspace.js's via(D, names): calls bind late.
+//     D) is passed through workspace.js's via(D): calls bind late, and
+//     viaCheck checks every name taken once D is assembled.
 
 // simple: the Simplified layout is on.
 export const simple = () => document.documentElement.dataset.layout === "simple";
@@ -39,6 +40,20 @@ export const simple = () => document.documentElement.dataset.layout === "simple"
 // drill: Simplified on a phone (data-pane drill, below 744 px): one screen
 // at a time, the list or the detail.
 export const drill = () => simple() && document.documentElement.dataset.pane !== "split";
+
+// hostOf is an Advanced part module's host (flows-edit.js's editsOf and
+// the like): a name the part takes that the host lacks throws, naming the
+// part, so the destructuring at its start fails at start (a rename),
+// never as undefined at the first tap. An optional member is asked with
+// in.
+export function hostOf(view, host) {
+  return new Proxy(host, {
+    get(t, n, r) {
+      if (typeof n === "string" && !(n in t)) throw new Error(view + ": the host has no " + n);
+      return Reflect.get(t, n, r);
+    },
+  });
+}
 
 // needs returns host after checking it has every name the view uses (a
 // value, a getter or a function): a missing one throws, naming the view.

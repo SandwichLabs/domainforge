@@ -3,7 +3,7 @@
 // targets captured by identity, and the verbs, which are the shared
 // lifecycle editor's (lifecycle.js). D is Domain's host (domain.js): its
 // state and helpers, called late (via).
-import { h, put, fill, oneLine, cell } from "./dom.js";
+import { h, put, fill, oneLine, cell, sevMark } from "./dom.js";
 import { confirm } from "./forms.js";
 import { WIN, frag, cmd, cliOf, windowStart } from "./session.js";
 import { lifecycleEditor, trKey, effectsCells, effectsList, effectsOf, effectsLine } from "./lifecycle.js";
@@ -11,7 +11,7 @@ import { act, via } from "./workspace.js";
 
 export function lifecycleOf(D) {
   const { S } = D;
-  const { selObject, objKey, shared, worst, problemsFor, problemList, inLc, target, resolve, gone, label, toast, render, focusMain, quietFocus, focusSelection, openForm, edit, write, doc, removalLines } = via(D, ["selObject", "objKey", "shared", "worst", "problemsFor", "problemList", "inLc", "target", "resolve", "gone", "label", "toast", "render", "focusMain", "quietFocus", "focusSelection", "openForm", "edit", "write", "doc", "removalLines"]);
+  const { selObject, objKey, shared, worst, problemsFor, problemList, inLc, target, resolve, gone, label, toast, render, focusMain, quietFocus, focusSelection, openForm, edit, write, doc, removalLines } = via(D);
 
   // lcRows are the selected object's Lifecycle rows: per machine its row,
   // its states, an add row, its transitions, an add row; then the row that
@@ -82,17 +82,14 @@ export function lifecycleOf(D) {
   // row validate has problems with (by URI fragment), and the cursor row's
   // problems show under the list.
   const lcEl = h("ul", { id: "d-lc", role: "listbox", tabindex: "0", class: "list rows lc" });
-  const sevMark = (meta) => {
-    const sev = worst([frag(meta)]);
-    return sev ? h("span", { class: sev === "error" ? "err-t" : "warn-t", title: sev, "aria-label": sev }, sev === "error" ? "✖" : "⚠") : null;
-  };
+  const sevOf = (meta) => sevMark(worst([frag(meta)]));
   function lcRowEl(r, i, sel, on) {
     const li = h("li", { role: "option", id: "lc-" + i, "data-lc": r.key, "data-index": i, "aria-selected": sel ? "true" : "false", class: "row lc-" + r.kind.replace("+", "add-") + (on ? " on" : "") + (sel ? " sel" : "") });
     switch (r.kind) {
       case "machine": {
         put(li, h("span", { class: "glyph", "aria-hidden": "true" }, "⟳"), cell(r.m.name, "strong"),
           r.m.field ? h("span", { class: "dim" }, " field " + oneLine(r.m.field, 60)) : null,
-          r.m.description ? cell(" · " + r.m.description, "dim grow", 120) : h("span", { class: "grow" }), sevMark(r.m.meta));
+          r.m.description ? cell(" · " + r.m.description, "dim grow", 120) : h("span", { class: "grow" }), sevOf(r.m.meta));
         li.setAttribute("aria-label", "machine " + oneLine(r.m.name) + (r.m.field ? ", on field " + oneLine(r.m.field) : ""));
         break;
       }
@@ -101,13 +98,13 @@ export function lifecycleOf(D) {
         const mark = st.initial ? "▶" : st.terminal ? "■" : "";
         put(li, h("span", { class: "glyph " + (st.initial ? "init" : st.terminal ? "term" : ""), "aria-hidden": "true" }, mark), cell(st.name, "strong"),
           st.initial ? h("span", { class: "dim" }, "initial") : null, st.terminal ? h("span", { class: "dim" }, "terminal") : null,
-          st.description ? cell(st.description, "dim grow", 120) : h("span", { class: "grow" }), sevMark(st.meta));
+          st.description ? cell(st.description, "dim grow", 120) : h("span", { class: "grow" }), sevOf(st.meta));
         li.setAttribute("aria-label", "state " + oneLine(st.name) + (st.initial ? ", initial" : "") + (st.terminal ? ", terminal" : ""));
         break;
       }
       case "transition": {
         const t = r.tr;
-        put(li, sevMark(t.meta) || h("span", { class: "glyph", "aria-hidden": "true" }),
+        put(li, sevOf(t.meta) || h("span", { class: "glyph", "aria-hidden": "true" }),
           cell(t.from, "strong"), h("span", { class: "dim" }, "—"), cell(t.event || "", "ev"), h("span", { class: "dim" }, "→"), cell(t.to, "strong"),
           t.command ? h("span", { class: "dim" }, "(" + oneLine(t.command, 60) + ")") : null,
           t.guard ? h("span", { class: "grow guard mono" }, h("span", { class: "dim" }, "if "), cell(t.guard, "", 200)) : h("span", { class: "grow" }),

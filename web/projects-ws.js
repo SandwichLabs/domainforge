@@ -15,13 +15,13 @@
 //     through the session's gate.
 //   - Reads (info, files, project show) are latest-wins by the name they
 //     were asked for and never hold input.
-import { h, fill, oneLine, cell, $, windowed, pageFrom } from "./dom.js";
+import { h, fill, oneLine, cell, $, windowed, pageFrom, clamp } from "./dom.js";
 import { openForm, problemText } from "./forms.js";
-import { cmd, cliOf, plural, done as doneText, envOf, cancelled } from "./session.js";
+import { cmd, cliOf, plural, done as doneText } from "./session.js";
 import { createFrame, act, undoActions, navActions, refused } from "./workspace.js";
 import { projectsSimple } from "./projects-simple.js";
 import { simple } from "./layout.js";
-import { importsBody } from "./imports.js";
+import { importsBody, listOf } from "./imports.js";
 import { isDiskKey, NO_TOKEN, DISK_CLI } from "./projects.js";
 
 const TABS = ["Overview", "Settings", "Files", "Imports"];
@@ -60,16 +60,14 @@ export function createProjectsWS(ctx, P, flows) {
     infoRead: null, // {name, key}
     files: new Map(), // name -> {key, data | error}
     filesRead: null, // {name, key}
-    show: null, // {gen, data | error}: project show of the open project
-    showRead: null, // {id, gen}
-    imports: null, // {gen, data | error}: import list of the open project
-    importsRead: null, // {id, gen, project}
+    show: null, // {gen, data, problems, error}: project show of the open project (a lazyRead)
+    showRead: null, // {key, id, gen}
     reads: 0, // reads started (the exit test)
     toast: "",
   };
 
   const visible = () => page.workspace === "projects";
-  const holding = () => P.S.writing || P.S.hold > 0 || P.S.chain > 0 || P.loading || page.switching > 0;
+  const holding = () => P.holding();
   // names are [1]'s rows: the finished projects, then the incomplete
   // directories (only delete applies to those).
   const names = () => [...page.projects, ...page.incomplete];
@@ -164,7 +162,7 @@ export function createProjectsWS(ctx, P, flows) {
       if ((!have || have.key !== key) && !(W.infoRead && W.infoRead.name === name && W.infoRead.key === key)) readInfo(name, key);
     }
     if (TABS[W.tab] === "Imports" && isOpen(name) && P.S.snap) {
-      if ((!W.imports || W.imports.gen !== P.S.gen) && (!W.importsRead || W.importsRead.gen !== P.S.gen)) readImports();
+      if (P.imports.want()) W.reads++; // the session's one import list per snapshot
     }
     if (TABS[W.tab] === "Files") {
       const key = isOpen(name) ? "g" + P.S.gen : "l" + page.listGen;
@@ -173,47 +171,11 @@ export function createProjectsWS(ctx, P, flows) {
     }
   }
 
+  // readShow runs project show on the open project: a lazyRead (latest
+  // wins; a newer one, a write or a reset cancels it), one per snapshot.
+  const showCache = { set: (_, v) => { W.show = v; } };
   function readShow() {
-    if (W.showRead) bridge.send("cancel", { target: W.showRead.id });
-    const gen = P.S.gen;
-    const { id, done } = bridge.start("run", { argv: ["--json", "project", "show"], files: {} });
-    W.showRead = { id, gen };
-    W.reads++;
-    page.busy++;
-    done.then((res) => {
-      if (!W.showRead || W.showRead.id !== id) return; // a newer read replaced it
-      W.showRead = null;
-      const env = envOf(res);
-      if (cancelled(env)) return;
-      W.show = { gen, data: env && env.ok ? env.data : null, error: env && !env.ok ? env.problems : env ? null : [{ severity: "error", message: res.error || res.stderr || "project show failed" }] };
-    }).finally(() => {
-      page.busy--;
-      render();
-    });
-  }
-
-  // readImports runs import list on the open project, a read: latest wins
-  // (a newer one, a write, another project cancels it), and a reply
-  // installs only for the project and snapshot it was asked for.
-  function readImports() {
-    if (W.importsRead) bridge.send("cancel", { target: W.importsRead.id });
-    const gen = P.S.gen;
-    const project = page.project;
-    const { id, done } = bridge.start("run", { argv: ["--json", "import", "list"], files: {} });
-    W.importsRead = { id, gen, project };
-    W.reads++;
-    page.busy++;
-    done.then((res) => {
-      if (!W.importsRead || W.importsRead.id !== id) return; // a newer read replaced it
-      W.importsRead = null;
-      if (page.project !== project) return; // another project opened meanwhile
-      const env = envOf(res);
-      if (cancelled(env)) return;
-      W.imports = { gen, data: env && env.ok ? env.data : null, error: env && !env.ok ? problemText(env.problems) : env ? "" : res.error || res.stderr || "import list failed" };
-    }).finally(() => {
-      page.busy--;
-      render();
-    });
+    if (P.lazyRead({ holder: W, slot: "showRead", cache: showCache, key: "g" + P.S.gen, argv: ["project", "show"], fail: "project show failed", latestOnly: true, project: true, settled: () => render() })) W.reads++;
   }
 
   // showImports is the More sheet's Imports: the open project's Imports tab.
@@ -256,10 +218,6 @@ export function createProjectsWS(ctx, P, flows) {
     if (W.showRead) {
       bridge.send("cancel", { target: W.showRead.id });
       W.showRead = null;
-    }
-    if (W.importsRead) {
-      bridge.send("cancel", { target: W.importsRead.id });
-      W.importsRead = null;
     }
   }
 
@@ -460,7 +418,7 @@ export function createProjectsWS(ctx, P, flows) {
       if (s && s.data) {
         gen = s.data.generation ? plural(s.data.generation.files, "generated file") + " in gen/.manifest" : "never generated (Generate, g o, writes them)";
         gens = (s.data.generators || []).map((g) => g.name + (g.enabled ? " on" : " off")).join(", ") || "none";
-      } else if (s && s.error) gen = gens = problemText(s.error);
+      } else if (s) gen = gens = s.error || problemText(s.problems) || "project show failed";
       const pr = (d.project || {});
       return [rowsDl([
         ["Project name", oneLine(pr.name || "")],
@@ -537,7 +495,7 @@ export function createProjectsWS(ctx, P, flows) {
 
   function importsTab(name) {
     if (!isOpen(name)) return [h("p", { class: "muted" }, "Imports are the open project's (import list): open " + oneLine(label(name)) + " first (o).")];
-    const have = W.imports;
+    const have = listOf(P.imports.have);
     return importsBody(have, !!have && have.gen !== P.S.gen);
   }
 
@@ -669,7 +627,6 @@ export function createProjectsWS(ctx, P, flows) {
   }
 
   function move(d) {
-    const clamp = (v, n) => Math.min(Math.max(v, 0), Math.max(n - 1, 0));
     if (W.focus === "projects") {
       W.cur = clamp(W.cur + d, names().length);
       W.sel = names()[W.cur] || "";
@@ -818,11 +775,8 @@ export function createProjectsWS(ctx, P, flows) {
   // reads go.
   function reset() {
     if (W.showRead) bridge.send("cancel", { target: W.showRead.id });
-    if (W.importsRead) bridge.send("cancel", { target: W.importsRead.id });
     W.show = null;
     W.showRead = null;
-    W.imports = null;
-    W.importsRead = null;
     W.files.clear();
     W.filesRead = null;
     W.info.clear();
@@ -860,9 +814,9 @@ export function createProjectsWS(ctx, P, flows) {
         info: inf && inf.data ? { files: inf.data.files, bytes: inf.data.bytes, yaml: inf.data.yaml, held: inf.data.held } : null,
         files: fl && fl.data ? fl.data.files.map((f) => f.path) : null,
         show: W.show && W.show.data ? { gen: W.show.gen, generation: W.show.data.generation || null } : null,
-        imports: W.imports ? { gen: W.imports.gen, error: W.imports.error || "", list: ((W.imports.data && W.imports.data.imports) || []).map((v) => ({ name: v.name, path: v.path, status: v.status, state: v.state, message: v.message, uses: (v.uses || []).map((u) => u.as + " " + u.name + " by " + ((u.by && u.by.label) || "")) })) } : null,
-        importsReading: W.importsRead ? W.importsRead.id : 0,
-        settled: !W.showRead && !W.importsRead && !W.infoRead && !W.filesRead && !flows.listing && page.switching === 0,
+        imports: listOf(P.imports.have) ? { gen: listOf(P.imports.have).gen, error: listOf(P.imports.have).error || "", list: ((P.imports.have.data && P.imports.have.data.imports) || []).map((v) => ({ name: v.name, path: v.path, status: v.status, state: v.state, message: v.message, uses: (v.uses || []).map((u) => u.as + " " + u.name + " by " + ((u.by && u.by.label) || "")) })) } : null,
+        importsReading: P.imports.read ? P.imports.read.id : 0,
+        settled: !W.showRead && !P.imports.read && !W.infoRead && !W.filesRead && !flows.listing && page.switching === 0,
       };
     },
   };

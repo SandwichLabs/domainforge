@@ -25,12 +25,12 @@
 // every workspace opens with !). They share one host, D, whose functions
 // they call late (workspace.js's via); the frame (toast, toolbar, keys,
 // busy rule, help, palette) is workspace.js's.
-import { h, put, fill, oneLine, clean, cell, $, windowed, pageFrom } from "./dom.js";
+import { h, put, fill, oneLine, clean, cell, $, windowed, pageFrom, matches } from "./dom.js";
 import { openForm as openFormRaw, anyOpen, problemText } from "./forms.js";
 import { frag, uriFrag, cmd, cliOf, plural, summary, pick, AMBIG, done } from "./session.js";
 import { resolveMachine, machineLabel, trKey } from "./lifecycle.js";
 import { recheckAll, cancelChecks, settled as exprSettled, states as exprStates } from "./expr.js";
-import { createFrame, act, undoActions, navActions } from "./workspace.js";
+import { createFrame, act, undoActions, navActions, viaCheck } from "./workspace.js";
 import { fieldsOf } from "./domain-fields.js";
 import { lifecycleOf } from "./domain-lifecycle.js";
 import { formsOf, kindLabel, KIND_LABEL } from "./domain-forms.js";
@@ -187,7 +187,6 @@ export function createDomain(ctx, P) {
 
   // ---- lists and selection -------------------------------------------
 
-  const matches = (s, f) => !f || String(s).toLowerCase().includes(f.toLowerCase());
   const doc = () => (S.snap ? S.snap.doc : { contexts: [], glossary: [], requirements: [] });
 
   function items(p) {
@@ -426,16 +425,16 @@ export function createDomain(ctx, P) {
   // The imported terms of a disk project's imports (imports.js): read
   // once per snapshot while Domain renders, shown below the local terms,
   // read-only (no row, no verb).
-  const IT = importedTerms(bridge, page, () => P.S);
+  const IT = importedTerms(P, page);
 
   function render() {
     if (!$("ws-domain")) return;
     SM.sync();
     for (const p of LISTS) renderList(p);
-    IT.want(() => render());
+    IT.want();
     const xt = $("x-terms");
     if (xt) {
-      const rows = IT.body(P.S.gen, S.filter.terms, matches);
+      const rows = IT.body(S.filter.terms, matches);
       fill(xt, ...rows);
       xt.hidden = !rows.length;
     }
@@ -1077,7 +1076,6 @@ export function createDomain(ctx, P) {
   // reset forgets the workspace's state of the project: another one
   // opened, or none (the session clears the snapshot and the undo stack).
   function reset() {
-    IT.reset();
     S.details.clear();
     S.toast = "";
     for (const p of LISTS) {
@@ -1111,7 +1109,7 @@ export function createDomain(ctx, P) {
     // A write or reload is about to queue: the live checks in flight are
     // cancelled (it never waits behind one; a cancelled check shows
     // nothing).
-    writing() { cancelChecks(); IT.cancel(); },
+    writing() { cancelChecks(); },
   });
 
   // This file's functions for the modules (D, above).
@@ -1119,7 +1117,10 @@ export function createDomain(ctx, P) {
     doc, items, selected, selObject, objKey, shared, selKind, curTab, inFields, inLc, target, resolve, label, gone,
     blocked, write, edit, toast, render, renderMain, restore, record, worst, problemsFor, openForm,
     focusMain, quietFocus, focusSelection, focusPanel, findSchema, newItem, editSources, sourcesBlock,
+    importedCount: () => IT.count(),
   });
+  // Every name the modules call late (via) is one of D's functions now.
+  viaCheck("domain", D);
 
   const api = {
     view,
@@ -1191,7 +1192,7 @@ export function createDomain(ctx, P) {
         // The Language panel's imported terms (imports.js): the reads
         // asked, the one in flight, and what is installed for which
         // snapshot (the tests' view).
-        imported: { reads: IT.state.reads, reading: !!IT.state.read, gen: IT.state.have ? IT.state.have.gen : -1, error: IT.state.have ? IT.state.have.error : "" },
+        imported: { reads: IT.state.reads, reading: !!IT.state.read, gen: IT.state.have ? IT.state.have.gen : -1, error: IT.state.have ? IT.state.have.error : "", count: IT.count() },
       };
     },
     // The open forms' expression fields (expr.js): settled when each shows

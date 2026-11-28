@@ -74,7 +74,9 @@ entry's path from the project's directory, and only under your own
 `domainforge.yaml` can never set it). Projects › Imports then shows each
 one ok, changed (pin drift), not allowed or missing, and Domain's Language
 panel lists a loaded import's terms under the local ones, marked
-`⇲ NAME` and read-only. An edit to an imported project made elsewhere
+`⇲ NAME` and read-only (in Simplified, read-only cards, and the Language
+entry counts them: `Language · 12 + 30 imported`). A flow's requirements
+show over its Swimlane, an imported one marked the same way. An edit to an imported project made elsewhere
 reloads the page as an edit to the project does, and a pin that no longer
 matches is a warning (`validate --check` an error).
 
@@ -186,8 +188,8 @@ delivered to), `enter` on a failure path edits it (what goes wrong, its
 event, where the event goes, the compensation), `r` renames a step and `d` deletes a step or a
 failure path. Each edit is one command on the "Last:" line, undoable. A
 flow that declares the instances it drives lists them above the steps
-(◇ name, its aggregate and the state it starts in, and `shared` for one
-every run drives), a step on one shows it, a step on several lists them
+(◇ name, its aggregate and the state it starts in, `shared` for one
+every run drives, and the field values it starts with, `with field=value`), a step on one shows it, a step on several lists them
 (`◇ payment, order`: one event to each, all or none), a failure path shows
 where its event goes (`to ◇ order, payment`), and what may interrupt the
 flow at any step is listed under them with where its event goes;
@@ -216,7 +218,7 @@ its place, and the lines under the steps say how the run ended and where
 each instance is; a step on several instances lists what its event did to
 each (✓ moved, ✖ could not, so none moved), and a failure path whose event
 went to several lists each delivery. `p` gives the run's inputs in one form (each
-instance's starting object, each step's event payload, as JSON or YAML;
+instance's starting object, over the `with:` values its hint names, each step's event payload, as JSON or YAML;
 the failure path of a step with several; an interruption and the step it
 takes the place of) and runs again. Nothing is written; the Log keeps one entry per flow.
 
@@ -244,8 +246,8 @@ the project changes. `S` proposes a valid and an invalid sample from the
 field types and constraints, and `a` adds the ones you tick in one write.
 `x` (Why?, on the Tests tab) shows why the case under the cursor got its
 result (`rule test R-001 --payload P --trace`, that case alone): the why line, the expression
-with the selected sub-expression marked, and every sub-expression as a
-tree with its value, the ones that decided the result marked `*` (`-`
+with the selected sub-expression marked, and every sub-expression but the literals as a
+tree with its value as the CLI prints it (a decimal as 7.5), the ones that decided the result marked `*` (`-`
 skipped, `!` an error); a click selects a node (its span is marked), ▾
 folds its subtree, Collapse all and Expand all fold every one. The trace
 stays with the case it was asked for and the version it ran on: moving

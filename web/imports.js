@@ -8,6 +8,7 @@
 // textContent (h, cell, oneLine).
 import { h, oneLine, cell } from "./dom.js";
 import { problemText } from "./forms.js";
+import { isDiskKey } from "./session.js";
 
 const IDENT = /^[A-Za-z][A-Za-z0-9_]*$/;
 
@@ -61,68 +62,55 @@ function termItem(v, t) {
     t && t.definition ? h("span", { class: "dim" }, "  " + oneLine(t.definition, 200)) : null);
 }
 
-// importedTerms is the reader of the open project's imported glossary
-// terms for Domain's Language panel (import list, a read like the Imports
-// tab's: latest wins, a write's writing hook or a reset cancels it, and a
-// reply installs only for the project and snapshot it was asked for).
-// Only a project on disk reads one: in this browser every import is
-// unloaded, so none has terms. A read that fails installs its error for
-// its snapshot as the Imports tab does ({gen, project, error}), so it is
-// asked again only for a new snapshot (a reload, the stamp's among them),
-// never in a loop off its own render.
-export function importedTerms(bridge, page, snap) {
-  const st = { have: null, read: null, reads: 0 }; // have: {gen, project, list, error}; read: {id, gen, project}
-  const cancel = () => {
-    if (st.read) bridge.send("cancel", { target: st.read.id });
-    st.read = null;
+// listOf is the session's import list entry (P.imports.have) as the
+// views read it: {gen, data, error}, error the problems' text when the
+// list did not run; null for none.
+export function listOf(have) {
+  if (!have) return null;
+  const error = have.error || (have.data ? "" : problemText(have.problems) || "import list failed");
+  return { gen: have.gen, data: have.data, error: String(error || "") };
+}
+
+// importedTerms is Domain's Language panel's view of the open project's
+// imported glossary terms, from the session's one import list per
+// snapshot (P.imports: the Imports tab reads the same list). Only a
+// project on disk asks for it: in this browser every import is unloaded,
+// so none has terms. A failed list shows its error for its snapshot and
+// is asked again only for a new snapshot (a reload, the stamp's among
+// them), never in a loop off its own render.
+export function importedTerms(P, page) {
+  // shown is the list for the current snapshot, or null.
+  const shown = () => {
+    const have = listOf(P.imports.have);
+    return have && have.gen === P.S.gen ? have : null;
   };
   return {
-    get state() { return st; },
-    cancel,
-    reset() { cancel(); st.have = null; },
-    // want reads when the snapshot's project declares imports and the
-    // terms shown are not this snapshot's; onDone renders.
-    want(onDone) {
-      const s = snap();
-      if (!s || !s.snap || !/^disk:/.test(String(page.project)) || !((s.snap.doc && s.snap.doc.imports) || []).length) return;
-      if ((st.have && st.have.gen === s.gen && st.have.project === page.project) || (st.read && st.read.gen === s.gen)) return;
-      cancel();
-      const gen = s.gen;
-      const project = page.project;
-      const { id, done } = bridge.start("run", { argv: ["--json", "import", "list"], files: {} });
-      st.read = { id, gen, project };
-      st.reads++;
-      page.busy++;
-      done.then((res) => {
-        if (!st.read || st.read.id !== id) return; // cancelled or replaced
-        st.read = null;
-        if (page.project !== project || snap().gen !== gen) return; // another project or snapshot since
-        let env = null;
-        try { env = JSON.parse((res && res.stdout) || ""); } catch { /* none */ }
-        if (env && (env.problems || []).some((p) => p.code === "run.cancelled")) return; // asked again by the next render
-        if (!env || !env.ok || !env.data) {
-          const error = env ? problemText(env.problems) : (res && (res.error || res.stderr)) || "import list failed";
-          st.have = { gen, project, list: [], error: String(error || "import list failed") };
-          return;
-        }
-        st.have = { gen, project, list: (env.data.imports || []).filter((v) => termsOf(v).length), error: "" };
-      }, (err) => {
-        if (!st.read || st.read.id !== id) return;
-        st.read = null;
-        if (page.project === project && snap().gen === gen) st.have = { gen, project, list: [], error: String((err && err.message) || err || "import list failed") };
-      }).finally(() => {
-        page.busy--;
-        onDone();
-      });
+    get state() {
+      const have = listOf(P.imports.have);
+      return { reads: P.imports.reads, read: P.imports.read, have: have ? { gen: have.gen, error: have.error } : null };
+    },
+    // want asks when the snapshot's project is on disk and declares
+    // imports, never while a write or a reload is about to run (holding).
+    want() {
+      const s = P.S;
+      if (P.holding() || !s || !s.snap || !isDiskKey(page.project) || !((s.snap.doc && s.snap.doc.imports) || []).length) return;
+      P.imports.want();
+    },
+    // count is how many imported terms the snapshot's list carries (each
+    // import's term_count, else the terms it carries), 0 while unread.
+    count() {
+      const have = shown();
+      if (!have || have.error) return 0;
+      return ((have.data && have.data.imports) || []).reduce((n, v) => n + (Number(v.term_count) || termsOf(v).length), 0);
     },
     // body is the Language panel's imported section for this snapshot
     // (filtered by filter, matched as the local list is), or [].
-    body(gen, filter, matches) {
-      const have = st.have;
-      if (!have || have.gen !== gen || have.project !== page.project) return [];
+    body(filter, matches) {
+      const have = shown();
+      if (!have) return [];
       if (have.error) return [h("li", { class: "imported-error dim", role: "presentation" }, "Imported terms could not be read: " + oneLine(have.error, 300))];
       const out = [];
-      for (const v of have.list) {
+      for (const v of ((have.data && have.data.imports) || []).filter((x) => termsOf(x).length)) {
         const ts = termsOf(v).filter((t) => !filter || matches(String((t && t.name) || ""), filter));
         if (!ts.length) continue;
         out.push(h("li", { class: "imported-head dim", role: "presentation" }, "Imported from " + oneLine(v.name, 128) + " · read-only (" + (Number(v.term_count) || ts.length) + ")"));

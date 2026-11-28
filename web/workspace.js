@@ -21,11 +21,29 @@ import { simple } from "./layout.js";
 
 // via makes late-bound calls into a host whose functions are assigned
 // after the parts that call them are made (Domain's modules share one
-// host): via(D, ["render"]).render() calls D.render() when it runs.
-export function via(host, names) {
-  const o = {};
-  for (const n of names) o[n] = (...a) => host[n](...a);
-  return o;
+// host): const { render } = via(D) calls D.render() when it runs. Each
+// name taken is recorded, so the list is written once (the destructuring)
+// and viaCheck, once the host is assembled, fails at start on a name the
+// host has no function for (a rename), never at the first tap.
+const VIA = new WeakMap(); // host -> the names its parts call late
+export function via(host) {
+  let names = VIA.get(host);
+  if (!names) VIA.set(host, (names = new Set()));
+  return new Proxy({}, {
+    get(_, n) {
+      if (typeof n !== "string") return undefined;
+      names.add(n);
+      return (...a) => host[n](...a);
+    },
+  });
+}
+
+// viaCheck throws when a name a part took through via(host) is not one of
+// host's functions (view names the host in the message).
+export function viaCheck(view, host) {
+  const missing = [...(VIA.get(host) || [])].filter((n) => typeof host[n] !== "function");
+  if (missing.length) throw new Error(view + ": the host has no function " + missing.join(", "));
+  return host;
 }
 
 // refused is the write gate where a write starts (docs/playground.md, The
@@ -232,5 +250,18 @@ export function createFrame(P, o) {
     if (st.toast.startsWith(IGNORED)) toast("");
   }
 
-  return { toast, chrome, tabButton, key, ignore, openHelp, openPalette, idle };
+  // verb runs the action record id (a Simplified card's or button's verb:
+  // never the key map, whose meaning follows the tab and the focus) under
+  // its own gate: a write the session would not take now is refused,
+  // saying why (refused), and the record's run keeps its own wait (a run
+  // or a simulation in flight). An id no action has is refused, saying
+  // so: nothing runs.
+  function verb(id) {
+    const a = o.actions().find((x) => x.id === id);
+    if (!a) return toast("No such action here: " + id);
+    if (a.write && refused(P, toast)) return null;
+    return a.run();
+  }
+
+  return { toast, chrome, tabButton, key, ignore, openHelp, openPalette, idle, verb };
 }
