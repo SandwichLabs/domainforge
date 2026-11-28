@@ -176,7 +176,8 @@ function norm(s,    lead) {
 function setup(    c, i, k, a, m) {
 	c = "[0-9A-HJKMNP-TV-Z]"; ULID = ""
 	for (i = 0; i < 26; i++) ULID = ULID c
-	m = split(pathmap, a, "\n")
+	# Through the environment: an awk -v value may not hold a newline (BSD awk).
+	m = split(ENVIRON["PATHMAP"], a, "\n")
 	npath = 0
 	for (k = 1; k + 1 <= m; k += 2) { npath++; pfrom[npath] = a[k]; pto[npath] = a[k + 1] }
 }
@@ -186,7 +187,7 @@ function setup(    c, i, k, a, m) {
 # else prints a diff of the two, masked, and returns 1.
 compare() {
 	local want=$1 got=$2 rc=0
-	LC_ALL=C awk -v pathmap="$PATHMAP" -v WANT="$want" -v GOT="$got" "$MASK"'
+	PATHMAP=$PATHMAP LC_ALL=C awk -v WANT="$want" -v GOT="$got" "$MASK"'
 	function seg(p, o,    s, k, ns, pos, i) {
 		# p matches o: p split at "…"; the first piece a prefix, the last a
 		# suffix, the ones between in order.
@@ -231,7 +232,7 @@ compare() {
 
 # dump GOT OUT writes GOT with the path masks only (real identities kept).
 dump() {
-	LC_ALL=C awk -v pathmap="$PATHMAP" "$MASK"'BEGIN { setup() } { print paths($0) }' "$1" >"$2"
+	PATHMAP=$PATHMAP LC_ALL=C awk "$MASK"'BEGIN { setup() } { print paths($0) }' "$1" >"$2"
 }
 
 status=0
