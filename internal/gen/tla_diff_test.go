@@ -500,7 +500,11 @@ func TestTLA_DifferentialGolden(t *testing.T) {
 	for name, data := range files {
 		goldentest.File(t, filepath.Join(dir, name), string(data), "go test ./internal/gen -update (task tla:check runs it)")
 	}
-	assert.Less(t, len(mod.data), 480<<10, "the golden stays under the repository's blob limit")
+	// The repository's blob cap is 512 KiB (scripts/check-blobs.sh warns at
+	// 80 %). The module was 385,815 bytes (74 %) in cleanup pass 3, up from
+	// 177,104 two days before: fail with the remedy while a construct still
+	// fits, not at the cap.
+	assert.Less(t, len(mod.data), 448<<10, "Differential.tla nears the 512 KiB blob cap: split the differential module by area (rules, flows, decimals), each its own golden that TestTLA_DifferentialGolden iterates, before adding a construct")
 }
 
 // A list of decimals with no declared scale is explored on the grid only,

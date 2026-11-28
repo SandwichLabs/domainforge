@@ -22,6 +22,11 @@ func TestGeneratedFilesAreCurrent(t *testing.T) {
 		got, err := os.ReadFile(filepath.Join("..", "..", o.path))
 		require.NoError(t, err)
 		assert.Equal(t, string(want), string(got), "%s is stale: run `task gen`", o.path)
+		// The repository's blob cap is 512 KiB (scripts/check-blobs.sh warns
+		// at 80 %); fail with the remedy before it does. The catalog is the
+		// one near it (65 % in pass 3, about 18 KB more a pass): drop the
+		// input_schema descriptions the flags already carry.
+		assert.Less(t, len(want), 448<<10, "%s nears the 512 KiB blob cap: shrink it (the catalog: the input_schema descriptions the flags carry)", o.path)
 	}
 }
 

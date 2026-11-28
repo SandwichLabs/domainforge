@@ -1,11 +1,21 @@
 name: CI
 
-# The local gate (task check) runs here, with the smoke tests as their own
-# jobs: `domainforge version --json` on Linux and macOS, the browser wasm
-# build with its size recorded, the property tests, the TUI and browser
-# smoke tests, the OpenAPI lint and TLC on the generated TLA+. macOS minutes cost 10x on a private
-# repo, so (as in Slaw) the macOS smoke build runs on push to main and on
-# manual dispatch, not on every PR.
+# The local gates (scripts/gate.sh full) run here, each in the job named
+# beside it, with the same tasks:
+#   check, test-noprop, test-tui, scripts   check
+#   property                                property (the default subset on PRs)
+#   checkout                                build-smoke
+#   tui-smoke, web-smoke, eval-ts, pele     their namesakes (web-smoke as plain
+#                                           task web:smoke: no reruns, so a CI
+#                                           flake fails and is seen; the runner's
+#                                           flakes.log would start empty)
+#   wasm-smoke                              wasm
+#   tla-g, tla-h-opfs, tla-h-rest           tla (G, then all of H)
+# CI only (scripts/gate.sh's header lists them too): govulncheck, the
+# OpenAPI lint (network), macOS (build-smoke, tui-smoke), and the property
+# tests' full seeds under -parallel 2. Node is .node-version's in every job.
+# macOS minutes cost 10x on a private repo, so (as in Slaw) the macOS legs
+# run on push to main and on manual dispatch, not on every PR.
 on:
   pull_request:
   push:
@@ -224,6 +234,8 @@ jobs:
           "$p" --version
           echo "DOMAINFORGE_CHROME=$p" >> "$GITHUB_ENV"
 
+      # No reruns here (the local gate's flake rule needs the flake log's
+      # history, which a runner starts without): a CI flake fails the job.
       - run: task web:smoke
 
   # Generation's exit test: the generated OpenAPI passes a third-party linter.
@@ -244,7 +256,7 @@ jobs:
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 22
+          node-version-file: .node-version
 
       - uses: go-task/setup-task@a00fbb05ce67b35648be3c78cbc9fd85354c757e # v2.2.0
 
@@ -300,12 +312,36 @@ jobs:
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 22
+          node-version-file: .node-version
 
       - uses: go-task/setup-task@a00fbb05ce67b35648be3c78cbc9fd85354c757e # v2.2.0
 
       - name: TypeScript runtime against Go, node --test and tsc
         run: task eval:ts
+
+  # The docs target's Mermaid diagrams (checkout, spec/, the hostile
+  # fixture) through the pinned Pele (Taskfile.yml's PELE_VERSION and
+  # PELE_SHA256, checked by task docs:pele): the pele gate.
+  pele:
+    name: pele
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+
+      - uses: go-task/setup-task@a00fbb05ce67b35648be3c78cbc9fd85354c757e # v2.2.0
+
+      - name: every Mermaid diagram the docs target writes, through Pele
+        run: task docs:diagrams
 
   wasm:
     name: wasm
@@ -321,7 +357,7 @@ jobs:
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 22
+          node-version-file: .node-version
 
       - uses: go-task/setup-task@a00fbb05ce67b35648be3c78cbc9fd85354c757e # v2.2.0
 

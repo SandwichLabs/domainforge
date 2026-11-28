@@ -51,8 +51,11 @@ type Deps struct {
 	// suggestClock, when set (tests), is batch schema suggest's clock: its
 	// time budget reads it.
 	suggestClock func() time.Time
-	// suggestBudget, when set (tests), replaces SuggestBudget.
-	suggestBudget time.Duration
+	// suggestExpire, when set (tests), is handed the cancel of batch
+	// schema suggest's calls' context (the one with the budget's
+	// deadline), so a test expires the budget when it chooses rather than
+	// when the wall clock does.
+	suggestExpire func(context.CancelFunc)
 	// importCaps, when set (tests), replaces the imports' caps.
 	importCaps *importCaps
 	// ruleBudget, when set (tests), bounds running a validation's rule

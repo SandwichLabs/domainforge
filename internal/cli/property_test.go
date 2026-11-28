@@ -368,7 +368,7 @@ func dirIn(_ *testing.T, dir string) map[string]any { return map[string]any{"dir
 // checkoutBeside copies the checkout example to source/, beside proj/.
 func checkoutBeside(t *testing.T, dir string) {
 	t.Helper()
-	modeltest.CopyTree(t, exampleDir, filepath.Join(filepath.Dir(dir), "source"), func(p string) bool { return p != "model.yaml" })
+	modeltest.CopyProject(t, exampleDir, filepath.Join(filepath.Dir(dir), "source"))
 }
 
 // kindSamples names one element of each kind in the checkout example, and
@@ -534,7 +534,7 @@ func newSandbox(t *testing.T, project string) sandbox {
 	require.NoError(t, os.WriteFile(filepath.Join(root, "outside", "keep.txt"), []byte("outside\n"), 0o644))
 	switch project {
 	case "", "checkout":
-		modeltest.CopyTree(t, exampleDir, s.dir, func(p string) bool { return p != "model.yaml" })
+		modeltest.CopyProject(t, exampleDir, s.dir)
 	case "spec":
 		modeltest.CopyTree(t, specDir, s.dir, func(string) bool { return true })
 	case "empty":

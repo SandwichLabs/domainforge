@@ -276,7 +276,7 @@ func TestCheck_RoundTrips(t *testing.T) {
 	for name, src := range map[string]string{"checkout": exampleDir, "spec": specDir} {
 		t.Run("export then apply --check-unchanged: "+name, func(t *testing.T) {
 			dir := t.TempDir()
-			modeltest.CopyTree(t, src, dir, func(p string) bool { return p != "model.yaml" })
+			modeltest.CopyProject(t, src, dir)
 			p := newProject(t, dir)
 			r := p.run("export")
 			require.Equal(t, contract.ExitOK, r.code, r.stderr)

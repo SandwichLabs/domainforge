@@ -339,7 +339,10 @@ include (`**/*.{test,spec}.?(c|m)[jt]s?(x)`) picks up `eval.test.ts`,
 which imports `node:test`: exclude it (`test: { exclude:
 [...configDefaults.exclude, "**/gen/eval/**"] }`) or set `tests: false`.
 Bun and Deno should run the module (`bun test` the test too), but neither
-is checked by the gate.
+is checked by the gate. The gate and CI run one node, the one `.node-version` pins
+(22.19.0), and one TypeScript, Taskfile.yml's `TYPESCRIPT_VERSION`
+(5.9.3): the other versions named here are where node and TypeScript
+added each feature, not versions the gate checks.
 
 ## The document
 

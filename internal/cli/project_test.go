@@ -65,7 +65,7 @@ func (knownTerms) Show(_ context.Context, id string) (core.SchemaTerm, error) {
 func copyExample(t *testing.T) string {
 	t.Helper()
 	dst := t.TempDir()
-	modeltest.CopyTree(t, exampleDir, dst, func(p string) bool { return p != "model.yaml" })
+	modeltest.CopyProject(t, exampleDir, dst)
 	return dst
 }
 
