@@ -1636,16 +1636,26 @@ a missing key of an embedded object or a map, both still `error`. An
 absent-field error reaches the result only as cel-go's would:
 `&&`/`||` give it only when no term settles them and no term is
 `unsupported` or `too_costly` (those win, as in `logic`), and otherwise
-the first error in evaluation order is the result ([Errors are
-values](#errors-are-values)). So `x > 0 && y > 0` with both absent is
+the error is the one cel-go's evaluation gives ([Errors are
+values](#errors-are-values), [Comprehensions](#comprehensions)): the
+first in `&&`, `||` and a call's arguments, but in `filter`,
+`exists_one` and the three-argument `map` (whose step is `p ? … :
+@result`) a later element's error replaces the accumulator, so the last
+wins. So `x > 0 && y > 0` with both absent is
 `unchecked`, `missing: ["x"]`; `x > 0 && f()` with `f` an overload the
 runtime lacks is `unsupported` (what it would give is not known), where
 DomainForge may say `unchecked`: a refusal, allowed as any other. In
 DomainForge the same is decided from cel-go's error, by its node: the
 error's expression ID maps (from the checked AST) to an identifier or a
-selection chain whose root is a declared field's variable, or `self`
-with its first selection a declared field, and that field is absent from
-the bound variables; `internal/expr` returns it through the
+chain of selections and indexes (cel-go fuses one into an attribute
+labelled at its outermost node, with the same message whether its root
+or a deeper key is missing) whose root is a declared field's variable
+(not shadowed by an enclosing comprehension's variable), or `self` with
+its first selection a declared field, and that field is absent from the
+bound variables: the root decides, so `xs[0]` with `xs` absent is an
+absent-field error and with `xs: []` an index error. The runtimes reach
+the same by where the error is created: an index or a deeper selection
+on a present value is never one; `internal/expr` returns it through the
 `model.Expressions` seam as a typed error naming the field (as the cost
 limit is `model.ErrEvalLimit`), and `evalRule` reads it with
 `errors.As`. `has(self.f)` on an absent `f` is `false`; `has(self.f.g)`
@@ -2454,7 +2464,11 @@ eval](generation.md#eval)):
   rule refused at generation is `unsupported` even where DomainForge says
   `unchecked` (it cannot be evaluated to know); only `checkObject`'s
   dropped fields make a rule `unchecked` without evaluating it, before
-  any refusal, as DomainForge does.
+  any refusal, as DomainForge does. This moves a refused rule that reads
+  an absent field from `unchecked` (before this change) to
+  `unsupported`, and so flips Standard Schema's `validate` for it: an
+  `unsupported` rule of severity `error` is an issue (`ok` false), where
+  the `unchecked` one was not.
 - **`ok`** is false on any field issue (an `unsupported` one too), and
   on a rule of severity `error` that fails, errs or is `unsupported`.
 - **`testRule`** of a rule with no expression is the result `prose`

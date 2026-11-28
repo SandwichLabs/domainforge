@@ -339,12 +339,17 @@ are decimals unless they meet a double: [Exact decimals](#exact-decimals).
 - **`rule test RULE --payload P` without `--expect` checks nothing**: it
   reports what the rule makes of the payload. A result that could be
   evaluated (`pass` or `fail`) exits 0; `error` exits 1
-  (`rule.test_failed`, "R-002: the payload: …"), as before. The JSON is
-  unchanged: the result has no `expect`, its `ok` is true when it could be
-  evaluated, and `passed` and `failed` count `ok` (so `passed` is 1 for a
-  `fail`; their schema descriptions say so); `results[0].result` is the
-  answer. The text summary does not count, since nothing was expected: it
-  says what the rule gave, and how to make it a check:
+  (`rule.test_failed`, "R-002: the payload: …"), as before. In the JSON
+  the result has no `expect` and its `ok` is true when it could be
+  evaluated; it counts in `evaluated` (an int, new), never in `passed`:
+  `passed` and `failed` count only results with an expectation, except
+  that an `error` without one counts in `failed` (it is the
+  `rule.test_failed` that exits 1). So `--payload P` alone gives
+  `evaluated: 1, passed: 0, failed: 0` for a `pass` or a `fail`, and
+  `evaluated: 0, failed: 1` for an `error`; with `--expect`, and for a
+  rule's cases, `evaluated` is 0. `results[0].result` is the answer.
+  The text summary does not count, since nothing was expected: it says
+  what the rule gave, and how to make it a check:
 
   ```
   No expectation: it holds (--expect pass or fail makes it a check).
@@ -1234,13 +1239,22 @@ read (`total.amount`, `self.total.amount` and `has(self.total.amount)`
 with `total` absent are all absent-field errors on `total`). Where the
 error arose decides, not its message or kind: the read's root must be
 the variable of a declared field (not a comprehension's variable that
-shadows one: that is always bound) or `self` with its first selection a
-declared field, and that field must be absent from the bound object.
+shadows one, which is always bound: an identifier is a comprehension's
+variable when an enclosing comprehension of the checked AST binds its
+name as its iteration or accumulator variable, as `evalrt`'s `readsVar`
+scopes them) or `self` with its first selection a declared field, and
+that field must be absent from the bound object. cel-go fuses a chain of
+selections and indexes (`self.f.g`, `xs[0]`, `m['k']`, `xs[i].q`) into
+one attribute whose error is labelled at the chain's outermost node, with
+the same message whether its root or a deeper key is missing; so the
+chain is what is classified, and it is an absent-field error exactly
+when its root field is absent (`xs[0] > 0` with `xs` absent is
+`unchecked`, missing `xs`).
 Everything else that errs stays `error`, as it does today:
 
 - a field of an embedded object the value leaves out (`total.amount`
   with `total: {}`: "no such key: amount"), and a key a map or list
-  lacks (`m['k']`, `xs[3]`);
+  lacks when the map or list is present (`m['k']`, `xs[3]`);
 - anything on a null: a field present with the value `null` is present
   (`has(self.f)` is true), so `f > 0` with `f: null` is `error` (no such
   overload), and `total.amount` with `total: null` is `error`, not
@@ -1257,8 +1271,13 @@ on `f`; with `f` present and lacking `g`, or `f: null`, it is `false`.
 **Errors are values until something decides the result** ([eval.md,
 Errors are values](eval.md#errors-are-values)): `||` is `true` at a
 `true` term and `&&` `false` at a `false` one whatever the other terms
-gave, `?:` evaluates only the branch taken, and otherwise the first
-error in evaluation order (left to right) is the result. So an absent
+gave, `?:` evaluates only the branch taken, and otherwise the error is
+the one cel-go's evaluation gives: the first term's in `&&`/`||`, the
+first argument's in a call, and in a comprehension what its expansion
+gives ([eval.md, Comprehensions](eval.md#comprehensions)): `all` and
+`exists` keep the first error, but `filter`, `exists_one` and the
+three-argument `map` step `p ? … : @result`, so a later element's error
+replaces the accumulator and the last error wins. So an absent
 read a short circuit, `has()` or the untaken branch keeps from deciding
 the result does not make the rule `unchecked`:
 
@@ -1275,11 +1294,20 @@ the result does not make the rule `unchecked`:
 | `d > 1.5` | `d: null` | `error` |
 | `total.amount > 1.0` | `total` absent | `unchecked`, missing `total` |
 | `total.amount > 1.0` | `total: {}` | `error` (no such key: amount) |
+| `xs[0] > 0` | `xs` absent | `unchecked`, missing `xs` |
+| `xs[0] > 0` | `xs: []` | `error` (index out of range) |
+| `xs.filter(x, x > a).size() > 0` | `xs: [1, 2]`, `a` absent | `unchecked`, missing `a` (the last element's error) |
 
 **`missing` is the one field whose absent read the result is**, a list of
 one (step 2's list aside); other absent fields the rule would need may
 appear once that one is given. It is never a field a short circuit or
 `has()` kept the evaluation from needing.
+
+**The engine says it.** `internal/expr` returns an absent-field error as
+a typed error naming the field (`model.AbsentFieldError`, read with
+`errors.As`) across the `model.Expressions` seam. An engine behind the
+seam that does not return it gives `error` for such a rule, never
+`unchecked`: no other error is read as one.
 
 What a rule reads (`Fields()`, syntactic: every identifier naming a
 declared field and every `self.f`, `has(self.f)` included) no longer
@@ -1300,7 +1328,11 @@ fail or cannot be evaluated there are `start_rules`, the baseline. After
 each step that changes a field a rule reads, it is evaluated again, and
 the step's `rules` lists only the rules whose result changed, with `was`,
 its last result (`pass`, `fail`, `error` or `unchecked`; never empty: the
-baseline gave every rule one), and:
+baseline gave every rule one), and `missing` when the result is
+`unchecked`. On the wire this changes two things: `was` was empty (left
+out) after an unchecked evaluation and is now `unchecked`, and a step's
+rules now include a rule that became `unchecked` (it was skipped), with
+its `missing`. Unchecked rules are evaluated, so they spend the run's time and, in the `eval` target, its step budget. In text a step says:
 
 - `pass` after `fail` or `error`: "rule R-002 holds again";
 - `pass` after `unchecked`: "rule R-002 now holds" (it was never known
