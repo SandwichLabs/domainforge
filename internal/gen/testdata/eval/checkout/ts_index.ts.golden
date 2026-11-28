@@ -129,7 +129,7 @@ export function cases(): Case[] {
   return evaluator.cases();
 }
 
-/** Schemas are a Standard Schema validator for each object, keyed by its qualified name (docs/generation.md, Standard Schema). */
+/** Schemas are a Standard Schema validator for each object, keyed by its qualified name (docs/eval.md, Standard Schema). */
 export interface Schemas {
   readonly "Ordering.Customer": ObjectSchema<States["Ordering.Customer"]>;
   readonly "Ordering.Money": ObjectSchema<States["Ordering.Money"]>;

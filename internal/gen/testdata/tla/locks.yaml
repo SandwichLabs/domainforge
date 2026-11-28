@@ -1,5 +1,5 @@
-# Locks in several runs (docs/generation.md, Locks in several runs;
-# docs/project-format.md, Locks): scripts/tla-check.sh generates this at
+# Locks in several runs (docs/tla.md, Locks in several runs;
+# docs/project-behaviour.md, Locks): scripts/tla-check.sh generates this at
 # runs 2 (and LocksThree, internal/gen/testdata/tla/locks3.yaml, at runs 3);
 # TestTLA_LocksFixture checks the same in Go.
 #   - Skip and SkipUnheld: the compensation skip decides. Take holds x

@@ -10,7 +10,7 @@ import (
 	"github.com/SandwichLabs/domainforge/internal/contract"
 )
 
-// Flow instances and interruptions (docs/project-format.md, Instances and
+// Flow instances and interruptions (docs/project-behaviour.md, Instances and
 // interruptions, and What a flow means): which instance a step drives,
 // where an instance starts, and the checks validate makes of them.
 
@@ -160,7 +160,7 @@ func (v *validator) checkStepTarget(c *Context, f *Flow, s *Step, sloc string) {
 		field(at)
 	case named == 0 && len(s.Locks()) > 0:
 		// A step that only takes or lets go of locks drives nothing on
-		// purpose (docs/project-format.md, Locks).
+		// purpose (docs/project-behaviour.md, Locks).
 	case named == 0:
 		v.add(CodeFlowBadStep, contract.SeverityWarning, sloc, "domainforge flow step edit "+sref+" --aggregate <Object>",
 			"step %s of %s names no aggregate or instance, so it drives nothing and just completes", s.Command, f.Name)
@@ -339,7 +339,7 @@ type combos struct {
 }
 
 // checkUnreachableFailures warns of a step whose failure paths can never
-// be taken: its delivery can never be blocked (docs/project-format.md, A
+// be taken: its delivery can never be blocked (docs/project-behaviour.md, A
 // failure path no guard can take). Anything it cannot settle exactly is
 // left alone. One pass over the steps: each instance's combinations
 // follow the steps that drive it (alone or among a step's instances).

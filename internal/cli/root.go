@@ -218,7 +218,7 @@ func newRootCmd(a *app) *cobra.Command {
 		Use:   "domainforge",
 		Short: "Model a domain in DDD terms and generate specs from it",
 		Long: "DomainForge models a domain in DDD terms, grounds it in schema.org, " +
-			"and generates OpenAPI, JSON Schema and TLA+ from it.",
+			"and generates OpenAPI, JSON Schema, TLA+, Markdown docs and an evaluator from it.",
 		Args:              usageArgs(cobra.NoArgs),
 		SilenceUsage:      true,
 		SilenceErrors:     true,

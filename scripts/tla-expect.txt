@@ -15,7 +15,7 @@
 # event, ends the flow or satisfies the rule. In a module with unknowns,
 # "holds" and witnesses are optimistic (docs/generation.md, TLA+).
 #
-# The numbers (issue #50, phase 0; docs/generation.md, Running TLC):
+# The numbers (issue #50, phase 0; docs/tla-checking.md, Running TLC):
 #   - states=N is TLC's "distinct states found". For holds, finishes and a
 #     violated PROPERTY (TLC checks liveness over the whole state space) it
 #     is the number of reachable states, which no exploration order or
@@ -456,7 +456,7 @@ locks/Lk_Worker_lifecycle.witness.cfg violated Reachable_Busy states=2 depth=2
 locks/Lk_Worker_lifecycle.witness.cfg violated Reachable_Done states=3 depth=3
 locks/Lk_Worker_lifecycle.witness.cfg violated Reachable_Idle states=- depth=1
 
-# spec/: DomainForge modelled in DomainForge (V1, docs/specs/README.md, Part A).
+# spec/: DomainForge modelled in DomainForge (docs/specs/README.md, What the tla target could and could not express).
 # Its flows run as two tabs (tla-check.sh sets runs 2 in its copy, REQ-039 G3): each flow
 # module interleaves two runs; RenameProject's old directory and
 # DeleteProject's directory are shared (one directory, two tabs), so

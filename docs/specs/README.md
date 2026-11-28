@@ -10,13 +10,20 @@ is, one step per `await` or message, and cites the lines it models.
 |---|---|---|
 | [`OpfsProjects.tla`](OpfsProjects.tla) | The browser's OPFS projects across tabs ([playground.md](../playground.md#opfs-and-two-tabs), `web/worker.js` with its lock, open and claim protocol in `web/worker-lock.js`, `web/opfs.js`): Web Locks per name (ifAvailable, the queue), each tab's request queue and its `wait()` callback outside it, create and `claim`, import with its marker, rename (copy, commit, mark old, remove), delete, list's cleanup, open, close, write runs, export through `consistent`, BroadcastChannel records delayed or lost, a tab closing at any step | `OpfsProjects.cfg` (two tabs, two names, every request but writes and exports, one tab closing, a delete's remove failing), `.read.cfg` (one name: a writer and an exporter), `.three.cfg` (three tabs on one name: two queued on the lock; no rename, which needs two names), `.notice.cfg` (a name renamed, made again and removed, with five requests), `.removefail.cfg` (a delete's remove throwing part way); the code before V1 or its review: `.before.cfg`, `.rename.cfg`, `.readbefore.cfg`, `.noticebefore.cfg`, `.noticeid.cfg` |
 | [`SessionSwitch.tla`](SessionSwitch.tla) | The TUI's session switch ([tui.md](../tui.md), `internal/tui`): the Update loop, held input and replay, writes and reads on the executor, the poll and snapshot loads, `$EDITOR`, epochs and `stale`, `switchTo` (from an open, and from a new project's init through its `then`) cancelling reads and closing the old files under the old executor's write lock | `SessionSwitch.cfg` (four keys, one switch, one poll; `$EDITOR` on text and on a file), `.before.cfg` |
-| [`PageSwitch.tla`](PageSwitch.tla) | The browser's session switch: the page's snapshot load, the worker's FIFO with `expect`, the page's open, the `wait()` callback closing a read-only tab's project mid-request, and a disk project's stamp check (slice B: asked, answered outside the FIFO, reloading) | `PageSwitch.cfg`, `.before.cfg` (V1's loadOnce guard off, no stamp check), `.stampbefore.cfg` (the stamp check without its guard) |
-| [`DiskProjects.tla`](DiskProjects.tla) | Disk projects ([playground.md](../playground.md#disk-projects), REQ-053), **a design before its code**, so it cites the doc, not lines: two tabs (or two browsers: no Web Lock between them) running commands over `/api/files` (Load with the conditional tree, `begin`, temp write, rename over the target, `end`), the server's mutex per call, the write lease and its expiry, an external writer (the CLI, an editor) with no lock | `DiskProjects.cfg` (two tabs, two commands each, one external write, one expiry: the design), `.before.cfg` (the plan before Revision 1: a rename's precondition on its source only, a mutex per call and no lease), `.cachebefore.cfg` (the kept tree patched with its own writes under an old stamp) |
+| [`PageSwitch.tla`](PageSwitch.tla) | The browser's session switch: the page's snapshot load, the worker's FIFO with `expect`, the page's open, the `wait()` callback closing a read-only tab's project mid-request, and a disk project's stamp check (asked, answered outside the FIFO, reloading) | `PageSwitch.cfg`, `.before.cfg` (V1's loadOnce guard off, no stamp check), `.stampbefore.cfg` (the stamp check without its guard) |
+| [`DiskProjects.tla`](DiskProjects.tla) | Disk projects ([playground.md](../playground.md#disk-projects), REQ-053), written with the design before the code; it cites the code's names (`filesapi`'s handlers and `lease.go`, `store.HTTPBackend`), not lines: two tabs (or two browsers: no Web Lock between them) running commands over `/api/files` (Load with the conditional tree, `begin`, temp write, rename over the target, `end`), the server's mutex per call, the write lease and its expiry, an external writer (the CLI, an editor) with no lock | `DiskProjects.cfg` (two tabs, two commands each, one external write, one expiry: the design), `.before.cfg` (the plan before Revision 1: a rename's precondition on its source only, a mutex per call and no lease), `.cachebefore.cfg` (the kept tree patched with its own writes under an old stamp) |
 
 Each spec states its abstractions in its header (what is atomic, what is
 left out); read them before trusting a result. The bounds are small (two or
 three tabs, four or five requests, one crash), so a check is bounded, not a
 proof.
+
+- [Running them](#running-them)
+- [Keeping them in sync](#keeping-them-in-sync)
+- [What the tla target could and could not express (spec/)](#what-the-tla-target-could-and-could-not-express-spec)
+- [Findings (OPFS projects)](#findings-opfs-projects)
+- [Findings (disk projects, before the code)](#findings-disk-projects-before-the-code)
+- [Findings (the page's stamp check)](#findings-the-pages-stamp-check)
 
 ## Running them
 
@@ -34,10 +41,10 @@ cite, the Go checker and the script. A spec that starts modelling another
 file adds it there (tla-checking.md, *Jobs and scopes*).
 
 The Go checker (`internal/tlacheck`, issue #50) covers them since its phase
-2: every one of the 64 runs then (82 now, with DiskProjects' and the page's stamp check) agrees with TLC on its verdict, its whole state
+2: every run of them (`scripts/tla-expect.txt` lists each) agrees with TLC on its verdict, its whole state
 space's count and its violated invariants' depth, with every core on every
 run (its counts do not depend on the workers), in about half TLC's wall
-clock on 32 cores (tla-checking.md, *How it was built, and measured*). Its small runs
+clock on 32 cores ([archive/tla-checker-build.md](../archive/tla-checker-build.md)). Its small runs
 are also in `go test` (`TestCheck_SmallHandWrittenSpecsAgreeWithTLC`), and
 it parses and resolves every one (`TestLoad_HandWrittenSpecs`), so a
 construct a new spec takes from outside its subset (tla-checking.md, *The Go
@@ -88,7 +95,41 @@ is a finding to fix (with a test that reproduces it) or to list in
 `TLA_SCOPE=H task tla:update` writes the new ones into the file, comments kept (a new or flipped check needs its reason in `TLA_REASONS`; [Updating the expect file](../tla-checking.md#updating-the-expect-file)). Never weaken an invariant to make it pass
 without saying so there.
 
-## Findings (V1)
+## What the tla target could and could not express (spec/)
+
+`spec/` models the same protocol's lifecycles with the generator
+(`Tooling.ProjectDirectory`, `Tooling.ProjectRename`, flows `ImportProject`,
+`DuplicateProject`, `DeleteProject`, `RenameProject`), checked in `task
+tla:check` from a copy with `gen tla` (spec/ leaves tla off, as the example
+does: `gen:` is not in the export, so enabling it would break the export,
+apply round trip; and commits no generated output). It found:
+`DeleteProject` can never start (a flow starts its aggregate in the initial
+state, `None`, which takes no `RemovalStarted`), the existing
+`GenerateOutputs` and `ApplyDocument` flows can never fail (their failures
+are prose: no guard can block the step), and a directory's name can cycle
+forever as tabs keep closing. Since the review the machine has the plain
+create (`Claimed -> Complete` on `InitWritten`), an empty directory is
+`Incomplete` throughout, and `Removed` returns to `None` (names are reused),
+so it has no terminal state and no `AlwaysTerminates`. What it could not say:
+concurrency between tabs, two instances of one aggregate in a flow (a
+rename's old and new directory: modelled as a `ProjectRename` aggregate
+instead), a flow starting part way through a lifecycle, a crash at any step
+(encoded as a `tabOpen` guard on each event), and transitions that change
+fields. REQ-039 (draft) asks for these. Since REQ-039 and REQ-044 the generator says most of them: two tabs
+are two interleaved runs (`runs: 2`) on shared instances, and a tab's
+Web Lock is a step's `holds` (taken `ifAvailable`, refused when another
+run holds it, let go at the run's end, a closing tab releasing only its
+own): `RenameProject` and `DeleteProject` never get stuck at two tabs.
+What stays this spec's alone: the queued `wait()`, a tab that already
+holds its project's lock before a rename, two tabs claiming one new name,
+and the old marker's failed write (`MarkCanFail`).
+
+---
+
+The rest of this page is what each spec found: the bug, the switch in its
+`.before`-style configuration that keeps the finding visible, and the fix.
+
+## Findings (OPFS projects)
 
 Fixed, each with a test (the browser tests that need an interleaving hold
 the worker between two awaits with its test pauses: `worker.js` `testPause`,
@@ -213,7 +254,7 @@ lock is let go at once).
 
 ## Findings (disk projects, before the code)
 
-`DiskProjects.tla` was written with the design (REQ-053, slice A0), so
+`DiskProjects.tla` was written with the design (REQ-053), before the code, so
 its findings changed the design, not code; each switch is kept at the
 rejected design in a `.before`-style `.cfg`:
 
@@ -238,9 +279,9 @@ Not modelled, so not claimed: a writer outside serve landing between a
 call's check and its syscall, a walk against the CLI's multi-file writes
 (neither is atomic natively either), Web Locks (the page's convenience
 only), links and case folding (store tests), and the page's stamp poll
-(modelled in `PageSwitch.tla` with the page's code, slice B: below).
+(modelled in `PageSwitch.tla` with the page's code: below).
 
-## Findings (the page's stamp check, slice B)
+## Findings (the page's stamp check)
 
 `PageSwitch.tla` gained the disk project's stamp check with the page's
 code: the page asks for the open project's stamp, the worker answers
@@ -264,32 +305,3 @@ Not modelled: the stamps' values (the check that a reply equals the
 snapshot's, and the wait while a write is in flight, which keeps the
 page's own write from showing the notice: browser-tested, not a
 protocol step).
-
-## What the tla target could and could not express (spec/)
-
-`spec/` models the same protocol's lifecycles with the generator
-(`Tooling.ProjectDirectory`, `Tooling.ProjectRename`, flows `ImportProject`,
-`DuplicateProject`, `DeleteProject`, `RenameProject`), checked in `task
-tla:check` from a copy with `gen tla` (spec/ leaves tla off, as the example
-does: `gen:` is not in the export, so enabling it would break the export,
-apply round trip; and commits no generated output). It found:
-`DeleteProject` can never start (a flow starts its aggregate in the initial
-state, `None`, which takes no `RemovalStarted`), the existing
-`GenerateOutputs` and `ApplyDocument` flows can never fail (their failures
-are prose: no guard can block the step), and a directory's name can cycle
-forever as tabs keep closing. Since the review the machine has the plain
-create (`Claimed -> Complete` on `InitWritten`), an empty directory is
-`Incomplete` throughout, and `Removed` returns to `None` (names are reused),
-so it has no terminal state and no `AlwaysTerminates`. What it could not say:
-concurrency between tabs, two instances of one aggregate in a flow (a
-rename's old and new directory: modelled as a `ProjectRename` aggregate
-instead), a flow starting part way through a lifecycle, a crash at any step
-(encoded as a `tabOpen` guard on each event), and transitions that change
-fields. REQ-039 (draft) asks for these. Since REQ-039 and REQ-044 the generator says most of them: two tabs
-are two interleaved runs (`runs: 2`) on shared instances, and a tab's
-Web Lock is a step's `holds` (taken `ifAvailable`, refused when another
-run holds it, let go at the run's end, a closing tab releasing only its
-own): `RenameProject` and `DeleteProject` never get stuck at two tabs.
-What stays this spec's alone: the queued `wait()`, a tab that already
-holds its project's lock before a rename, two tabs claiming one new name,
-and the old marker's failed write (`MarkCanFail`).

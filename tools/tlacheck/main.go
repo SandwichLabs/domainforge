@@ -1,6 +1,6 @@
 // Command tlacheck checks a TLA+ module of DomainForge's subset with
 // internal/tlacheck, the Go model checker, and prints one line of JSON
-// (docs/generation.md, The Go checker):
+// (docs/tla-checking.md, The Go checker):
 //
 //	tlacheck -config FILE.cfg [-workers N|auto] [-timeout D] [-max-states N] [-max-memory BYTES] [-trace]
 //	         [-cpuprofile FILE] [-memprofile FILE] FILE.tla

@@ -1,7 +1,7 @@
 package model
 
 // A datetime payload's text and the timestamps DomainForge holds
-// (project-behaviour.md, Payload values and Timestamps and durations):
+// (eval.md, Payload values and Timestamps and durations):
 // three fixed shapes, Go's time.Parse, a location that is never the
 // host's zone, and years 1 to 9999.
 

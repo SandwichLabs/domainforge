@@ -28,7 +28,8 @@ import (
 // the failures every operation can be pushed into.
 
 // docExits maps each problem code docs/contract.md gives an exit code for
-// to the exit codes it allows.
+// (in a table row, or in Problems' list of each area's codes) to the exit
+// codes it allows.
 var docExits = sync.OnceValue(func() map[string][]int {
 	path := filepath.Join(filepath.Dir(exampleDir), "..", "docs", "contract.md")
 	data, err := os.ReadFile(path)
@@ -39,8 +40,12 @@ var docExits = sync.OnceValue(func() map[string][]int {
 	code := regexp.MustCompile("`([a-z0-9_.]+)`")
 	more := regexp.MustCompile(`exit (\d)`)
 	out := map[string][]int{}
+	problems := false // in ## Problems, whose areas list their codes
 	for line := range strings.SplitSeq(string(data), "\n") {
-		if !strings.HasPrefix(line, "|") {
+		if strings.HasPrefix(line, "## ") {
+			problems = line == "## Problems"
+		}
+		if !strings.HasPrefix(line, "|") && (!problems || !strings.HasPrefix(line, "- ")) {
 			continue
 		}
 		for _, m := range group.FindAllStringSubmatch(line, -1) {

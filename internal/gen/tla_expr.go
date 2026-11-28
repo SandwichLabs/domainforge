@@ -47,7 +47,7 @@ type tlaEnv struct {
 	eventText string            // the bound payload
 	// present, when set, is the presence flag of self's optional field
 	// name an effect sets ("" for any other field): the record's field
-	// that says it is known written (docs/generation.md, presence).
+	// that says it is known written (docs/tla.md, Effects in TLA+).
 	present func(name string) string
 	// atoms asks for the translated text's atoms (a rules module's groups
 	// and classes, tla_rules.go).

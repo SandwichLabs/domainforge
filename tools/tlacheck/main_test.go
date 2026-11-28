@@ -11,7 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// The command line tla-check.sh calls (docs/generation.md, Running TLC):
+// The command line tla-check.sh calls (docs/tla-checking.md, Running TLC):
 // one line of JSON on stdout, exit 0 holds, 1 violated, 2 error.
 func TestRun_Contract(t *testing.T) {
 	dir := filepath.Join("..", "..", "scripts", "testdata", "tla")

@@ -111,7 +111,7 @@ gen tla                  -                 Generate TLA+: a module and TLC confi
 gen docs                 -                 Generate Markdown docs: an index, a page per context, the glossary and the requirements, with Mermaid diagrams (off unless enabled) (default gen/docs)
 gen eval                 -                 Generate Evaluator: the rules and field constraints as one expression document and a TypeScript and a Go runtime that check a state as DomainForge does (off unless enabled) (default gen/eval)
 gen all                  -                 Generate every enabled target (openapi, jsonschema; tla, docs and eval when enabled) into gen/
-gen diff                 generate          Generate OpenAPI, JSON Schema, TLA+ and docs from the model: a dry run with each file's diff unless dry_run is false
+gen diff                 generate          Generate OpenAPI, JSON Schema, TLA+, docs and an evaluator from the model: a dry run with each file's diff unless dry_run is false
 gen trace                trace             Trace a line of a generated file back to the model element it comes from
 gen targets              -                 List the generators' targets: enabled, output, settings, and whether their files are up to date
 gen settings             -                 List each target's output and settings as domainforge.yaml sets them, with what is wrong; works when gen: does not resolve

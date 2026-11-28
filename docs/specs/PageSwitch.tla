@@ -17,7 +17,7 @@
 (* applies its reply. Guard: loadOnce drops a reply when the open project  *)
 (* changed or the session reset while it waited (V1; reset bumps S.gen).   *)
 (*                                                                         *)
-(* A disk project's stamp check (slice B; session.js checkDisk, worker.js  *)
+(* A disk project's stamp check (session.js checkDisk, worker.js           *)
 (* onmessage's "stamp"): the page asks for the stamp of the project it has *)
 (* open (on focus, on visibilitychange, after each command); the worker    *)
 (* answers outside its queue (a fetch), so the reply can reach the page    *)

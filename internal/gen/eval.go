@@ -3,7 +3,7 @@ package gen
 // The eval target: an evaluator for the model's rules and field
 // constraints, as one expression document (bundle.json) and a runtime
 // that interprets it, checked against what DomainForge itself says
-// (docs/generation.md, eval; docs/project-behaviour.md, Evaluating
+// (docs/generation.md, eval; docs/eval.md, Evaluating
 // outside DomainForge). The Go runtime is internal/gen/evalrt, written
 // out with its package clause replaced; the TypeScript one is
 // internal/gen/evalrt/ts (eval_ts.go).

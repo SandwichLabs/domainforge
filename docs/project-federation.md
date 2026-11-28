@@ -437,7 +437,7 @@ import is never read; one import's tree has the disk project's caps
 (10 000 entries, 64 MiB, 16 MiB a file; `import.too_large` over them)
 rather than a share of 256 MiB; and `import add` (or `apply`) of a new
 entry, which loads it before it is written, sees it `import.not_allowed`
-for that one command ([playground.md, Imports](playground.md#imports-c)). Later, an import there may name only a
+for that one command ([playground.md, Imports](playground.md#a-disk-projects-imports)). Later, an import there may name only a
 sibling OPFS project, `path: ../<name>` with one `..` and a valid project
 name (all OPFS projects on the origin are the user's own), read
 consistently (`consistent` in `worker-lock.js`) without taking its lock, under

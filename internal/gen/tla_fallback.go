@@ -10,7 +10,7 @@ import (
 	"github.com/SandwichLabs/domainforge/internal/model"
 )
 
-// The over-cap fallback (issue #59; docs/generation.md, Rules modules:
+// The over-cap fallback (issue #59; docs/tla.md, Rules modules:
 // groups, parts and narrowed integers). A group of rules whose record set
 // is estimated past the checker's set cap cannot be checked as one part:
 // each of its rules is then a part of its own, over only the fields it

@@ -1,6 +1,6 @@
 package gen
 
-// The eval target's flows (docs/project-behaviour.md, Flows outside
+// The eval target's flows (docs/eval.md, Flows outside
 // DomainForge): only what model.RunFlow reads, with every name the flow
 // writes worked out here (model.FlowRunInstances, StepTargets,
 // DeclaredTargets, HeldNames), so a runtime never resolves a flow's

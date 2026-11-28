@@ -28,7 +28,7 @@ func withProblems(probs []contract.Problem, key string) []contract.Problem {
 }
 
 // A flow instance's with: value is checked by CheckInstance's per-field
-// check (docs/project-behaviour.md, Instances; the L3 case table, rows D0
+// check (docs/project-behaviour.md, Instances and interruptions; the L3 case table, rows D0
 // to D22 and the controls): every row's verdict, and the problem's
 // message is CheckInstance's first issue on the key, less the issues of a
 // constraint validate reports as rule.bad_constraint, with the count of

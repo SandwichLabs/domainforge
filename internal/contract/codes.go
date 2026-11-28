@@ -11,7 +11,7 @@ type Code struct {
 	Area       string
 	Severities []Severity
 	// Doc is the file under docs/ and the section that documents the
-	// code (contract.md, or the doc its area's wildcard points to).
+	// code (contract.md or the doc its area's wildcard points to).
 	Doc string
 	// Note says what a reader of the code alone would miss.
 	Note string

@@ -40,7 +40,7 @@ func ints(ns ...int) string {
 const varMS = `{"k":"var","name":"ms"}`
 
 // The step counts the TypeScript runtime must give too
-// (docs/project-behaviour.md, Limits and errors): one per node, the length
+// (docs/eval.md, Limits and errors): one per node, the length
 // of each list or map built, and one per pair of values an equality
 // compares (== stops at the first unequal pair, @dec.eq walks them all), an
 // in on a list counting each element compared and a lookup costing nothing.

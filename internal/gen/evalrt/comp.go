@@ -2,7 +2,7 @@ package evalrt
 
 // Comprehensions: cel-go's own expansion of each macro (all, exists,
 // exists_one, map, filter, sortBy), evaluated as its evalFold does
-// (docs/project-behaviour.md, Comprehensions): the range, then the start,
+// (docs/eval.md, Comprehensions): the range, then the start,
 // then for each element (one step each) the condition and the step, then
 // the result without the iteration variable.
 

@@ -205,7 +205,7 @@ const prims = {
   },
 };
 
-// The Standard Schema validators (docs/generation.md, Standard Schema):
+// The Standard Schema validators (docs/eval.md, Standard Schema):
 // every checkObject line also goes through its object's
 // schemas[name]["~standard"].validate, compared with this module's own
 // checkObject on the same input: no issues exactly when it is ok (and

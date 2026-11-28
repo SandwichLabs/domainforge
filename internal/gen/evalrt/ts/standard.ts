@@ -1,4 +1,4 @@
-// Standard Schema (docs/generation.md, Standard Schema): a validator for
+// Standard Schema (docs/eval.md, Standard Schema): a validator for
 // each object, over checkObject, with the ~standard interface any Standard
 // Schema consumer takes. Imported by index.ts alone (no other runtime file
 // imports it).

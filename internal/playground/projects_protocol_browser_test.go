@@ -436,8 +436,8 @@ func TestBrowser_ProjectsRemoveMarkerLast(t *testing.T) {
 // A snapshot load in flight when the project closes under it (the worker's
 // wait() callback closes a read-only tab's project when another tab removed
 // it, between the load's export and its reply) is dropped: the snapshot of
-// a project no longer open is never shown (docs/specs/README.md, the
-// browser's session switch). The page holds the export's reply back until
+// a project no longer open is never shown (docs/specs/PageSwitch.tla,
+// the browser's session switch). The page holds the export's reply back until
 // the closing status has landed, the order the worker can post them in.
 func TestBrowser_ProjectsLoadAcrossAClose(t *testing.T) {
 	t.Parallel()

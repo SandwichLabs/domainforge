@@ -10,7 +10,7 @@ import (
 	"github.com/SandwichLabs/domainforge/internal/model"
 )
 
-// Time ticks (generation.md, Exact decimals and time ticks in TLA+): with
+// Time ticks (tla.md, Exact decimals and time ticks): with
 // time_ticks set, every timestamp is an integer of ticks of the unit since
 // tlaEpoch (UTC), a duration an integer of ticks; comparisons, t ± d,
 // t - t, d ± d and the UTC getters translate exactly. CEL is unchanged:

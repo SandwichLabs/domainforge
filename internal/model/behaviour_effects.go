@@ -19,7 +19,7 @@ import (
 	"github.com/SandwichLabs/domainforge/internal/decimal"
 )
 
-// Effects (docs/project-format.md, Effects): a transition sets fields of
+// Effects (docs/project-behaviour.md, Effects): a transition sets fields of
 // its object as it fires, each a CEL expression over the guard's
 // variables, all evaluated on the object before the transition. And a
 // flow instance's with: values, the fields it starts with.
@@ -324,7 +324,7 @@ func (v *validator) checkWith(c *Context, f *Flow, in *Instance, o *Object, at s
 			msg, cut := vc.problem(o, fld, in.With[k])
 			if cut {
 				// Fail closed: a value the budget did not finish is not
-				// known to fit (docs/project-behaviour.md, Instances).
+				// known to fit (docs/project-behaviour.md, Instances and interruptions).
 				why := BudgetRanOut
 				if v.ctx.Err() != nil {
 					why = "the validation was cancelled"
@@ -515,7 +515,7 @@ func PayloadValue(v any) any {
 		return x.String()
 	case decimal.Decimal:
 		// A decimal result is written as its exact text: a JSON number
-		// loses digits in JavaScript (project-format.md, Exact decimals).
+		// loses digits in JavaScript (project-behaviour.md, Exact decimals).
 		return x.String()
 	case []any:
 		out := make([]any, len(x))

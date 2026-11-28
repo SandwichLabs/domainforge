@@ -478,7 +478,7 @@ func evalUnsupportedRules(got evalrt.FlowRun) map[string]bool {
 }
 
 // evalFlowCompare compares a run with DomainForge's, through the
-// projection of docs/project-behaviour.md, Flows outside DomainForge.
+// projection of docs/eval.md, Flows outside DomainForge.
 func evalFlowCompare(t *testing.T, want model.FlowRunOutput, got evalrt.FlowRun, msg ...any) (nSteps, nDeliveries int) {
 	t.Helper()
 	unsup := evalUnsupportedRules(got)

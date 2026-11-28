@@ -69,7 +69,7 @@ func TestCodes_Registry(t *testing.T) {
 	}
 }
 
-// Every code is documented: in docs/contract.md, by name or under its
+// Every code is documented: in docs/contract.md by name or under its
 // area's wildcard (`model.*`: project-format.md lists those), and by
 // name in the section its Doc names.
 func TestCodes_Documented(t *testing.T) {

@@ -78,7 +78,7 @@ func TestExample_ValidatesWithoutErrors(t *testing.T) {
 	p, _ := loadExample(t)
 	all := Validate(context.Background(), p, Options{})
 	assert.False(t, HasErrors(all), "%+v", all)
-	// Every failure path can be taken (docs/project-format.md, Flows):
+	// Every failure path can be taken (docs/project-behaviour.md, Flows):
 	// Draft:OrderPlaced:Placed is guarded, and CapturePayment, on Payment
 	// (no machine), has none.
 	for _, pr := range all {

@@ -33,7 +33,11 @@ parser is plain Go and builds for `js`.
 - [Formatting](#formatting)
 - [apply and export](#apply-and-export)
 - [Commands](#commands)
+  - [Templates](#templates)
+  - [Write results](#write-results)
 - [Edit commands](#edit-commands)
+  - [Edits](#edits)
+  - [schema suggest](#schema-suggest)
 - [validate](#validate)
 - [Generation](#generation)
 - [The checkout example](#the-checkout-example)
@@ -1001,14 +1005,15 @@ contexts:
 | `rename <ref> <new>` | `model_rename` | Rename any element, or move an object (`Context.Name`) |
 | `schema map <target> <term>`, `schema unmap <target>` | `schema_map`, `schema_unmap` | Map an object to a type (`--field F=P`: and fields of it, one write) or a field to a property; unmap |
 | `schema suggest <object>`, `schema suggest --all \| --context C` | `schema_suggest` | Rank mappings for an object and its fields; a batch: every unmapped object and field |
-| `rule test [rule]` | `rule_test` | Run a rule's cases, or evaluate a rule, field constraint, guard or ad-hoc expression on a payload; with no rule, every rule's cases; exit 1 on a failing case |
+| `rule test [rule]` | `rule_test` | Run a rule's cases, or evaluate a rule, field constraint, guard or ad-hoc expression on a payload; with no rule, every rule's cases; exit 1 on a failing case; `--trace` (`trace: true`) adds why each result is what it is ([Why a rule failed: traces](project-behaviour.md#why-a-rule-failed-traces)) |
+| `object check <object> --payload P` | (CLI only) | Check a state against an object: required fields, types, enums, constraints and its rules ([Checking an instance](project-behaviour.md#checking-an-instance)) |
 | `machine simulate [machine]` | `machine_simulate` | Step a lifecycle through events with sample payloads; with `--flow` and no machine, run the flow (as `flow simulate`) |
 | `flow simulate <flow>` | `machine_simulate` with `flow` and no `machine` | Run a flow's steps end to end ([Running a flow](project-behaviour.md#analysis-and-simulation)); `--expect END[@STEP]`: exit 1 on another end |
 | `machine`, `flow`, `rule` … | (CLI only) | Add, list, show, edit, analyse; see [Edit commands](#edit-commands) |
 | `context`, `object`, `object field`, `term`, `req` … | (CLI only) | Add, list, show, edit, rename, move and remove one element at a time |
 | `source add\|set\|clear REF`, `source list [--path P] [--url U] [--ref T] [--within REF]` | (CLI only) | Change an element's sources; list every element's sources, filtered: which elements cite a file, a URL or a citation ([Sources](#sources-citations-and-code-locations)) |
 | `import list\|add\|rm\|pin` | (CLI only: `model_apply` sets `imports:`, `model_get` with `import` reads an import's project) | Import other projects read-only ([Federation](#federation-imports)) |
-| `gen diff`, `gen trace` | `generate`, `trace` | Generate OpenAPI and JSON Schema (a dry run by default over MCP), and trace output to the model; `gen openapi\|jsonschema\|all\|targets` are CLI only ([Generation](#generation)) |
+| `gen diff`, `gen trace` | `generate`, `trace` | Generate every enabled target (a dry run by default over MCP), and trace output to the model; `gen openapi\|jsonschema\|tla\|docs\|eval\|all`, `gen check`, `gen targets`, `gen settings` and `gen set\|unset\|enable\|disable` are CLI only ([Generation](#generation)) |
 
 **init** writes `domainforge.yaml` (name, namespace, `schemaorg_version`,
 the project's `meta:`), `glossary.yaml` (`terms: []`) and
@@ -1025,7 +1030,8 @@ the project's `meta:`), `glossary.yaml` (`terms: []`) and
   (exit 5). One that holds only tool config gets `project:` and `meta:`
   added, keeping the rest. Any other model file already there is
   `model.conflict` (exit 5).
-- The directory must exist. A model file already under `contexts/` is
+- init makes the directory and its missing parents, as `project duplicate`
+  does ([contract.md, Projects](contract.md#projects)). A model file already under `contexts/` is
   `model.conflict` too: init does not adopt files it did not write.
 - The name may not be empty, contain control characters or line breaks
   (U+2028 and U+2029 too; format characters such as a zero-width joiner
@@ -1176,7 +1182,7 @@ use (at least three digits); removing the highest frees its number.
 to an object, and none is added: an object or field named like a term or
 one of its synonyms (ignoring case, spaces and underscores) is that term
 (`term show` lists them as `used_by`, and forbidden words as
-`forbidden_uses`). So the plan's `term link` is not a command; renaming the
+`forbidden_uses`). So `term link` (an early design's) is not a command; renaming the
 object or the term is how the two are kept together.
 
 **Mappings.** `schema map OBJ TYPE --field FIELD=PROPERTY …` maps the
@@ -1394,7 +1400,7 @@ weights are a first guess, checked against a subset of the real schema.org
 30.1 vocabulary (`internal/schemadb/schemadbtest/testdata/checkout-30.1.jsonld`, the
 terms the checkout example touches; `TestSchemaSuggest_RealVocabulary`)
 keyword-only and with the fake embedder; they are untested with a real
-embedding server, and the plan's labelled set should retune them.
+embedding server, and a labelled set should retune them.
 
 ## validate
 

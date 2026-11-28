@@ -12,7 +12,7 @@ import (
 	"github.com/SandwichLabs/domainforge/internal/model"
 )
 
-// Rules (docs/project-format.md, Rules): an object's rules (R-nnn, with a
+// Rules (docs/project-behaviour.md, Rules): an object's rules (R-nnn, with a
 // CEL expression and sample payloads), its fields' constraints and its
 // machines' guards. rule list and rule show report all three, each with
 // its kind and enforcement.

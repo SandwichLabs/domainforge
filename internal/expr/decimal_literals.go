@@ -123,7 +123,7 @@ var decimalCapable = []string{"decimal", RoundFn, DivideFn, "math.abs", "math.si
 // literalTypes decides, for each literal-only root (a placeholder in the
 // first pass's checked AST), whether it is a double (it meets a double)
 // or a decimal: expected-type propagation through operators, lists, in,
-// ?: and function arguments (project-format.md, Exact decimals).
+// ?: and function arguments (project-behaviour.md, Exact decimals).
 func literalTypes(checked *ast.AST, ph map[int64]bool, rootWant *types.Type) map[int64]bool {
 	lc := litCtx{checked: checked, par: parents(checked.Expr()), ph: ph, rootWant: rootWant}
 	out := map[int64]bool{}

@@ -1,6 +1,6 @@
 // Machines (evalrt's machine.go): step (one event) and simulate (a
 // sequence of them), as DomainForge's machine simulate runs them
-// (docs/project-behaviour.md, Machines outside DomainForge): every
+// (docs/eval.md, Machines outside DomainForge): every
 // machine of the object takes an event together or not at all, the first
 // candidate whose guard passes fires, effects are evaluated on the object
 // before the event and set at once, and the rules that read a changed
@@ -28,7 +28,7 @@ const maxNative = 64;
 
 export type Outcome = "fired" | "rejected" | "blocked" | "unknown";
 
-/** Reason is the stable code for a machine's outcome (docs/project-behaviour.md, Machines outside DomainForge, Results); in a flow run a machine whose instance's step did not take the event together is instance_refused. */
+/** Reason is the stable code for a machine's outcome (docs/eval.md, Machine results); in a flow run a machine whose instance's step did not take the event together is instance_refused. */
 export type Reason = "fired" | "no_transition" | "unknown_event" | "no_guard_passed" | "guard_error" | "effect_error" | "unsupported" | "machine_refused" | "too_large" | "instance_refused";
 
 /** RuleNow is a rule's result after a step, or at the start: one that is unchecked is never listed. */

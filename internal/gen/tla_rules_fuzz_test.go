@@ -18,7 +18,7 @@ import (
 	"github.com/SandwichLabs/domainforge/internal/tlacheck"
 )
 
-// The rules-domain fuzzer (docs/generation.md, The rules-domain fuzzer):
+// The rules-domain fuzzer (docs/tla-checking.md, The rules-domain fuzzer):
 // random rules over small random objects, each case checked three ways.
 // Oracle 1: CEL (internal/expr) by brute force over the original bounded
 // domain (today's sets, read from the plain module's Lits and Strings),

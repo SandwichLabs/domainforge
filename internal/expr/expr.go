@@ -631,7 +631,7 @@ func analyse(a *ast.AST, vars map[string]model.ExprType) ([]string, bool) {
 // fixedZoneTimestamps redeclares timestamp(string) so its value's
 // location is never the host's zone: cel-go's conversion keeps
 // time.Parse's location, which is the process's local zone when the
-// offset is local's (project-behaviour.md, Timestamps and durations).
+// offset is local's (eval.md, Timestamps and durations).
 func fixedZoneTimestamps() cel.EnvOption {
 	return cel.Function(overloads.TypeConvertTimestamp,
 		cel.Overload(overloads.StringToTimestamp, []*cel.Type{cel.StringType}, cel.TimestampType,

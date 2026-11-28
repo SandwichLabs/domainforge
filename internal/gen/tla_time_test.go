@@ -30,7 +30,7 @@ contexts:
           - {name: n, type: integer, required: true}
 `
 
-// The time ticks differential (generation.md, Time ticks): each row
+// The time ticks differential (tla.md, Time ticks): each row
 // evaluated by CEL on timestamps and durations on the tick grid, as
 // ASSUME R(v) = CEL's result (an unknown only over-approximates: \E u),
 // under each unit, checked by the Go checker. Leap days, the turn of a

@@ -1,4 +1,4 @@
-# Effects in TLA+ (docs/generation.md, Effects in TLA+): an exact effect
+# Effects in TLA+ (docs/tla.md, Effects in TLA+): an exact effect
 # that may leave its domain (a bounded module), one that is not TLA+ (any
 # value), an enum copied from an event, a flow whose later guard reads what
 # earlier effects wrote from an instance's with: values, and two machines
