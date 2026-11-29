@@ -102,7 +102,7 @@ func runInit(ctx context.Context, d Deps, in InitIn) (Result[InitOut], error) {
 		switch existing, err := model.Load(files); {
 		case err == nil:
 			return nil, nil, contract.Fail(contract.ExitConflict, CodeProjectExists,
-				fmt.Sprintf("%s already holds the project %s", model.ProjectFile, existing.Name), "domainforge validate")
+				fmt.Sprintf("%s already holds the project %s", model.ProjectFile, existing.Name), "domainforge project show")
 		case !isProblem(err, model.CodeProjectNotFound):
 			return nil, nil, err
 		}
@@ -354,7 +354,7 @@ func Export() Op[ExportIn, model.Document] {
 
 // ApplyIn is the input to apply.
 type ApplyIn struct {
-	Document string `json:"document" file:"file" short:"f" jsonschema:"the YAML or JSON document to apply"`
+	Document string `json:"document" file:"file" jsonschema:"the YAML or JSON document to apply: the shape {{cli:export}}{{mcp:model_get}} returns (contexts[].objects[].fields[], glossary, requirements), holding only what changes; elements match by meta: identity, else by name; e.g. {contexts: [{name: Ordering, objects: [{name: Order, fields: [{name: notes, type: text}]}]}]}"`
 	DryRun   bool   `json:"dry_run,omitempty" flag:"dry-run" jsonschema:"report the changes and problems without writing"`
 	// Check is the gate "the committed model is what the document says"
 	// (docs/contract.md, Checks); CheckUnchanged is its old name.
@@ -373,7 +373,7 @@ type ApplyOut struct {
 // Apply merges a document into the project.
 func Apply() Op[ApplyIn, ApplyOut] {
 	return Op[ApplyIn, ApplyOut]{
-		Meta: Meta{Name: "apply", Path: []string{"apply"}, Tool: "model_apply",
+		Meta: Meta{Name: "apply", Examples: []Example{{Args: `apply -f model.yaml --dry-run`, Comment: "what a document would change, as diffs"}}, Path: []string{"apply"}, Tool: "model_apply",
 			Summary: "Add and update model elements from one YAML or JSON document; never deletes"},
 		Run: runApply,
 	}

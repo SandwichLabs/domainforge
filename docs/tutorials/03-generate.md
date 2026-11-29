@@ -814,7 +814,7 @@ domainforge validate --check --offline > /dev/null
 domainforge rule test --offline --quiet > /dev/null
 domainforge gen diff --check --offline --quiet > /dev/null
 domainforge gen check --offline --quiet > /dev/null
-domainforge flow simulate BorrowCopy --object 'Loan={"borrowedOn": "2026-03-02", "dueOn": "2026-03-23"}' --payload 'HandOut={"handedOutOn": "2026-03-02"}' --payload 'ReturnCopy={"returnedOn": "2026-03-20"}' --expect done --offline --quiet > /dev/null
+domainforge flow simulate BorrowCopy --instance-payload 'Loan={"borrowedOn": "2026-03-02", "dueOn": "2026-03-23"}' --payload 'HandOut={"handedOutOn": "2026-03-02"}' --payload 'ReturnCopy={"returnedOn": "2026-03-20"}' --expect done --offline --quiet > /dev/null
 echo "every check passed"
 ```
 

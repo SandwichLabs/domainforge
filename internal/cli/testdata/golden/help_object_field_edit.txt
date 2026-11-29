@@ -1,0 +1,35 @@
+Change a field's type or options
+
+Arguments:
+  <field>  the field: Context.Object.field
+
+Usage:
+  domainforge object field edit <field> [flags]
+
+Flags:
+      --custom[=false]       deliberately unmapped (true also clears the mapping)
+      --description string   what it holds; empty clears
+      --dry-run              show the changes without writing
+      --enum strings         allowed values; empty clears (comma-separated)
+      --format string        text: a JSON Schema format (email, uri, date-time, uuid, …); empty clears
+  -h, --help                 help for edit
+      --identity[=false]     whether it is the object's identity (false clears)
+      --max string           numbers: the largest value allowed; empty clears
+      --max-length string    text and lists: the most characters or items allowed; empty clears
+      --min string           numbers: the smallest value allowed; empty clears
+      --min-length string    text and lists: the fewest characters or items allowed; empty clears
+      --pattern string       text: a regular expression (RE2 syntax) the value must match; empty clears
+      --required[=false]     whether it is required (false clears)
+      --scale string         decimals: the most digits after the point (0 to 18); empty clears
+      --schema string        its schema.org property; empty clears
+      --type string          its new type: a primitive (string, text, integer, number, decimal, boolean, date, datetime, duration, uuid, uri, email), an object's name (embeds it), ref X (holds X's identity) or list T; Context.Name for another context's object
+
+Global Flags:
+      --config string    user config file (default: ~/.config/domainforge/config.yaml)
+      --json             alias for --output json
+      --no-input         never prompt; on by default without a terminal
+      --offline          never touch the network
+  -o, --output string    output format: text, json or yaml
+      --project string   project directory (default: current directory)
+  -q, --quiet            print only results, no warnings
+  -v, --verbose          write debug logs to stderr and list everything in text output

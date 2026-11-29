@@ -25,7 +25,7 @@ const CodeBadRestore = "project.bad_restore"
 
 // RestoreIn is the input to project restore.
 type RestoreIn struct {
-	Document string `json:"document" file:"file" short:"f" jsonschema:"the restore, JSON: {\"files\": [{\"path\": \"glossary.yaml\", \"sha256\": \"<what the file holds now; empty: it must not exist>\", \"content\": \"<what it gets; null removes it>\"}]}"`
+	Document string `json:"document" file:"file" jsonschema:"the restore, JSON: {\"files\": [{\"path\": \"glossary.yaml\", \"sha256\": \"<what the file holds now; empty: it must not exist>\", \"content\": \"<what it gets; null removes it>\"}]}"`
 	DryRun   bool   `json:"dry_run,omitempty" flag:"dry-run" jsonschema:"show each file's diff without writing"`
 	Yes      bool   `json:"yes,omitempty" flag:"yes" jsonschema:"confirm: the files are replaced or removed"`
 }

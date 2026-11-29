@@ -1420,7 +1420,7 @@ change). Read-only.
   named by the object's qualified name (`Ordering.Order`, which no
   declared instance can be called). Each starts where the flow starts it
   (its `start`, else its machines' initial states; a machine with no
-  initial state never moves) with its `with:` values. `--object
+  initial state never moves) with its `with:` values. `--instance-payload
   INSTANCE=PAYLOAD` (repeatable; JSON or YAML) gives an instance's
   starting object, over its `with:` values key by key at the top level
   (as `machine simulate --instance`); `INSTANCE` is a declared instance's
@@ -1533,10 +1533,10 @@ O='order={"lines": [{"quantity": 1, "price": {"amount": 10, "currency": "EUR"}}]
 P='payment={"amount": {"amount": 10, "currency": "EUR"}}'
 TEN='{"amount": {"amount": 10, "currency": "EUR"}}'
 NINE='{"amount": {"amount": 9, "currency": "EUR"}}'
-domainforge flow simulate PlaceOrder --object "$O" --object "$P" --payload "CapturePayment=$TEN" --expect done
-domainforge flow simulate PlaceOrder --object 'order={"lines": []}' --expect failed@PlaceOrder
-domainforge flow simulate PlaceOrder --object "$O" --object "$P" --payload "CapturePayment=$NINE" --expect failed@CapturePayment
-domainforge flow simulate PlaceOrder --object "$O" --object 'payment={"amount": {"amount": 9, "currency": "EUR"}}' --payload "CapturePayment=$TEN" --expect failed@CapturePayment
+domainforge flow simulate PlaceOrder --instance-payload "$O" --instance-payload "$P" --payload "CapturePayment=$TEN" --expect done
+domainforge flow simulate PlaceOrder --instance-payload 'order={"lines": []}' --expect failed@PlaceOrder
+domainforge flow simulate PlaceOrder --instance-payload "$O" --instance-payload "$P" --payload "CapturePayment=$NINE" --expect failed@CapturePayment
+domainforge flow simulate PlaceOrder --instance-payload "$O" --instance-payload 'payment={"amount": {"amount": 9, "currency": "EUR"}}' --payload "CapturePayment=$TEN" --expect failed@CapturePayment
 ```
 
 ## Evaluating outside DomainForge

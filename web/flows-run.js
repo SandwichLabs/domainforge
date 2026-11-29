@@ -85,7 +85,7 @@ export function runOf(host) {
   function argv(r, fe, path = null) {
     const f = fe.f;
     const flags = [];
-    for (const k of keys(fe)) if (given(r.objects.get(k))) flags.push(["--object", k + "=" + r.objects.get(k).trim()]);
+    for (const k of keys(fe)) if (given(r.objects.get(k))) flags.push(["--instance-payload", k + "=" + r.objects.get(k).trim()]);
     for (const s of f.steps || []) if (s.event && given(r.payloads.get(s.command))) flags.push(["--payload", s.command + "=" + r.payloads.get(s.command).trim()]);
     for (const s of f.steps || []) {
       if (path && s === path.step) {

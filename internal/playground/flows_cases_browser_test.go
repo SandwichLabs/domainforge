@@ -740,7 +740,7 @@ func TestBrowser_FlowsRunFlow(t *testing.T) {
 	assert.Equal(t, "done", run.End)
 	assert.Equal(t, []string{"✓", "✓"}, run.Marks)
 	assert.Equal(t, []string{"order Paid", "payment Captured"}, run.Final)
-	assert.Equal(t, []string{"flow", "simulate", "Ordering.PlaceOrder", "--object", "order=" + simObject, "--object", "payment=" + ten,
+	assert.Equal(t, []string{"flow", "simulate", "Ordering.PlaceOrder", "--instance-payload", "order=" + simObject, "--instance-payload", "payment=" + ten,
 		"--payload", "CapturePayment=" + ten}, run.Argv)
 	nat, code := native(t, s.bin, s.env, nativeCheckout(t, s, "runflow"), append(append([]string{}, run.Argv...), "--expect", "done", "--json")...)
 	require.Equal(t, 0, code, nat)

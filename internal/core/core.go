@@ -238,6 +238,21 @@ type Meta struct {
 	// search its parents for the project (init creates where it is told;
 	// version works anywhere): docs/project-format.md, Finding the project.
 	NoDiscover bool
+	// MCPOnlyVia names the CLI-only operation that offers this one's
+	// MCP-only inputs (mcp:"only" fields) on the command line: flow.simulate
+	// for machine.simulate (docs/contract.md, MCP-only inputs).
+	MCPOnlyVia string
+	// Examples are the command lines --help shows (docs/contract.md, Help
+	// and usage errors); each runs on the checkout example as written.
+	Examples []Example
+}
+
+// Example is one command line of an operation's --help.
+type Example struct {
+	// Args is the command line after "domainforge", shell-quoted.
+	Args string `json:"args" jsonschema:"the command line after domainforge, shell-quoted"`
+	// Comment says what it shows, in one line.
+	Comment string `json:"comment" jsonschema:"what it shows"`
 }
 
 // Result is what a successful operation returns.

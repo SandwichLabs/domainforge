@@ -1,0 +1,31 @@
+Step a state machine through events with sample payloads: which transitions fire and which guards pass or fail
+
+Arguments:
+  <machine>  the machine: Ordering.Order#lifecycle
+
+Usage:
+  domainforge machine simulate <machine> [flags]
+
+Examples:
+  # pay an order: which transition fires and whether its guard passes
+  domainforge machine simulate 'Ordering.Order#lifecycle' --event 'PaymentReceived={"amount": {"amount": 25, "currency": "EUR"}}' --object '{"total": {"amount": 25, "currency": "EUR"}}'
+
+Flags:
+      --event stringArray          an event to apply, one per event in order: its name, or Name=PAYLOAD with the event's payload as JSON or YAML, e.g. PaymentReceived={"amount": {"amount": 25, "currency": "EUR"}} (repeat the flag) (@FILE or - reads it from a file or stdin)
+      --flow string                simulate in this flow, starting where it starts the machine (an instance's start state), the events the ones given
+      --from string                the state to start in (default: the initial state)
+  -h, --help                       help for simulate
+      --instance string            the flow's instance whose start state to begin in (default: the implicit instance, which starts in the initial state)
+      --interrupt string           the flow's interruption to deliver (its when text, or its number) after the events; its event is delivered as compensation and the run ends interrupted
+      --interrupt-payload string   the payload of the interruption's event, as JSON or YAML (@FILE or - reads it from a file or stdin)
+      --object string              the object's payload as JSON or YAML (its fields; the status field is set as the machine moves) (@FILE or - reads it from a file or stdin)
+
+Global Flags:
+      --config string    user config file (default: ~/.config/domainforge/config.yaml)
+      --json             alias for --output json
+      --no-input         never prompt; on by default without a terminal
+      --offline          never touch the network
+  -o, --output string    output format: text, json or yaml
+      --project string   project directory (default: current directory)
+  -q, --quiet            print only results, no warnings
+  -v, --verbose          write debug logs to stderr and list everything in text output

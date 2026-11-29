@@ -67,6 +67,15 @@ var funcs = template.FuncMap{
 		}
 		return strings.Join(qs, ", ")
 	},
+	"mcpOptional": func(o op) bool {
+		for _, a := range o.Args {
+			if a.MCPOptional {
+				return true
+			}
+		}
+		return false
+	},
+	"via": func(o op) string { return strings.ReplaceAll(o.MCPOnlyVia, ".", " ") },
 	"hasPayload": func(o op) bool {
 		for _, f := range o.Flags {
 			if f.Payload != "" {
@@ -111,6 +120,13 @@ var funcs = template.FuncMap{
 		}
 		panic("opgen: no CLI form for a " + f.Kind + " field")
 	},
+	"examples": func(o op) string {
+		lines := make([]string, 0, 2*len(o.Examples))
+		for _, e := range o.Examples {
+			lines = append(lines, "  # "+e.Comment, "  domainforge "+e.Args)
+		}
+		return strings.Join(lines, "\n")
+	},
 	"zero": func(f field) string {
 		return map[string]string{
 			"string": `""`, "int": "0", "bool": "false", "float64": "0", "strings": "nil",
@@ -138,7 +154,13 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 {{- end}}{{end}}
 		cmd := &cobra.Command{
 			Use:         {{q (use .)}},
-			Short:       {{q .Summary}},
+			Short:       {{q .Short}},
+{{- if ne .Long .Short}}
+			Long:        {{q .Long}},
+{{- end}}
+{{- with examples .}}
+			Example:     {{q .}},
+{{- end}}
 			Args:        usageArgs({{argsCheck .}}),
 			Annotations: map[string]string{"operation": {{q .Name}}, "read_only": "{{.ReadOnly}}"{{if .NoDiscover}}, "no_discover": "true"{{end}}},
 			RunE: func(cmd *cobra.Command, args []string) error {
@@ -173,6 +195,9 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 		cmd.Flags().{{flagFn .}}({{if .File}}&{{fileVar .}}{{else if .Ptr}}&{{ptrVar .}}{{else}}&in.{{.GoName}}{{end}}, {{q .Name}},{{if .Short}} {{q .Short}},{{end}} {{zero .}}, {{q .Usage}})
 {{- if .Deprecated}}
 		_ = cmd.Flags().MarkHidden({{q .Name}}) // the old name of --{{.Deprecated}}
+{{- end}}
+{{- if and .Ptr (eq .Kind "bool")}}
+		markPatch(cmd, {{q .Name}})
 {{- end}}
 {{- end}}
 		group(root{{with parents .}}, {{.}}{{end}}).AddCommand(cmd)
@@ -233,6 +258,11 @@ func Args(op string, in any) ([]string, error) {
 		if !ok {
 			return nil, fmt.Errorf("operation %s takes {{.InType}}, not %T", op, in)
 		}
+{{- if or .MCPOnly (mcpOptional .)}}
+		if {{range .MCPOnly}}isSet(v.{{.GoName}}) || {{end}}{{range .Args}}{{if .MCPOptional}}v.{{.GoName}} == "" || {{end}}{{end}}false {
+			return nil, fmt.Errorf("operation %s: the input is one only MCP takes (on the command line: {{via .}})", op)
+		}
+{{- end}}
 		return args{{.GoName}}(v), nil
 {{- end}}
 	}

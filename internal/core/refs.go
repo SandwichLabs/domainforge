@@ -183,11 +183,7 @@ func resolve(p *model.Project, ref, kind string) (element, error) {
 	case 1:
 		return found[0], nil
 	case 0:
-		what := ref
-		if kind != "" {
-			what = kind + " " + ref
-		}
-		return element{}, notFound(what, listHint(kind))
+		return element{}, refNotFound(p, ref, kind)
 	}
 	labels := make([]string, len(found))
 	for i, e := range found {
@@ -208,26 +204,6 @@ func resolve(p *model.Project, ref, kind string) (element, error) {
 	}
 	return element{}, usage(CodeAmbiguous,
 		fmt.Sprintf("%q names more than one element: %s", ref, strings.Join(labels, ", ")), hint)
-}
-
-func listHint(kind string) string {
-	switch kind {
-	case KindContext:
-		return "domainforge context list"
-	case KindObject, KindField:
-		return "domainforge object list"
-	case KindTerm:
-		return "domainforge term list"
-	case KindRequirement:
-		return "domainforge req list"
-	case KindMachine, KindState, KindTransition:
-		return "domainforge machine list"
-	case KindRule:
-		return "domainforge rule list"
-	case KindFlow, KindStep:
-		return "domainforge flow list"
-	}
-	return "domainforge export"
 }
 
 // byURI finds the element a meta URI names: by its fragment, provided the

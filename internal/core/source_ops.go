@@ -23,7 +23,7 @@ const CodeSourceBadBase = "source.bad_base"
 type SourceAddIn struct {
 	Ref         string   `json:"ref" arg:"ref" jsonschema:"the element: Context, Context.Object, Context.Object.field, a term, REQ-nnn, Context.Object#machine, Context.Object#machine/From:Event:To, R-nnn, Context.Flow, Context.Flow/Command or a meta URI"`
 	Kind        string   `json:"kind,omitempty" flag:"kind" jsonschema:"narrow the reference to one kind: context, object, field, term, requirement, machine, transition, rule, flow or step"`
-	Source      []string `json:"source,omitempty" flag:"source" jsonschema:"a source, a JSON or YAML mapping of ref, path, line, symbol, url and note (repeat the flag for more)"`
+	Source      []string `json:"source,omitempty" flag:"source" jsonschema:"a source, a JSON or YAML mapping of ref, path, line, symbol, url and note"`
 	IfNotExists bool     `json:"if_not_exists,omitempty" flag:"if-not-exists" jsonschema:"skip each source the element already has (equal but for its note); unchanged when all are there"`
 	DryRun      bool     `json:"dry_run,omitempty" flag:"dry-run" jsonschema:"show the changes without writing"`
 }
@@ -32,7 +32,7 @@ type SourceAddIn struct {
 type SourceEditIn struct {
 	Ref    string   `json:"ref" arg:"ref" jsonschema:"the element: Context, Context.Object, Context.Object.field, a term, REQ-nnn, Context.Object#machine, Context.Object#machine/From:Event:To, R-nnn, Context.Flow, Context.Flow/Command or a meta URI"`
 	Kind   string   `json:"kind,omitempty" flag:"kind" jsonschema:"narrow the reference to one kind: context, object, field, term, requirement, machine, transition, rule, flow or step"`
-	Source []string `json:"source,omitempty" flag:"source" jsonschema:"a source, a JSON or YAML mapping of ref, path, line, symbol, url and note (repeat the flag for more)"`
+	Source []string `json:"source,omitempty" flag:"source" jsonschema:"a source, a JSON or YAML mapping of ref, path, line, symbol, url and note"`
 	DryRun bool     `json:"dry_run,omitempty" flag:"dry-run" jsonschema:"show the changes without writing"`
 }
 

@@ -6,7 +6,7 @@
       "code": "model.not_found",
       "severity": "error",
       "message": "object Ordering.Nope is not in this project",
-      "hint": "domainforge object list"
+      "hint": "domainforge context show Ordering"
     }
   ],
   "next": []

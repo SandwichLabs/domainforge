@@ -173,7 +173,13 @@
           ],
           "type": "object"
         },
-        "output_type": "EditOut"
+        "output_type": "EditOut",
+        "examples": [
+          {
+            "args": "object add Ordering.Coupon --kind value_object --description 'A discount code.'",
+            "comment": "a value object in the Ordering context"
+          }
+        ]
       }
     ],
     "schemas": {

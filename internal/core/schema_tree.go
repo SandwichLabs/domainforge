@@ -13,7 +13,7 @@ const (
 // SchemaTreeIn is the input to schema.tree.
 type SchemaTreeIn struct {
 	ID    string `json:"id" arg:"id" jsonschema:"schema.org term: schema:Order, Order or https://schema.org/Order"`
-	Depth int    `json:"depth,omitempty" flag:"depth" short:"d" jsonschema:"levels of descendants to include (default 1, max 5)"`
+	Depth int    `json:"depth,omitempty" flag:"depth" jsonschema:"levels of descendants to include (default 1, max 5)"`
 }
 
 // TreeQuery is what the SchemaDB seam receives, already validated.

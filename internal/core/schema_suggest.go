@@ -16,11 +16,11 @@ import (
 
 // SchemaSuggestIn is the input to schema suggest.
 type SchemaSuggestIn struct {
-	Object  string `json:"object,omitempty" arg:"object" jsonschema:"the object to map: Context.Object (leave it out for all or context)"`
+	Object  string `json:"object,omitempty" arg:"object" jsonschema:"the object to map: Context.Object (leave it out for {{all}} or {{context}})"`
 	Type    string `json:"type,omitempty" flag:"type" jsonschema:"score the fields against this schema.org type's properties (default: the object's mapping; without one, rank types for the object); one object only"`
-	Limit   int    `json:"limit,omitempty" flag:"limit" short:"n" jsonschema:"candidates per field (default 3) or types (default 10); at most 50"`
+	Limit   int    `json:"limit,omitempty" flag:"limit" jsonschema:"candidates per field (default 3) or types (default 10); at most 50"`
 	All     bool   `json:"all,omitempty" flag:"all" jsonschema:"a batch: every unmapped object (its types) and every unmapped field of a mapped object (its properties), one row each in targets"`
-	Context string `json:"context,omitempty" flag:"context" jsonschema:"a batch, as all, of this context's objects only"`
+	Context string `json:"context,omitempty" flag:"context" jsonschema:"a batch, as {{all}}, of this context's objects only"`
 }
 
 // PropertySuggestion is one schema.org property proposed for a field.

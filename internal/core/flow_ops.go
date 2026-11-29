@@ -68,7 +68,7 @@ type FlowShowOut struct {
 type FlowAddIn struct {
 	Flow        string   `json:"flow" arg:"flow" jsonschema:"the new flow as Context.Name: Ordering.PlaceOrder"`
 	Description string   `json:"description,omitempty" flag:"description" jsonschema:"what it is for"`
-	Requirement []string `json:"requirement,omitempty" flag:"requirement" jsonschema:"a requirement it realises, REQ-nnn (repeat the flag for more)"`
+	Requirement []string `json:"requirement,omitempty" flag:"requirement" jsonschema:"a requirement it realises, REQ-nnn"`
 	IfNotExists bool     `json:"if_not_exists,omitempty" flag:"if-not-exists" jsonschema:"succeed without changes when the context already has the flow"`
 	DryRun      bool     `json:"dry_run,omitempty" flag:"dry-run" jsonschema:"show the changes without writing"`
 }
@@ -206,10 +206,10 @@ type FlowStepAddIn struct {
 	Command     string   `json:"command" arg:"command" jsonschema:"the command, an identifier that names the step: PlaceOrder"`
 	Actor       string   `json:"actor,omitempty" flag:"actor" jsonschema:"who or what sends the command: Customer"`
 	Aggregate   string   `json:"aggregate,omitempty" flag:"aggregate" jsonschema:"the object that handles it: an aggregate of the flow's context, or Context.Name"`
-	Instance    string   `json:"instance,omitempty" flag:"instance" jsonschema:"or the flow's instance that handles it (flow instance add), instead of aggregate"`
-	Instances   []string `json:"instances,omitempty" flag:"instances" split:"," jsonschema:"or several of the flow's instances that take its one event together, comma-separated: payment,order"`
-	Holds       []string `json:"holds,omitempty" flag:"holds" split:"," jsonschema:"shared instances whose lock the step takes for its run when it succeeds, comma-separated: old"`
-	Releases    []string `json:"releases,omitempty" flag:"releases" split:"," jsonschema:"instances whose lock the step lets go of when it succeeds, comma-separated: old"`
+	Instance    string   `json:"instance,omitempty" flag:"instance" jsonschema:"or the flow's instance that handles it (flow instance add), instead of {{aggregate}}"`
+	Instances   []string `json:"instances,omitempty" flag:"instances" split:"," jsonschema:"or several of the flow's instances that take its one event together: payment,order"`
+	Holds       []string `json:"holds,omitempty" flag:"holds" split:"," jsonschema:"shared instances whose lock the step takes for its run when it succeeds: old"`
+	Releases    []string `json:"releases,omitempty" flag:"releases" split:"," jsonschema:"instances whose lock the step lets go of when it succeeds: old"`
 	Event       string   `json:"event,omitempty" flag:"event" jsonschema:"the event that results: an event object, or Context.Name"`
 	Policy      string   `json:"policy,omitempty" flag:"policy" jsonschema:"what happens next, as prose: when an order is placed, request payment"`
 	IfNotExists bool     `json:"if_not_exists,omitempty" flag:"if-not-exists" jsonschema:"succeed without changes when the flow already has a step with this command"`
@@ -274,7 +274,7 @@ type FlowFailureAddIn struct {
 	When         string   `json:"when" flag:"when" jsonschema:"what goes wrong: The card is declined"`
 	Event        string   `json:"event,omitempty" flag:"event" jsonschema:"the event raised when it does, if any: an event object, or Context.Name"`
 	Instance     string   `json:"instance,omitempty" flag:"instance" jsonschema:"the instance its event goes to (default: the step's instances)"`
-	Instances    []string `json:"instances,omitempty" flag:"instances" split:"," jsonschema:"or several instances its event goes to, comma-separated: order,payment"`
+	Instances    []string `json:"instances,omitempty" flag:"instances" split:"," jsonschema:"or several instances its event goes to: order,payment"`
 	Compensation string   `json:"compensation,omitempty" flag:"compensation" jsonschema:"how it is put right: Cancel the order"`
 	IfNotExists  bool     `json:"if_not_exists,omitempty" flag:"if-not-exists" jsonschema:"succeed without changes when the step already has a failure with this when"`
 	DryRun       bool     `json:"dry_run,omitempty" flag:"dry-run" jsonschema:"show the changes without writing"`
@@ -328,11 +328,11 @@ func FlowFailureAdd() Op[FlowFailureAddIn, EditOut] {
 type FlowStepEditIn struct {
 	Step      string    `json:"step" arg:"step" jsonschema:"the step: Ordering.PlaceOrder/PlaceOrder"`
 	Actor     *string   `json:"actor,omitempty" flag:"actor" jsonschema:"who or what sends the command; empty clears"`
-	Aggregate *string   `json:"aggregate,omitempty" flag:"aggregate" jsonschema:"the object that handles it (clears instance); empty clears"`
-	Instance  *string   `json:"instance,omitempty" flag:"instance" jsonschema:"the flow's instance that handles it (clears aggregate and instances); empty clears"`
-	Instances *[]string `json:"instances,omitempty" flag:"instances" split:"," jsonschema:"several of the flow's instances that take its event together, comma-separated (clears aggregate and instance); empty clears"`
-	Holds     *[]string `json:"holds,omitempty" flag:"holds" split:"," jsonschema:"shared instances whose lock the step takes for its run, comma-separated; empty clears"`
-	Releases  *[]string `json:"releases,omitempty" flag:"releases" split:"," jsonschema:"instances whose lock the step lets go of, comma-separated; empty clears"`
+	Aggregate *string   `json:"aggregate,omitempty" flag:"aggregate" jsonschema:"the object that handles it (clears {{instance}}); empty clears"`
+	Instance  *string   `json:"instance,omitempty" flag:"instance" jsonschema:"the flow's instance that handles it (clears {{aggregate}} and {{instances}}); empty clears"`
+	Instances *[]string `json:"instances,omitempty" flag:"instances" split:"," jsonschema:"several of the flow's instances that take its event together (clears {{aggregate}} and {{instance}}); empty clears"`
+	Holds     *[]string `json:"holds,omitempty" flag:"holds" split:"," jsonschema:"shared instances whose lock the step takes for its run; empty clears"`
+	Releases  *[]string `json:"releases,omitempty" flag:"releases" split:"," jsonschema:"instances whose lock the step lets go of; empty clears"`
 	Event     *string   `json:"event,omitempty" flag:"event" jsonschema:"the event that results; empty clears"`
 	Policy    *string   `json:"policy,omitempty" flag:"policy" jsonschema:"what happens next; empty clears"`
 	DryRun    bool      `json:"dry_run,omitempty" flag:"dry-run" jsonschema:"show the changes without writing"`
@@ -560,8 +560,8 @@ type FlowFailureEditIn struct {
 	Failure      string    `json:"failure" arg:"failure" jsonschema:"the failure: its when text, or its number (1 is the first)"`
 	When         *string   `json:"when,omitempty" flag:"when" jsonschema:"what goes wrong (it names the failure)"`
 	Event        *string   `json:"event,omitempty" flag:"event" jsonschema:"the event raised; empty clears"`
-	Instance     *string   `json:"instance,omitempty" flag:"instance" jsonschema:"the instance its event goes to (clears instances); empty: the step's"`
-	Instances    *[]string `json:"instances,omitempty" flag:"instances" split:"," jsonschema:"several instances its event goes to, comma-separated (clears instance); empty: the step's"`
+	Instance     *string   `json:"instance,omitempty" flag:"instance" jsonschema:"the instance its event goes to (clears {{instances}}); empty: the step's"`
+	Instances    *[]string `json:"instances,omitempty" flag:"instances" split:"," jsonschema:"several instances its event goes to (clears {{instance}}); empty: the step's"`
 	Compensation *string   `json:"compensation,omitempty" flag:"compensation" jsonschema:"how it is put right; empty clears"`
 	DryRun       bool      `json:"dry_run,omitempty" flag:"dry-run" jsonschema:"show the changes without writing"`
 }
@@ -609,8 +609,8 @@ func FlowFailureEdit() Op[FlowFailureEditIn, EditOut] {
 type FlowFailureRmIn struct {
 	Step    string `json:"step" arg:"step" jsonschema:"the step: Ordering.PlaceOrder/CapturePayment"`
 	Failure string `json:"failure" arg:"failure" jsonschema:"the failure: its when text, or its number (1 is the first)"`
-	Yes     bool   `json:"yes,omitempty" flag:"yes" short:"y" jsonschema:"confirm the removal"`
-	DryRun  bool   `json:"dry_run,omitempty" flag:"dry-run" jsonschema:"show the changes without writing (needs no yes)"`
+	Yes     bool   `json:"yes,omitempty" flag:"yes" jsonschema:"confirm the removal"`
+	DryRun  bool   `json:"dry_run,omitempty" flag:"dry-run" jsonschema:"show the changes without writing (needs no {{yes}})"`
 }
 
 // FlowFailureRm removes one failure path from a step.

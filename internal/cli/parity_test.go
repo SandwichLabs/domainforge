@@ -297,31 +297,31 @@ func TestParity_ProjectOperations(t *testing.T) {
 			map[string]any{"machine": "Ordering.Order#lifecycle", "flow": "PlaceOrder", "instance": "second", "interrupt": "The customer leaves"}},
 		{"simulate an unknown interruption", withInstance, nil, []string{"machine", "simulate", "Ordering.Order#lifecycle", "--flow", "PlaceOrder", "--interrupt", "x"}, "",
 			"machine_simulate", map[string]any{"machine": "Ordering.Order#lifecycle", "flow": "PlaceOrder", "interrupt": "x"}},
-		// A flow run (flow simulate) is machine_simulate with a flow and no machine.
-		{"simulate a flow run", withInstance, nil, []string{"machine", "simulate", "--flow", "PlaceOrder", "--instance-object", `second={"total": {"amount": 5, "currency": "EUR"}}`,
+		// A flow run is flow simulate on the CLI and machine_simulate with a flow
+		// and no machine on MCP; the CLI's data is the tool's data.run.
+		{"simulate a flow run", withInstance, nil, []string{"flow", "simulate", "PlaceOrder", "--instance-payload", `second={"total": {"amount": 5, "currency": "EUR"}}`,
 			"--payload", `Settle={"amount": {"amount": 5, "currency": "EUR"}}`, "--interrupt", "The customer leaves", "--interrupt-at", "3"}, "", "machine_simulate",
-			map[string]any{"flow": "PlaceOrder", "instance_object": []any{`second={"total": {"amount": 5, "currency": "EUR"}}`},
+			map[string]any{"flow": "PlaceOrder", "instance_payload": []any{`second={"total": {"amount": 5, "currency": "EUR"}}`},
 				"payload": []any{`Settle={"amount": {"amount": 5, "currency": "EUR"}}`}, "interrupt": "The customer leaves", "interrupt_at": "3"}},
 		// G3: several instances and compensation targets (CLI only: the
 		// MCP side is model_apply, so parity here is each op's own JSON).
-		{"a flow run whose step delivers to several instances", copyExample, nil, []string{"machine", "simulate", "--flow", "PlaceOrder",
-			"--instance-object", `payment={"amount": {"amount": 10, "currency": "EUR"}}`, "--instance-object", `order={"lines": [{"quantity": 1, "price": {"amount": 10, "currency": "EUR"}}], "total": {"amount": 9, "currency": "EUR"}}`,
+		{"a flow run whose step delivers to several instances", copyExample, nil, []string{"flow", "simulate", "PlaceOrder",
+			"--instance-payload", `payment={"amount": {"amount": 10, "currency": "EUR"}}`, "--instance-payload", `order={"lines": [{"quantity": 1, "price": {"amount": 10, "currency": "EUR"}}], "total": {"amount": 9, "currency": "EUR"}}`,
 			"--payload", `CapturePayment={"amount": {"amount": 10, "currency": "EUR"}}`, "--expect", "failed@CapturePayment"}, "",
-			"machine_simulate", map[string]any{"flow": "PlaceOrder", "instance_object": []any{`payment={"amount": {"amount": 10, "currency": "EUR"}}`, `order={"lines": [{"quantity": 1, "price": {"amount": 10, "currency": "EUR"}}], "total": {"amount": 9, "currency": "EUR"}}`},
+			"machine_simulate", map[string]any{"flow": "PlaceOrder", "instance_payload": []any{`payment={"amount": {"amount": 10, "currency": "EUR"}}`, `order={"lines": [{"quantity": 1, "price": {"amount": 10, "currency": "EUR"}}], "total": {"amount": 9, "currency": "EUR"}}`},
 				"payload": []any{`CapturePayment={"amount": {"amount": 10, "currency": "EUR"}}`}, "expect": "failed@CapturePayment"}},
-		{"simulate a flow run that is not what it expects", copyExample, nil, []string{"machine", "simulate", "--flow", "PlaceOrder", "--expect", "done"}, "",
+		{"simulate a flow run that is not what it expects", copyExample, nil, []string{"flow", "simulate", "PlaceOrder", "--expect", "done"}, "",
 			"machine_simulate", map[string]any{"flow": "PlaceOrder", "expect": "done"}},
-		{"simulate a flow run with a failure path and its payload", copyExample, nil, []string{"machine", "simulate", "--flow", "PlaceOrder",
-			"--instance-object", `payment={"amount": {"amount": 10, "currency": "EUR"}}`, "--instance-object", `order={"lines": [{"quantity": 1, "price": {"amount": 10, "currency": "EUR"}}]}`,
+		{"simulate a flow run with a failure path and its payload", copyExample, nil, []string{"flow", "simulate", "PlaceOrder",
+			"--instance-payload", `payment={"amount": {"amount": 10, "currency": "EUR"}}`, "--instance-payload", `order={"lines": [{"quantity": 1, "price": {"amount": 10, "currency": "EUR"}}]}`,
 			"--payload", `CapturePayment={"amount": {"amount": 9, "currency": "EUR"}}`, "--failure", "CapturePayment=1", "--failure-payload", "CapturePayment={}", "--expect", "failed@2"}, "",
-			"machine_simulate", map[string]any{"flow": "PlaceOrder", "instance_object": []any{`payment={"amount": {"amount": 10, "currency": "EUR"}}`, `order={"lines": [{"quantity": 1, "price": {"amount": 10, "currency": "EUR"}}]}`},
+			"machine_simulate", map[string]any{"flow": "PlaceOrder", "instance_payload": []any{`payment={"amount": {"amount": 10, "currency": "EUR"}}`, `order={"lines": [{"quantity": 1, "price": {"amount": 10, "currency": "EUR"}}]}`},
 				"payload": []any{`CapturePayment={"amount": {"amount": 9, "currency": "EUR"}}`}, "failure": []any{"CapturePayment=1"}, "failure_payload": []any{"CapturePayment={}"}, "expect": "failed@2"}},
-		{"simulate a flow run with a blank expect", copyExample, nil, []string{"machine", "simulate", "--flow", "PlaceOrder", "--expect", ""}, "",
+		{"simulate a flow run with a blank expect", copyExample, nil, []string{"flow", "simulate", "PlaceOrder", "--expect", ""}, "",
 			"machine_simulate", map[string]any{"flow": "PlaceOrder", "expect": ""}},
-		{"simulate a flow run with no flow", copyExample, nil, []string{"machine", "simulate"}, "", "machine_simulate", map[string]any{}},
-		{"simulate a flow run another run holds a lock of", withLock, nil, []string{"machine", "simulate", "--flow", "PlaceOrder", "--held", "order", "--expect", "failed@PlaceOrder"}, "",
+		{"simulate a flow run another run holds a lock of", withLock, nil, []string{"flow", "simulate", "PlaceOrder", "--held", "order", "--expect", "failed@PlaceOrder"}, "",
 			"machine_simulate", map[string]any{"flow": "PlaceOrder", "held": []any{"order"}, "expect": "failed@PlaceOrder"}},
-		{"simulate a flow run holding an instance with no lock", copyExample, nil, []string{"machine", "simulate", "--flow", "PlaceOrder", "--held", "order"}, "",
+		{"simulate a flow run holding an instance with no lock", copyExample, nil, []string{"flow", "simulate", "PlaceOrder", "--held", "order"}, "",
 			"machine_simulate", map[string]any{"flow": "PlaceOrder", "held": []any{"order"}}},
 		{"apply instances", copyExample, nil, []string{"apply", "-f", "-"}, instancesDoc, "model_apply", map[string]any{"document": instancesDoc}},
 		// Effects: simulate shows what they set and the rules that fail
@@ -401,6 +401,9 @@ func TestParity_ProjectOperations(t *testing.T) {
 			}, tc.tool, tc.toolIn)
 			got, err := json.Marshal(res.StructuredContent)
 			require.NoError(t, err)
+			if tc.cliArgs[0] == "flow" && tc.cliArgs[1] == "simulate" {
+				got = flowRunOf(t, got)
+			}
 
 			assert.JSONEq(t, cli.stdout, string(got))
 			var env struct{ OK bool }
@@ -408,6 +411,44 @@ func TestParity_ProjectOperations(t *testing.T) {
 			assert.Equal(t, !env.OK, res.IsError, "IsError must be set exactly when ok is false")
 		})
 	}
+}
+
+// machine_simulate with neither a machine nor a flow is a bad value whose
+// hint lists the machines: MCP only, since the CLI's machine simulate takes
+// <machine> and flow simulate <flow> (docs/contract.md, MCP-only inputs).
+func TestMCP_MachineSimulateWithNothing(t *testing.T) {
+	dir := copyExample(t)
+	res := callTool(t, core.Deps{Build: testBuild, Log: discard(),
+		Files: func() (core.Files, error) { return store.Open(dir) }}, "machine_simulate", map[string]any{})
+	require.True(t, res.IsError)
+	b, err := json.Marshal(res.StructuredContent)
+	require.NoError(t, err)
+	env := envelope(t, result{stdout: string(b)})
+	assert.False(t, env.OK)
+	require.Len(t, env.Problems, 1)
+	assert.Equal(t, "model.bad_value", env.Problems[0].Code)
+	assert.Equal(t, "domainforge machine list", env.Problems[0].Hint)
+}
+
+// flowRunOf is machine_simulate's envelope of a flow run as flow simulate's:
+// its data is the tool's data.run, whose other fields are empty
+// (docs/contract.md, MCP-only inputs).
+func flowRunOf(t *testing.T, env []byte) []byte {
+	t.Helper()
+	var e map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal(env, &e))
+	if string(e["data"]) != "null" {
+		var data struct {
+			Steps []any           `json:"steps"`
+			Run   json.RawMessage `json:"run"`
+		}
+		require.NoError(t, json.Unmarshal(e["data"], &data))
+		assert.Empty(t, data.Steps, "a flow run's other fields are empty")
+		e["data"] = data.Run
+	}
+	out, err := json.Marshal(e)
+	require.NoError(t, err)
+	return out
 }
 
 // withNestedDoc (L3): a with: value is whole, and checked at every level:

@@ -41,6 +41,7 @@ type CatalogOp struct {
 	Flags       []CatalogFlag `json:"flags" jsonschema:"the command's own flags"`
 	InputSchema any           `json:"input_schema" jsonschema:"the input's JSON Schema, as MCP tools take it"`
 	OutputType  string        `json:"output_type" jsonschema:"the key of the output's JSON Schema in schemas"`
+	Examples    []Example     `json:"examples,omitempty" jsonschema:"the command lines --help shows, each with what it shows"`
 }
 
 // CatalogArg is a positional argument.

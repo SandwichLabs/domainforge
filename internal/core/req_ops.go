@@ -48,7 +48,7 @@ type ReqAddIn struct {
 	Title       string   `json:"title" flag:"title" jsonschema:"a short title: Place an order"`
 	Body        string   `json:"body,omitempty" flag:"body" jsonschema:"the requirement's text"`
 	Status      string   `json:"status,omitempty" flag:"status" jsonschema:"draft (the default), accepted, done or dropped"`
-	Acceptance  []string `json:"acceptance,omitempty" flag:"acceptance" jsonschema:"an acceptance criterion (repeat the flag for more)"`
+	Acceptance  []string `json:"acceptance,omitempty" flag:"acceptance" jsonschema:"an acceptance criterion"`
 	ExternalID  string   `json:"external_id,omitempty" flag:"external-id" jsonschema:"the ID another system gives it (a tracker, a statute): unique, ignoring case"`
 	Shard       *string  `json:"shard,omitempty" flag:"shard" jsonschema:"the shard of requirements/ to add it to (dir layout; default the first shard)"`
 	IfNotExists bool     `json:"if_not_exists,omitempty" flag:"if-not-exists" jsonschema:"succeed without changes when a requirement with this title exists"`
@@ -222,7 +222,7 @@ func ReqEdit() Op[ReqEditIn, EditOut] {
 // ReqRmIn removes a requirement.
 type ReqRmIn struct {
 	ID     string `json:"id" arg:"id" jsonschema:"the requirement: REQ-001"`
-	Yes    bool   `json:"yes,omitempty" flag:"yes" short:"y" jsonschema:"confirm the removal"`
+	Yes    bool   `json:"yes,omitempty" flag:"yes" jsonschema:"confirm the removal"`
 	DryRun bool   `json:"dry_run,omitempty" flag:"dry-run" jsonschema:"show the changes without writing"`
 }
 

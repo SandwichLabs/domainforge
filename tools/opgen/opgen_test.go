@@ -57,7 +57,7 @@ type fileAndFlagIn struct {
 }
 
 type fileIn struct {
-	Doc    string `json:"doc" file:"file" short:"f" jsonschema:"the document"`
+	Doc    string `json:"doc" file:"file" jsonschema:"the document"`
 	DryRun bool   `json:"dry_run,omitempty" flag:"dry-run" jsonschema:"y"`
 }
 
@@ -169,8 +169,8 @@ func TestDescribe_PointerAndListFields(t *testing.T) {
 		`if cmd.Flags().Changed("desc") {`,
 		`in.Desc = &flagDesc`,
 		`cmd.Flags().BoolVar(&flagOn, "on", false, "o")`,
-		`cmd.Flags().StringSliceVar(&flagEnum, "enum", nil, "e")`,
-		`cmd.Flags().StringArrayVar(&in.Words, "word", nil, "w")`,
+		`cmd.Flags().StringSliceVar(&flagEnum, "enum", nil, "e (comma-separated)")`,
+		`cmd.Flags().StringArrayVar(&in.Words, "word", nil, "w (repeat the flag)")`,
 	} {
 		assert.Contains(t, string(src), want)
 	}

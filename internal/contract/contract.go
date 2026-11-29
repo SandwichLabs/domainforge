@@ -111,11 +111,12 @@ func Cancelled(err error) *Error {
 	}}}
 }
 
-// Usage builds a usage error (exit 2) from err.
-func Usage(err error) *Error {
+// Usage builds a usage error (exit 2) from err, its hint the failing
+// command's own --help (docs/contract.md, Help and usage errors).
+func Usage(err error, hint string) *Error {
 	return &Error{Exit: ExitUsage, Err: err, Problems: []Problem{{
 		Code: "usage", Severity: SeverityError, Message: err.Error(),
-		Hint: "domainforge --help",
+		Hint: hint,
 	}}}
 }
 

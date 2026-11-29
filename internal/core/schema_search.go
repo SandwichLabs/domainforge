@@ -33,7 +33,7 @@ const (
 // bool, a limit of 0) must be a pointer instead.
 type SchemaSearchIn struct {
 	Query string `json:"query" arg:"query" jsonschema:"free-text description of the concept to find"`
-	Limit int    `json:"limit,omitempty" flag:"limit" short:"n" jsonschema:"maximum number of results (default 10, max 100)"`
+	Limit int    `json:"limit,omitempty" flag:"limit" jsonschema:"maximum number of results (default 10, max 100)"`
 	Mode  string `json:"mode,omitempty" flag:"mode" jsonschema:"hybrid, keyword or semantic (default hybrid)"`
 	For   string `json:"for,omitempty" flag:"for" jsonschema:"an object (Context.Object) or field already in the model that the search is for; recorded in the result, and the next step maps it; leave it out for one not added yet"`
 	// The query prefixes k: s: type: prop: sub:<Type> set these too.

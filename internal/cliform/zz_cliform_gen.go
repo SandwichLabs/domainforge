@@ -445,6 +445,12 @@ func Args(op string, in any) ([]string, error) {
 			return nil, fmt.Errorf("operation %s takes core.MachineEditIn, not %T", op, in)
 		}
 		return argsMachineEdit(v), nil
+	case "machine.rm":
+		v, ok := in.(core.MachineRmIn)
+		if !ok {
+			return nil, fmt.Errorf("operation %s takes core.MachineRmIn, not %T", op, in)
+		}
+		return argsMachineRm(v), nil
 	case "machine.state.add":
 		v, ok := in.(core.MachineStateAddIn)
 		if !ok {
@@ -457,6 +463,12 @@ func Args(op string, in any) ([]string, error) {
 			return nil, fmt.Errorf("operation %s takes core.MachineStateEditIn, not %T", op, in)
 		}
 		return argsMachineStateEdit(v), nil
+	case "machine.state.rm":
+		v, ok := in.(core.MachineStateRmIn)
+		if !ok {
+			return nil, fmt.Errorf("operation %s takes core.MachineStateRmIn, not %T", op, in)
+		}
+		return argsMachineStateRm(v), nil
 	case "machine.transition.add":
 		v, ok := in.(core.MachineTransitionAddIn)
 		if !ok {
@@ -469,6 +481,12 @@ func Args(op string, in any) ([]string, error) {
 			return nil, fmt.Errorf("operation %s takes core.MachineTransitionEditIn, not %T", op, in)
 		}
 		return argsMachineTransitionEdit(v), nil
+	case "machine.transition.rm":
+		v, ok := in.(core.MachineTransitionRmIn)
+		if !ok {
+			return nil, fmt.Errorf("operation %s takes core.MachineTransitionRmIn, not %T", op, in)
+		}
+		return argsMachineTransitionRm(v), nil
 	case "machine.analyze":
 		v, ok := in.(core.MachineAnalyzeIn)
 		if !ok {
@@ -479,6 +497,9 @@ func Args(op string, in any) ([]string, error) {
 		v, ok := in.(core.MachineSimulateIn)
 		if !ok {
 			return nil, fmt.Errorf("operation %s takes core.MachineSimulateIn, not %T", op, in)
+		}
+		if isSet(v.InstancePayload) || isSet(v.Payload) || isSet(v.Failure) || isSet(v.FailurePayload) || isSet(v.InterruptAt) || isSet(v.Expect) || isSet(v.Held) || isSet(v.Check) || v.Machine == "" || false {
+			return nil, fmt.Errorf("operation %s: the input is one only MCP takes (on the command line: flow simulate)", op)
 		}
 		return argsMachineSimulate(v), nil
 	case "flow.add":
@@ -499,6 +520,12 @@ func Args(op string, in any) ([]string, error) {
 			return nil, fmt.Errorf("operation %s takes core.FlowShowIn, not %T", op, in)
 		}
 		return argsFlowShow(v), nil
+	case "flow.rm":
+		v, ok := in.(core.FlowRmIn)
+		if !ok {
+			return nil, fmt.Errorf("operation %s takes core.FlowRmIn, not %T", op, in)
+		}
+		return argsFlowRm(v), nil
 	case "flow.simulate":
 		v, ok := in.(core.FlowSimulateIn)
 		if !ok {
@@ -517,6 +544,12 @@ func Args(op string, in any) ([]string, error) {
 			return nil, fmt.Errorf("operation %s takes core.FlowStepEditIn, not %T", op, in)
 		}
 		return argsFlowStepEdit(v), nil
+	case "flow.step.rm":
+		v, ok := in.(core.FlowStepRmIn)
+		if !ok {
+			return nil, fmt.Errorf("operation %s takes core.FlowStepRmIn, not %T", op, in)
+		}
+		return argsFlowStepRm(v), nil
 	case "flow.failure.add":
 		v, ok := in.(core.FlowFailureAddIn)
 		if !ok {
@@ -595,6 +628,12 @@ func Args(op string, in any) ([]string, error) {
 			return nil, fmt.Errorf("operation %s takes core.RuleEditIn, not %T", op, in)
 		}
 		return argsRuleEdit(v), nil
+	case "rule.rm":
+		v, ok := in.(core.RuleRmIn)
+		if !ok {
+			return nil, fmt.Errorf("operation %s takes core.RuleRmIn, not %T", op, in)
+		}
+		return argsRuleRm(v), nil
 	case "rule.case.add":
 		v, ok := in.(core.RuleCaseAddIn)
 		if !ok {
@@ -1553,6 +1592,15 @@ func argsMachineEdit(in core.MachineEditIn) []string {
 	return b.done()
 }
 
+// argsMachineRm renders a machine.rm input.
+func argsMachineRm(in core.MachineRmIn) []string {
+	b := builder{path: []string{"machine", "rm"}}
+	b.arg(in.Machine)
+	b.boolean("yes", in.Yes)
+	b.boolean("dry-run", in.DryRun)
+	return b.done()
+}
+
 // argsMachineStateAdd renders a machine.state.add input.
 func argsMachineStateAdd(in core.MachineStateAddIn) []string {
 	b := builder{path: []string{"machine", "state", "add"}}
@@ -1579,6 +1627,15 @@ func argsMachineStateEdit(in core.MachineStateEditIn) []string {
 	if in.Description != nil {
 		b.flag("description", *in.Description)
 	}
+	b.boolean("dry-run", in.DryRun)
+	return b.done()
+}
+
+// argsMachineStateRm renders a machine.state.rm input.
+func argsMachineStateRm(in core.MachineStateRmIn) []string {
+	b := builder{path: []string{"machine", "state", "rm"}}
+	b.arg(in.State)
+	b.boolean("yes", in.Yes)
 	b.boolean("dry-run", in.DryRun)
 	return b.done()
 }
@@ -1625,6 +1682,15 @@ func argsMachineTransitionEdit(in core.MachineTransitionEditIn) []string {
 	return b.done()
 }
 
+// argsMachineTransitionRm renders a machine.transition.rm input.
+func argsMachineTransitionRm(in core.MachineTransitionRmIn) []string {
+	b := builder{path: []string{"machine", "transition", "rm"}}
+	b.arg(in.Transition)
+	b.boolean("yes", in.Yes)
+	b.boolean("dry-run", in.DryRun)
+	return b.done()
+}
+
 // argsMachineAnalyze renders a machine.analyze input.
 func argsMachineAnalyze(in core.MachineAnalyzeIn) []string {
 	b := builder{path: []string{"machine", "analyze"}}
@@ -1636,7 +1702,7 @@ func argsMachineAnalyze(in core.MachineAnalyzeIn) []string {
 // argsMachineSimulate renders a machine.simulate input.
 func argsMachineSimulate(in core.MachineSimulateIn) []string {
 	b := builder{path: []string{"machine", "simulate"}}
-	b.optArg(in.Machine)
+	b.arg(in.Machine)
 	b.str("from", in.From)
 	b.list("event", in.Event, false)
 	b.str("object", in.Object)
@@ -1644,16 +1710,6 @@ func argsMachineSimulate(in core.MachineSimulateIn) []string {
 	b.str("instance", in.Instance)
 	b.str("interrupt", in.Interrupt)
 	b.str("interrupt-payload", in.InterruptPayload)
-	b.list("instance-object", in.InstanceObject, false)
-	b.list("payload", in.Payload, false)
-	b.list("failure", in.Failure, false)
-	b.list("failure-payload", in.FailurePayload, false)
-	b.str("interrupt-at", in.InterruptAt)
-	if in.Expect != nil {
-		b.flag("expect", *in.Expect)
-	}
-	b.list("held", in.Held, false)
-	b.boolean("check", in.Check)
 	return b.done()
 }
 
@@ -1682,11 +1738,20 @@ func argsFlowShow(in core.FlowShowIn) []string {
 	return b.done()
 }
 
+// argsFlowRm renders a flow.rm input.
+func argsFlowRm(in core.FlowRmIn) []string {
+	b := builder{path: []string{"flow", "rm"}}
+	b.arg(in.Flow)
+	b.boolean("yes", in.Yes)
+	b.boolean("dry-run", in.DryRun)
+	return b.done()
+}
+
 // argsFlowSimulate renders a flow.simulate input.
 func argsFlowSimulate(in core.FlowSimulateIn) []string {
 	b := builder{path: []string{"flow", "simulate"}}
 	b.arg(in.Flow)
-	b.list("object", in.Object, false)
+	b.list("instance-payload", in.InstancePayload, false)
 	b.list("payload", in.Payload, false)
 	b.list("failure", in.Failure, false)
 	b.list("failure-payload", in.FailurePayload, false)
@@ -1747,6 +1812,15 @@ func argsFlowStepEdit(in core.FlowStepEditIn) []string {
 	if in.Policy != nil {
 		b.flag("policy", *in.Policy)
 	}
+	b.boolean("dry-run", in.DryRun)
+	return b.done()
+}
+
+// argsFlowStepRm renders a flow.step.rm input.
+func argsFlowStepRm(in core.FlowStepRmIn) []string {
+	b := builder{path: []string{"flow", "step", "rm"}}
+	b.arg(in.Step)
+	b.boolean("yes", in.Yes)
 	b.boolean("dry-run", in.DryRun)
 	return b.done()
 }
@@ -1941,6 +2015,15 @@ func argsRuleEdit(in core.RuleEditIn) []string {
 	if in.Requirement != nil {
 		b.setList("requirement", *in.Requirement, false)
 	}
+	b.boolean("dry-run", in.DryRun)
+	return b.done()
+}
+
+// argsRuleRm renders a rule.rm input.
+func argsRuleRm(in core.RuleRmIn) []string {
+	b := builder{path: []string{"rule", "rm"}}
+	b.arg(in.Rule)
+	b.boolean("yes", in.Yes)
 	b.boolean("dry-run", in.DryRun)
 	return b.done()
 }

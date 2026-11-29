@@ -17,8 +17,8 @@ import (
 type RuleTestIn struct {
 	Rule       string `json:"rule,omitempty" arg:"rule" jsonschema:"the rule: R-001 (its cases), a field with constraints, or a transition with a guard; with expression, the object (or transition) to evaluate it against; none: every rule's cases (a gate: exit 1 if any fails or did not run)"`
 	Payload    string `json:"payload,omitempty" flag:"payload" payload:"value" jsonschema:"a sample to evaluate instead of the rule's cases, as JSON or YAML: the object's fields (and, for a guard, event: the event's payload)"`
-	Expect     string `json:"expect,omitempty" flag:"expect" jsonschema:"with payload: pass or fail; a different result is a failure"`
-	Expression string `json:"expression,omitempty" flag:"expression" jsonschema:"an ad-hoc CEL expression to type-check and evaluate on payload, instead of the rule's"`
+	Expect     string `json:"expect,omitempty" flag:"expect" jsonschema:"with {{payload}}: pass or fail; a different result is a failure"`
+	Expression string `json:"expression,omitempty" flag:"expression" jsonschema:"an ad-hoc CEL expression to type-check and evaluate on {{payload}}, instead of the rule's"`
 	Trace      bool   `json:"trace,omitempty" flag:"trace" jsonschema:"add each result's trace: the sub-expressions' values that decided it (results[].trace); a failure's message then ends with the why. It changes no result and no exit code"`
 }
 
@@ -38,7 +38,7 @@ type RuleTestOut struct {
 // on one payload.
 func RuleTest() Op[RuleTestIn, RuleTestOut] {
 	return Op[RuleTestIn, RuleTestOut]{
-		Meta: Meta{Name: "rule.test", Path: []string{"rule", "test"}, Tool: "rule_test", ReadOnly: true,
+		Meta: Meta{Name: "rule.test", Examples: []Example{{Args: `rule test R-001`, Comment: "run a rule's test cases"}}, Path: []string{"rule", "test"}, Tool: "rule_test", ReadOnly: true,
 			Summary: "Run a rule's test cases, or evaluate a rule, field constraint, guard or ad-hoc CEL expression on a sample payload"},
 		Run: runRuleTest,
 	}

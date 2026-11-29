@@ -34,7 +34,7 @@ func TestExitCode(t *testing.T) {
 		{"nil is ok", nil, ExitOK},
 		{"typed error keeps its code", Fail(ExitNotFound, "x", "y", ""), ExitNotFound},
 		{"wrapped typed error keeps its code", fmt.Errorf("ctx: %w", Fail(ExitConflict, "x", "y", "")), ExitConflict},
-		{"usage", Usage(errors.New("bad flag")), ExitUsage},
+		{"usage", Usage(errors.New("bad flag"), "domainforge --help"), ExitUsage},
 		{"untyped error is internal", errors.New("boom"), ExitInternal},
 	}
 	for _, tc := range cases {

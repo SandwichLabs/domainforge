@@ -349,7 +349,7 @@ renamed away), the imported one when only it does, and is ambiguous
 - **Stale pins.** When `pin` is given and the fingerprint differs,
   `validate` and the edits warn `import.changed` with both fingerprints
   (hint `domainforge import pin NAME`) and go on with the files as they
-  are; `validate --check` (`--strict`, its old name) makes it an error (exit 1), and a real `gen`
+  are; `validate --check` makes it an error (exit 1), and a real `gen`
   run, `gen diff --check` and `gen check` refuse with `gen.blocked`
   (below). Without `pin` the import follows its files.
 

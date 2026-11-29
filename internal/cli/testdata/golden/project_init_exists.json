@@ -6,7 +6,7 @@
       "code": "project.exists",
       "severity": "error",
       "message": "domainforge.yaml already holds the project Checkout",
-      "hint": "domainforge validate"
+      "hint": "domainforge project show"
     }
   ],
   "next": []

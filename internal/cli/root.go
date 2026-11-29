@@ -249,7 +249,9 @@ func newRootCmd(a *app) *cobra.Command {
 		Use:   "domainforge",
 		Short: "Model a domain in DDD terms and generate specs from it",
 		Long: "DomainForge models a domain in DDD terms, grounds it in schema.org, " +
-			"and generates OpenAPI, JSON Schema, TLA+, Markdown docs and an evaluator from it.",
+			"and generates OpenAPI, JSON Schema, TLA+, Markdown docs and an evaluator from it.\n\n" +
+			"rm and rename take any element by reference (Context.Object, R-001, Context.Object#machine/State, a meta URI, ...); " +
+			"each noun's rm (machine rm, rule rm, ...) is rm narrowed to that noun.",
 		Args:              usageArgs(cobra.NoArgs),
 		SilenceUsage:      true,
 		SilenceErrors:     true,
@@ -263,7 +265,11 @@ func newRootCmd(a *app) *cobra.Command {
 			return cmd.Help()
 		},
 	}
-	root.SetFlagErrorFunc(func(_ *cobra.Command, err error) error { return contract.Usage(err) })
+	root.SetFlagErrorFunc(flagError)
+	root.SetUsageFunc(func(c *cobra.Command) error {
+		_, err := fmt.Fprint(c.OutOrStderr(), usageText(c))
+		return err
+	})
 
 	pf := root.PersistentFlags()
 	pf.StringP("output", "o", "", "output format: text, json or yaml")
@@ -561,7 +567,7 @@ func linkedDotDot(dir string) error {
 func usageArgs(v cobra.PositionalArgs) cobra.PositionalArgs {
 	return func(cmd *cobra.Command, args []string) error {
 		if err := v(cmd, args); err != nil {
-			return contract.Usage(err)
+			return argsError(cmd, args, err)
 		}
 		return nil
 	}

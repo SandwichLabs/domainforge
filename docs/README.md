@@ -33,7 +33,7 @@ internals:
 - The model: [project-format.md](project-format.md) (19,000 words), the
   spec of the project's files and commands;
   [project-behaviour.md](project-behaviour.md) (16,700 words);
-  [model-internals.md](model-internals.md) (5,400 words), the edit
+  [model-internals.md](model-internals.md) (6,500 words), the edit
   pipeline and the core's seams; imports in
   [project-federation.md](project-federation.md) (4,300 words).
 - The contract: [contract.md](contract.md) (18,300 words); read Output,

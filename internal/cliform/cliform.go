@@ -15,6 +15,7 @@
 package cliform
 
 import (
+	"reflect"
 	"strconv"
 	"strings"
 
@@ -138,3 +139,7 @@ func (b *builder) setList(name string, vs []string, split bool) {
 	}
 	b.list(name, vs, split)
 }
+
+// isSet reports whether an MCP-only input holds a value: such an input has
+// no command line, so Args refuses it (docs/contract.md, MCP-only inputs).
+func isSet(v any) bool { return !reflect.ValueOf(v).IsZero() }

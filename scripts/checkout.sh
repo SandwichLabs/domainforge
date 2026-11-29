@@ -167,10 +167,10 @@ NINE='{"amount": {"amount": 9, "currency": "EUR"}}'
 run() {
 	"$BIN" --project "$DIR" flow simulate PlaceOrder "$@" >"$WORK/run.out" 2>&1 || fail "flow simulate $*: $(cat "$WORK/run.out")"
 }
-run --object "$O" --object "$P" --payload "CapturePayment=$TEN" --expect done
-run --object 'order={"lines": []}' --expect failed@PlaceOrder
-run --object "$O" --object "$P" --payload "CapturePayment=$NINE" --expect failed@CapturePayment
-run --object "$O" --object "$P9" --payload "CapturePayment=$TEN" --expect failed@CapturePayment
+run --instance-payload "$O" --instance-payload "$P" --payload "CapturePayment=$TEN" --expect done
+run --instance-payload 'order={"lines": []}' --expect failed@PlaceOrder
+run --instance-payload "$O" --instance-payload "$P" --payload "CapturePayment=$NINE" --expect failed@CapturePayment
+run --instance-payload "$O" --instance-payload "$P9" --payload "CapturePayment=$TEN" --expect failed@CapturePayment
 if "$BIN" --project "$DIR" flow simulate PlaceOrder --expect done >"$WORK/run.out" 2>&1; then
 	fail "flow simulate --expect done passed a run that fails at its first step"
 fi
