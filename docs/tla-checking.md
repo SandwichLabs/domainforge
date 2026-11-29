@@ -132,7 +132,9 @@ check a project; TLC still works on the same files (*Running TLC*).
   worth splitting: those whose top-level `&&` conjuncts, taken from the
   checked AST as the target reads them, would be more parts as separate
   rules (rules over common fields stay one part, so a rule that another
-  rule bridges is not named). Only conjuncts that read a top-level field
+  rule bridges is not named).
+
+  Only conjuncts that read a top-level field
   count; each rule is tried alone against the others as they are; the
   first 100 rules with two or more such conjuncts are tried. The message
   names at most 5 rules (`R-001 (3 conjuncts)`) and counts the rest, rule

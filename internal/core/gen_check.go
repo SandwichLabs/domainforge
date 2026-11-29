@@ -484,13 +484,7 @@ func (ck *checker) module(m checkedModule) GenCheckModule {
 			inBounds = r.Verdict == "holds"
 		}
 	}
-	if advice := splitAdvice(info.Splits); advice != "" {
-		for i := range gm.Checks {
-			if r := &gm.Checks[i]; r.Verdict == "error" && r.Problem == tlacheck.CodeTooLarge {
-				r.Message += advice
-			}
-		}
-	}
+	adviseSplits(gm.Checks, info.Splits)
 	ck.addDerived(&gm, info.Derived)
 	gm.Trust = "trustworthy"
 	if info.Unknowns > 0 || info.Inexact > 0 || !inBounds {
@@ -529,6 +523,17 @@ func splitAdvice(splits []gen.TLASplit) string {
 		list += fmt.Sprintf(" and %d more", more)
 	}
 	return "; split a rule whose && conjuncts read separate fields into one rule per conjunct, to check them as separate parts: " + list
+}
+
+// adviseSplits adds the advice to each check of a rules module that
+// stopped at the checker's caps.
+func adviseSplits(runs []GenCheckRun, splits []gen.TLASplit) {
+	advice := splitAdvice(splits)
+	for i := range runs {
+		if r := &runs[i]; advice != "" && r.Verdict == "error" && r.Problem == tlacheck.CodeTooLarge {
+			r.Message += advice
+		}
+	}
 }
 
 // addDerived appends the derived rows, counted in the totals when they
