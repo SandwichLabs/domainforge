@@ -1744,6 +1744,7 @@ fragment whatever its line is now. The checks:
 | `model.relation_mismatch` | warning | | both contexts declare their relation, with different kinds, or both on the same side (two upstreams or two downstreams) of a kind with sides; declaring the other side is optional |
 | `ddd.aggregate_by_value` | warning | | an aggregate embeds another aggregate instead of `ref` (other kinds may embed one) |
 | `ddd.value_object_identity` | warning | | a value object has an `identity` field |
+| `ddd.multiple_identity` | warning | | an object has two or more `identity` fields: composite identity is not modelled, and a `ref` to it holds the first ([Formats](project-behaviour.md#formats)) |
 | `glossary.forbidden_synonym` | warning | | an object or field name is a forbidden synonym |
 | `glossary.missing_term` | info | | an aggregate's name is not in the glossary |
 | `meta.stale_name` | warning | | a name in a reference or URI path no longer matches the element its fragment points to (a hand rename); the fix rewrites the name |

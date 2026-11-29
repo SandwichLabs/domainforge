@@ -321,7 +321,10 @@ that read as valid before can now be refused ([CHANGELOG.md](../CHANGELOG.md)).
   value is that issue, never `constraint_error`, though the same text is "too
   costly" as a plain pattern). An expression cannot bound the whole (labels are
   unlimited), and the cap bounds the work: a test pins the Pike VM's worst case
-  at the cap below the evaluators' budget of 1M visits. The cap is not
+  at the cap (about 155,000 visits for a uri of 8192 characters) below the
+  evaluators' budget of 1M visits. The budget is one evaluation's, so a payload of
+  some eight worst-case uris (a 64 KiB payload holds that many) ends in
+  `constraint_error`, never authoritative, as a costly pattern does. The cap is not
   `max_length`: a field's `max_length` may be lower and has its own issue. A
   value over the cap gets the message of a value that does not match (below),
   which names the cap.
@@ -375,22 +378,28 @@ that read as valid before can now be refused ([CHANGELOG.md](../CHANGELOG.md)).
   (`Billing:Invoicing.Invoice`), and its identity field's format applies;
   one whose import is not loaded does not resolve, so nothing is checked
   and `validate` already says so. `list ref X` checks each element.
-- **Where it runs.** In `CheckInstance`'s per-field check: `object check`
-  and `checkObject` in both evaluators (the playground's `object check` is
-  the same core in the browser), flow `with:` values and literal effects in
-  `validate`. The constraint is written into each evaluator's bundle beside
-  the field's pattern (a `format` entry with the expression and its program),
-  from the one table, so Go, TypeScript and DomainForge agree
-  (random strings, Go against TypeScript, are tested).
-  A field's row in `rule list` (a field with a constraint or a `format:`) shows
-  its format check in the expression, as `size(f) <= CAP && f.matches("…")`
-  (`f.all(item, …)` on a list), and `rule test` on that field runs it, as it
-  runs `pattern`; a field with only a type (a bare `uuid`) has no row, and is
-  still checked by `object check`. A rule case's payload and a simulated
-  object or event payload are converted, not constraint-checked, as for
-  `pattern`, and CEL in rules is unchanged. The tla target is unchanged: a
-  text value is an opaque string there. The JSON Schema and OpenAPI targets
-  already write `format`.
+- **Where it runs.**
+  - In `CheckInstance`'s per-field check: `object check` and `checkObject` in
+    both evaluators (the playground's `object check` is the same core in the
+    browser), flow `with:` values and literal effects in `validate`. Without
+    an expression engine (a write's structural validation) it is not run, as
+    no constraint is.
+  - The constraint is written into each evaluator's bundle beside the field's
+    pattern (a `format` entry with the expression, its program and its message),
+    from the one table, so Go, TypeScript and DomainForge agree (random
+    strings, Go against TypeScript, are tested).
+  - `rule scaffold` samples a value valid in the format (a fixed UUID,
+    `user@example.com`, `https://example.com/`; a ref's, in its target's
+    identity format).
+  - A field's row in `rule list` (a field with a constraint or a `format:`)
+    shows its format check in the expression, as `size(f) <= CAP &&
+    f.matches("...")` (`f.all(item, ...)` on a list), and `rule test` on that
+    field runs it, as it runs `pattern`; a field with only a type (a bare
+    `uuid`) has no row, and is still checked by `object check`.
+  - A rule case's payload and a simulated object or event payload are
+    converted, not constraint-checked, as for `pattern`, and CEL in rules is
+    unchanged. The tla target is unchanged: a text value is an opaque string
+    there. The JSON Schema and OpenAPI targets already write `format`.
 - **The `ids` setting.** With `ids: ulid` or `opaque` the published schema
   gives an identity (and a `ref`) a ULID pattern or a plain string, while the
   checks above use the model's identity field: a uuid identity refuses a ULID
