@@ -463,31 +463,11 @@ domainforge source list --path ../src/ticket.ts --within 'Support.Ticket#lifecyc
 ```
 
 ```text
-base: ..
-sources:
-  - element:
-      kind: machine
-      label: machine Support.Ticket#lifecycle
-      paths:
-        - contexts/support/objects/ticket.yaml
-      uri: df://com.example.helpdesk/support/Ticket/machine:lifecycle#01M8H7BT4K74V8VASAWKPDNBDV
-    index: 1
-    source:
-      line: 2
-      path: src/ticket.ts
-      symbol: TicketStatus
-  - element:
-      kind: transition
-      label: transition Support.Ticket#lifecycle/Resolved:TicketReopened:Open
-      paths:
-        - contexts/support/objects/ticket.yaml
-      uri: df://com.example.helpdesk/support/Ticket/machine:lifecycle/Resolved:TicketReopened:Open#01M8H7BT4K552ECWJYVCXK9FF7
-    index: 1
-    source:
-      line: 34
-      note: the limit of two is checked in reopen()
-      path: src/ticket.ts
-      symbol: reopen
+base ..
+Sources:
+  ELEMENT                                                           #  SOURCE
+  machine Support.Ticket#lifecycle                                  1  src/ticket.ts:2 TicketStatus
+  transition Support.Ticket#lifecycle/Resolved:TicketReopened:Open  1  src/ticket.ts:34 reopen (the limit of two is checked in reopen())
 ```
 
 Sources go into the generated output too, as `x-domainforge-sources`
@@ -560,26 +540,22 @@ instance](../project-behaviour.md#checking-an-instance)). `--payload` takes
 the JSON as text, or `@FILE` to read it from a file (`-` for stdin):
 
 ```sh
-domainforge object check Support.Ticket --payload @../fixtures/ticket-1042.json
+domainforge object check Support.Ticket --report --payload @../fixtures/ticket-1042.json
 ```
 
 ```text
-fields:
-  - kind: max
-    message: 'priority: it is above its max 4'
-    path: priority
-object: Support.Ticket
-ok: false
-rules:
-  - id: R-001
-    message: A ticket being worked on has an assignee.
-    requirements: []
-    result: fail
-    severity: error
+Support.Ticket: 2 issues
+Field issues:
+  PATH      KIND  MESSAGE
+  priority  max   it is above its max 4
+Rules:
+  ID     RESULT  MESSAGE
+  R-001  fail    A ticket being worked on has an assignee.
 ```
 
-It reports and exits 0 whatever it finds; add `--json` and read `ok` to
-act on the verdict.
+With `--report` it reports and exits 0 whatever it finds; without it,
+`object check` is a gate that exits 1 when the state is not a valid
+instance, so a recorded fixture can gate CI.
 
 **Rule cases from real data.** A payload that showed a rule's edge is
 worth keeping as a test case. `rule case add` stores it on the rule, and
@@ -668,7 +644,7 @@ Generated: 16 new, 1 changed, 7 unchanged, 0 removed.
   + gen/eval/ts/runtime/document.ts  +1096 -0
   + gen/eval/ts/runtime/expr.ts      +635 -0
   + gen/eval/ts/runtime/json.ts      +458 -0
-  + gen/eval/ts/runtime/machine.ts   +765 -0
+  + gen/eval/ts/runtime/machine.ts   +783 -0
   + gen/eval/ts/runtime/object.ts    +428 -0
   + gen/eval/ts/runtime/parts.ts     +71 -0
   + gen/eval/ts/runtime/payload.ts   +423 -0
@@ -760,9 +736,9 @@ The model and the code drift apart the day someone changes one and not
 the other. Four commands turn that into a failing build; each exits 1
 when its check does not pass ([contract.md, Checks](../contract.md#checks)):
 
-- `validate --check`: the model has no errors, and every rule case passes.
+- `validate`: the model has no errors, and every rule case passes.
 - `rule test`: every rule's cases pass (on its own, so a failure is easy to read).
-- `gen diff --check`: the committed `gen/` is what the model generates.
+- `gen run --check`: the committed `gen/` is what the model generates.
 - `apply -f FILE --check`: the model already holds what a committed
   document says. It is one-way: what the document leaves out is not
   checked.
@@ -771,9 +747,9 @@ Run them from the repository root, the way a CI job does. The first three
 pass:
 
 ```sh
-domainforge --project domain validate --check
+domainforge --project domain validate
 domainforge --project domain rule test
-domainforge --project domain gen diff --check
+domainforge --project domain gen run --check
 ```
 
 ```text
@@ -907,9 +883,9 @@ beside them.
 **Commit `gen/` or not.** Commit it when code imports it, as the
 service's test imports `gen/eval/ts/index.ts`: then a fresh clone builds
 without DomainForge, a review shows how a model change changes the API,
-and `gen diff --check` keeps it honest. Leave it out (and out of git)
+and `gen run --check` keeps it honest. Leave it out (and out of git)
 when nothing reads it but a later build step; then run `domainforge gen
-all` in CI before that step instead of `gen diff --check`. `gen/` is
+all` in CI before that step instead of `gen run --check`. `gen/` is
 read-only: a file edited by hand is not replaced without `--yes`
 ([generation.md, Files edited by
 hand](../generation.md#files-edited-by-hand)).
@@ -984,10 +960,9 @@ domainforge apply [flags]
   MCP tool: model_apply
 
 Flags:
-  -f, --file         string  read the YAML or JSON document to apply: the shape export returns (contexts[].objects[].fields[], glossary, requirements), holding only what changes; elements match by meta: identity, else by name; e.g. {contexts: [{name: Ordering, objects: [{name: Order, fields: [{name: notes, type: text}]}]}]} from this file (- for stdin)
-  --dry-run          bool    report the changes and problems without writing
-  --check            bool    a gate: fail (exit 1, apply.would_change per element and file) if applying the document would change anything; always a dry run
-  --check-unchanged  bool    the old name of check (deprecated)
+  -f, --file  string  read the YAML or JSON document to apply: the shape export returns (contexts[].objects[].fields[], glossary, requirements), holding only what changes; elements match by meta: identity, else by name; e.g. {contexts: [{name: Ordering, objects: [{name: Order, fields: [{name: notes, type: text}]}]}]} from this file (- for stdin)
+  --dry-run   bool    report the changes and problems without writing
+  --check     bool    a gate: fail (exit 1, apply.would_change per element and file) if applying the document would change anything; always a dry run
 
 Output: ApplyOut (--json for the schemas)
 ```
@@ -1037,7 +1012,7 @@ the committed export, as in section 7, so that CI checks the new model.
 - `object check`, `rule case add` and `machine simulate` test the model
   against real data, and the `eval` target puts the same checks into the
   code's own tests.
-- `validate --check`, `rule test`, `gen diff --check` and `apply --check`
+- `validate`, `rule test`, `gen run --check` and `apply --check`
   gate the model in CI.
 - `agent init`, `agent describe` and `domainforge mcp` set a coding agent
   up to write the model, with `model_apply` doing the writing.

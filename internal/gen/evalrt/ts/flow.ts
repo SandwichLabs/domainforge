@@ -374,7 +374,7 @@ class Run {
         const missing = s.unchecked.get(rl);
         if (missing !== undefined) unchecked.push({ id: rl.id, missing: [...missing] });
       }
-      out.final.push({ instance: fi.name, machines: flowStates(s), states, state: wire(s.obj) as Record<string, unknown>, unchecked });
+      out.final.push({ instance: fi.name, machines: flowStates(s), states, state: wire(s.dated(s.obj, objType(s.o.name), 0)) as Record<string, unknown>, unchecked });
     }
     return out;
   }

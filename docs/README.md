@@ -36,7 +36,7 @@ internals:
   [model-internals.md](model-internals.md) (6,500 words), the edit
   pipeline and the core's seams; imports in
   [project-federation.md](project-federation.md) (4,300 words).
-- The contract: [contract.md](contract.md) (18,300 words); read Output,
+- The contract: [contract.md](contract.md) (22,800 words); read Output,
   Problems, Exit codes, Checks and MCP first.
 - Generation: [generation.md](generation.md) (10,700 words), then a
   target's own page: [tla.md](tla.md) (11,800 words) and

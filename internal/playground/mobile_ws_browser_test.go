@@ -480,7 +480,7 @@ func TestBrowser_SimplifiedRules(t *testing.T) {
 	one.click(`#l-rrules [data-ref="R-001"]`)
 	poll[bool](one, `document.getElementById("ws-rules").dataset.detail === "1" && !!document.getElementById("rs-test")`, wait)
 	one.noHScroll("rule at 390")
-	assert.Contains(t, eval[string](one, `document.getElementById("rs-runs").textContent`), "rule report --rule R-001")
+	assert.Contains(t, eval[string](one, `document.getElementById("rs-runs").textContent`), "rule test R-001 --report")
 	assert.Empty(t, one.small("#rs-foot button"))
 	// Run tests: a read; the cases show their marks.
 	one.click("#rs-test")

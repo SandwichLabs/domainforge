@@ -64,7 +64,7 @@ func casesProject(rules, cases int) *Project {
 
 func ruleCodes(ps []contract.Problem) (out []contract.Problem) {
 	for _, p := range ps {
-		if p.Code == CodeRuleUnchecked || p.Code == CodeRuleTestFailed {
+		if p.Code == CodeRuleNotRun || p.Code == CodeRuleTestFailed {
 			out = append(out, p)
 		}
 	}
@@ -82,7 +82,7 @@ func TestValidate_RuleBudgetRunsOut(t *testing.T) {
 		Expressions: slowEngine{fast: 7, calls: &calls}, RuleBudget: 20 * time.Millisecond,
 	}))
 	require.Len(t, probs, 1, "%+v", probs)
-	assert.Equal(t, CodeRuleUnchecked, probs[0].Code)
+	assert.Equal(t, CodeRuleNotRun, probs[0].Code)
 	assert.Equal(t, contract.SeverityWarning, probs[0].Severity)
 	// 7 ran, the 8th was cut short by the budget, 12 were never started.
 	assert.Equal(t, "13 rule cases not run: the validation time budget ran out", probs[0].Message)

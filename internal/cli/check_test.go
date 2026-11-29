@@ -88,15 +88,15 @@ func TestCheck_Golden(t *testing.T) {
 		args     []string
 		wantCode int
 	}{
-		{"gen_diff.json", example, []string{"gen", "diff", "--check", "--json"}, contract.ExitOK},
-		{"gen_diff_stale.json", stale, []string{"gen", "diff", "--check", "--json"}, contract.ExitInvalid},
-		{"gen_diff_stale.txt", stale, []string{"gen", "diff", "--check"}, contract.ExitInvalid},
-		{"gen_diff_writes.json", example, []string{"gen", "diff", "--check", "--dry-run=false", "--json"}, contract.ExitUsage},
+		{"gen_diff.json", example, []string{"gen", "run", "--check", "--json"}, contract.ExitOK},
+		{"gen_diff_stale.json", stale, []string{"gen", "run", "--check", "--json"}, contract.ExitInvalid},
+		{"gen_diff_stale.txt", stale, []string{"gen", "run", "--check"}, contract.ExitInvalid},
+		{"gen_diff_writes.json", example, []string{"gen", "run", "--check", "--write", "--json"}, contract.ExitUsage},
 		{"gen_diff_blocked.json", with([]string{"object", "field", "add", "Ordering.Order", "coupon", "ref Coupon"}),
-			[]string{"gen", "diff", "--check", "--target", "jsonschema", "--json"}, contract.ExitInvalid},
-		{"apply.json", exported, []string{"apply", "-f", "-", "--check-unchanged", "--json"}, contract.ExitOK},
-		{"apply_changes.json", withStdin(example, refundYAML), []string{"apply", "-f", "-", "--check-unchanged", "--json"}, contract.ExitInvalid},
-		{"apply_changes.txt", withStdin(example, refundYAML), []string{"apply", "-f", "-", "--check-unchanged"}, contract.ExitInvalid},
+			[]string{"gen", "run", "--check", "--target", "jsonschema", "--json"}, contract.ExitInvalid},
+		{"apply.json", exported, []string{"apply", "-f", "-", "--check", "--json"}, contract.ExitOK},
+		{"apply_changes.json", withStdin(example, refundYAML), []string{"apply", "-f", "-", "--check", "--json"}, contract.ExitInvalid},
+		{"apply_changes.txt", withStdin(example, refundYAML), []string{"apply", "-f", "-", "--check"}, contract.ExitInvalid},
 		{"rule_test.txt", example, []string{"rule", "test"}, contract.ExitOK},
 		{"rule_test.json", example, []string{"rule", "test", "--json"}, contract.ExitOK},
 		{"rule_test_failing.json", failingRule, []string{"rule", "test", "--json"}, contract.ExitInvalid},
@@ -108,10 +108,8 @@ func TestCheck_Golden(t *testing.T) {
 		{"gen_check_violated.txt", deadEnd, []string{"gen", "check", "--module", "Payments_Payment_lifecycle"}, contract.ExitInvalid},
 		{"gen_check_unknown_module.json", tlaOn, []string{"gen", "check", "--module", "Nope", "--json"}, contract.ExitNotFound},
 		// One gate idiom: --check, its report printed in text mode.
-		{"validate_check_errors.txt", badRef, []string{"validate", "--check"}, contract.ExitInvalid},
+		{"validate_check_errors.txt", badRef, []string{"validate"}, contract.ExitInvalid},
 		{"apply_check_changes.txt", withStdin(example, refundYAML), []string{"apply", "-f", "-", "--check"}, contract.ExitInvalid},
-		{"rule_report_check_failing.txt", failingRule, []string{"rule", "report", "--check"}, contract.ExitInvalid},
-		{"rule_report_check_failing.json", failingRule, []string{"rule", "report", "--check", "--json"}, contract.ExitInvalid},
 		{"flow_simulate_check.txt", example, []string{"flow", "simulate", "PlaceOrder", "--check"}, contract.ExitInvalid},
 	}
 	for _, tc := range cases {
@@ -152,31 +150,31 @@ func TestCheck_ExitCodes(t *testing.T) {
 		code  int
 		first string // the first problem's code, when it fails
 	}{
-		{"gen up to date", example, []string{"gen", "diff", "--check"}, contract.ExitOK, ""},
-		{"gen out of date", stale, []string{"gen", "diff", "--check"}, contract.ExitInvalid, core.CodeGenOutOfDate},
-		{"gen file missing", missing, []string{"gen", "diff", "--check"}, contract.ExitInvalid, core.CodeGenOutOfDate},
-		{"gen file no longer generated", extra, []string{"gen", "diff", "--check"}, contract.ExitInvalid, core.CodeGenOutOfDate},
-		{"gen file edited by hand", handEdited, []string{"gen", "diff", "--check"}, contract.ExitInvalid, core.CodeGenOutOfDate},
+		{"gen up to date", example, []string{"gen", "run", "--check"}, contract.ExitOK, ""},
+		{"gen out of date", stale, []string{"gen", "run", "--check"}, contract.ExitInvalid, core.CodeGenOutOfDate},
+		{"gen file missing", missing, []string{"gen", "run", "--check"}, contract.ExitInvalid, core.CodeGenOutOfDate},
+		{"gen file no longer generated", extra, []string{"gen", "run", "--check"}, contract.ExitInvalid, core.CodeGenOutOfDate},
+		{"gen file edited by hand", handEdited, []string{"gen", "run", "--check"}, contract.ExitInvalid, core.CodeGenOutOfDate},
 		{"gen unmanaged files are not extra", withFile(withFile(example, "gen/README", "notes\n"), "gen/extra/notes.txt", "x\n"),
-			[]string{"gen", "diff", "--check"}, contract.ExitOK, ""},
-		{"gen unmanaged json beside the schemas", withFile(example, "gen/schemas/Hand.json", "{}\n"), []string{"gen", "diff", "--check"}, contract.ExitOK, ""},
+			[]string{"gen", "run", "--check"}, contract.ExitOK, ""},
+		{"gen unmanaged json beside the schemas", withFile(example, "gen/schemas/Hand.json", "{}\n"), []string{"gen", "run", "--check"}, contract.ExitOK, ""},
 		{"gen model errors", with([]string{"object", "field", "add", "Ordering.Order", "coupon", "ref Coupon"}),
-			[]string{"gen", "diff", "--check"}, contract.ExitInvalid, core.CodeGenBlocked},
-		{"gen check that writes", example, []string{"gen", "diff", "--check", "--dry-run=false"}, contract.ExitUsage, model.CodeBadValue},
-		{"gen without the check", stale, []string{"gen", "diff"}, contract.ExitOK, ""},
-		{"apply export", exported, []string{"apply", "-f", "-", "--check-unchanged"}, contract.ExitOK, ""},
+			[]string{"gen", "run", "--check"}, contract.ExitInvalid, core.CodeGenBlocked},
+		{"gen check that writes", example, []string{"gen", "run", "--check", "--write"}, contract.ExitUsage, model.CodeBadValue},
+		{"gen without the check", stale, []string{"gen", "run"}, contract.ExitOK, ""},
+		{"apply export", exported, []string{"apply", "-f", "-", "--check"}, contract.ExitOK, ""},
 		{"apply partial document of what is there", withStdin(example, "contexts:\n  - name: Payments\n    objects:\n      - {name: Payment, kind: aggregate}\n"),
-			[]string{"apply", "-f", "-", "--check-unchanged"}, contract.ExitOK, ""},
-		{"apply new element", withStdin(example, refundYAML), []string{"apply", "-f", "-", "--check-unchanged"}, contract.ExitInvalid, core.CodeApplyWouldChange},
+			[]string{"apply", "-f", "-", "--check"}, contract.ExitOK, ""},
+		{"apply new element", withStdin(example, refundYAML), []string{"apply", "-f", "-", "--check"}, contract.ExitInvalid, core.CodeApplyWouldChange},
 		{"apply changed element", withStdin(example, "contexts:\n  - name: Payments\n    description: Changed.\n"),
-			[]string{"apply", "-f", "-", "--check-unchanged"}, contract.ExitInvalid, core.CodeApplyWouldChange},
+			[]string{"apply", "-f", "-", "--check"}, contract.ExitInvalid, core.CodeApplyWouldChange},
 		{"apply export over a hand edit fmt undoes", func(t *testing.T) *project {
 			p := exported(t)
 			handEdit(t, p.dir)
 			return p
-		}, []string{"apply", "-f", "-", "--check-unchanged"}, contract.ExitInvalid, core.CodeApplyWouldChange},
-		{"apply check with dry run", withStdin(example, refundYAML), []string{"apply", "-f", "-", "--check-unchanged", "--dry-run"}, contract.ExitInvalid, core.CodeApplyWouldChange},
-		{"apply bad document", withStdin(example, "contexts: {}\n"), []string{"apply", "-f", "-", "--check-unchanged"}, contract.ExitInvalid, "model.parse_error"},
+		}, []string{"apply", "-f", "-", "--check"}, contract.ExitInvalid, core.CodeApplyWouldChange},
+		{"apply check with dry run", withStdin(example, refundYAML), []string{"apply", "-f", "-", "--check", "--dry-run"}, contract.ExitInvalid, core.CodeApplyWouldChange},
+		{"apply bad document", withStdin(example, "contexts: {}\n"), []string{"apply", "-f", "-", "--check"}, contract.ExitInvalid, "model.parse_error"},
 		{"rule test every rule", example, []string{"rule", "test"}, contract.ExitOK, ""},
 		{"rule test a failing case", failingRule, []string{"rule", "test"}, contract.ExitInvalid, "rule.test_failed"},
 		{"rule test a rule that does not type-check", with([]string{"rule", "add", "Ordering.Money", "--expression", "amount >= 'zero'"},
@@ -187,19 +185,25 @@ func TestCheck_ExitCodes(t *testing.T) {
 		{"rule test with an expression and no rule", example, []string{"rule", "test", "--expression", "true"}, contract.ExitUsage, model.CodeBadValue},
 		{"validate", example, []string{"validate"}, contract.ExitOK, ""},
 		{"validate errors", with([]string{"object", "field", "add", "Ordering.Order", "coupon", "ref Coupon"}), []string{"validate"}, contract.ExitInvalid, "model.unknown_type"},
-		{"validate check", example, []string{"validate", "--check"}, contract.ExitOK, ""},
-		{"validate check errors", badRef, []string{"validate", "--check"}, contract.ExitInvalid, "model.unknown_type"},
-		{"validate strict, the old name", badRef, []string{"validate", "--strict"}, contract.ExitInvalid, "model.unknown_type"},
+		{"validate report with errors", badRef, []string{"validate", "--report"}, contract.ExitOK, ""},
+		{"validate has no check: it is a gate", example, []string{"validate", "--check"}, contract.ExitUsage, "usage"},
+		{"validate has no strict", example, []string{"validate", "--strict"}, contract.ExitUsage, "usage"},
 		{"apply check export", exported, []string{"apply", "-f", "-", "--check"}, contract.ExitOK, ""},
 		{"apply check new element", withStdin(example, refundYAML), []string{"apply", "-f", "-", "--check"}, contract.ExitInvalid, core.CodeApplyWouldChange},
 		{"apply check with dry run off", withStdin(example, refundYAML), []string{"apply", "-f", "-", "--check", "--dry-run=false"}, contract.ExitInvalid, core.CodeApplyWouldChange},
-		{"rule report reports", failingRule, []string{"rule", "report"}, contract.ExitOK, ""},
-		{"rule report check", example, []string{"rule", "report", "--check"}, contract.ExitOK, ""},
-		{"rule report check a failing case", failingRule, []string{"rule", "report", "--check"}, contract.ExitInvalid, "rule.test_failed"},
-		{"rule report check one passing rule", failingRule, []string{"rule", "report", "--check", "--rule", "R-002"}, contract.ExitOK, ""},
-		{"rule report check a rule that does not type-check", with([]string{"rule", "add", "Ordering.Money", "--expression", "amount >= 'zero'"},
+		{"apply has no check-unchanged", exported, []string{"apply", "-f", "-", "--check-unchanged"}, contract.ExitUsage, "usage"},
+		{"rule test report reports", failingRule, []string{"rule", "test", "--report"}, contract.ExitOK, ""},
+		{"rule test report of a failing rule", failingRule, []string{"rule", "test", "R-001", "--report"}, contract.ExitOK, ""},
+		{"rule test narrowed to an object", failingRule, []string{"rule", "test", "--object", "Ordering.Order"}, contract.ExitInvalid, "rule.test_failed"},
+		{"rule test report a rule that does not type-check", with([]string{"rule", "add", "Ordering.Money", "--expression", "amount >= 'zero'"},
 			[]string{"rule", "case", "add", "R-003", "--expect", "pass", "--payload", `{"amount": 1}`}),
-			[]string{"rule", "report", "--check"}, contract.ExitInvalid, "rule.type_error"},
+			[]string{"rule", "test", "--report"}, contract.ExitOK, ""},
+		{"rule report is gone", example, []string{"rule", "report"}, contract.ExitUsage, "usage"},
+		{"rule typecheck reports", example, []string{"rule", "typecheck", "--object", "Ordering.Order", "--expression", "nope > 1"}, contract.ExitOK, ""},
+		{"rule typecheck check", example, []string{"rule", "typecheck", "--object", "Ordering.Order", "--expression", "nope > 1", "--check"}, contract.ExitInvalid, "rule.type_error"},
+		{"rule typecheck check passes", example, []string{"rule", "typecheck", "--object", "Ordering.Order", "--expression", "true", "--check"}, contract.ExitOK, ""},
+		{"gen run writes", stale, []string{"gen", "run", "--write"}, contract.ExitOK, ""},
+		{"gen run has no dry-run", example, []string{"gen", "run", "--dry-run"}, contract.ExitUsage, "usage"},
 		{"flow simulate check, run ends done", example, append([]string{"flow", "simulate", "PlaceOrder", "--check"}, happyFlow...), contract.ExitOK, ""},
 		{"flow simulate check, run does not end done", example, []string{"flow", "simulate", "PlaceOrder", "--check"}, contract.ExitInvalid, core.CodeFlowUnexpectedEnd},
 		{"flow simulate check with expect", example, append([]string{"flow", "simulate", "PlaceOrder", "--check", "--expect", "done"}, happyFlow...), contract.ExitOK, ""},
@@ -231,8 +235,8 @@ func TestCheck_FailingCheckWritesNothingAndReportsUnlessQuiet(t *testing.T) {
 		args  []string
 		shown string // in the report on stdout
 	}{
-		{"gen", stale, []string{"gen", "diff", "--check"}, "--- a/gen/openapi.yaml"},
-		{"apply", withStdin(example, refundYAML), []string{"apply", "-f", "-", "--check-unchanged"}, "+++ b/contexts/payments/objects/refund.yaml"},
+		{"gen", stale, []string{"gen", "run", "--check"}, "--- a/gen/openapi.yaml"},
+		{"apply", withStdin(example, refundYAML), []string{"apply", "-f", "-", "--check"}, "+++ b/contexts/payments/objects/refund.yaml"},
 		{"rule", failingRule, []string{"rule", "test"}, "3 wrong: pass (expected fail)"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -257,7 +261,7 @@ func TestCheck_FailingCheckWritesNothingAndReportsUnlessQuiet(t *testing.T) {
 func TestCheck_RoundTrips(t *testing.T) {
 	t.Run("gen all then gen diff --check", func(t *testing.T) {
 		p := stale(t)
-		dry := p.run("gen", "diff", "--json")
+		dry := p.run("gen", "run", "--json")
 		require.Equal(t, contract.ExitOK, dry.code)
 		assert.False(t, genOut(t, dry).UpToDate)
 		real := p.run("gen", "all", "--json")
@@ -266,13 +270,13 @@ func TestCheck_RoundTrips(t *testing.T) {
 		assert.False(t, genOut(t, real).UpToDate)
 		again := p.run("gen", "all", "--json")
 		assert.True(t, genOut(t, again).UpToDate, "a second run changes nothing")
-		assert.Equal(t, contract.ExitOK, p.run("gen", "diff", "--check").code)
+		assert.Equal(t, contract.ExitOK, p.run("gen", "run", "--check").code)
 	})
 	t.Run("apply then apply --check-unchanged", func(t *testing.T) {
 		p := withStdin(example, refundYAML)(t)
-		require.Equal(t, contract.ExitInvalid, p.run("apply", "-f", "-", "--check-unchanged").code)
+		require.Equal(t, contract.ExitInvalid, p.run("apply", "-f", "-", "--check").code)
 		require.Equal(t, contract.ExitOK, p.run("apply", "-f", "-").code)
-		assert.Equal(t, contract.ExitOK, p.run("apply", "-f", "-", "--check-unchanged").code)
+		assert.Equal(t, contract.ExitOK, p.run("apply", "-f", "-", "--check").code)
 	})
 	for name, src := range map[string]string{"checkout": exampleDir, "spec": specDir} {
 		t.Run("export then apply --check-unchanged: "+name, func(t *testing.T) {
@@ -283,11 +287,11 @@ func TestCheck_RoundTrips(t *testing.T) {
 			require.Equal(t, contract.ExitOK, r.code, r.stderr)
 			p.stdin = r.stdout
 			before := treeOf(t, dir)
-			c := p.run("apply", "-f", "-", "--check-unchanged", "--json")
+			c := p.run("apply", "-f", "-", "--check", "--json")
 			assert.Equal(t, contract.ExitOK, c.code, c.stdout)
 			assert.Equal(t, before, treeOf(t, dir))
 			if name == "checkout" { // spec/ commits no gen/
-				assert.Equal(t, contract.ExitOK, p.run("gen", "diff", "--check").code, "the committed gen/ is up to date")
+				assert.Equal(t, contract.ExitOK, p.run("gen", "run", "--check").code, "the committed gen/ is up to date")
 			}
 			assert.Equal(t, contract.ExitOK, p.run("rule", "test").code, "every rule's cases pass")
 		})
@@ -309,30 +313,34 @@ func TestParity_Checks(t *testing.T) {
 		tool    string
 		toolIn  map[string]any
 	}{
-		{"gen check passes", example, []string{"gen", "diff", "--check"}, "", "generate", map[string]any{"check": true}},
-		{"gen check fails", stale, []string{"gen", "diff", "--check"}, "", "generate", map[string]any{"check": true}},
-		{"gen check that writes", example, []string{"gen", "diff", "--check", "--dry-run=false"}, "", "generate", map[string]any{"check": true, "dry_run": false}},
-		{"gen dry run carries up_to_date", stale, []string{"gen", "diff", "--target", "openapi"}, "", "generate", map[string]any{"targets": []string{"openapi"}}},
-		{"gen docs dry run, off by default", example, []string{"gen", "diff", "--target", "docs"}, "", "generate", map[string]any{"targets": []string{"docs"}}},
-		{"gen docs check fails while never generated", example, []string{"gen", "diff", "--target", "docs", "--check"}, "", "generate", map[string]any{"targets": []string{"docs"}, "check": true}},
-		{"gen eval strict check fails", evalStrict, []string{"gen", "diff", "--target", "eval", "--check"}, "", "generate",
+		{"gen check passes", example, []string{"gen", "run", "--check"}, "", "generate", map[string]any{"check": true}},
+		{"gen check fails", stale, []string{"gen", "run", "--check"}, "", "generate", map[string]any{"check": true}},
+		{"gen check that writes", example, []string{"gen", "run", "--check", "--write"}, "", "generate", map[string]any{"check": true, "write": true}},
+		{"gen dry run carries up_to_date", stale, []string{"gen", "run", "--target", "openapi"}, "", "generate", map[string]any{"targets": []string{"openapi"}}},
+		{"gen docs dry run, off by default", example, []string{"gen", "run", "--target", "docs"}, "", "generate", map[string]any{"targets": []string{"docs"}}},
+		{"gen docs check fails while never generated", example, []string{"gen", "run", "--target", "docs", "--check"}, "", "generate", map[string]any{"targets": []string{"docs"}, "check": true}},
+		{"gen eval strict check fails", evalStrict, []string{"gen", "run", "--target", "eval", "--check"}, "", "generate",
 			map[string]any{"targets": []string{"eval"}, "check": true}},
-		{"gen eval strict run fails", evalStrict, []string{"gen", "diff", "--target", "eval", "--dry-run=false"}, "", "generate",
-			map[string]any{"targets": []string{"eval"}, "dry_run": false}},
+		{"gen eval strict run fails", evalStrict, []string{"gen", "run", "--target", "eval", "--write"}, "", "generate",
+			map[string]any{"targets": []string{"eval"}, "write": true}},
 		{"apply check (new name) passes", example, []string{"apply", "-f", "-", "--check"}, "contexts:\n  - name: Payments\n",
 			"model_apply", map[string]any{"document": "contexts:\n  - name: Payments\n", "check": true}},
 		{"apply check (new name) fails", example, []string{"apply", "-f", "-", "--check"}, refundYAML,
 			"model_apply", map[string]any{"document": refundYAML, "check": true}},
-		{"validate check passes", example, []string{"validate", "--check"}, "", "validate", map[string]any{"check": true}},
-		{"validate check fails", badRef, []string{"validate", "--check"}, "", "validate", map[string]any{"check": true}},
+		{"validate passes", example, []string{"validate"}, "", "validate", map[string]any{}},
+		{"validate fails", badRef, []string{"validate"}, "", "validate", map[string]any{}},
+		{"validate report", badRef, []string{"validate", "--report"}, "", "validate", map[string]any{"report": true}},
+		{"rule test report", failingRule, []string{"rule", "test", "--report"}, "", "rule_test", map[string]any{"report": true}},
+		{"rule test report of one rule", failingRule, []string{"rule", "test", "R-001", "--report"}, "", "rule_test", map[string]any{"rule": "R-001", "report": true}},
+		{"rule test narrowed", failingRule, []string{"rule", "test", "--context", "Ordering"}, "", "rule_test", map[string]any{"context": "Ordering"}},
 		{"flow simulate check fails", example, []string{"flow", "simulate", "Ordering.PlaceOrder", "--check"}, "",
 			"machine_simulate", map[string]any{"flow": "Ordering.PlaceOrder", "check": true}},
 		{"rule test every rule", example, []string{"rule", "test"}, "", "rule_test", map[string]any{}},
 		{"rule test every rule fails", failingRule, []string{"rule", "test"}, "", "rule_test", map[string]any{}},
 		{"rule test payload without a rule", example, []string{"rule", "test", "--payload", "{}"}, "", "rule_test", map[string]any{"payload": "{}"}},
 		// gen diff --stat (generate's stat): no diffs, the same counts.
-		{"gen diff stat", stale, []string{"gen", "diff", "--stat"}, "", "generate", map[string]any{"stat": true}},
-		{"gen check stat fails", stale, []string{"gen", "diff", "--check", "--stat"}, "", "generate", map[string]any{"check": true, "stat": true}},
+		{"gen diff stat", stale, []string{"gen", "run", "--stat"}, "", "generate", map[string]any{"stat": true}},
+		{"gen check stat fails", stale, []string{"gen", "run", "--check", "--stat"}, "", "generate", map[string]any{"check": true, "stat": true}},
 		// A payload from stdin on the CLI is the inline payload over MCP
 		// (docs/contract.md, Payloads from a file).
 		{"rule test payload from stdin", example, []string{"rule", "test", "R-001", "--payload", "-", "--expect", "pass"}, sumPayload,

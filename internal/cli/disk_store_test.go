@@ -120,7 +120,7 @@ func TestDiskStore_FoldingKeepsTheFileAnEditWrote(t *testing.T) {
 			for p := range tree.Files {
 				assert.False(t, strings.HasPrefix(p, "contexts/ordering/"), "no second spelling: %s", p)
 			}
-			memOK(t, b, seededIDs(5), "validate", "--check")
+			memOK(t, b, seededIDs(5), "validate")
 			show := memOK(t, b, seededIDs(5), "object", "show", "Ordering.Order", "--json")
 			if args[1] == "edit" {
 				assert.Contains(t, show, "Edited on a case-insensitive disk.")

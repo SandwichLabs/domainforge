@@ -1443,20 +1443,21 @@ Spellings and short flags, as they were and as they are:
 | Was | Is |
 |---|---|
 | `machine analyze`, summarised "Analyse a state machine", and "analyse" in the `machine` group's summary | "Analyze" in both: a word that names a command is spelled as the command. Other prose keeps the docs' British spelling (behaviour, `cancelled`) |
-| `-y` on the `rm` family's `--yes` only, not on `gen all`, `gen diff` (`gen run` after S6), `gen <target>`, `project delete` or `project restore` | `-y` on every `--yes` |
+| `-y` on the `rm` family's `--yes` only, not on `gen all`, `gen diff` (now `gen run`), `gen <target>`, `project delete` or `project restore` | `-y` on every `--yes` |
 | `short:` tags chosen field by field (`-n` on `--limit`, `-d` on `--depth`, `-f` on `-f FILE`) | a closed table in opgen, by flag name: `-y` `--yes`, `-n` `--limit` (as `head -n`), `-d` `--depth`, `-f` `--file`; every flag of that name has it and no other flag has one, beside the global `-o`, `-q`, `-v` and `-h`. There is no `short` tag |
 | `(repeat the flag)` and `comma-separated` in the tags' text, so on MCP too | appended by opgen to the CLI's usage only ([contract.md, Help and usage errors](contract.md#help-and-usage-errors)) |
 | field names in summaries and descriptions (`unless dry_run is false`, `the step interrupt_at names`) | `{{dry_run}}`, rendered `--dry-run` on the CLI and `dry_run` on MCP ([contract.md, Tool descriptions](contract.md#tool-descriptions)) |
-| `--object` as a filter (`Context.Object` on `machine list`, `rule list`, `rule report`, `rule check`), a payload (`machine simulate`) and an `INSTANCE=PAYLOAD` list (`flow simulate`, and `machine_simulate`'s `instance_object` over MCP) | the filter and the payload stay; the list is `flow simulate --instance-payload` and `machine_simulate`'s `instance_payload`, beside `payload`, `failure_payload` and `interrupt_payload` (`instances` already means a list of instance names on `flow step`, `flow failure` and `flow interruption`) |
+| `--object` as a filter (`Context.Object` on `machine list`, `rule list`, `rule report`, `rule check`, now `rule test --report` and `rule typecheck`), a payload (`machine simulate`) and an `INSTANCE=PAYLOAD` list (`flow simulate`, and `machine_simulate`'s `instance_object` over MCP) | the filter and the payload stay; the list is `flow simulate --instance-payload` and `machine_simulate`'s `instance_payload`, beside `payload`, `failure_payload` and `interrupt_payload` (`instances` already means a list of instance names on `flow step`, `flow failure` and `flow interruption`) |
 | `--event`: an event object (one, on the edit commands and `rule check`) or the events to apply (repeatable, `machine simulate`) | kept: both name events, and the type shows in help |
 | `--field`: the state field (`machine add`, `machine edit`), the field an effect sets (`rule check`), and `FIELD=PROPERTY` pairs (`schema map`, repeatable) | kept: each names fields of the object the command is about |
 | `--name`: a new name (`project edit`, `rule case edit`, and `flow instance edit`, whose input field is `new_name`) or a name to give (`project duplicate`, `rule case add`) | kept: each sets the name of the thing the command is about |
 | `--payload`: the object's fields (`object check`, `rule test`, `rule case`) or `STEP=PAYLOAD` pairs (`flow simulate`, repeatable) | kept: the type shows in help, and `machine simulate` no longer has the second |
 | `--source`: a boolean (`object show`: also return the file) or sources to add (`source add`, `source set`, repeatable) | kept: `object show --source` reads as "with its source" |
-| `--strict`, `--check-unchanged`, `rule check --expr` (hidden old names) | not on MCP (the tool's input schema leaves a `deprecated:` field out); removed from the CLI by S6 |
+| `--strict`, `--check-unchanged`, `rule check --expr` (hidden old names) | gone, with the `deprecated` tag (S6): `validate` is a gate by default, `apply --check`, `rule typecheck --expression`; a usage error names what replaced each |
 
-`object field mv` (which reorders), `gen diff`, `rule check` and `rule report` change names in
-the same pass; their entries are in [CHANGELOG.md](../CHANGELOG.md).
+`object field mv` (which reorders), `gen diff`, `rule check` and `rule report` changed names in
+S6: `object field reorder`, `gen run`, `rule typecheck` and `rule test --report`; their entries are
+in [CHANGELOG.md](../CHANGELOG.md), and a usage error names the new command.
 
 ### Edits
 

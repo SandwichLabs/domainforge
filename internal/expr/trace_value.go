@@ -16,6 +16,8 @@ import (
 	"cel.dev/cel-go/common/types"
 	"cel.dev/cel-go/common/types/ref"
 	"cel.dev/cel-go/common/types/traits"
+
+	"github.com/SandwichLabs/domainforge/internal/model"
 )
 
 // writeValue writes a CEL value as JSON, as model.PayloadValue writes a
@@ -25,9 +27,9 @@ import (
 // text, cut; one with no payload form is "<its type>", opaque. shown is
 // the value for people: a decimal, a timestamp or a duration without
 // quotes.
-func writeValue(v ref.Val, max int) (raw []byte, shown string, cut, opaque bool) {
-	vw := &valueWriter{max: max}
-	vw.write(v, 0)
+func writeValue(v ref.Val, max int, t *model.ExprType, objects map[string][]model.ExprField) (raw []byte, shown string, cut, opaque bool) {
+	vw := &valueWriter{max: max, objects: objects}
+	vw.write(v, 0, t)
 	if vw.cut {
 		b := vw.b
 		if len(b) > max {
@@ -69,7 +71,7 @@ func writeSorted(l traits.Lister, max int) (raw []byte, shown string, cut, opaqu
 	}
 	elems := make([]string, 0, size)
 	for it := l.Iterator(); it.HasNext() == types.True; {
-		r, _, c, o := writeValue(it.Next(), max)
+		r, _, c, o := writeValue(it.Next(), max, nil, nil)
 		elems = append(elems, string(r))
 		cut, opaque = cut || c, opaque || o
 	}
@@ -103,6 +105,9 @@ type valueWriter struct {
 	cut    bool
 	opaque bool
 	text   string // the last scalar written as text, unquoted
+	// objects are the object types' fields, for the declared type of a
+	// value inside an object (a date is written as its day).
+	objects map[string][]model.ExprField
 }
 
 func (vw *valueWriter) full() bool {
@@ -125,7 +130,7 @@ func (vw *valueWriter) str(s string) {
 	vw.full()
 }
 
-func (vw *valueWriter) write(v ref.Val, depth int) {
+func (vw *valueWriter) write(v ref.Val, depth int, t *model.ExprType) {
 	if vw.full() {
 		return
 	}
@@ -160,7 +165,11 @@ func (vw *valueWriter) write(v ref.Val, depth int) {
 	case decVal:
 		vw.str(x.d.String())
 	case types.Timestamp:
-		vw.str(x.UTC().Format(time.RFC3339Nano))
+		if t != nil && t.Date {
+			vw.str(x.UTC().Format(time.DateOnly)) // a date field's value: its day
+		} else {
+			vw.str(x.UTC().Format(time.RFC3339Nano))
+		}
 	case types.Duration:
 		vw.str(x.Duration.String())
 	default:
@@ -168,9 +177,13 @@ func (vw *valueWriter) write(v ref.Val, depth int) {
 		m, isMap := v.(traits.Mapper)
 		switch {
 		case isList:
-			vw.list(l, depth)
+			var elem *model.ExprType
+			if t != nil && t.Kind == model.ExprList {
+				elem = t.Elem
+			}
+			vw.list(l, depth, elem)
 		case isMap:
-			vw.mapping(m, depth)
+			vw.mapping(m, depth, t)
 		default:
 			vw.opaque = true
 			vw.str("<" + v.Type().TypeName() + ">")
@@ -182,7 +195,7 @@ func (vw *valueWriter) write(v ref.Val, depth int) {
 func isLister(v ref.Val) bool { _, ok := v.(traits.Lister); return ok }
 func isMapper(v ref.Val) bool { _, ok := v.(traits.Mapper); return ok }
 
-func (vw *valueWriter) list(l traits.Lister, depth int) {
+func (vw *valueWriter) list(l traits.Lister, depth int, elem *model.ExprType) {
 	vw.b = append(vw.b, '[')
 	first := true
 	for it := l.Iterator(); it.HasNext() == types.True; {
@@ -193,12 +206,12 @@ func (vw *valueWriter) list(l traits.Lister, depth int) {
 			vw.b = append(vw.b, ',')
 		}
 		first = false
-		vw.write(it.Next(), depth+1)
+		vw.write(it.Next(), depth+1, elem)
 	}
 	vw.b = append(vw.b, ']')
 }
 
-func (vw *valueWriter) mapping(m traits.Mapper, depth int) {
+func (vw *valueWriter) mapping(m traits.Mapper, depth int, t *model.ExprType) {
 	size, _ := m.Size().(types.Int)
 	if size > maxTraceMapKeys {
 		vw.cut = true
@@ -230,7 +243,25 @@ func (vw *valueWriter) mapping(m traits.Mapper, depth int) {
 		if val == nil {
 			val = types.NullValue
 		}
-		vw.write(val, depth+1)
+		vw.write(val, depth+1, vw.fieldType(t, k))
 	}
 	vw.b = append(vw.b, '}')
+}
+
+// fieldType is the declared type of field k of a value of type t (an
+// object), nil when there is none.
+func (vw *valueWriter) fieldType(t *model.ExprType, k string) *model.ExprType {
+	return declaredField(vw.objects, t, k)
+}
+
+func declaredField(objects map[string][]model.ExprField, t *model.ExprType, k string) *model.ExprType {
+	if t == nil || t.Kind != model.ExprObject {
+		return nil
+	}
+	for i, f := range objects[t.Object] {
+		if f.Name == k {
+			return &objects[t.Object][i].Type
+		}
+	}
+	return nil
 }

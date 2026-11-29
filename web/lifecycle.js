@@ -362,7 +362,7 @@ export function lifecycleEditor(host) {
   // expression, the field picked from the object's writable fields (and
   // any an effect names now, so a broken one shows, to fix or remove),
   // the expression highlighted, completed and checked as a value of that
-  // field (rule check --field) as it is typed, and on open only for the
+  // field (rule typecheck --field) as it is typed, and on open only for the
   // rows in view (one check per row scrolled to, never one per row at
   // once). Saving sends one write that replaces them all: machine
   // transition edit --effects-clear --effect F=EXPR…; no rows clears them.

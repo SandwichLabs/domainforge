@@ -49,7 +49,7 @@ func TestEventRef_OneRule(t *testing.T) {
 				require.Error(t, err)
 				assert.Equal(t, c.code, contract.ProblemsOf(err)[0].Code)
 				// So does the new-transition form's check (rule check --new-event).
-				_, err = RuleCheck().Run(ctx, d, RuleCheckIn{Object: "Ordering.Order", Expr: "true", Event: c.event, NewEvent: true})
+				_, err = RuleTypecheck().Run(ctx, d, RuleCheckIn{Object: "Ordering.Order", Expression: "true", Event: c.event, NewEvent: true})
 				require.Error(t, err)
 				assert.Equal(t, c.code, contract.ProblemsOf(err)[0].Code)
 				return

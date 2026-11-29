@@ -532,8 +532,8 @@ func (m *Model) testsTab(e ruleEntry, iw, ih int) []string {
 	case ran:
 		state = st.success.Render(g.check + " " + strconv.Itoa(run.passed) + "/" + strconv.Itoa(run.passed+run.failed) + " pass")
 	}
-	if ran && run.unchecked > 0 {
-		state += st.warning.Render(" " + strconv.Itoa(run.unchecked) + " not run: time ran out")
+	if ran && run.notRun > 0 {
+		state += st.warning.Render(" " + strconv.Itoa(run.notRun) + " not run: time ran out")
 	}
 	lines := []string{" " + m.row(st.muted.Render(plainCount(len(r.Tests), "case")+" "+g.dot+" t runs "+g.dot+" S scaffolds"), state, iw-2, false)}
 	cursorAt := 0

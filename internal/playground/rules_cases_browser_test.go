@@ -420,7 +420,7 @@ func TestBrowser_RulesOutputAndRoundTrips(t *testing.T) {
 	for _, l := range one.paletteLines() {
 		parseLine(t, l)
 	}
-	assert.Contains(t, one.paletteLines(), "domainforge rule report --rule R-001")
+	assert.Contains(t, one.paletteLines(), "domainforge rule test R-001 --report")
 	one.do(chromedp.KeyEvent(kb.Escape))
 	one.closed()
 

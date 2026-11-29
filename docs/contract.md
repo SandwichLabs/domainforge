@@ -163,8 +163,8 @@ locate`, `gen settings`, `db status`, `db pull`, `embed status` and
   `rule test`'s runs do). Findings that exist only as problems
   (`machine analyze`'s) are not repeated on stdout: they go to stderr as
   every problem does.
-- **An empty list is one line**: `No sources.`, `No imports.`, `No
-  generated lines come from Lending.Loan.`
+- **An empty list is one line**: `No imports.`, `No generated lines come from requirement REQ-002.`,
+  or, under its heading, `No sources.`
 - User text goes through `printable` as everywhere (control and format
   characters escaped). `--quiet` hides no part of it (it is the result).
 
@@ -176,17 +176,17 @@ Each one's layout:
 | `ObjectShowOut` (`object show`) | `KIND Context.Name` (aggregate root or its aggregate, schema) | description, requirements, machines, rules, source, file | Fields (`NAME  TYPE  REQUIRED  SCHEMA  CONSTRAINTS`: `identity` and `custom` in REQUIRED's place when set; constraints as `min 1, max_length 40, enum a\|b`), References, Referenced by |
 | `TermShowOut` (`term show`) | `term NAME` | definition, synonyms, forbidden, shard, file | Used by, Forbidden uses, Sources |
 | `ReqShowOut` (`req show`) | `REQ-nnn TITLE (STATUS)` | external id, shard | Body (as written), Acceptance (one line each), Linked by, Sources |
-| `MachineShowOut` (`machine show`) | `machine Context.Object#name (field F)` | description, file | States (`STATE  INITIAL  TERMINAL  REACHABLE`, the marks as `yes` or blank), Transitions (`FROM  EVENT  TO  GUARD  EFFECTS`) |
+| `MachineShowOut` (`machine show`) | `machine Context.Object#name (field F)` | description, file | States (`STATE  INITIAL  TERMINAL  REACHABLE`, each mark `yes` or `no`), Transitions (`FROM  EVENT  TO  GUARD  EFFECTS`) |
 | `FlowShowOut` (`flow show`) | `flow Context.Name` | description, requirements, file | Instances (`NAME  AGGREGATE  START  WITH`), Steps (`#  COMMAND  ACTOR  AGGREGATE  EVENT  FAILURES`), Interruptions |
 | `RuleShowOut` (`rule show`) | `R-nnn KIND on TARGET (SEVERITY, ENFORCEMENT)` | expression, message, requirements, file | Cases (`#  NAME  EXPECT  PAYLOAD`, the payload as one line of JSON, clipped at 80 columns) |
-| `ObjectCheckOut` (`object check`) | the verdict | | Field issues (`PATH  KIND  MESSAGE`; `… and N more` when truncated), Rules (`ID  RESULT  MESSAGE`, `missing` after an unchecked one) |
-| `MachineAnalyzeOut` (`machine analyze`) | the verdict | | States (`STATE  REACHABLE  DEAD END`); the findings are its problems |
+| `ObjectCheckOut` (`object check`) | the verdict | | Field issues (`PATH  KIND  MESSAGE`, the message without the path it starts with; `… and N more` when truncated), Rules (`ID  RESULT  MESSAGE`, `missing` after an unchecked one) |
+| `MachineAnalyzeOut` (`machine analyze`) | the verdict | | States (`STATE  REACHABLE  DEAD END`, each `yes` or `no`); the findings are its problems |
 | `RuleCheckOut` (`rule typecheck`) | the verdict | expression, event, field | Issues (`LINE:COL  MESSAGE`), Reads |
 | `RuleScaffoldOut` (`rule scaffold`) | `R-nnn on Context.Object` | expression | Valid sample, Invalid sample (each: its result, what it violates, the payload as indented JSON), Notes |
 | `RuleTestOut` with `--report` (`rule test --report`) | `N passed, N failed, N not run, N rules broken` | | per rule as `rule test` prints a traced run today (`renderRuleRuns`), traced or not |
 | `SourceListOut` (`source list`) | `base DIR` | note | Sources (`ELEMENT  #  SOURCE`) |
 | `ImportListOut` (`import list`) | | | Imports (`NAME  PATH  PIN  STATE  USES`), then each message that is not empty |
-| `GenLocateOut` (`gen locate`) | `KIND LABEL` | | Locations (`FILE:FROM-TO  TARGET  KIND  LABEL`, `(inside)` when not direct) |
+| `GenLocateOut` (`gen locate`) | `KIND LABEL` | | Locations (`AT  TARGET  LABEL`, `AT` the file and its lines, `FILE:FROM-TO`; `(inside)` after a label that is not the element itself; `POINTER` with `--verbose`) |
 | `GenSettingsOut` (`gen settings`) | | | per target, `TARGET (enabled\|disabled): SUMMARY`, then `KEY  VALUE  KIND` rows and the key's problem under it |
 | `DBInfo` (`db status`, `db pull`) | `active VERSION` or `no database installed` | dir | Installed (`VERSION  BYTES  MODEL  DIMS  BUILT`) |
 | `ModelInfo` (`embed status`, `embed pull`) | `PROVIDER ID (DIMS dims)` | server, check, similarity, path, installed, bytes | |
@@ -767,7 +767,7 @@ which a command is by default, its **polarity**:
   `show` commands.
 - **The flags change the exit code and the envelope, never the run.** Neither changes what is run or
   the report's shape: a gate's data when it passes, and the report its failure prints, are the
-  `--report` run's data, field for field. A command that cannot make its report (a bad argument, a model that does
+  `--report` run's data, field for field (but `validate`'s counts: the gate counts a stale import pin as an error, the report as a warning). A command that cannot make its report (a bad argument, a model that does
   not load, `rule scaffold` of a rule that does not type-check, a write `gen.blocked` refuses) fails
   as it always has, with its own code and exit, gate or report.
 
@@ -999,7 +999,7 @@ disagree: `agentGuide`, one string literal today, becomes named consts that both
 
 1. The loop: `model_get` to read the model; write a document with only what changes;
    `model_apply` with `dry_run: true`, then without; `validate`; `generate` (a dry run unless
-   `dry_run` is false; with `dry_run: false` it writes, as `gen all` does). `model_rm` (with
+   `write` is true; with `write: true` it writes, as `gen all` does). `model_rm` (with
    `yes: true`) and `model_rename` remove, rename and move, which `model_apply` never does.
 2. The apply document: a compact example (an object with two fields and a rule with one case,
    under ten lines of YAML) and one sentence on its shape: the document `model_get` returns,
@@ -1008,8 +1008,8 @@ disagree: `agentGuide`, one string literal today, becomes named consts that both
 4. Reading results: branch on `ok` and problem `code`s (`isError` is `ok` false), never on
    `message`. A `hint` or a `next` entry is a CLI command. The instructions carry, generated from
    `Meta.Tool`, the commands that have a tool (`validate` → `validate`, `schema map` →
-   `schema_map`, `gen diff` → `generate`, …), and one sentence for the rest: an `add` or `edit`
-   command (and `object field mv`, a reorder) is `model_apply` with the same change as a
+   `schema_map`, `gen run` → `generate`, …), and one sentence for the rest: an `add` or `edit`
+   command (and `object field reorder`) is `model_apply` with the same change as a
    document, an `rm` is `model_rm`, an `object mv` or `rename` is `model_rename`, and a read
    (`object show`, `… list`) is `model_get`. Hints stay CLI commands.
 5. Grounding in schema.org, as tutorial 05 §13 found a small model needs it: one object per
@@ -1022,7 +1022,7 @@ disagree: `agentGuide`, one string literal today, becomes named consts that both
 They are at most 4 KiB (a test), and a test applies the example to a new project, as it does
 `agent init`'s. Another holds every argument they name to the tool named before it, and each
 call (`schema_map with …`) to its tool's required inputs. The command list adds `gen all` →
-`generate` (`dry_run: false`), which has no tool of its own. They name `domainforge agent describe --json` (CLI) for the full output schemas.
+`generate` (`write: true`), which has no tool of its own. They name `domainforge agent describe --json` (CLI) for the full output schemas.
 
 ### Tool descriptions
 

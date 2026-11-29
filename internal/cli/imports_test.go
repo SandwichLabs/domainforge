@@ -161,22 +161,22 @@ func TestImports_EndToEnd(t *testing.T) {
 	mf, err := os.ReadFile(filepath.Join(f.condo, "gen", ".manifest"))
 	require.NoError(t, err)
 	assert.Contains(t, string(mf), `"imports": [`)
-	check := f.in(f.condo, "gen", "diff", "--check")
+	check := f.in(f.condo, "gen", "run", "--check")
 	assert.Equal(t, contract.ExitOK, check.code, "a second run changes nothing: %s", check.stderr)
 
-	// A change upstream: validate warns, --check (--strict, its old name)
-	// and gen refuse.
+	// A change upstream: validate --report warns, validate (a gate) and
+	// gen refuse.
 	f.mustIn(f.rlto, "object", "field", "add", "Leasing.Money", "note", "string")
-	r = f.in(f.condo, "validate", "--json")
+	r = f.in(f.condo, "validate", "--report", "--json")
 	_, codes, _ = fedEnvelope(t, r.stdout)
 	assert.Contains(t, codes, "import.changed")
 	assert.Equal(t, contract.ExitOK, r.code)
-	assert.Equal(t, contract.ExitInvalid, f.in(f.condo, "validate", "--strict").code)
-	v := f.in(f.condo, "validate", "--check", "--json")
+	assert.Equal(t, contract.ExitInvalid, f.in(f.condo, "validate").code)
+	v := f.in(f.condo, "validate", "--json")
 	assert.Equal(t, contract.ExitInvalid, v.code)
 	_, codes, _ = fedEnvelope(t, v.stdout)
 	assert.Contains(t, codes, "import.changed", "the gate makes a stale pin an error")
-	g := f.in(f.condo, "gen", "diff", "--check", "--json")
+	g := f.in(f.condo, "gen", "run", "--check", "--json")
 	assert.Equal(t, contract.ExitInvalid, g.code)
 	_, codes, _ = fedEnvelope(t, g.stdout)
 	assert.Equal(t, []string{"gen.blocked"}, codes, "no file is called out of date for an import's change")
@@ -305,7 +305,7 @@ func TestImports_RoundTripAndParity(t *testing.T) {
 	r := runWith(t, o, "apply", "-f", "-")
 	require.Equal(t, contract.ExitOK, r.code, r.stderr)
 	o.Stdin = strings.NewReader(doc)
-	r = runWith(t, o, "apply", "-f", "-", "--check-unchanged")
+	r = runWith(t, o, "apply", "-f", "-", "--check")
 	assert.Equal(t, contract.ExitOK, r.code, "a second apply changes nothing: %s", r.stderr)
 	yaml, err := os.ReadFile(filepath.Join(fresh, "domainforge.yaml"))
 	require.NoError(t, err)
@@ -391,7 +391,7 @@ func TestImports_MisplacedNames(t *testing.T) {
 	_, codes, _ := fedEnvelope(t, r.stdout)
 	assert.Contains(t, codes, "import.not_importable", r.stdout)
 	for _, args := range [][]string{
-		{"gen", "diff"}, {"machine", "simulate", "Units.Unit#lifecycle", "--event", `RLTO:Leasing.Money={"amount": 1}`}, {"fmt", "--dry-run"},
+		{"gen", "run"}, {"machine", "simulate", "Units.Unit#lifecycle", "--event", `RLTO:Leasing.Money={"amount": 1}`}, {"fmt", "--dry-run"},
 	} {
 		r := f.in(f.condo, append(args, "--json")...)
 		assert.NotEqual(t, contract.ExitInternal, r.code, "%v: %s %s", args, r.stdout, r.stderr)
@@ -459,7 +459,7 @@ func TestImports_CheckBlockedByAnyImportProblem(t *testing.T) {
 	f.mustIn(f.condo, "gen", "all")
 	f.mustIn(f.condo, "object", "field", "add", "Units.Unit", "broken", "Nowhere") // a local error, reported first
 	f.mustIn(f.rlto, "object", "field", "add", "Leasing.Money", "note", "string")  // the pin goes stale
-	g := f.in(f.condo, "gen", "diff", "--check", "--json")
+	g := f.in(f.condo, "gen", "run", "--check", "--json")
 	assert.Equal(t, contract.ExitInvalid, g.code)
 	_, codes, _ := fedEnvelope(t, g.stdout)
 	assert.Equal(t, []string{"gen.blocked"}, codes, g.stdout)

@@ -60,8 +60,8 @@ const (
 	CodeAgentOldSection       = "agent.old_section"         // an earlier run's section left in the project directory (info)
 )
 
-// CheckFailure is a check that did not pass (a command's check: gen diff,
-// apply, validate, rule report, flow simulate; rule test of every rule;
+// CheckFailure is a check that did not pass (a command's check: gen run,
+// apply, validate, rule typecheck, flow simulate; rule test of every rule;
 // docs/contract.md, Checks): Err is what the envelope reports (exit 1, data null), and
 // Report the result the check made, for a front end in process to show
 // (the CLI's text output prints it). Report is never part of the envelope.

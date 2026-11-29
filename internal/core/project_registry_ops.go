@@ -163,7 +163,7 @@ func runProjectShow(ctx context.Context, d Deps, in ProjectShowIn) (Result[Proje
 			out.Registered, out.Archived, out.LastOpened = true, e.Archived, e.LastOpened
 		}
 	}
-	return Result[ProjectShowOut]{Data: out, Next: []string{"domainforge validate", "domainforge gen diff"}}, nil
+	return Result[ProjectShowOut]{Data: out, Next: []string{"domainforge validate", "domainforge gen run"}}, nil
 }
 
 func countProject(p *model.Project) ProjectCounts {

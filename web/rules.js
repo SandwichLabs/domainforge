@@ -8,8 +8,8 @@
 //     (moving its cursor selects its problem's rule). The main pane:
 //     Expression, Tests, Output, Links (rules-view.js draws them).
 //   - Everything comes from the snapshot, indexed once per snapshot; only
-//     rule report (t, T), rule test --trace (x), rule scaffold (S), gen locate (Output) and the
-//     editor's rule check read, latest-wins, never busy.
+//     rule test --report (t, T), rule test --trace (x), rule scaffold (S), gen locate (Output) and the
+//     editor's rule typecheck read, latest-wins, never busy.
 //   - What a verb acts on is target(): the entry under [2]'s cursor,
 //     captured by identity and re-resolved when the action fires. Rules
 //     and cases through the shared rule editor (rules-edit.js), guards
@@ -878,7 +878,7 @@ export function createRules(ctx, P) {
     ["j k ↑ ↓  < >", "move (the main pane: cases, lines, links)"], ["[ ]", "tabs: Expression, Tests, Output, Links"],
     ["n", "new rule (object, expression with the live check, message, severity)"], ["e", "edit the rule, or the guard (enter on Expression too)"],
     ["c", "new test case (Tests: enter or e edits the case)"], ["d", "delete the rule ([2]), the case (Tests) or the link (Links), after a confirm"],
-    ["t T", "test the rule, every rule (rule report)"], ["x", "Tests: why the case under the cursor got its result (rule test --payload --trace): the why, the nodes, the span marked"],["S a", "scaffold samples, accept them as cases (one write)"], ["L", "link a requirement"], ["w", "sources of the rule, the guard's transition or the field (add, edit, remove, clear)"],
+    ["t T", "test the rule, every rule (rule test --report)"], ["x", "Tests: why the case under the cursor got its result (rule test --payload --trace): the why, the nodes, the span marked"],["S a", "scaffold samples, accept them as cases (one write)"], ["L", "link a requirement"], ["w", "sources of the rule, the guard's transition or the field (add, edit, remove, clear)"],
     ["/", "filter [1] or [2]"], ["o", "open in Domain (Fields for a constraint, Lifecycle for a guard; esc comes back)"], [".", "the quick fix of the problem"], ["u U", "undo, redo"],
     ["!", "problems"], [":", "command palette"], [";", "focus the command bar"], ["g p g d g s g f g r g o g l", "the workspaces"], ["?", "this help"],
   ];
@@ -901,8 +901,8 @@ export function createRules(ctx, P) {
       act({ id: "edit", key: "e", write: true, toolbar: () => !!editCli, title: () => (e && e.kind === "guard" ? "Edit guard" : "Edit"), cli: () => editCli, enabled: () => (editCli ? "" : "Select a rule or a guard"), run: editEntry }),
       act({ id: "case", key: "c", write: true, toolbar: () => isRule, title: () => "+ Case", cli: () => (isRule ? cliOf(cmd(["rule", "case", "add"], [id], [["--payload", "PAYLOAD"], ["--expect", "pass"]])) : ""), enabled: () => (isRule ? "" : "Select a rule (R-nnn)"), run: newCase }),
       act({ id: "delete", key: "d", write: true, toolbar: () => !!delCli, title: () => (onLink ? "Unlink" : onCase ? "Delete case" : "Delete"), cli: () => delCli, enabled: () => (delCli ? "" : "Select a rule, a case (Tests) or a link (Links)"), run: () => (onLink ? unlink() : onCase ? removeCase() : remove()) }),
-      act({ id: "test", key: "t", toolbar: () => isRule, title: () => "Test", cli: () => (isRule ? cliOf(cmd(["rule", "report"], [], [["--rule", id]])) : ""), enabled: () => (isRule ? "" : "Select a rule (R-nnn)"), run: test }),
-      act({ id: "test-all", key: "T", toolbar: true, title: () => "Test all", cli: () => cliOf(cmd(["rule", "report"], [])), run: testAll }),
+      act({ id: "test", key: "t", toolbar: () => isRule, title: () => "Test", cli: () => (isRule ? cliOf(cmd(["rule", "test"], [id], [["--report"]])) : ""), enabled: () => (isRule ? "" : "Select a rule (R-nnn)"), run: test }),
+      act({ id: "test-all", key: "T", toolbar: true, title: () => "Test all", cli: () => cliOf(cmd(["rule", "test"], [], [["--report"]])), run: testAll }),
       act({ id: "why", key: "x", toolbar: () => isRule && shows() === "Tests", title: () => "Why?", cli: () => (isRule ? cliOf(cmd(["rule", "test"], [id], [["--payload", "PAYLOAD"], ["--trace"]])) : ""), enabled: () => (!isRule ? "Select a rule (R-nnn)" : !inMain("Tests") ? "On the Tests tab, x traces the case under the cursor" : W.caseCur < tests.length ? "" : "Select a case"), run: whyKey }),
       act({ id: "scaffold", key: "S", toolbar: () => isRule, title: () => "Scaffold", cli: () => (isRule ? cliOf(cmd(["rule", "scaffold"], [id])) : ""), enabled: () => (isRule ? "" : "Select a rule (R-nnn)"), run: scaffold }),
       act({ id: "accept", key: "a", write: true, toolbar: () => !!(sc && sc.out), title: () => "Accept cases", cli: () => (sc && sc.out ? cliOf(cmd(["rule", "case", "add"], [id], [["--case", "JSON"]])) : ""), enabled: () => (sc && sc.busy ? "The proposal is updating…" : sc && sc.out ? "" : "S proposes test cases first"), run: () => (W.scaf && W.scaf.busy ? toast("The proposal is updating… (ignored)") : accept()) }),

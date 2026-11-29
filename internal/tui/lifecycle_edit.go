@@ -140,7 +140,7 @@ func (m *Model) transitionForm(t machTarget, from, at string, sel lcSelect, toFi
 
 // guardForm opens the guard editor of a transition: one CEL expression,
 // type-checked against the object and the event's payload on each pause
-// in typing (rule check), its problem shown under it as it is typed.
+// in typing (rule typecheck), its problem shown under it as it is typed.
 // Saving is machine transition edit --guard; an empty guard clears it.
 func (m *Model) guardForm(t machTarget, tr *model.DocTransition, at string, sel lcSelect) tea.Cmd {
 	ref, key, was := t.trRef(tr), trKey(tr), deref(tr.Guard)

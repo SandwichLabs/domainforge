@@ -37,7 +37,7 @@ func MCPInstructions() string {
 		"1. model_get reads the whole model as one document.\n" +
 		"2. Write a document with only what changes; model_apply with dry_run: true shows the diffs and problems, then model_apply without it writes.\n" +
 		"3. validate lists every problem in the model.\n" +
-		"4. generate is a dry run of the generated files unless dry_run: false, which writes them.\n" +
+		"4. generate is a dry run of the generated files unless write: true, which writes them.\n" +
 		"model_apply adds and changes, never removes; model_rm (with yes: true) removes, model_rename renames, or moves an object (new name Context.Name).\n\n" +
 		"The apply document has the shape model_get returns; elements match by meta: identity, else by name. For example:\n```yaml\n" +
 		MCPApplyExample + "```\n\n")
@@ -45,7 +45,7 @@ func MCPInstructions() string {
 	b.WriteString("Field types:\n" + guideFieldTypes())
 	b.WriteString("Results: branch on ok and problem codes (isError is ok false), never on message. " +
 		"A problem's hint and a result's next are CLI commands; as tools: " + CLITools() + ". " +
-		"An add or edit command (and object field mv, a reorder) is model_apply with the same change as a document, " +
+		"An add or edit command (and object field reorder) is model_apply with the same change as a document, " +
 		"rm is model_rm, object mv and rename are model_rename, and a show or list is model_get.\n\n" +
 		"Grounding in schema.org, one object per request, the objects others hold first: " +
 		"schema_suggest with object ranks types (schema_show reads one); schema_suggest with object and type scores its fields; " +
@@ -76,7 +76,7 @@ func CLITools() string {
 		}
 	}
 	// gen all writes every enabled target: generate with no target, writing.
-	pairs = append(pairs, "gen all → generate (dry_run: false)")
+	pairs = append(pairs, "gen all → generate (write: true)")
 	sort.Strings(pairs)
 	return strings.Join(pairs, ", ")
 }

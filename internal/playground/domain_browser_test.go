@@ -107,7 +107,7 @@ func TestBrowser_DomainJourney(t *testing.T) {
 	one.fill(map[string]string{"name": "height", "type": "integer"})
 	one.closed()
 	one.keys("K")
-	assert.Equal(t, "domainforge object field mv Shipping.Parcel.height --before weight", one.lastLine())
+	assert.Equal(t, "domainforge object field reorder Shipping.Parcel.height --before weight", one.lastLine())
 	assert.Equal(t, []string{"height", "weight"}, eval[[]string](one, `[...document.querySelectorAll("#d-body tr[data-field]")].map(e => e.dataset.field)`))
 	assert.Equal(t, "height", one.state().Field, "the cursor stays on the field it moved")
 	one.keys("r")

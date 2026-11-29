@@ -277,7 +277,7 @@ func TestDisk_ServerKilledMidApply(t *testing.T) {
 	again := b.Run(d2.wreq("", "gen", "all", "--json"))
 	require.Equal(t, 0, again["exit"], again["stdout"], again["stderr"])
 	assert.Equal(t, left, temps(t, d.dir), "only the leftover, never one of this run's")
-	diff := b.Run(d2.wreq("", "gen", "diff", "--json"))
+	diff := b.Run(d2.wreq("", "gen", "run", "--json"))
 	assert.Equal(t, 0, diff["exit"])
 	assert.Contains(t, diff["stdout"], `"up_to_date": true`, "every file is the one gen writes")
 }

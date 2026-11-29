@@ -7,15 +7,13 @@ package core
 import (
 	"fmt"
 	"reflect"
-	"slices"
 	"strings"
 
 	"github.com/google/jsonschema-go/jsonschema"
 )
 
 // InputSchema is the JSON Schema MCP serves for the input type in: the one
-// the SDK would infer, with each property's description rendered for MCP
-// and the deprecated fields (old flag names) left out.
+// the SDK would infer, with each property's description rendered for MCP.
 func InputSchema(in reflect.Type) (*jsonschema.Schema, error) {
 	s, err := jsonschema.ForType(in, &jsonschema.ForOptions{})
 	if err != nil {
@@ -29,11 +27,6 @@ func InputSchema(in reflect.Type) (*jsonschema.Schema, error) {
 		}
 		if name == "" {
 			name = f.Name
-		}
-		if f.Tag.Get("deprecated") != "" {
-			delete(s.Properties, name)
-			s.Required = slices.DeleteFunc(s.Required, func(r string) bool { return r == name })
-			continue
 		}
 		p := s.Properties[name]
 		if p == nil {

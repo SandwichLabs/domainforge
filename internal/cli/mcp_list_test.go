@@ -49,6 +49,7 @@ func TestMCP_ToolListBytes(t *testing.T) {
 	b, err := json.Marshal(tools)
 	require.NoError(t, err)
 	total := len(b) + len(instructions)
+	t.Logf("tools/list %d bytes, instructions %d", len(b), len(instructions))
 	assert.LessOrEqual(t, total, maxToolListBytes, "the tool list is %d bytes (%d of instructions), over its cap", total, len(instructions))
 	// Every output schema is cut below two levels under data, and the tools
 	// an agent does not branch on list none.
@@ -70,7 +71,7 @@ func TestMCP_Instructions(t *testing.T) {
 	assert.Equal(t, core.MCPInstructions(), instructions)
 	assert.LessOrEqual(t, len(instructions), core.MaxInstructions)
 	for _, want := range []string{"model_get", "model_apply with dry_run: true", "model_rm (with yes: true)", "model_rename",
-		"Context.Object#lifecycle", "ref X", "export → model_get", "gen diff → generate", "flow simulate → machine_simulate",
+		"Context.Object#lifecycle", "ref X", "export → model_get", "gen run → generate", "flow simulate → machine_simulate",
 		"schema_suggest", "schema_map", "one object per request"} {
 		assert.Contains(t, instructions, want)
 	}
@@ -101,8 +102,8 @@ func TestMCP_InstructionsNameRealArguments(t *testing.T) {
 			props[tool.Name][name] = true
 		}
 	}
-	require.Contains(t, instructions, "gen all → generate (dry_run: false)")
-	assert.True(t, props["generate"]["dry_run"])
+	require.Contains(t, instructions, "gen all → generate (write: true)")
+	assert.True(t, props["generate"]["write"])
 	text := strings.Replace(instructions, core.MCPApplyExample, "", 1)
 	text = strings.Replace(text, core.CLITools(), "", 1)
 	toolWord := regexp.MustCompile(`\b[a-z]+(?:_[a-z]+)+\b|\bgenerate\b|\bvalidate\b`)

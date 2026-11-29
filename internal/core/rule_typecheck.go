@@ -10,7 +10,7 @@ import (
 	"github.com/SandwichLabs/domainforge/internal/model"
 )
 
-// MaxCheckExpr caps the expression rule check type-checks, and a guard
+// MaxCheckExpr caps the expression rule typecheck type-checks, and a guard
 // machine transition add and edit take: a guard is a line of CEL, not a
 // document. It is refused before anything is loaded. It is expr.MaxSize,
 // counted in bytes here (len) where expr counts code points: an
@@ -31,9 +31,9 @@ func exprTooLarge(what, expr string) error {
 type RuleCheckIn struct {
 	Object     string `json:"object" flag:"object" jsonschema:"the object whose fields the expression reads (and self): Context.Object"`
 	Expression string `json:"expression,omitempty" flag:"expression" jsonschema:"the CEL expression to type-check as a condition: total.amount > 0 (needed)"`
-	Expr       string `json:"expr,omitempty" flag:"expr" deprecated:"expression" jsonschema:"the old name of expression (deprecated)"`
 	Event      string `json:"event,omitempty" flag:"event" jsonschema:"for a guard: the event whose payload it reads as event, an event object of the object's context or Context.Event (an unknown one reads as dyn, as validate has it)"`
 	Field      string `json:"field,omitempty" flag:"field" jsonschema:"for an effect: the field of the object it sets; the expression is checked as a value that field can take (with event, as the transition's effect)"`
+	Check      bool   `json:"check,omitempty" flag:"check" jsonschema:"a gate: fail (exit 1, the issues as problems) unless the expression type-checks"`
 	NewEvent   bool   `json:"new_event,omitempty" flag:"new-event" jsonschema:"for a guard of a transition not added yet: an event that names nothing is read as the event object machine transition add would create, with no fields (so its fields do not type-check, as validate will say after the add)"`
 }
 
@@ -44,7 +44,7 @@ type ExprIssueView struct {
 	Column  int    `json:"column" jsonschema:"1-based column within the line"`
 }
 
-// RuleCheckOut is what rule check found.
+// RuleCheckOut is what rule typecheck found.
 type RuleCheckOut struct {
 	Object     string          `json:"object" jsonschema:"the object whose scope it was checked in"`
 	Event      string          `json:"event" jsonschema:"the event read as event, if any"`
@@ -72,88 +72,87 @@ func checkEffect(sc *model.Scope, r *model.Resolution, c *model.Context, o *mode
 	return model.CodeEffectType, nil, eff.Fields()
 }
 
-// ruleCheckExpr is the expression rule check checks, trimmed: expression,
-// or expr (its old name; the two given and different are refused).
+// ruleCheckExpr is the expression rule typecheck checks, trimmed.
 func ruleCheckExpr(in RuleCheckIn) (string, error) {
 	expr := in.Expression
-	if in.Expr != "" {
-		if expr != "" && expr != in.Expr {
-			return "", usage(model.CodeBadValue, "give the expression once: expr is the old name of expression", "")
-		}
-		expr = in.Expr
-	}
 	if err := exprTooLarge("an expression to check", expr); err != nil {
 		return "", err
 	}
 	src := strings.TrimSpace(expr)
 	if src == "" {
-		return "", usage(model.CodeBadValue, "give the expression to check", "domainforge rule check --object "+quote(in.Object)+" --expression '…'")
+		return "", usage(model.CodeBadValue, "give the expression to check", "domainforge rule typecheck --object "+quote(in.Object)+" --expression '…'")
 	}
 	return src, nil
 }
 
-// RuleCheck type-checks one expression in an object's scope, as validate
-// checks a rule (or, with an event, a guard). It is read-only and reports
-// the issues as data (exit 0): an editor checks as the user types.
-func RuleCheck() Op[RuleCheckIn, RuleCheckOut] {
+// RuleTypecheck type-checks one expression in an object's scope, as
+// validate checks a rule (or, with an event, a guard). It is read-only and
+// reports the issues as data (exit 0) unless check: an editor checks as
+// the user types.
+func RuleTypecheck() Op[RuleCheckIn, RuleCheckOut] {
 	return Op[RuleCheckIn, RuleCheckOut]{
-		Meta: Meta{Name: "rule.check", Path: []string{"rule", "check"}, ReadOnly: true,
+		Meta: Meta{Name: "rule.typecheck", Path: []string{"rule", "typecheck"}, ReadOnly: true,
 			Summary: "Type-check a CEL expression against an object's fields (and an event's payload, for a guard) without saving it"},
-		Run: func(_ context.Context, d Deps, in RuleCheckIn) (Result[RuleCheckOut], error) {
-			src, err := ruleCheckExpr(in)
-			if err != nil {
-				return Result[RuleCheckOut]{}, err
-			}
-			p, _, err := loadProject(d)
-			if err != nil {
-				return Result[RuleCheckOut]{}, err
-			}
-			c, o, err := findObject(p, in.Object)
-			if err != nil {
-				return Result[RuleCheckOut]{}, err
-			}
-			ev := strings.TrimSpace(in.Event)
-			if in.NewEvent && ev != "" {
-				// What the add will do: the event, created with no fields
-				// (in memory only; nothing is written).
-				// An event name the add would refuse is refused here too,
-				// with core's message (eventRef: the one rule).
-				if _, _, err := eventRef(p, c, o, ev, true); err != nil {
-					return Result[RuleCheckOut]{}, err
-				}
-			}
-			sc, err := newScope(d, p)
-			if err != nil {
-				return Result[RuleCheckOut]{}, err
-			}
-			r := model.Resolve(p)
-			vars := model.RuleVars(r, c, o)
-			if ev != "" {
-				vars = model.GuardVars(r, c, o, &model.Transition{Event: model.CanonicalEvent(c, ev)})
-			}
-			field := strings.TrimSpace(in.Field)
-			out := RuleCheckOut{Object: objRef(c, o), Event: ev, Field: field, Expression: src, Issues: []ExprIssueView{}, Reads: []string{}}
-			code, issues, reads := checkEffect(sc, r, c, o, ev, field, src)
-			if field == "" {
-				check, iss := sc.Compile(vars, src)
-				if issues = iss; check != nil {
-					reads = check.Fields()
-				}
-			}
-			probs := []contract.Problem{}
-			for _, is := range issues {
-				out.Issues = append(out.Issues, ExprIssueView{Message: is.Message, Line: is.Line, Column: is.Column})
-				msg := is.Message
-				if is.Line > 0 {
-					msg = fmt.Sprintf("%s (line %d, column %d)", is.Message, is.Line, is.Column)
-				}
-				probs = append(probs, contract.Problem{Code: code, Severity: contract.SeverityError, Message: msg, Location: out.Object})
-			}
-			if len(issues) == 0 {
-				out.Valid = true
-				out.Reads = append(out.Reads, reads...)
-			}
-			return Result[RuleCheckOut]{Data: out, Problems: probs, Next: []string{}}, nil
-		},
+		Run: runRuleTypecheck,
 	}
+}
+
+func runRuleTypecheck(_ context.Context, d Deps, in RuleCheckIn) (Result[RuleCheckOut], error) {
+	src, err := ruleCheckExpr(in)
+	if err != nil {
+		return Result[RuleCheckOut]{}, err
+	}
+	p, _, err := loadProject(d)
+	if err != nil {
+		return Result[RuleCheckOut]{}, err
+	}
+	c, o, err := findObject(p, in.Object)
+	if err != nil {
+		return Result[RuleCheckOut]{}, err
+	}
+	ev := strings.TrimSpace(in.Event)
+	if in.NewEvent && ev != "" {
+		// What the add will do: the event, created with no fields
+		// (in memory only; nothing is written).
+		// An event name the add would refuse is refused here too,
+		// with core's message (eventRef: the one rule).
+		if _, _, err := eventRef(p, c, o, ev, true); err != nil {
+			return Result[RuleCheckOut]{}, err
+		}
+	}
+	sc, err := newScope(d, p)
+	if err != nil {
+		return Result[RuleCheckOut]{}, err
+	}
+	r := model.Resolve(p)
+	vars := model.RuleVars(r, c, o)
+	if ev != "" {
+		vars = model.GuardVars(r, c, o, &model.Transition{Event: model.CanonicalEvent(c, ev)})
+	}
+	field := strings.TrimSpace(in.Field)
+	out := RuleCheckOut{Object: objRef(c, o), Event: ev, Field: field, Expression: src, Issues: []ExprIssueView{}, Reads: []string{}}
+	code, issues, reads := checkEffect(sc, r, c, o, ev, field, src)
+	if field == "" {
+		check, iss := sc.Compile(vars, src)
+		if issues = iss; check != nil {
+			reads = check.Fields()
+		}
+	}
+	probs := []contract.Problem{}
+	for _, is := range issues {
+		out.Issues = append(out.Issues, ExprIssueView{Message: is.Message, Line: is.Line, Column: is.Column})
+		msg := is.Message
+		if is.Line > 0 {
+			msg = fmt.Sprintf("%s (line %d, column %d)", is.Message, is.Line, is.Column)
+		}
+		probs = append(probs, contract.Problem{Code: code, Severity: contract.SeverityError, Message: msg, Location: out.Object})
+	}
+	if len(issues) == 0 {
+		out.Valid = true
+		out.Reads = append(out.Reads, reads...)
+	}
+	if in.Check && !out.Valid {
+		return Result[RuleCheckOut]{}, checkFailed(out, probs, nil)
+	}
+	return Result[RuleCheckOut]{Data: out, Problems: probs, Next: []string{}}, nil
 }

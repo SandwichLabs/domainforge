@@ -32,6 +32,6 @@
   "problems": [],
   "next": [
     "domainforge gen targets",
-    "domainforge gen diff"
+    "domainforge gen run"
   ]
 }

@@ -7,6 +7,9 @@
     "passed": 4,
     "failed": 0,
     "evaluated": 0,
+    "not_run": 0,
+    "broken": 0,
+    "issues": [],
     "rules": [
       {
         "rule": "R-001",
@@ -29,7 +32,7 @@
         ],
         "passed": 2,
         "failed": 0,
-        "unchecked": 0,
+        "not_run": 0,
         "issues": []
       },
       {
@@ -53,13 +56,11 @@
         ],
         "passed": 2,
         "failed": 0,
-        "unchecked": 0,
+        "not_run": 0,
         "issues": []
       }
     ]
   },
   "problems": [],
-  "next": [
-    "domainforge rule report"
-  ]
+  "next": []
 }

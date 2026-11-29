@@ -95,7 +95,7 @@ func TestCRUD_Golden(t *testing.T) {
 		{"field_add_exists.json", example, []string{"object", "field", "add", "Ordering.Customer", "name", "string", "--json"}, contract.ExitConflict},
 		{"field_edit.json", example, []string{"object", "field", "edit", "Ordering.Order.status", "--enum", "draft,placed", "--required", "--schema", "", "--json"}, contract.ExitOK},
 		{"field_rename.json", example, []string{"object", "field", "rename", "Ordering.Order.placedAt", "orderedAt", "--json"}, contract.ExitOK},
-		{"field_mv.txt", example, []string{"object", "field", "mv", "Ordering.Order.placedAt", "--after", "id"}, contract.ExitOK},
+		{"field_mv.txt", example, []string{"object", "field", "reorder", "Ordering.Order.placedAt", "--after", "id"}, contract.ExitOK},
 		{"field_not_found.json", example, []string{"object", "field", "edit", "Ordering.Order.price", "--required", "--json"}, contract.ExitNotFound},
 		{"field_ambiguous.json", with([]string{"object", "add", "Payments.Money", "--kind", "value_object"},
 			[]string{"object", "field", "add", "Payments.Money", "amount", "decimal"}), []string{"object", "field", "rename", "Money.amount", "value", "--json"}, contract.ExitUsage},
@@ -490,7 +490,7 @@ func TestCRUD_SchemaMapFieldsFollowEdits(t *testing.T) {
 	require.Equal(t, contract.ExitOK, ex.code, ex.stderr)
 	before := readDir(t, p.dir)
 	p.stdin = ex.stdout
-	r = p.run("apply", "-f", "-", "--check-unchanged", "--json")
+	r = p.run("apply", "-f", "-", "--check", "--json")
 	require.Equal(t, contract.ExitOK, r.code, r.stdout)
 	assert.Equal(t, before, readDir(t, p.dir))
 	// rm: the field goes, and its mapping with it; the model validates.

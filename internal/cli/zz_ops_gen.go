@@ -153,16 +153,14 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 		var in core.ValidateIn
 		cmd := &cobra.Command{
 			Use:         "validate",
-			Short:       "Check the project model and report problems",
+			Short:       "Check the project model: a gate unless --report",
 			Args:        usageArgs(cobra.ExactArgs(0)),
 			Annotations: map[string]string{"operation": "validate", "read_only": "true"},
 			RunE: func(cmd *cobra.Command, args []string) error {
 				return runOp(cmd, a, core.Validate(), in)
 			},
 		}
-		cmd.Flags().BoolVar(&in.Check, "check", false, "the gate (docs/contract.md, Checks): also fail on stale import pins (import.changed is an error); without it validate fails on errors alone")
-		cmd.Flags().BoolVar(&in.Strict, "strict", false, "the old name of check (deprecated)")
-		_ = cmd.Flags().MarkHidden("strict") // the old name of --check
+		cmd.Flags().BoolVar(&in.Report, "report", false, "every problem as data, exit 0, instead of the gate (exit 1); a stale import pin a warning")
 		group(root).AddCommand(cmd)
 	}
 	{ // export
@@ -198,8 +196,6 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 		cmd.Flags().StringVarP(&pathDocument, "file", "f", "", "read the YAML or JSON document to apply: the shape export returns (contexts[].objects[].fields[], glossary, requirements), holding only what changes; elements match by meta: identity, else by name; e.g. {contexts: [{name: Ordering, objects: [{name: Order, fields: [{name: notes, type: text}]}]}]} from this file (- for stdin)")
 		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "report the changes and problems without writing")
 		cmd.Flags().BoolVar(&in.Check, "check", false, "a gate: fail (exit 1, apply.would_change per element and file) if applying the document would change anything; always a dry run")
-		cmd.Flags().BoolVar(&in.CheckUnchanged, "check-unchanged", false, "the old name of check (deprecated)")
-		_ = cmd.Flags().MarkHidden("check-unchanged") // the old name of --check
 		group(root).AddCommand(cmd)
 	}
 	{ // fmt
@@ -669,8 +665,8 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 		var in core.ObjectCheckIn
 		cmd := &cobra.Command{
 			Use:         "check <object>",
-			Short:       "Check a state against an object: required fields, types, enums, constraints and its rules",
-			Long:        "Check a state against an object: required fields, types, enums, constraints and its rules\n\nArguments:\n  <object>  the object: Context.Object",
+			Short:       "Check a state against an object: required fields, types, enums, constraints and its rules; a gate unless --report",
+			Long:        "Check a state against an object: required fields, types, enums, constraints and its rules; a gate unless --report\n\nArguments:\n  <object>  the object: Context.Object",
 			Args:        usageArgs(cobra.ExactArgs(1)),
 			Annotations: map[string]string{"operation": "object.check", "read_only": "true"},
 			RunE: func(cmd *cobra.Command, args []string) error {
@@ -683,7 +679,7 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 			},
 		}
 		cmd.Flags().StringVar(&in.Payload, "payload", "", "the state to check, as JSON or YAML: the object's fields ({} for none) (@FILE or - reads it from a file or stdin)")
-		cmd.Flags().BoolVar(&in.Check, "check", false, "a gate (docs/contract.md, Checks): fail (exit 1, object.bad_field per field issue, object.rule_failed per failing error-severity rule) unless ok; the report is printed in text mode")
+		cmd.Flags().BoolVar(&in.Report, "report", false, "report what it finds as data at exit 0 instead of failing (exit 1, object.bad_field per field issue, object.rule_failed per failing error-severity rule) unless ok")
 		group(root, "object").AddCommand(cmd)
 	}
 	{ // object.edit
@@ -912,17 +908,17 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the changes without writing")
 		group(root, "object", "field").AddCommand(cmd)
 	}
-	{ // object.field.mv
-		var in core.FieldMvIn
+	{ // object.field.reorder
+		var in core.FieldReorderIn
 		cmd := &cobra.Command{
-			Use:         "mv <field>",
+			Use:         "reorder <field>",
 			Short:       "Reorder a field: put it before or after another field of the same object",
 			Long:        "Reorder a field: put it before or after another field of the same object\n\nArguments:\n  <field>  the field to move: Context.Object.field",
 			Args:        usageArgs(cobra.ExactArgs(1)),
-			Annotations: map[string]string{"operation": "object.field.mv", "read_only": "false"},
+			Annotations: map[string]string{"operation": "object.field.reorder", "read_only": "false"},
 			RunE: func(cmd *cobra.Command, args []string) error {
 				in.Field = args[0]
-				return runOp(cmd, a, core.ObjectFieldMv(), in)
+				return runOp(cmd, a, core.ObjectFieldReorder(), in)
 			},
 		}
 		cmd.Flags().StringVar(&in.Before, "before", "", "put it just before this field of the same object (its name, or Context.Object.field)")
@@ -2295,7 +2291,7 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 		cmd := &cobra.Command{
 			Use:         "test [rule]",
 			Short:       "Run a rule's test cases, or evaluate a rule, field constraint, guard or ad-hoc CEL expression on a sample payload",
-			Long:        "Run a rule's test cases, or evaluate a rule, field constraint, guard or ad-hoc CEL expression on a sample payload\n\nArguments:\n  [rule]  the rule: R-001 (its cases), a field with constraints, or a transition with a guard; with expression, the object (or transition) to evaluate it against; none: every rule's cases (a gate: exit 1 if any fails or did not run)",
+			Long:        "Run a rule's test cases, or evaluate a rule, field constraint, guard or ad-hoc CEL expression on a sample payload\n\nArguments:\n  [rule]  the rule: R-001 (its cases), a field with constraints, or a transition with a guard; with expression, the object (or transition) to evaluate it against; none: every rule's cases",
 			Example:     "  # run a rule's test cases\n  domainforge rule test R-001",
 			Args:        usageArgs(cobra.RangeArgs(0, 1)),
 			Annotations: map[string]string{"operation": "rule.test", "read_only": "true"},
@@ -2310,48 +2306,32 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 				return runOp(cmd, a, core.RuleTest(), in)
 			},
 		}
-		cmd.Flags().StringVar(&in.Payload, "payload", "", "a sample to evaluate instead of the rule's cases, as JSON or YAML: the object's fields (and, for a guard, event: the event's payload) (@FILE or - reads it from a file or stdin)")
+		cmd.Flags().StringVar(&in.Payload, "payload", "", "a sample to evaluate instead of the rule's cases, JSON or YAML: the object's fields (for a guard, event: the event's payload too) (@FILE or - reads it from a file or stdin)")
 		cmd.Flags().StringVar(&in.Expect, "expect", "", "with --payload: pass or fail; a different result is a failure")
 		cmd.Flags().StringVar(&in.Expression, "expression", "", "an ad-hoc CEL expression to type-check and evaluate on --payload, instead of the rule's")
-		cmd.Flags().BoolVar(&in.Trace, "trace", false, "add each result's trace: the sub-expressions' values that decided it (results[].trace); a failure's message then ends with the why. It changes no result and no exit code")
+		cmd.Flags().BoolVar(&in.Trace, "trace", false, "add each result's trace (results[].trace): the values that decided it; a failure's message ends with the why; no result or exit code changes")
+		cmd.Flags().StringVar(&in.Object, "object", "", "with no rule: only this object's rules (Context.Object)")
+		cmd.Flags().StringVar(&in.Context, "context", "", "with no rule: only this context's rules")
+		cmd.Flags().BoolVar(&in.Report, "report", false, "every result as data, exit 0, instead of the gate (exit 1); not with --payload")
 		group(root, "rule").AddCommand(cmd)
 	}
-	{ // rule.check
+	{ // rule.typecheck
 		var in core.RuleCheckIn
 		cmd := &cobra.Command{
-			Use:         "check",
+			Use:         "typecheck",
 			Short:       "Type-check a CEL expression against an object's fields (and an event's payload, for a guard) without saving it",
 			Args:        usageArgs(cobra.ExactArgs(0)),
-			Annotations: map[string]string{"operation": "rule.check", "read_only": "true"},
+			Annotations: map[string]string{"operation": "rule.typecheck", "read_only": "true"},
 			RunE: func(cmd *cobra.Command, args []string) error {
-				return runOp(cmd, a, core.RuleCheck(), in)
+				return runOp(cmd, a, core.RuleTypecheck(), in)
 			},
 		}
 		cmd.Flags().StringVar(&in.Object, "object", "", "the object whose fields the expression reads (and self): Context.Object")
 		cmd.Flags().StringVar(&in.Expression, "expression", "", "the CEL expression to type-check as a condition: total.amount > 0 (needed)")
-		cmd.Flags().StringVar(&in.Expr, "expr", "", "the old name of expression (deprecated)")
-		_ = cmd.Flags().MarkHidden("expr") // the old name of --expression
 		cmd.Flags().StringVar(&in.Event, "event", "", "for a guard: the event whose payload it reads as event, an event object of the object's context or Context.Event (an unknown one reads as dyn, as validate has it)")
 		cmd.Flags().StringVar(&in.Field, "field", "", "for an effect: the field of the object it sets; the expression is checked as a value that field can take (with event, as the transition's effect)")
+		cmd.Flags().BoolVar(&in.Check, "check", false, "a gate: fail (exit 1, the issues as problems) unless the expression type-checks")
 		cmd.Flags().BoolVar(&in.NewEvent, "new-event", false, "for a guard of a transition not added yet: an event that names nothing is read as the event object machine transition add would create, with no fields (so its fields do not type-check, as validate will say after the add)")
-		group(root, "rule").AddCommand(cmd)
-	}
-	{ // rule.report
-		var in core.RuleReportIn
-		cmd := &cobra.Command{
-			Use:         "report",
-			Short:       "Run the test cases of one rule or every rule and report each result as data (exit 0; with --check a gate that fails, as rule test does)",
-			Args:        usageArgs(cobra.ExactArgs(0)),
-			Annotations: map[string]string{"operation": "rule.report", "read_only": "true"},
-			RunE: func(cmd *cobra.Command, args []string) error {
-				return runOp(cmd, a, core.RuleReport(), in)
-			},
-		}
-		cmd.Flags().StringVar(&in.Rule, "rule", "", "only this rule: R-001 (also when it has no cases); not with --object or --context")
-		cmd.Flags().StringVar(&in.Object, "object", "", "only this object's rules: Context.Object; not with --rule or --context")
-		cmd.Flags().StringVar(&in.Context, "context", "", "only this context's rules; not with --rule or --object")
-		cmd.Flags().BoolVar(&in.Check, "check", false, "a gate (docs/contract.md, Checks): fail (exit 1) if a case fails or errs, a rule does not type-check or the budget left cases unrun, as rule test does; the report is printed in text mode")
-		cmd.Flags().BoolVar(&in.Trace, "trace", false, "add each result's trace: the sub-expressions' values that decided it (rules[].results[].trace), failures first within the output's budget; it changes no result, count or exit code")
 		group(root, "rule").AddCommand(cmd)
 	}
 	{ // rule.scaffold
@@ -2503,26 +2483,21 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 		cmd.Flags().BoolVarP(&in.Yes, "yes", "y", false, "replace or remove generated files edited by hand since")
 		group(root, "gen").AddCommand(cmd)
 	}
-	{ // gen.diff
+	{ // gen.run
 		var in core.GenerateIn
-		var flagDryRun bool
 		cmd := &cobra.Command{
-			Use:         "diff",
-			Short:       "Generate OpenAPI, JSON Schema, TLA+, docs and an evaluator from the model: a dry run with each file's diff unless --dry-run is false",
-			Example:     "  # what generating would change\n  domainforge gen diff",
+			Use:         "run",
+			Short:       "Generate OpenAPI, JSON Schema, TLA+, docs and an evaluator from the model: a dry run with each file's diff unless --write",
+			Example:     "  # what generating would change\n  domainforge gen run\n  # the CI gate: fail when gen/ is stale\n  domainforge gen run --check",
 			Args:        usageArgs(cobra.ExactArgs(0)),
-			Annotations: map[string]string{"operation": "gen.diff", "read_only": "false"},
+			Annotations: map[string]string{"operation": "gen.run", "read_only": "false"},
 			RunE: func(cmd *cobra.Command, args []string) error {
-				if cmd.Flags().Changed("dry-run") {
-					in.DryRun = &flagDryRun
-				}
-				return runOp(cmd, a, core.GenDiff(), in)
+				return runOp(cmd, a, core.GenRun(), in)
 			},
 		}
 		cmd.Flags().StringSliceVar(&in.Targets, "target", nil, "the targets to run (default: every enabled one): openapi, jsonschema, tla, docs, eval (comma-separated)")
-		cmd.Flags().BoolVar(&flagDryRun, "dry-run", false, "report each file's diff without writing (the default); false writes")
-		markPatch(cmd, "dry-run")
-		cmd.Flags().BoolVarP(&in.Yes, "yes", "y", false, "when writing, replace or remove generated files edited by hand since")
+		cmd.Flags().BoolVar(&in.Write, "write", false, "write the files (without it, a dry run)")
+		cmd.Flags().BoolVarP(&in.Yes, "yes", "y", false, "with write, replace or remove generated files edited by hand since")
 		cmd.Flags().BoolVar(&in.Check, "check", false, "a gate: fail (exit 1, gen.out_of_date per file) unless a real run would write or remove nothing and the model has no errors; a dry run")
 		cmd.Flags().BoolVar(&in.Stat, "stat", false, "leave the diffs out: each file's status and its lines added and removed only")
 		group(root, "gen").AddCommand(cmd)

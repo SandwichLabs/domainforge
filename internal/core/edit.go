@@ -408,12 +408,13 @@ func newProblems(before, after []contract.Problem, r *renaming) []contract.Probl
 		}
 		return p.Code + "\x00" + p.URI + "\x00" + p.Message
 	}
-	// The rule.unchecked that counts the cases the time budget did not
-	// reach: a change of the count is not a new problem.
+	// The rule.not_run that counts the cases the time budget did not
+	// reach (one per validation): a change of the count is not a new
+	// problem.
 	plainKey := key
 	key = func(p contract.Problem) string {
-		if p.Code == model.CodeRuleUnchecked && strings.HasSuffix(p.Message, model.BudgetRanOut) {
-			return p.Code + "\x00" + model.BudgetRanOut
+		if p.Code == model.CodeRuleNotRun {
+			return p.Code
 		}
 		return plainKey(p)
 	}

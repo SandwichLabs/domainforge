@@ -179,6 +179,24 @@ export class Engine {
   /** evErr is why the event being delivered does not bind to its object: each guard and effect evaluated on it errs so. */
   private evErr: EvalErr | undefined;
 
+  /** dated is v with each value its declared type t makes a date (a date field's, a list date's elements, an embedded object's date fields) written as its UTC day, 2026-03-02: DomainForge's PayloadValue form of a declared field. Any other timestamp stays one, written RFC 3339. */
+  dated(v: Value | undefined, t: DocType | null, depth: number): Value | undefined {
+    if (t === null || depth > 32) return v;
+    if (isTimestamp(v)) return t.date ? v.toString().slice(0, 10) : v;
+    if (Array.isArray(v)) {
+      const elem = t.kind === "list" ? t.elem : null;
+      return elem === null ? v : v.map((e) => this.dated(e, elem, depth + 1) as Value);
+    }
+    if (v instanceof CelMap) {
+      const o = t.kind === "object" ? this.ev.d.objects.get(t.object) : undefined;
+      if (o === undefined) return v;
+      const out = new CelMap();
+      v.keys.forEach((k, i) => out.set(k, this.dated(v.vals[i], (typeof k === "string" ? o.byName.get(k)?.typ : undefined) ?? null, depth + 1) as Value));
+      return out;
+    }
+    return v;
+  }
+
   constructor(ev: Evaluator, o: Obj, budget: Budget) {
     this.ev = ev;
     this.o = o;
@@ -383,7 +401,7 @@ export class Engine {
       if (to !== undefined && m.field !== "") next.set(m.field, (m.byName.get(to) as { value: string }).value);
     }
     const sorted = sortedMap(next);
-    if (checkPayload(payloadValue(sorted) as P) !== undefined) {
+    if (checkPayload(payloadValue(this.dated(sorted, objType(this.o.name), 0)) as P) !== undefined) {
       block(parts, "too_large", "");
       return null;
     }
@@ -400,7 +418,7 @@ export class Engine {
     });
     for (const f of this.o.fields) {
       if (!pre.effectFields.includes(f)) continue;
-      out.changes.push(...changes(f.name, this.obj.get(f.name), sorted.get(f.name)));
+      out.changes.push(...changes(f.name, this.dated(this.obj.get(f.name), f.typ, 0), this.dated(sorted.get(f.name), f.typ, 0)));
     }
     this.obj = sorted;
     for (const [m, to] of pre.moved) this.states.set(m, to);
@@ -516,7 +534,7 @@ class Sim extends Engine {
       start_rules: startRules,
       unchecked,
       steps,
-      state: wire(this.obj) as Record<string, unknown>,
+      state: wire(this.dated(this.obj, objType(this.o.name), 0)) as Record<string, unknown>,
       states,
     };
   }

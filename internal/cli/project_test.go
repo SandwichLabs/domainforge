@@ -479,7 +479,7 @@ func TestProject_ValidateTextShowsLocations(t *testing.T) {
 	p.schema = fixtureSearcher{}
 	r := p.run("validate")
 	assert.Equal(t, contract.ExitInvalid, r.code)
-	assert.Empty(t, r.stdout)
+	assert.True(t, strings.HasPrefix(r.stdout, "Failed: "), "a failed gate prints its report: %s", r.stdout)
 	assert.Contains(t, r.stderr, "error: schema:Order is not a term in the pinned schema.org release\n  at:  contexts/ordering/objects/order.yaml:1 (Order)\n")
 	assert.True(t, bytes.Contains([]byte(r.stderr), []byte("fix: domainforge schema search")))
 }

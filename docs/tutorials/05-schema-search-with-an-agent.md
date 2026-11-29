@@ -73,18 +73,14 @@ domainforge db status
 ```
 
 ```text
-active: "30.1"
-dir: /home/you/.local/share/domainforge/db/v1
-installed:
-  - built_at: "2026-11-17T14:20:59Z"
-    bytes: 14274560
-    dims: 768
-    model_id: ggml-org/embeddinggemma-2-GGUF:Q8_0
-    path: /home/you/.local/share/domainforge/db/v1/schemaorg-30.1.db
-    schemaorg_version: "30.1"
+active 30.1
+dir  /home/you/.local/share/domainforge/db/v1
+Installed:
+  VERSION  BYTES     MODEL                                 DIMS  BUILT
+  30.1     14274560  ggml-org/embeddinggemma-2-GGUF:Q8_0  768   2026-11-17T14:20:59Z
 ```
 
-`model_id` names the embedding model the database's vectors were made
+The `MODEL` column (`model_id` in `--json`) names the embedding model the database's vectors were made
 with. Semantic search needs a server running that same model.
 
 ## 2. Semantic search: the embedding server
@@ -710,7 +706,7 @@ reads the candidates, checks a term with `schema_show`, and writes with
 the result. To watch it do what you just did by hand, give it the same
 model unmapped, in a project of its own beside `events`, generated as a
 project that commits `gen/` would be. `git add` marks the starting point,
-so `git diff` and `gen diff` show exactly what the agent changes:
+so `git diff` and `gen run` show exactly what the agent changes:
 
 ```sh
 cd ..
@@ -937,12 +933,12 @@ No rows means every object is mapped and every field is mapped or
 custom; no warnings means every term is in schema.org 30.1 and every
 property is defined on its object's type.
 
-Last, what the change does to the output. `gen diff` (MCP: `generate`)
+Last, what the change does to the output. `gen run` (MCP: `generate`)
 compares what generating would write with the committed `gen/`, as
 diffs; here, the head of it:
 
 ```sh norun
-domainforge gen diff
+domainforge gen run
 ```
 
 ```text

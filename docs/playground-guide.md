@@ -78,7 +78,7 @@ panel lists a loaded import's terms under the local ones, marked
 entry counts them: `Language · 12 + 30 imported`). A flow's requirements
 show over its Swimlane, an imported one marked the same way. An edit to an imported project made elsewhere
 reloads the page as an edit to the project does, and a pin that no longer
-matches is a warning (`validate --check` an error).
+matches is a warning (`validate` an error).
 
 ## Domain
 
@@ -127,13 +127,13 @@ removes a state, transition or machine after a confirm. The event is picked
 from the context's events (type to filter); an event that does not exist
 yet is made only by choosing "+ create new event". A guard is highlighted
 as you type, completes field paths (`self.`, `event.`, embedded objects;
-`↑`/`↓` pick) and is type-checked on each pause (`rule check`), with the
+`↑`/`↓` pick) and is type-checked on each pause (`rule typecheck`), with the
 result under the field.
 
 The effects editor is rows of `field = expression`: the field picked from
 the object's fields an effect may set (never a machine's status field or
 an identity), the expression highlighted, completed and checked as you
-type as a value of that field (`rule check --field`); `+ add an effect`
+type as a value of that field (`rule typecheck --field`); `+ add an effect`
 adds a row and ✕ removes one. A hand-written transition with more than 64
 effects shows the first 64 and a note: drop the rest or remove all before
 Save; an effect whose key is no field name is shown read-only, to remove.
@@ -420,8 +420,8 @@ step edits it. A machine opens its Diagram and the other views.
 
 **Rules** lists the rule sets, then their rules (+ New rule below); a rule
 shows its other rules of the object as tabs, the expression and its type
-check, its test cases (✓/✖ after a run) and Run tests (`rule report --rule
-R-001`), + Add case, Edit rule and Suggest cases. Each case card's Why?
+check, its test cases (✓/✖ after a run) and Run tests (`rule test R-001
+--report`), + Add case, Edit rule and Suggest cases. Each case card's Why?
 opens a sheet with its trace: the why line, the expression with the
 selected sub-expression marked and the sub-expressions that decided the
 result (Show all lists every one); closing the sheet drops it. From 744 px

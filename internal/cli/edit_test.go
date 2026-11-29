@@ -230,9 +230,9 @@ func TestSchemaSearch_For(t *testing.T) {
 // field mv takes the other field qualified too, but only of the same object.
 func TestFieldMv_QualifiedTarget(t *testing.T) {
 	p := example(t)
-	r := p.run("object", "field", "mv", "Ordering.Order.placedAt", "--after", "Ordering.Order.id", "--json")
+	r := p.run("object", "field", "reorder", "Ordering.Order.placedAt", "--after", "Ordering.Order.id", "--json")
 	require.Equal(t, contract.ExitOK, r.code, r.stdout)
-	r = p.run("object", "field", "mv", "Ordering.Order.placedAt", "--after", "Ordering.Money.amount", "--json")
+	r = p.run("object", "field", "reorder", "Ordering.Order.placedAt", "--after", "Ordering.Money.amount", "--json")
 	assert.Equal(t, contract.ExitUsage, r.code)
 }
 
@@ -362,7 +362,7 @@ func TestEdit_NoFalsePositives(t *testing.T) {
 		{"context", "rename", "Payments", "Billing"},
 		{"context", "rm", "Payments", "--yes"},
 		{"object", "field", "rm", "Ordering.Order.total", "--yes"},
-		{"object", "field", "mv", "Ordering.Order.placedAt", "--before", "id"},
+		{"object", "field", "reorder", "Ordering.Order.placedAt", "--before", "id"},
 		{"req", "rm", "REQ-002", "--yes"},
 		{"term", "rm", "Payment", "--yes"},
 		{"rename", "Ordering.Order", "Purchase", "--kind", "object"},

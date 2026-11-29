@@ -89,8 +89,9 @@ func TestDescribe_RejectsInputsTheCLICannotReach(t *testing.T) {
 		{"a Yes input without Destructive", core.Op[yesIn, struct{}]{Meta: meta("a.l")}, "must be marked Destructive"},
 		{"read-only and destructive", core.Op[fileIn, struct{}]{Meta: core.Meta{Name: "a.m", Path: []string{"a.m"}, Summary: "s", ReadOnly: true, Destructive: true}},
 			"both read-only and destructive"},
-		{"a deprecated flag for a flag that is not there", core.Op[deprecatedNoneIn, struct{}]{Meta: meta("a.n")}, "deprecated for --check, which the operation does not have"},
-		{"a deprecated positional", core.Op[deprecatedArgIn, struct{}]{Meta: meta("a.o")}, "only a flag can be deprecated"},
+		{"a deprecated flag (the tag is gone)", core.Op[deprecatedNoneIn, struct{}]{Meta: meta("a.n")}, "the deprecated tag is gone"},
+		{"a deprecated positional", core.Op[deprecatedArgIn, struct{}]{Meta: meta("a.o")}, "the deprecated tag is gone"},
+		{"a deprecated flag beside its new name", core.Op[deprecatedIn, struct{}]{Meta: meta("a.p")}, "the deprecated tag is gone"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -221,22 +222,4 @@ func TestCheckGroups_GroupWithoutSummaryFails(t *testing.T) {
 	assert.Contains(t, err.Error(), `"widget"`)
 	require.NoError(t, checkGroups(ops, map[string]string{"widget": "Add widgets"}))
 	require.NoError(t, checkGroups([]op{{Meta: core.Meta{Name: "version", Path: []string{"version"}}}}, nil))
-}
-
-// A deprecated:"new" flag is an old name kept as an alias: bound to its own
-// field (core treats both alike), hidden from help, and marked in the
-// catalog.
-func TestDescribe_DeprecatedFlag(t *testing.T) {
-	ops, err := describeIn([]core.Describer{core.Op[deprecatedIn, struct{}]{Meta: meta("a.p")}}, testPkg)
-	require.NoError(t, err)
-	require.Len(t, ops[0].Flags, 2)
-	assert.Empty(t, ops[0].Flags[0].Deprecated)
-	assert.Equal(t, "check", ops[0].Flags[1].Deprecated)
-
-	ops[0].InType = "core.X"
-	src, err := renderCLI(ops)
-	require.NoError(t, err)
-	assert.Contains(t, string(src), `cmd.Flags().BoolVar(&in.Strict, "strict", false, "the old name of check")`)
-	assert.Contains(t, string(src), `_ = cmd.Flags().MarkHidden("strict") // the old name of --check`)
-	assert.NotContains(t, string(src), `MarkHidden("check")`)
 }

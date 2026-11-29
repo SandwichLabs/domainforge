@@ -9,7 +9,7 @@ package tui
 // punctuation, string and number literals and the literal keywords. The
 // completion offers the object's field paths, embedded objects included,
 // and self (and event, for a guard), from the export document: what
-// rule check type-checks against.
+// rule typecheck type-checks against.
 
 import (
 	"slices"

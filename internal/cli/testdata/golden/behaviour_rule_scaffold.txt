@@ -1,42 +1,49 @@
-expression: lines.all(l, l.price.currency == total.currency)
-invalid:
-  name: 'invalid: lines[0].id is not a UUID'
-  payload:
-    customer: customer-1
-    id: 00000000-0000-4000-8000-000000000001
-    lines:
-      - id: not-a-uuid
-        price:
-          amount: 1
-          currency: sample
-        quantity: 1
-        sku: sample
-    placedAt: "2026-01-01T00:00:00Z"
-    status: draft
-    total:
-      amount: 1
-      currency: sample
+R-002 on Ordering.Order
+expression  lines.all(l, l.price.currency == total.currency)
+Valid sample:
+  result: pass
+  {
+    "customer": "customer-1",
+    "id": "00000000-0000-4000-8000-000000000001",
+    "lines": [
+      {
+        "id": "00000000-0000-4000-8000-000000000001",
+        "price": {
+          "amount": 1,
+          "currency": "sample"
+        },
+        "quantity": 1,
+        "sku": "sample"
+      }
+    ],
+    "placedAt": "2026-01-01T00:00:00Z",
+    "status": "draft",
+    "total": {
+      "amount": 1,
+      "currency": "sample"
+    }
+  }
+Invalid sample:
   result: pass
   violates: lines[0].id is not a UUID
-notes: []
-object: Ordering.Order
-rule: R-002
-valid:
-  name: valid sample
-  payload:
-    customer: customer-1
-    id: 00000000-0000-4000-8000-000000000001
-    lines:
-      - id: 00000000-0000-4000-8000-000000000001
-        price:
-          amount: 1
-          currency: sample
-        quantity: 1
-        sku: sample
-    placedAt: "2026-01-01T00:00:00Z"
-    status: draft
-    total:
-      amount: 1
-      currency: sample
-  result: pass
-  violates: ""
+  {
+    "customer": "customer-1",
+    "id": "00000000-0000-4000-8000-000000000001",
+    "lines": [
+      {
+        "id": "not-a-uuid",
+        "price": {
+          "amount": 1,
+          "currency": "sample"
+        },
+        "quantity": 1,
+        "sku": "sample"
+      }
+    ],
+    "placedAt": "2026-01-01T00:00:00Z",
+    "status": "draft",
+    "total": {
+      "amount": 1,
+      "currency": "sample"
+    }
+  }

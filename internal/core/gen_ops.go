@@ -17,7 +17,7 @@ import (
 )
 
 // The generators (docs/generation.md): gen openapi,
-// jsonschema and all write (CLI); gen diff, which is the MCP tool generate,
+// jsonschema and all write (CLI); gen run, which is the MCP tool generate,
 // dry-runs unless told otherwise; gen trace maps a generated line back to
 // the model; gen targets reports each target's configuration and state.
 
@@ -28,7 +28,7 @@ const (
 	CodeGenNotFound   = "gen.not_found"    // trace: no target generates that file (exit 3)
 	CodeGenBadPlace   = "gen.bad_location" // trace: not file[:line] or file#pointer, or past the end (exit 2)
 	CodeGenTraceStale = "gen.trace_stale"  // trace: the file on disk is not what the model generates now
-	CodeGenOutOfDate  = "gen.out_of_date"  // gen diff's check: a file a real run would create, replace or remove (exit 1)
+	CodeGenOutOfDate  = "gen.out_of_date"  // gen run's check: a file a real run would create, replace or remove (exit 1)
 	// CodeGenChangedSince is a front end's refusal of a guarded write whose
 	// files are no longer those of the dry run it showed (the TUI's and the
 	// playground's Generate w; core never returns it) (exit 5).
@@ -66,8 +66,8 @@ type GenDir struct {
 // so a first run over a large model stays small enough for an agent.
 const MaxGenDiff = 8 << 10
 
-// GenRun is one target as it ran.
-type GenRun struct {
+// GenTargetRun is one target as it ran.
+type GenTargetRun struct {
 	Name     string      `json:"name" jsonschema:"the target: openapi, jsonschema, tla, docs or eval"`
 	Output   string      `json:"output" jsonschema:"where it writes: a file (openapi) or a directory (jsonschema)"`
 	Settings []gen.Value `json:"settings" jsonschema:"its settings for this run, each with where it came from"`
@@ -84,11 +84,11 @@ type GenTotals struct {
 
 // GenOut is what a generation returns.
 type GenOut struct {
-	DryRun  bool      `json:"dry_run" jsonschema:"true when nothing was written"`
-	Targets []GenRun  `json:"targets" jsonschema:"the targets that ran"`
-	Files   []GenFile `json:"files" jsonschema:"every file of those targets, and the manifest, in path order"`
-	Totals  GenTotals `json:"totals" jsonschema:"files by status"`
-	Dirs    []GenDir  `json:"dirs" jsonschema:"the directories the run removes (or a dry run would): left empty by its removals, below a target's output, deepest first"`
+	DryRun  bool           `json:"dry_run" jsonschema:"true when nothing was written"`
+	Targets []GenTargetRun `json:"targets" jsonschema:"the targets that ran"`
+	Files   []GenFile      `json:"files" jsonschema:"every file of those targets, and the manifest, in path order"`
+	Totals  GenTotals      `json:"totals" jsonschema:"files by status"`
+	Dirs    []GenDir       `json:"dirs" jsonschema:"the directories the run removes (or a dry run would): left empty by its removals, below a target's output, deepest first"`
 	// UpToDate is the check's verdict, also without the check.
 	UpToDate bool `json:"up_to_date" jsonschema:"true when the run wrote, or a real run would write, or remove nothing (every file unchanged or stale)"`
 }
@@ -107,11 +107,11 @@ type GenAllIn struct {
 	Yes    bool `json:"yes,omitempty" flag:"yes" jsonschema:"replace or remove generated files edited by hand since"`
 }
 
-// GenerateIn is the input to gen diff, the MCP tool generate.
+// GenerateIn is the input to gen run, the MCP tool generate.
 type GenerateIn struct {
 	Targets []string `json:"targets,omitempty" flag:"target" split:"," jsonschema:"the targets to run (default: every enabled one): openapi, jsonschema, tla, docs, eval"`
-	DryRun  *bool    `json:"dry_run,omitempty" flag:"dry-run" jsonschema:"report each file's diff without writing (the default); false writes"`
-	Yes     bool     `json:"yes,omitempty" flag:"yes" jsonschema:"when writing, replace or remove generated files edited by hand since"`
+	Write   bool     `json:"write,omitempty" flag:"write" jsonschema:"write the files (without it, a dry run)"`
+	Yes     bool     `json:"yes,omitempty" flag:"yes" jsonschema:"with write, replace or remove generated files edited by hand since"`
 	Check   bool     `json:"check,omitempty" flag:"check" jsonschema:"a gate: fail (exit 1, gen.out_of_date per file) unless a real run would write or remove nothing and the model has no errors; a dry run"`
 	Stat    bool     `json:"stat,omitempty" flag:"stat" jsonschema:"leave the diffs out: each file's status and its lines added and removed only"`
 }
@@ -176,16 +176,16 @@ func GenAll() Op[GenAllIn, GenOut] {
 	}
 }
 
-// GenDiff reports what generating would change, and over MCP (generate)
-// writes it when dry_run is false.
-func GenDiff() Op[GenerateIn, GenOut] {
+// GenRun generates the targets: a dry run that reports what would change,
+// unless write (gen run --write, generate with write).
+func GenRun() Op[GenerateIn, GenOut] {
 	return Op[GenerateIn, GenOut]{
-		Meta: Meta{Name: "gen.diff", Examples: []Example{{Args: `gen diff`, Comment: "what generating would change"}}, Path: []string{"gen", "diff"}, Tool: "generate", Destructive: genDestructive,
-			Summary: "Generate OpenAPI, JSON Schema, TLA+, docs and an evaluator from the model: a dry run with each file's diff unless {{dry_run}} is false"},
+		Meta: Meta{Name: "gen.run", Examples: []Example{{Args: `gen run`, Comment: "what generating would change"}, {Args: `gen run --check`, Comment: "the CI gate: fail when gen/ is stale"}}, Path: []string{"gen", "run"}, Tool: "generate", Destructive: genDestructive,
+			Summary: "Generate OpenAPI, JSON Schema, TLA+, docs and an evaluator from the model: a dry run with each file's diff unless {{write}}"},
 		Run: func(ctx context.Context, d Deps, in GenerateIn) (Result[GenOut], error) {
-			dry := in.DryRun == nil || *in.DryRun
+			dry := !in.Write
 			if in.Check && !dry {
-				return Result[GenOut]{}, usage(model.CodeBadValue, "a check is a dry run: it cannot also write", "domainforge gen diff --check")
+				return Result[GenOut]{}, usage(model.CodeBadValue, "a check is a dry run: it cannot also write", "domainforge gen run --check")
 			}
 			var names []string
 			for _, t := range in.Targets {
@@ -201,7 +201,7 @@ func GenDiff() Op[GenerateIn, GenOut] {
 			}
 			again := "domainforge gen all"
 			if len(names) > 0 {
-				again = "domainforge gen diff --target " + strings.Join(names, ",") + " --dry-run=false"
+				again = "domainforge gen run --target " + strings.Join(names, ",") + " --write"
 			}
 			return runGen(ctx, d, genRequest{targets: names, dryRun: dry, yes: in.Yes, check: in.Check, stat: in.Stat, again: again})
 		},
@@ -224,7 +224,7 @@ func (req genRequest) diffs() bool { return req.dryRun && !req.stat }
 
 // named is the run's overrides, with an empty one for each target it
 // names: a target the run names counts as writing (one off unless enabled
-// is checked for overlaps only then), and gen diff --target names it
+// is checked for overlaps only then), and gen run --target names it
 // without settings.
 func (req genRequest) named() map[string]gen.Override {
 	overrides := map[string]gen.Override{}
@@ -328,9 +328,9 @@ func runGen(ctx context.Context, d Deps, req genRequest) (Result[GenOut], error)
 			return Result[GenOut]{}, err
 		}
 	}
-	res := GenOut{DryRun: req.dryRun, Targets: []GenRun{}, Files: []GenFile{}, Dirs: []GenDir{}}
+	res := GenOut{DryRun: req.dryRun, Targets: []GenTargetRun{}, Files: []GenFile{}, Dirs: []GenDir{}}
 	for _, c := range run {
-		res.Targets = append(res.Targets, GenRun{Name: c.Target.Name, Output: c.Output, Settings: c.Settings})
+		res.Targets = append(res.Targets, GenTargetRun{Name: c.Target.Name, Output: c.Output, Settings: c.Settings})
 	}
 	res.addFiles(pl, req.diffs())
 	// A target whose run failed (eval under strict) is never up to date,
@@ -397,7 +397,7 @@ func (res *GenOut) addFiles(pl *gen.Plan, dryRun bool) {
 	}
 }
 
-// genCheckFailed is gen diff's failed check: the model's errors
+// genCheckFailed is gen run's failed check: the model's errors
 // (blocked), then each file a real run would write or remove.
 func genCheckFailed(res GenOut, blocked *contract.Problem, again string, others []contract.Problem) error {
 	var findings []contract.Problem
@@ -532,7 +532,7 @@ func GenTargets() Op[EmptyIn, GenTargetsOut] {
 				}
 				res.Targets = append(res.Targets, info)
 			}
-			return Result[GenTargetsOut]{Data: res, Problems: probs, Next: []string{"domainforge gen diff", "domainforge gen all"}}, nil
+			return Result[GenTargetsOut]{Data: res, Problems: probs, Next: []string{"domainforge gen run", "domainforge gen all"}}, nil
 		},
 	}
 }

@@ -51,6 +51,10 @@ type traceProg struct {
 	src   []rune
 	toks  []exprlex.Token
 	err   error
+	// vars and objects are the declared types, for a node that reads a
+	// field: a date field's value is written as its day.
+	vars    map[string]*model.ExprType
+	objects map[string][]model.ExprField
 }
 
 func (tp *traceProg) make() {
@@ -81,7 +85,11 @@ func (s *scope) traceEnv(vars []model.ExprVar) (*cel.Env, error) {
 }
 
 func newTraceProg(s *scope, vars []model.ExprVar, src string, check func(*types.Type) string, what string, rootWant *types.Type) *traceProg {
-	return &traceProg{build: func() (*cel.Ast, *cel.Env, error) {
+	types := make(map[string]*model.ExprType, len(vars))
+	for i := range vars {
+		types[vars[i].Name] = &vars[i].Type
+	}
+	return &traceProg{vars: types, objects: s.objects, build: func() (*cel.Ast, *cel.Env, error) {
 		env, err := s.traceEnv(vars)
 		if err != nil {
 			return nil, nil, err
@@ -138,6 +146,7 @@ type tnode struct {
 	opaque        bool
 	sortList      bool // a list built over a map: written sorted
 	line          string
+	typ           *model.ExprType // the declared type of a field it reads, else nil
 }
 
 type walker struct {
@@ -165,7 +174,7 @@ func (w *walker) state(e ast.Expr) (ref.Val, bool) {
 // push adds a node for e with value v (nil: skipped).
 func (w *walker) push(e ast.Expr, parent, depth int, v ref.Val) int {
 	lo, hi := w.span(e)
-	n := tnode{parent: parent, depth: depth, op: w.op(e), start: lo, end: hi}
+	n := tnode{parent: parent, depth: depth, op: w.op(e), start: lo, end: hi, typ: w.declType(e, 0)}
 	switch {
 	case v == nil:
 		n.state = model.TraceSkipped
@@ -452,7 +461,7 @@ func (w *walker) finish() *model.Trace {
 			l, _ := n.val.(traits.Lister) // mapOrder checked it
 			n.raw, n.shown, n.valueCut, n.opaque = writeSorted(l, model.MaxSimValue)
 		case n.state == model.TraceValue:
-			n.raw, n.shown, n.valueCut, n.opaque = writeValue(n.val, model.MaxSimValue)
+			n.raw, n.shown, n.valueCut, n.opaque = writeValue(n.val, model.MaxSimValue, n.typ, w.tp.objects)
 		}
 	}
 	keep := make([]bool, len(w.nodes))
@@ -507,4 +516,32 @@ func (w *walker) finish() *model.Trace {
 	}
 	t.Why = why(t.Nodes)
 	return t
+}
+
+// declType is the declared type of what e reads: a variable (a field by
+// name, self, event), a field of an object it reads, an element of a list
+// it reads; nil for anything computed (docs/contract.md, Dates and other
+// values: only a read of a declared date is written as a day).
+func (w *walker) declType(e ast.Expr, depth int) *model.ExprType {
+	if depth > MaxNesting {
+		return nil
+	}
+	switch e.Kind() {
+	case ast.IdentKind:
+		return w.tp.vars[e.AsIdent()]
+	case ast.SelectKind:
+		sel := e.AsSelect()
+		if sel.IsTestOnly() {
+			return nil
+		}
+		return declaredField(w.tp.objects, w.declType(sel.Operand(), depth+1), sel.FieldName())
+	case ast.CallKind:
+		call := e.AsCall()
+		if call.FunctionName() == operators.Index && len(call.Args()) == 2 {
+			if t := w.declType(call.Args()[0], depth+1); t != nil && t.Kind == model.ExprList {
+				return t.Elem
+			}
+		}
+	}
+	return nil
 }

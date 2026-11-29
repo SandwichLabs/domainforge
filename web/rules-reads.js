@@ -45,9 +45,9 @@ export function readsOf(host) {
     const lossy = (P.S.snap && P.S.snap.lossy) || null;
     // The payload goes back as the snapshot wrote it: one the page cannot
     // hold exactly, or over the argument cap, is refused (nothing sent).
-    if (lossyIn(tc.payload, lossy)) return toast(oneLine(shown, 80) + " holds a number the page cannot hold exactly: domainforge rule report --rule " + id + " --trace traces it");
+    if (lossyIn(tc.payload, lossy)) return toast(oneLine(shown, 80) + " holds a number the page cannot hold exactly: domainforge rule test " + id + " --report --trace traces it");
     const payload = payloadText(tc.payload, lossy);
-    if (bytes(payload) > limits.payload) return toast(oneLine(shown, 80) + "'s payload is over 64 KiB: domainforge rule report --rule " + id + " --trace traces it");
+    if (bytes(payload) > limits.payload) return toast(oneLine(shown, 80) + "'s payload is over 64 KiB: domainforge rule test " + id + " --report --trace traces it");
     cancelWhy();
     W.tab = TABS.indexOf("Tests");
     const st = stamp();

@@ -160,15 +160,15 @@ func TestBrowser_DiskQuietReloadKeepsWork(t *testing.T) {
 	b.rsettled()
 
 	// A rule test held in the worker; an outside edit; focus.
-	b.arm("run.held:rule report")
+	b.arm("run.held:rule test")
 	b.press("t")
-	b.await("run.held:rule report")
+	b.await("run.held:rule test")
 	require.True(t, eval[bool](b, `dfPage.rules.state.run && dfPage.rules.state.run.running`), "the test is running")
 	editOutside(t, dir, ctxFile, "Taking and tracking customer orders.", "Edited during a rule test.")
 	before := b.stamps()
 	eval[bool](b, `(() => { window.dispatchEvent(new Event("focus")); return true })()`)
 	poll[bool](b, fmt.Sprintf(`dfPage.stamps.reloads > %d`, before.Reloads), wait)
-	b.resume("run.held:rule report")
+	b.resume("run.held:rule test")
 	poll[bool](b, fmt.Sprintf(`dfPage.stamps.notices > %d && dfPage.busy === 0`, before.Notices), wait)
 	b.rsettled()
 	st := b.rw()

@@ -12,7 +12,11 @@
     ],
     "passed": 1,
     "failed": 0,
-    "evaluated": 0
+    "evaluated": 0,
+    "not_run": 0,
+    "broken": 0,
+    "issues": [],
+    "rules": []
   },
   "problems": [],
   "next": [

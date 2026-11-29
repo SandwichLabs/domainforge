@@ -165,10 +165,10 @@ var readScript = []struct {
 	{[]string{"object", "show", "Ordering.Order", "--json"}, 0}, {[]string{"machine", "list", "--json"}, 0},
 	{[]string{"machine", "show", "Ordering.Order#lifecycle", "--json"}, 0}, {[]string{"flow", "list", "--json"}, 0},
 	{[]string{"flow", "show", "Ordering.PlaceOrder", "--json"}, 0}, {[]string{"term", "list", "--json"}, 0},
-	{[]string{"req", "list", "--json"}, 0}, {[]string{"rule", "list", "--json"}, 0}, {[]string{"rule", "report", "--json"}, 0},
+	{[]string{"req", "list", "--json"}, 0}, {[]string{"rule", "list", "--json"}, 0}, {[]string{"rule", "test", "--report", "--json"}, 0},
 	{[]string{"source", "list", "--json"}, 0}, {[]string{"import", "list", "--json"}, 0},
 	{[]string{"gen", "targets", "--json"}, 0}, {[]string{"gen", "settings", "--json"}, 0},
-	{[]string{"gen", "diff", "--json"}, 0}, {[]string{"gen", "diff"}, 0}, {[]string{"gen", "all", "--dry-run", "--json"}, 0},
+	{[]string{"gen", "run", "--json"}, 0}, {[]string{"gen", "run"}, 0}, {[]string{"gen", "all", "--dry-run", "--json"}, 0},
 	{[]string{"gen", "openapi", "--dry-run"}, 0},
 	{[]string{"gen", "check", "--json"}, 2}, // tla.disabled: the example leaves tla off
 }
@@ -232,8 +232,8 @@ func TestDisk_Refusals(t *testing.T) {
 	}{
 		{"validate", d.req("validate", "--json"), 0, "", false},
 		{"apply --dry-run", d.req("apply", "-f", "-", "--dry-run", "--json"), 5, "project.read_only", false},
-		{"gen diff in a read-only tab (a dry run: refused up front)", d.req("gen", "diff", "--json"), 5, "project.read_only", false},
-		{"gen diff in a writable tab", d.wreq("", "gen", "diff", "--json"), 0, "", false},
+		{"gen diff in a read-only tab (a dry run: refused up front)", d.req("gen", "run", "--json"), 5, "project.read_only", false},
+		{"gen diff in a writable tab", d.wreq("", "gen", "run", "--json"), 0, "", false},
 		{"context add in a writable tab", d.wreq("", "context", "add", "Shipping", "--json"), 0, "", true},
 		{"init in a writable tab", d.wreq("", "init", "X", "--json"), 4, "project.unavailable", false},
 		{"delete in a writable tab", d.wreq("", "project", "delete", ".", "--yes", "--json"), 4, "project.unavailable", false},

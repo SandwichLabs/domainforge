@@ -164,7 +164,7 @@ type Deps struct {
 	// cases in place of model.ValidateTimeout (rulesBudget).
 	ruleBudget time.Duration
 	// traceBudget, when set (tests), bounds tracing rule results (rule
-	// test and rule report's trace) after the verdicts, apart from
+	// test --trace, report or gate) after the verdicts, apart from
 	// ruleBudget.
 	traceBudget time.Duration
 }

@@ -1,29 +1,22 @@
 {
   "ok": true,
   "data": {
-    "rules": [
-      {
-        "rule": "R-003",
-        "object": "Ordering.Money",
-        "uri": "df://com.example.checkout/ordering/Money/rule:R-003#01M3250V001S1D9JQ8GS4GHR5R",
-        "expression": "amount >= 'zero'",
-        "results": [],
-        "passed": 0,
-        "failed": 0,
-        "unchecked": 0,
-        "issues": [
-          {
-            "message": "found no matching overload for '_>=_' applied to '(decimal, string)'",
-            "line": <n>,
-            "column": 8
-          }
-        ]
-      }
-    ],
+    "rule": "R-003",
+    "expression": "amount >= 'zero'",
+    "results": [],
     "passed": 0,
     "failed": 0,
-    "unchecked": 0,
-    "broken": 1
+    "evaluated": 0,
+    "not_run": 0,
+    "broken": 1,
+    "issues": [
+      {
+        "message": "found no matching overload for '_>=_' applied to '(decimal, string)'",
+        "line": <n>,
+        "column": 8
+      }
+    ],
+    "rules": []
   },
   "problems": [
     {
@@ -34,6 +27,6 @@
     }
   ],
   "next": [
-    "domainforge rule test <rule-id>"
+    "domainforge rule show R-003"
   ]
 }

@@ -740,7 +740,7 @@ func Line(args []Value) string {
 // ExprLex is the expression editor's lexer (internal/exprlex, the TUI's)
 // for the page: exprLex(text, cursor) is {roles, in_string, token_start,
 // token}, counted in UTF-16 units, or {error} for text over
-// core.MaxCheckExpr units (rule check and the guard flags refuse it
+// core.MaxCheckExpr units (rule typecheck and the guard flags refuse it
 // anyway). Pure and quick, so the worker answers it outside its queue. A
 // panic is an error result (it runs in the glue's callback).
 func ExprLex(args []Value) (res Reply) {

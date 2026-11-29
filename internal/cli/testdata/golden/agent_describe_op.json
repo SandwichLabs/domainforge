@@ -59,7 +59,7 @@
       },
       {
         "code": 1,
-        "meaning": "the model has validation errors, or a check did not pass (--check): a rule case, gen diff --check, apply --check, validate --check, flow simulate --check"
+        "meaning": "a gate did not pass: the model has errors (validate), a rule case (rule test), an invalid state (object check), a TLA+ check (gen check), or with --check gen run, apply, rule typecheck, machine analyze, flow simulate"
       },
       {
         "code": 2,

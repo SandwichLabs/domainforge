@@ -122,8 +122,7 @@ func ownWord(prefix string, before []string, word string) bool {
 }
 
 // flagItems are the flags of the line's command and the global ones that
-// start with word, less those given already that do not repeat and the
-// old names kept as aliases (deprecated: hidden, as in help).
+// start with word, less those given already that do not repeat.
 func flagItems(p parsed, globals []core.CatalogFlag, word string) []any {
 	flags := globals
 	if p.op != nil {
@@ -134,7 +133,7 @@ func flagItems(p parsed, globals []core.CatalogFlag, word string) []any {
 		if len(items) >= MaxCompletions {
 			break
 		}
-		if f.Deprecated != "" || (p.used[f.Name] && !f.Repeatable) || !strings.HasPrefix("--"+f.Name, word) {
+		if (p.used[f.Name] && !f.Repeatable) || !strings.HasPrefix("--"+f.Name, word) {
 			continue
 		}
 		items = append(items, map[string]any{"text": "--" + f.Name, "kind": "flag", "usage": f.Usage})
@@ -222,9 +221,10 @@ func (p *parsed) flag(globals []core.CatalogFlag, i int) int {
 	}
 	p.used[f.Name] = true
 	p.dry = p.dry || f.Name == "dry-run" || f.Name == "help"
-	// The output's flags are the preview's own (--json): the line's go.
+	// The output's flags are the preview's own (--json): the line's go,
+	// and so does --write (gen run, whose dry run is its default).
 	out := f.Name == "output" || f.Name == "json"
-	if out {
+	if out || f.Name == "write" {
 		p.drop[i] = true
 	}
 	if f.Type == "bool" || hasValue {
@@ -317,7 +317,7 @@ func samePrefix(full, path []string) bool {
 func describe(res Reply, op *core.CatalogOp) {
 	dry := false
 	for _, f := range op.Flags {
-		dry = dry || f.Name == "dry-run"
+		dry = dry || f.Name == "dry-run" || f.Name == "write"
 	}
 	res["command"] = op.Command
 	res["usage"] = op.Usage
@@ -327,17 +327,27 @@ func describe(res Reply, op *core.CatalogOp) {
 }
 
 // previewArgv is the line's argv with --json --dry-run after its
-// command's path, or nil when it has no dry run to show.
+// command's path, or nil when it has no dry run to show. A command whose
+// dry run is its default (gen run: a write flag) is previewed with
+// --json and without --write, and not at all as a check.
 func previewArgv(p parsed) []any {
 	if p.op == nil || p.op.ReadOnly || p.dry || p.pending {
 		return nil
 	}
-	has := false
+	has, dryByDefault := false, false
 	for _, f := range p.op.Flags {
 		has = has || f.Name == "dry-run"
+		dryByDefault = dryByDefault || f.Name == "write"
 	}
-	if !has {
+	switch {
+	case dryByDefault && p.used["check"]:
 		return nil
+	case !has && !dryByDefault:
+		return nil
+	}
+	flag := "--dry-run"
+	if !has {
+		flag = ""
 	}
 	// The line's output flags go (the preview reads the envelope); the
 	// argv stays within what a run takes (MaxArgs words, MaxArgBytes).
@@ -350,7 +360,9 @@ func previewArgv(p parsed) []any {
 	for i, w := range p.words {
 		if i == p.pathEnd {
 			add("--json")
-			add("--dry-run")
+			if flag != "" {
+				add(flag)
+			}
 		}
 		if !p.drop[i] {
 			add(w)
@@ -358,7 +370,9 @@ func previewArgv(p parsed) []any {
 	}
 	if p.pathEnd == len(p.words) {
 		add("--json")
-		add("--dry-run")
+		if flag != "" {
+			add(flag)
+		}
 	}
 	if len(out) > MaxArgs || size > MaxArgBytes {
 		return nil

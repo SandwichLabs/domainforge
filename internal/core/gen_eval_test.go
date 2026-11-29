@@ -42,7 +42,7 @@ func TestGenEval_EnableRoundTrip(t *testing.T) {
 	again, err := GenAll().Run(ctx, d, GenAllIn{})
 	require.NoError(t, err)
 	assert.Zero(t, again.Data.Totals.New+again.Data.Totals.Changed+again.Data.Totals.Removed, "a second run changes nothing")
-	chk, err := GenDiff().Run(ctx, d, GenerateIn{Check: true})
+	chk, err := GenRun().Run(ctx, d, GenerateIn{Check: true})
 	require.NoError(t, err)
 	assert.True(t, chk.Data.UpToDate)
 
@@ -67,8 +67,8 @@ func TestGenEval_EnableRoundTrip(t *testing.T) {
 	// calls it up to date.
 	strictFails(t, func() error { _, err := GenAll().Run(ctx, d, GenAllIn{}); return err }, 0)
 	strictFails(t, func() error { _, err := GenEval().Run(ctx, d, GenTargetIn{}); return err }, 0)
-	strictFails(t, func() error { _, err := GenDiff().Run(ctx, d, GenerateIn{Check: true}); return err }, 0)
-	dry, err := GenDiff().Run(ctx, d, GenerateIn{})
+	strictFails(t, func() error { _, err := GenRun().Run(ctx, d, GenerateIn{Check: true}); return err }, 0)
+	dry, err := GenRun().Run(ctx, d, GenerateIn{})
 	require.NoError(t, err, "a dry run reports, as with a model that has errors")
 	assert.False(t, dry.Data.UpToDate)
 	assert.True(t, slices.ContainsFunc(dry.Problems, func(p contract.Problem) bool {
@@ -85,7 +85,7 @@ func TestGenEval_EnableRoundTrip(t *testing.T) {
 	require.NoError(t, err)
 	_, err = GenAll().Run(ctx, d, GenAllIn{})
 	require.NoError(t, err)
-	chk, err = GenDiff().Run(ctx, d, GenerateIn{Check: true})
+	chk, err = GenRun().Run(ctx, d, GenerateIn{Check: true})
 	require.NoError(t, err)
 	assert.True(t, chk.Data.UpToDate)
 }

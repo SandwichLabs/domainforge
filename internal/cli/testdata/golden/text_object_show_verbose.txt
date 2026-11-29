@@ -1,0 +1,33 @@
+aggregate Ordering.Order (aggregate root, schema:Order)
+description   A customer's purchase of one or more products.
+requirements  REQ-001
+machines      Ordering.Order#lifecycle
+rules         R-001, R-002
+uri           df://com.example.checkout/ordering/Order#01M7N59SS6PXABNAHN5PTK0NJ3
+file          contexts/ordering/objects/order.yaml
+Fields:
+  NAME      TYPE            REQUIRED          SCHEMA              CONSTRAINTS                                                  URI
+  id        uuid            identity                                                                                           df://com.example.checkout/ordering/Order/id#01M7N59SS6J1AMK2X5K2TRCWZP
+  customer  ref Customer    required          schema:customer                                                                  df://com.example.checkout/ordering/Order/customer#01M7N59SS6T2EQG6Z8637SAW3Z
+  lines     list OrderLine  required          schema:orderedItem                                                               df://com.example.checkout/ordering/Order/lines#01M7N59SS6JSA9M6KWCBJZNW0W
+  total     Money           required, custom                                                                                   df://com.example.checkout/ordering/Order/total#01M7N59SS6HHSE0FTB2K8QDBHC
+  status    string                            schema:orderStatus  enum draft|placed|paid|shipped|delivered|cancelled|refunded  df://com.example.checkout/ordering/Order/status#01M7N59SS6YW2V24FZQH87XW7F
+  placedAt  datetime                          schema:orderDate                                                                 df://com.example.checkout/ordering/Order/placedAt#01M7N59SS6RTQXF8NX55JR1AXP
+References:
+  field Ordering.Order.customer → object Ordering.Customer (ref Customer)
+  field Ordering.Order.lines → object Ordering.OrderLine (list OrderLine)
+  field Ordering.Order.total → object Ordering.Money (Money)
+  transition Ordering.Order#lifecycle/Draft:OrderPlaced:Placed → object Ordering.OrderPlaced (event: OrderPlaced)
+  transition Ordering.Order#lifecycle/Placed:PaymentReceived:Paid → object Ordering.PaymentReceived (event: PaymentReceived)
+  transition Ordering.Order#lifecycle/Paid:OrderShipped:Shipped → object Ordering.OrderShipped (event: OrderShipped)
+  transition Ordering.Order#lifecycle/Shipped:OrderDelivered:Delivered → object Ordering.OrderDelivered (event: OrderDelivered)
+  transition Ordering.Order#lifecycle/Draft:OrderCancelled:Cancelled → object Ordering.OrderCancelled (event: OrderCancelled)
+  transition Ordering.Order#lifecycle/Placed:OrderCancelled:Cancelled → object Ordering.OrderCancelled (event: OrderCancelled)
+  transition Ordering.Order#lifecycle/Paid:OrderRefunded:Refunded → object Ordering.OrderRefunded (event: OrderRefunded)
+  transition Ordering.Order#lifecycle/Placed:Payments.PaymentDeclined:Cancelled → object Payments.PaymentDeclined (event: Payments.PaymentDeclined)
+Referenced by:
+  object Ordering.OrderLine → object Ordering.Order (aggregate: Order)
+  field Ordering.OrderPlaced.orderId → object Ordering.Order (ref Order)
+  field Ordering.PaymentReceived.orderId → object Ordering.Order (ref Order)
+  field Payments.Payment.orderId → object Ordering.Order (ref Ordering.Order)
+  instance Ordering.PlaceOrder/order → object Ordering.Order (aggregate: Order)

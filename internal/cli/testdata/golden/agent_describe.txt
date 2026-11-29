@@ -8,7 +8,7 @@ db pull                  db_pull           Download, verify and install the sche
 embed status             embed_status      Show the embedding model semantic search uses
 embed pull               embed_pull        Download the embedding model for a local embeddings server
 init                     project_init      Create a DomainForge project in the project directory
-validate                 validate          Check the project model and report problems
+validate                 validate          Check the project model: a gate unless --report
 export                   model_get         Return the whole model as one document, the shape apply reads
 apply                    model_apply       Add and update model elements from one YAML or JSON document; never deletes
 fmt                      model_fmt         Rewrite stale names, assign missing identities and write the files in canonical form
@@ -37,7 +37,7 @@ context unrelate         -                 Remove a relation from one bounded co
 object add               -                 Add an aggregate, entity, value object, event or service to a context
 object list              -                 List objects, optionally of one context or kind
 object show              -                 Show an object: fields, mapping, requirements and references
-object check             -                 Check a state against an object: required fields, types, enums, constraints and its rules
+object check             -                 Check a state against an object: required fields, types, enums, constraints and its rules; a gate unless --report
 object edit              -                 Change an object's kind, aggregate, description or schema.org type
 object rename            -                 Rename an object, moving its file and rewriting references to it
 object mv                -                 Move an object to another context, rewriting references to and from it
@@ -45,7 +45,7 @@ object rm                -                 Remove an object; references to it ar
 object field add         -                 Add a field to an object
 object field edit        -                 Change a field's type or options
 object field rename      -                 Rename a field, keeping its identity
-object field mv          -                 Reorder a field: put it before or after another field of the same object
+object field reorder     -                 Reorder a field: put it before or after another field of the same object
 object field rm          -                 Remove a field from an object
 term add                 -                 Add a term to the glossary
 term list                -                 List the glossary, optionally with where each term is used
@@ -106,8 +106,7 @@ rule case add            -                 Add a test case to a rule: a sample p
 rule case edit           -                 Change a rule's test case: its payload, expectation or name
 rule case rm             -                 Remove a test case from a rule
 rule test                rule_test         Run a rule's test cases, or evaluate a rule, field constraint, guard or ad-hoc CEL expression on a sample payload
-rule check               -                 Type-check a CEL expression against an object's fields (and an event's payload, for a guard) without saving it
-rule report              -                 Run the test cases of one rule or every rule and report each result as data (exit 0; with --check a gate that fails, as rule test does)
+rule typecheck           -                 Type-check a CEL expression against an object's fields (and an event's payload, for a guard) without saving it
 rule scaffold            -                 Propose test cases for a rule: a sample payload valid for the object's types and constraints, an invalid variant, and what the rule makes of each
 rule link                -                 Link a rule to a requirement it satisfies
 rule unlink              -                 Remove a rule's link to a requirement
@@ -117,7 +116,7 @@ gen tla                  -                 Generate TLA+: a module and TLC confi
 gen docs                 -                 Generate Markdown docs: an index, a page per context, the glossary and the requirements, with Mermaid diagrams (off unless enabled) (default gen/docs)
 gen eval                 -                 Generate Evaluator: the rules and field constraints as one expression document and a TypeScript and a Go runtime that check a state as DomainForge does (off unless enabled) (default gen/eval)
 gen all                  -                 Generate every enabled target (openapi, jsonschema; tla, docs and eval when enabled) into gen/
-gen diff                 generate          Generate OpenAPI, JSON Schema, TLA+, docs and an evaluator from the model: a dry run with each file's diff unless --dry-run is false
+gen run                  generate          Generate OpenAPI, JSON Schema, TLA+, docs and an evaluator from the model: a dry run with each file's diff unless --write
 gen trace                trace             Trace a line of a generated file back to the model element it comes from
 gen targets              -                 List the generators' targets: enabled, output, settings, and whether their files are up to date
 gen settings             -                 List each target's output and settings as domainforge.yaml sets them, with what is wrong; works when gen: does not resolve

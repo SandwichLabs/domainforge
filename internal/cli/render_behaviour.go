@@ -46,12 +46,6 @@ func renderBehaviour(w io.Writer, data any) (done bool, err error) {
 		return true, nil
 	case core.RuleTestOut:
 		return true, renderRuleTest(w, d)
-	case core.RuleReportOut:
-		// With traces only: without, the report is the YAML it always was.
-		if !reportTraced(d.Rules) {
-			return false, nil
-		}
-		return true, renderRuleRuns(w, d.Rules, d.Passed, d.Failed)
 	}
 	return false, nil
 }
@@ -161,11 +155,14 @@ func simValue(v any) string {
 
 func renderRuleTest(w io.Writer, d core.RuleTestOut) error {
 	if d.Rule == "" {
-		// Every rule's cases (rule test with no rule).
-		return renderRuleRuns(w, d.Rules, d.Passed, d.Failed)
+		// Every rule's cases (rule test with no rule, or its report).
+		return renderRuleRuns(w, d.Rules, d)
 	}
 	if err := renderRuleResults(w, d.Rule, d.Expression, d.Results); err != nil {
 		return err
+	}
+	for _, is := range d.Issues {
+		_, _ = fmt.Fprintf(w, "  does not type-check: %s (line %d, column %d)\n", printable(is.Message), is.Line, is.Column)
 	}
 	if d.Evaluated > 0 && len(d.Results) == 1 && d.Results[0].Expect == "" {
 		// A payload with no expectation: nothing was checked.
@@ -180,9 +177,9 @@ func renderRuleTest(w io.Writer, d core.RuleTestOut) error {
 	return err
 }
 
-// renderRuleRuns writes rule runs (rule test with no rule, rule report
-// with traces) and the totals.
-func renderRuleRuns(w io.Writer, runs []core.RuleRun, passed, failed int) error {
+// renderRuleRuns writes rule runs (rule test with no rule, or --report)
+// and the totals.
+func renderRuleRuns(w io.Writer, runs []core.RuleRun, d core.RuleTestOut) error {
 	for _, run := range runs {
 		if err := renderRuleResults(w, run.Rule+" ("+run.Object+")", run.Expression, run.Results); err != nil {
 			return err
@@ -190,23 +187,19 @@ func renderRuleRuns(w io.Writer, runs []core.RuleRun, passed, failed int) error 
 		for _, is := range run.Issues {
 			_, _ = fmt.Fprintf(w, "  does not type-check: %s (line %d, column %d)\n", printable(is.Message), is.Line, is.Column)
 		}
-		if run.Unchecked > 0 {
-			_, _ = fmt.Fprintf(w, "  %d not run\n", run.Unchecked)
+		if run.NotRun > 0 {
+			_, _ = fmt.Fprintf(w, "  %d not run\n", run.NotRun)
 		}
 	}
-	_, err := fmt.Fprintf(w, "%d %s: %d passed, %d failed.\n", len(runs), textsafe.Plural(len(runs), "rule", "rules"), passed, failed)
+	tail := ""
+	if d.NotRun > 0 {
+		tail += fmt.Sprintf(", %d not run", d.NotRun)
+	}
+	if d.Broken > 0 {
+		tail += fmt.Sprintf(", %d %s broken", d.Broken, textsafe.Plural(d.Broken, "rule", "rules"))
+	}
+	_, err := fmt.Fprintf(w, "%d %s: %d passed, %d failed%s.\n", len(runs), textsafe.Plural(len(runs), "rule", "rules"), d.Passed, d.Failed, tail)
 	return err
-}
-
-func reportTraced(runs []core.RuleRun) bool {
-	for _, run := range runs {
-		for _, r := range run.Results {
-			if r.Trace != nil {
-				return true
-			}
-		}
-	}
-	return false
 }
 
 // traceWidth is the widest line a trace prints, and traceText the widest

@@ -252,7 +252,7 @@ export function fieldsOf(D) {
     const i = fs.indexOf(r.f);
     const j = i + d;
     if (j < 0 || j >= fs.length) return toast(d < 0 ? "It is the first field" : "It is the last field");
-    const res = await write(cmd(["object", "field", "mv"], [r.ref], [[d < 0 ? "--before" : "--after", fs[j].name]]));
+    const res = await write(cmd(["object", "field", "reorder"], [r.ref], [[d < 0 ? "--before" : "--after", fs[j].name]]));
     if (res.ok) toast(done("Moved " + oneLine(r.ref), res.problems));
     else if (!res.refused) toast(oneLine(problemText(res.problems)));
     return null;

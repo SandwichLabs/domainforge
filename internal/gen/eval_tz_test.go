@@ -56,7 +56,7 @@ func TestEval_HostZoneIsNeverUsed(t *testing.T) {
 	assert.Contains(t, utc, "2024-03-09T12:00:00-06:00 R-900 pass", "a payload's datetime plus 24h keeps its offset")
 	assert.Contains(t, utc, "2024-03-09T12:00:00-06:00 R-901 pass", "a literal plus 24h keeps its offset")
 	assert.Contains(t, utc, `2024-03-09T12:00:00-06:00 simulate [Stamp] {"at":"2024-03-10T18:00:00Z"`, "Stamp moves 24h")
-	assert.Equal(t, 3, strings.Count(utc, `[Zone Check] {"at":"2024-03-10T18:00:00Z","bal":"1.25","day":"2024-03-09T00:00:00Z","dur":"24h0m0s","rate":2.5,"status":"Done"} final Done`),
+	assert.Equal(t, 3, strings.Count(utc, `[Zone Check] {"at":"2024-03-10T18:00:00Z","bal":"1.25","day":"2024-03-09","dur":"24h0m0s","rate":2.5,"status":"Done"} final Done`),
 		"Zone's literal keeps -06:00, so Check fires")
 	assert.NotContains(t, utc, " error", "every rule and step evaluates")
 }

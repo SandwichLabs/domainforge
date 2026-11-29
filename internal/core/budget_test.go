@@ -72,7 +72,23 @@ func TestEdit_RuleBudgetIsPaidOnceAndAgrees(t *testing.T) {
 	for _, pr := range res.Problems {
 		assert.NotContains(t, pr.Code, "rule.", "%+v", pr)
 	}
-	assert.Equal(t, 1, res.Data.Totals.Warnings, "the one rule.unchecked warning")
+	assert.Equal(t, 1, res.Data.Totals.Warnings, "the one rule.not_run warning")
+
+	// validate counts the cases not run in its data (not_run) and says so
+	// once, by code: a warning, so the gate passes on it.
+	calls = 0
+	val, err := Validate().Run(context.Background(), d, ValidateIn{})
+	require.NoError(t, err)
+	assert.Positive(t, val.Data.NotRun)
+	var notRun []contract.Problem
+	for _, pr := range val.Problems {
+		if pr.Code == model.CodeRuleNotRun {
+			notRun = append(notRun, pr)
+		}
+	}
+	require.Len(t, notRun, 1)
+	assert.Equal(t, contract.SeverityWarning, notRun[0].Severity)
+	assert.Contains(t, notRun[0].Message, fmt.Sprintf("%d rule cases not run", val.Data.NotRun))
 }
 
 // cancellingExpr cancels the validation's caller after its first
@@ -128,13 +144,13 @@ func TestProjectShow_StopsRunningCasesWhenCancelled(t *testing.T) {
 	assert.Equal(t, 1, res.Data.Problems.Warnings, "the cases not run are one rule.unchecked warning")
 }
 
-// The budget's problems key apart: the rule.unchecked count of cases is
+// The budget's problems key apart: the rule.not_run count of cases is
 // one key whatever the count, but a with: value the budget did not check
 // is a flow.with_value error of its own, so an edit reports a new one.
 func TestNewProblems_WithUncheckedIsNew(t *testing.T) {
 	t.Parallel()
 	cases := func(n int) contract.Problem {
-		return contract.Problem{Code: model.CodeRuleUnchecked, Severity: contract.SeverityWarning,
+		return contract.Problem{Code: model.CodeRuleNotRun, Severity: contract.SeverityWarning,
 			Message: fmt.Sprintf("%d rule cases not run: %s", n, model.BudgetRanOut)}
 	}
 	with := contract.Problem{Code: model.CodeWithValue, Severity: contract.SeverityError, URI: "df://x/ordering/PlaceOrder#01",

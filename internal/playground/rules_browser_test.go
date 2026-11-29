@@ -4,7 +4,7 @@ package playground
 
 // The Rules workspace (g r): the TUI's Rules workspace in the browser, by
 // real keys and clicks on the checkout example. Every wait is a bounded
-// poll; Rules' reads (rule report, rule scaffold, gen locate, the lexer)
+// poll; Rules' reads (rule test --report, rule scaffold, gen locate, the lexer)
 // are in dfPage.busy and its settled.
 
 import (

@@ -1,6 +1,6 @@
 package core
 
-// rule test and rule report's trace (docs/project-behaviour.md, Why a rule
+// rule test's trace, report or gate (docs/project-behaviour.md, Why a rule
 // failed: traces): after the verdicts, each result gets the values that
 // decided it, under a budget of its own, so a trace never changes a
 // verdict, an unchecked count or an exit code.

@@ -80,7 +80,7 @@ func ruleInfo(p *model.Project, sc *model.Scope, el element) model.RuleInfo {
 func newScope(d Deps, p *model.Project) (*model.Scope, error) {
 	sc, err := model.NewScope(expressions(d), p, model.Resolve(p))
 	if err != nil {
-		return nil, contract.Fail(contract.ExitInternal, model.CodeRuleUnchecked, err.Error(), "")
+		return nil, contract.Fail(contract.ExitInternal, "internal", err.Error(), "")
 	}
 	return sc, nil
 }

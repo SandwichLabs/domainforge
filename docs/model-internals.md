@@ -83,7 +83,7 @@ command ([contract.md, Help and usage errors](contract.md#help-and-usage-errors)
 - `Example` comes from `Meta.Examples`, a list of a command line (after `domainforge`) and a one-line
   comment, for the commonly used operations: `object add`, `object field add` (a primitive, `list T` and
   `ref X`), `machine add`, `machine transition add` (a guard), `machine simulate`, `flow simulate`, `rule
-  add`, `rule test`, `apply`, `rm`, `rename`, `schema map` and `gen diff` (`gen run` after S6). Each runs on the checkout example;
+  add`, `rule test`, `apply`, `rm`, `rename`, `schema map` and `gen run`. Each runs on the checkout example;
   `TestExamples_Run` (`internal/cli`) runs every one on a fresh copy. The catalog carries them.
 - A flag's usage is its `jsonschema` text rendered for the CLI, then " (repeat the flag)" for a repeatable
   list, " (comma-separated)" for a `split` one, and the payload note for a payload flag.

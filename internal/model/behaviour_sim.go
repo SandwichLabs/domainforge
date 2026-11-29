@@ -196,7 +196,7 @@ func simulate(ctx context.Context, p *Project, sc *Scope, c *Context, o *Object,
 	out.StartRules = sim.baseline(obj)
 	defer func() {
 		sim.setStatus(obj)
-		out.Object = PayloadValue(obj)
+		out.Object = shapedValue(obj, sim.shape)
 		out.Unchecked, out.ChangesCut = sim.uncheckedRules(), sim.budget.cut
 		if sim.budget.cut {
 			out.Note = fmt.Sprintf("the changes passed %d KiB; later ones are not listed", MaxSimChanges>>10)
@@ -246,12 +246,14 @@ func (e *LimitError) Error() string { return e.Msg }
 // simulator evaluates an object's machines, compiling each guard, effect
 // and rule once.
 type simulator struct {
-	ctx    context.Context
-	r      *Resolution
-	sc     *Scope
-	c      *Context
-	o      *Object
-	m      *Machine // the machine simulated; nil in a flow run (every machine alike)
+	ctx context.Context
+	r   *Resolution
+	sc  *Scope
+	c   *Context
+	o   *Object
+	m   *Machine // the machine simulated; nil in a flow run (every machine alike)
+	// shape is where the object's declared types make a value a date.
+	shape  *valueShape
 	guards map[*Transition]*Check
 	issues map[*Transition]string
 	// effects are each transition's compiled effects (or why they do not
@@ -300,7 +302,7 @@ type simBudget struct {
 }
 
 func newSimulator(ctx context.Context, r *Resolution, sc *Scope, c *Context, o *Object, m *Machine, budget *simBudget) *simulator {
-	return &simulator{ctx: ctx, r: r, sc: sc, c: c, o: o, m: m, guards: map[*Transition]*Check{}, issues: map[*Transition]string{},
+	return &simulator{ctx: ctx, r: r, sc: sc, c: c, o: o, m: m, shape: objectShape(r, o), guards: map[*Transition]*Check{}, issues: map[*Transition]string{},
 		effects: map[*Transition][]*Effect{}, effectIssues: map[*Transition]string{},
 		states: map[*Machine]string{}, ruleWas: map[*Rule]string{}, unchecked: map[*Rule][]string{}, budget: budget}
 }
@@ -729,7 +731,7 @@ func (s *simulator) prepare(ds []delivery, obj map[string]any, event string) (*p
 			next[mm.Field] = StateValue(s.o, mm, to)
 		}
 	}
-	if err := CheckPayload(PayloadValue(next), "the object after the effects"); err != nil {
+	if err := CheckPayload(shapedValue(next, s.shape), "the object after the effects"); err != nil {
 		return nil, "the effects of " + event + " cannot be applied: " + err.Error()
 	}
 	return &prepared{ds: ds, next: next, moved: moved}, ""
@@ -784,7 +786,7 @@ func (s *simulator) changes(before, after map[string]any, fields []string) []Sim
 	slices.Sort(rest)
 	var out []SimChange
 	for _, k := range append(names, rest...) {
-		for _, ch := range changes(k, before[k], after[k]) {
+		for _, ch := range changes(k, before[k], after[k], s.shape.field(k)) {
 			if s.budget.cut {
 				return out
 			}

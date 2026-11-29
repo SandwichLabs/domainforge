@@ -1,0 +1,9 @@
+R-001 invariant on object Ordering.Order (error, extension)
+expression    total.amount == lines.map(l, l.price.amount * double(l.quantity)).sum()
+message       The order total equals the sum of its lines.
+requirements  REQ-001
+file          contexts/ordering/objects/order.yaml
+Cases:
+  #  NAME           EXPECT  PAYLOAD
+  1  lines add up   pass    {"lines":[{"price":{"amount":10,"currency":"EUR"},"quantity":2},{"price":{"amou…
+  2  total too low  fail    {"lines":[{"price":{"amount":10.5,"currency":"EUR"},"quantity":2}],"total":{"am…

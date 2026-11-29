@@ -296,7 +296,7 @@ change to `gen/` in review. Give members a library card number:
 
 ```sh
 domainforge object field add Lending.Member cardNumber string --required --pattern '^[0-9]{8}$' --description "The number on the member's library card."
-domainforge gen diff --check --quiet   # exit 1
+domainforge gen run --check --quiet   # exit 1
 ```
 
 ```text
@@ -314,16 +314,16 @@ error: gen/.manifest is out of date: generating would replace it (+2 -2)
   fix: domainforge gen all
 ```
 
-`gen diff --check` is the CI gate: it fails (exit 1) when the committed
+`gen run --check` is the CI gate: it fails (exit 1) when the committed
 output is not what the model generates. A failed check prints its errors
 and then the report it checked, here every file's diff; `--quiet` leaves
-the report and the info lines out, and keeps the errors. `gen diff`
+the report and the info lines out, and keeps the errors. `gen run`
 without `--check` is a dry run that prints each file's diff; `--target`
 keeps it to one target. `--quiet` hides the five info lines it would
-print here too (`gen diff` without it shows them):
+print here too (`gen run` without it shows them):
 
 ```sh
-domainforge gen diff --target jsonschema --quiet
+domainforge gen run --target jsonschema --quiet
 ```
 
 ```text
@@ -445,31 +445,11 @@ domainforge gen locate R-001
 ```
 
 ```text
-element:
-  kind: rule
-  label: rule R-001
-  paths:
-    - contexts/lending/objects/loan.yaml
-  uri: df://org.example.library/lending/Loan/rule:R-001#01M8H7ZSS9CAWD9XPT0QSPZ3FR
-locations:
-  - direct: true
-    file: gen/openapi.yaml
-    from: 661
-    kind: rule
-    label: rule R-001
-    pointer: /components/schemas/Loan/x-domainforge-rules/0/id
-    target: openapi
-    text: '        - id: R-001'
-    to: 666
-  - direct: true
-    file: gen/schemas/Loan.json
-    from: 55
-    kind: rule
-    label: rule R-001
-    pointer: /x-domainforge-rules/0
-    target: jsonschema
-    text: '    {'
-    to: 63
+rule R-001
+Locations:
+  AT                           TARGET      LABEL
+  gen/openapi.yaml:661-666     openapi     rule R-001
+  gen/schemas/Loan.json:55-63  jsonschema  rule R-001
 ```
 
 See [generation.md, Trace](../generation.md#trace).
@@ -810,9 +790,9 @@ code, and a CI job needs only those. For this project (the reports go to
 in CI you would keep both, and an error would still show):
 
 ```sh
-domainforge validate --check --offline > /dev/null
+domainforge validate --offline > /dev/null
 domainforge rule test --offline --quiet > /dev/null
-domainforge gen diff --check --offline --quiet > /dev/null
+domainforge gen run --check --offline --quiet > /dev/null
 domainforge gen check --offline --quiet > /dev/null
 domainforge flow simulate BorrowCopy --instance-payload 'Loan={"borrowedOn": "2026-03-02", "dueOn": "2026-03-23"}' --payload 'HandOut={"handedOutOn": "2026-03-02"}' --payload 'ReturnCopy={"returnedOn": "2026-03-20"}' --expect done --offline --quiet > /dev/null
 echo "every check passed"
@@ -822,13 +802,13 @@ echo "every check passed"
 every check passed
 ```
 
-- `validate --check` fails on any error in the model, as plain `validate`
+- `validate` fails on any error in the model, as plain `validate`
   does. It also fails on a stale import pin: a project this one imports
   that has changed since it was pinned, which plain `validate` only warns
   about ([project-federation.md](../project-federation.md); this project
   imports nothing);
 - `rule test` fails when a rule's case does not give its expected result;
-- `gen diff --check` fails when the committed `gen/` is not what the model
+- `gen run --check` fails when the committed `gen/` is not what the model
   generates, which catches both a model changed without regenerating and
   a generated file edited by hand;
 - `gen check` fails when a property is violated;
@@ -846,8 +826,8 @@ CI](../contract.md#using-domainforge-in-ci), and how each check reports in
 
 - A target is one kind of output; `openapi` and `jsonschema` are on by
   default, `eval`, `tla` and `docs` off until `gen enable`.
-- `gen all` writes every enabled target; `gen diff` shows the change
-  first, and `gen diff --check` is the CI gate for a stale `gen/`.
+- `gen all` writes every enabled target; `gen run` shows the change
+  first, and `gen run --check` is the CI gate for a stale `gen/`.
 - Field constraints become JSON Schema keywords; rules and guards are
   carried as extensions that the evaluator enforces.
 - Lifecycle commands become `POST` operations on the aggregate.
@@ -857,7 +837,7 @@ CI](../contract.md#using-domainforge-in-ci), and how each check reports in
   Standard Schema validator per object.
 - `gen check` model-checks lifecycles, flows and rules within bounds, and
   `TRUST` says how far to believe it.
-- `validate --check`, `rule test`, `gen diff --check`, `gen check` and
+- `validate`, `rule test`, `gen run --check`, `gen check` and
   `flow simulate --expect` together make the model a CI gate.
 
 ## Next

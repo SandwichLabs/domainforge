@@ -424,7 +424,7 @@ const guideBehaviour = "### Lifecycles, rules and flows\n\n" +
 	"`instances` name the aggregates a flow drives, each with a `start` state and `with:` field values it starts with.\n\n" +
 	"### Generated output\n\n" +
 	"- `gen/` is generated and read-only: `domainforge gen all` writes `gen/openapi.yaml` and `gen/schemas/<Object>.json`; never edit them, change the model and generate again.\n" +
-	"- `domainforge gen diff --json` shows what generating would change (MCP: `generate`, a dry run unless `dry_run` is false). A model with validation errors is not generated (`gen.blocked`, exit 1); a file edited by hand is replaced only with `--yes`.\n" +
+	"- `domainforge gen run --json` shows what generating would change (MCP: `generate`, a dry run unless `write` is true). A model with validation errors is not generated (`gen.blocked`, exit 1); a file edited by hand is replaced only with `--yes`.\n" +
 	"- Problems `gen.rule_extension` and `gen.rule_docs` name rules the schemas cannot enforce: write a rule as a field constraint to make it a JSON Schema keyword.\n" +
 	"- `domainforge gen trace gen/openapi.yaml:42 --json` names the model element a generated line comes from, with its file and line (MCP: `trace`).\n\n" +
 	"### Context relations\n\n" +
@@ -439,7 +439,7 @@ const guideNeverBlock = "### Never block\n\n" +
 	"- Pass `--json` and branch on `ok`, problem `code`s and the exit code, never on message text.\n" +
 	"- Pass `--no-input`: nothing prompts (it is the default without a terminal).\n" +
 	"- Removals need `--yes`; without it nothing is removed and the error lists what would break.\n" +
-	"- Every write except the downloads (`db pull`, `embed pull`) takes `--dry-run`, which returns the same result (with unified diffs for model files) and writes nothing.\n" +
+	"- Every write except the downloads (`db pull`, `embed pull`) takes `--dry-run`, which returns the same result (with unified diffs for model files) and writes nothing; `gen run` is a dry run unless `--write`.\n" +
 	"- Adds take `--if-not-exists`, so retries are safe.\n" +
 	"- Over MCP (`domainforge mcp`) the model operations are tools: `model_get`, `model_apply`, `validate`, `schema_search`, `schema_suggest`, `schema_map`, `schema_unmap`, `model_rm`, `model_rename`, `rule_test`, `machine_simulate`, `generate`, `trace` and more.\n"
 

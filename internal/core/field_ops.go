@@ -249,19 +249,19 @@ func ObjectFieldRm() Op[FieldRmIn, EditOut] {
 	}
 }
 
-// FieldMvIn reorders a field.
-type FieldMvIn struct {
+// FieldReorderIn reorders a field.
+type FieldReorderIn struct {
 	Field  string `json:"field" arg:"field" jsonschema:"the field to move: Context.Object.field"`
 	Before string `json:"before,omitempty" flag:"before" jsonschema:"put it just before this field of the same object (its name, or Context.Object.field)"`
 	After  string `json:"after,omitempty" flag:"after" jsonschema:"put it just after this field of the same object (its name, or Context.Object.field)"`
 	DryRun bool   `json:"dry_run,omitempty" flag:"dry-run" jsonschema:"show the changes without writing"`
 }
 
-// ObjectFieldMv moves a field before or after another field of its object.
-func ObjectFieldMv() Op[FieldMvIn, EditOut] {
-	return Op[FieldMvIn, EditOut]{
-		Meta: Meta{Name: "object.field.mv", Path: []string{"object", "field", "mv"}, Summary: "Reorder a field: put it before or after another field of the same object"},
-		Run: func(ctx context.Context, d Deps, in FieldMvIn) (Result[EditOut], error) {
+// ObjectFieldReorder puts a field before or after another field of its object.
+func ObjectFieldReorder() Op[FieldReorderIn, EditOut] {
+	return Op[FieldReorderIn, EditOut]{
+		Meta: Meta{Name: "object.field.reorder", Path: []string{"object", "field", "reorder"}, Summary: "Reorder a field: put it before or after another field of the same object"},
+		Run: func(ctx context.Context, d Deps, in FieldReorderIn) (Result[EditOut], error) {
 			if (in.Before == "") == (in.After == "") {
 				return Result[EditOut]{}, usage(model.CodeBadValue, "give exactly one of before and after", "")
 			}

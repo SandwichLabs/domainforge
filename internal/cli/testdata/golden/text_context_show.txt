@@ -1,0 +1,21 @@
+context Ordering
+description  Taking and tracking customer orders.
+file         contexts/ordering/context.yaml
+Relations:
+  TO          KIND               ROLE        NOTE
+  → Payments  customer_supplier  downstream  Ordering asks Payments to charge an order.
+Related by:
+  FROM        KIND               ROLE      NOTE
+  Payments →  customer_supplier  upstream  Payments charges the orders Ordering places.
+Objects:
+  NAME             KIND             FIELDS
+  Customer         aggregate        3
+  Money            value_object     2
+  OrderCancelled   event            0
+  OrderDelivered   event            0
+  OrderLine        entity in Order  4
+  OrderPlaced      event            2
+  OrderRefunded    event            0
+  OrderShipped     event            0
+  Order            aggregate        6
+  PaymentReceived  event            2

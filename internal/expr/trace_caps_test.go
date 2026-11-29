@@ -150,7 +150,7 @@ func TestTrace_ValueWriterIsBounded(t *testing.T) {
 	}
 	taken := 0
 	l := countingList{types.NewDynamicList(types.DefaultTypeAdapter, items), &taken}
-	raw, _, cut, _ := writeValue(l, model.MaxSimValue)
+	raw, _, cut, _ := writeValue(l, model.MaxSimValue, nil, nil)
 	assert.True(t, cut)
 	assert.LessOrEqual(t, taken, model.MaxSimValue, "elements walked")
 	assert.Less(t, len(raw), model.MaxSimValue+64)
@@ -159,7 +159,7 @@ func TestTrace_ValueWriterIsBounded(t *testing.T) {
 	for i := range maxTraceMapKeys + 1 {
 		big[strings.Repeat("k", 1+i%7)+string(rune('a'+i%26))+strings.Repeat("z", i/26)] = int64(i)
 	}
-	raw, _, cut, _ = writeValue(types.NewStringInterfaceMap(types.DefaultTypeAdapter, big), model.MaxSimValue)
+	raw, _, cut, _ = writeValue(types.NewStringInterfaceMap(types.DefaultTypeAdapter, big), model.MaxSimValue, nil, nil)
 	assert.True(t, cut)
 	assert.Contains(t, string(raw), "a map of 1025 keys")
 }

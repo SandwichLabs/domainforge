@@ -277,7 +277,9 @@ func TestAgentGuide_ClaimsMatchTheCatalog(t *testing.T) {
 		for _, f := range op.Flags {
 			props[f.Property] = true
 		}
-		if !op.ReadOnly && op.Name != "db.pull" && op.Name != "embed.pull" {
+		if op.Name == "gen.run" {
+			assert.True(t, props["write"], "the guide says gen run is a dry run unless --write")
+		} else if !op.ReadOnly && op.Name != "db.pull" && op.Name != "embed.pull" {
 			assert.True(t, props["dry_run"], "the guide says every write but the downloads takes --dry-run; %s does not", op.Command)
 		}
 		if strings.HasSuffix(op.Command, " add") {
@@ -289,7 +291,7 @@ func TestAgentGuide_ClaimsMatchTheCatalog(t *testing.T) {
 	}
 	// Generation is built: the guide names its commands, and the checks
 	// above hold them to the catalog.
-	for _, cmd := range []string{"domainforge gen all", "domainforge gen diff", "domainforge gen trace"} {
+	for _, cmd := range []string{"domainforge gen all", "domainforge gen run", "domainforge gen trace"} {
 		assert.Contains(t, string(guide), cmd)
 	}
 	assert.NotContains(t, string(guide), "planned, not built")

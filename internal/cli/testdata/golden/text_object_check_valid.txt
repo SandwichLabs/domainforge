@@ -1,0 +1,5 @@
+Ordering.Order: valid
+Rules:
+  ID     RESULT  MESSAGE
+  R-001  pass    The order total equals the sum of its lines.
+  R-002  pass    Every line is priced in the order's currency.

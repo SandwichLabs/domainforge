@@ -148,9 +148,17 @@ func writeProblem(w io.Writer, p contract.Problem, yes string) {
 	}
 }
 
-// renderText writes an operation's data for humans. Add a case when a new
-// output type deserves better than the YAML fallback.
+// renderText writes an operation's data for humans. A new output type
+// needs a case (docs/contract.md, Text output; TestText_NoYAMLFallback
+// fails without one).
 func renderText(w io.Writer, data any, verbose bool) error {
+	return renderTextOr(w, data, verbose, yamlEncode)
+}
+
+// renderTextOr is renderText with the fallback for data that has no text
+// form: YAML, a safety net only (TestText_NoYAMLFallback gives a fallback
+// that fails).
+func renderTextOr(w io.Writer, data any, verbose bool, fallback func(io.Writer, any) error) error {
 	switch d := data.(type) {
 	case buildinfo.Info:
 		_, err := fmt.Fprintf(w, "domainforge %s (commit %s, built %s, %s, %s)\n",
@@ -299,11 +307,20 @@ func renderText(w io.Writer, data any, verbose bool) error {
 		_, err = w.Write(b)
 		return err
 	default:
-		if done, err := renderBehaviour(w, data); done {
-			return err
-		}
-		return yamlEncode(w, data)
+		return renderOther(w, data, verbose, fallback)
 	}
+}
+
+// renderOther is renderTextOr's rest: the behaviour and show outputs,
+// else the fallback.
+func renderOther(w io.Writer, data any, verbose bool, fallback func(io.Writer, any) error) error {
+	if done, err := renderBehaviour(w, data); done {
+		return err
+	}
+	if done, err := renderShow(w, data, verbose); done {
+		return err
+	}
+	return fallback(w, data)
 }
 
 // printable escapes control characters (an ANSI escape in a name, a

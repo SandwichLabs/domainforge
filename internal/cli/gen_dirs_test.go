@@ -19,7 +19,7 @@ func TestGen_TextListsRemovedDirs(t *testing.T) {
 		r := p.run(args...)
 		require.Equal(t, contract.ExitOK, r.code, args, r.stdout, r.stderr)
 	}
-	for _, args := range [][]string{{"gen", "diff"}, {"gen", "all"}} {
+	for _, args := range [][]string{{"gen", "run"}, {"gen", "all"}} {
 		r := p.run(args...)
 		require.Equal(t, contract.ExitOK, r.code, r.stderr)
 		assert.Contains(t, r.stdout, "  - gen/eval/go/bundle.go", args)

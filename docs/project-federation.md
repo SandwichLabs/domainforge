@@ -389,7 +389,7 @@ object is the imported identity field's own type (never this project's
 `ids` format) with `x-domainforge-ref: RLTO:Leasing.RentalAgreement`.
 TLA+ reads an embedded imported object's fields like a local one's
 (`D_RLTO_Leasing_Money`); the docs target names imported elements as text.
-Nothing of the imported project is regenerated. A real run, `gen diff
+Nothing of the imported project is regenerated. A real run, `gen run
 --check` and `gen check` refuse with `gen.blocked` while an import named
 here does not load (`import.unavailable` included) or is not its pin
 (`import.changed`); when any error blocking it is an `import.*` one, the check reports

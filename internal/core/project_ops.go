@@ -271,19 +271,19 @@ type ValidateOut struct {
 	Errors   int `json:"errors" jsonschema:"error-severity problems"`
 	Warnings int `json:"warnings" jsonschema:"warnings"`
 	Info     int `json:"info" jsonschema:"informational findings"`
+	NotRun   int `json:"not_run" jsonschema:"rule cases the time budget did not reach"`
 }
 
 // Validate checks the project.
 // ValidateIn is validate's input.
 type ValidateIn struct {
-	Check  bool `json:"check,omitempty" flag:"check" jsonschema:"the gate (docs/contract.md, Checks): also fail on stale import pins (import.changed is an error); without it validate fails on errors alone"`
-	Strict bool `json:"strict,omitempty" flag:"strict" deprecated:"check" jsonschema:"the old name of check (deprecated)"`
+	Report bool `json:"report,omitempty" flag:"report" jsonschema:"every problem as data, exit 0, instead of the gate (exit 1); a stale import pin a warning"`
 }
 
 func Validate() Op[ValidateIn, ValidateOut] {
 	return Op[ValidateIn, ValidateOut]{
 		Meta: Meta{Name: "validate", Path: []string{"validate"}, Tool: "validate",
-			Summary: "Check the project model and report problems", ReadOnly: true},
+			Summary: "Check the project model: a gate unless {{report}}", ReadOnly: true},
 		Run: runValidate,
 	}
 }
@@ -293,18 +293,15 @@ func runValidate(ctx context.Context, d Deps, in ValidateIn) (Result[ValidateOut
 	if err != nil {
 		return Result[ValidateOut]{}, err
 	}
-	probs := validateProject(ctx, d, p)
-	check := in.Check || in.Strict
-	if check {
+	var notRun int
+	probs := validateCounting(ctx, d, p, &notRun)
+	if !in.Report {
 		strictPins(probs)
 	}
 	errs, warns, infos := countSeverities(probs)
-	out := ValidateOut{Files: len(p.Files()), Errors: errs, Warnings: warns, Info: infos}
-	if errs > 0 {
-		if check {
-			return Result[ValidateOut]{}, checkFailed(out, probs, nil)
-		}
-		return Result[ValidateOut]{}, contract.Problems(contract.ExitInvalid, probs)
+	out := ValidateOut{Files: len(p.Files()), Errors: errs, Warnings: warns, Info: infos, NotRun: notRun}
+	if errs > 0 && !in.Report {
+		return Result[ValidateOut]{}, checkFailed(out, probs, nil)
 	}
 	next := []string{"domainforge export"}
 	if slices.ContainsFunc(probs, func(p contract.Problem) bool { return p.Hint == "domainforge fmt" }) {
@@ -357,9 +354,8 @@ type ApplyIn struct {
 	Document string `json:"document" file:"file" jsonschema:"the YAML or JSON document to apply: the shape {{cli:export}}{{mcp:model_get}} returns (contexts[].objects[].fields[], glossary, requirements), holding only what changes; elements match by meta: identity, else by name; e.g. {contexts: [{name: Ordering, objects: [{name: Order, fields: [{name: notes, type: text}]}]}]}"`
 	DryRun   bool   `json:"dry_run,omitempty" flag:"dry-run" jsonschema:"report the changes and problems without writing"`
 	// Check is the gate "the committed model is what the document says"
-	// (docs/contract.md, Checks); CheckUnchanged is its old name.
-	Check          bool `json:"check,omitempty" flag:"check" jsonschema:"a gate: fail (exit 1, apply.would_change per element and file) if applying the document would change anything; always a dry run"`
-	CheckUnchanged bool `json:"check_unchanged,omitempty" flag:"check-unchanged" deprecated:"check" jsonschema:"the old name of check (deprecated)"`
+	// (docs/contract.md, Checks).
+	Check bool `json:"check,omitempty" flag:"check" jsonschema:"a gate: fail (exit 1, apply.would_change per element and file) if applying the document would change anything; always a dry run"`
 }
 
 // ApplyOut reports what apply changed.
@@ -397,9 +393,6 @@ func runApply(ctx context.Context, d Deps, in ApplyIn) (Result[ApplyOut], error)
 	// Only structural errors refuse the write; semantic ones (an unknown
 	// type, say) are reported with the result, so a model can be built up
 	// through incomplete states. validate still exits 1 on them.
-	if in.CheckUnchanged {
-		in.Check = true
-	}
 	if in.Check {
 		in.DryRun = true
 	}
@@ -505,8 +498,8 @@ func Fmt() Op[FmtIn, FmtOut] {
 	}
 }
 
-// strictPins makes stale import pins errors (validate --check; gen's real
-// runs and gen diff --check refuse on them too).
+// strictPins makes stale import pins errors (validate without --report; gen's real
+// runs and gen run --check refuse on them too).
 func strictPins(probs []contract.Problem) {
 	for i := range probs {
 		if probs[i].Code == model.CodeImportChanged {

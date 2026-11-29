@@ -50,7 +50,11 @@
     ],
     "passed": 0,
     "failed": 0,
-    "evaluated": 1
+    "evaluated": 1,
+    "not_run": 0,
+    "broken": 0,
+    "issues": [],
+    "rules": []
   },
   "problems": [],
   "next": [

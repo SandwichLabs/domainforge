@@ -158,24 +158,23 @@ func TestBehaviour_Golden(t *testing.T) {
 			`{"total": {"amount": 5, "currency": "EUR"}, "event": {"amount": {"amount": 5, "currency": "EUR"}}}`, "--expect", "pass", "--json"}, contract.ExitOK},
 		{"rule_test_adhoc.json", example, []string{"rule", "test", "Ordering.Order", "--expression", "size(lines) > 0", "--payload", `{"lines": []}`, "--json"}, contract.ExitOK},
 		{"rule_test_type_error.json", example, []string{"rule", "test", "Ordering.Order", "--expression", "lines > 0", "--payload", `{}`, "--json"}, contract.ExitInvalid},
-		{"rule_check.json", example, []string{"rule", "check", "--object", "Ordering.Order", "--expr", "size(lines) > 0 && total.amount > 0.0", "--json"}, contract.ExitOK},
-		{"rule_check_guard_error.json", example, []string{"rule", "check", "--object", "Ordering.Order", "--event", "PaymentReceived", "--expr", "event.amount.amont == total.amount", "--json"}, contract.ExitOK},
-		{"rule_check_effect.json", example, []string{"rule", "check", "--object", "Ordering.Order", "--event", "PaymentReceived", "--field", "total", "--expr", "event.amount", "--json"}, contract.ExitOK},
-		{"rule_check_effect_type_error.json", example, []string{"rule", "check", "--object", "Ordering.Order", "--field", "placedAt", "--expr", "size(lines)", "--json"}, contract.ExitOK},
-		{"rule_check_effect_status.json", example, []string{"rule", "check", "--object", "Ordering.Order", "--field", "status", "--expr", "'paid'", "--json"}, contract.ExitOK},
-		{"rule_check_too_large.json", example, []string{"rule", "check", "--object", "Ordering.Order", "--expr", strings.Repeat("x", core.MaxCheckExpr+1), "--json"}, contract.ExitUsage},
-		{"rule_check_new_event.json", example, []string{"rule", "check", "--object", "Ordering.Order", "--event", "OrderHeld", "--new-event", "--expr", "event.amount > 0", "--json"}, contract.ExitOK},
-		{"rule_check_no_object.json", example, []string{"rule", "check", "--object", "Ordering.Nope", "--expr", "true", "--json"}, contract.ExitNotFound},
+		{"rule_check.json", example, []string{"rule", "typecheck", "--object", "Ordering.Order", "--expression", "size(lines) > 0 && total.amount > 0.0", "--json"}, contract.ExitOK},
+		{"rule_check_guard_error.json", example, []string{"rule", "typecheck", "--object", "Ordering.Order", "--event", "PaymentReceived", "--expression", "event.amount.amont == total.amount", "--json"}, contract.ExitOK},
+		{"rule_check_effect.json", example, []string{"rule", "typecheck", "--object", "Ordering.Order", "--event", "PaymentReceived", "--field", "total", "--expression", "event.amount", "--json"}, contract.ExitOK},
+		{"rule_check_effect_type_error.json", example, []string{"rule", "typecheck", "--object", "Ordering.Order", "--field", "placedAt", "--expression", "size(lines)", "--json"}, contract.ExitOK},
+		{"rule_check_effect_status.json", example, []string{"rule", "typecheck", "--object", "Ordering.Order", "--field", "status", "--expression", "'paid'", "--json"}, contract.ExitOK},
+		{"rule_check_too_large.json", example, []string{"rule", "typecheck", "--object", "Ordering.Order", "--expression", strings.Repeat("x", core.MaxCheckExpr+1), "--json"}, contract.ExitUsage},
+		{"rule_check_new_event.json", example, []string{"rule", "typecheck", "--object", "Ordering.Order", "--event", "OrderHeld", "--new-event", "--expression", "event.amount > 0", "--json"}, contract.ExitOK},
+		{"rule_check_no_object.json", example, []string{"rule", "typecheck", "--object", "Ordering.Nope", "--expression", "true", "--json"}, contract.ExitNotFound},
 		// --expression is the name; --expr, the old one, is kept.
-		{"rule_check_expression.json", example, []string{"rule", "check", "--object", "Ordering.Order", "--expression", "size(lines) > 0 && total.amount > 0.0", "--json"}, contract.ExitOK},
-		{"rule_check_both_names.json", example, []string{"rule", "check", "--object", "Ordering.Order", "--expression", "true", "--expr", "false", "--json"}, contract.ExitUsage},
+		{"rule_check_expression.json", example, []string{"rule", "typecheck", "--object", "Ordering.Order", "--expression", "size(lines) > 0 && total.amount > 0.0", "--json"}, contract.ExitOK},
 		{"rule_test_not_a_rule.json", example, []string{"rule", "test", "Ordering.Customer", "--json"}, contract.ExitUsage},
-		{"rule_report.txt", example, []string{"rule", "report"}, contract.ExitOK},
-		{"rule_report_failing.json", failingCase, []string{"rule", "report", "--rule", "R-001", "--json"}, contract.ExitOK},
+		{"rule_report.txt", example, []string{"rule", "test", "--report"}, contract.ExitOK},
+		{"rule_report_failing.json", failingCase, []string{"rule", "test", "R-001", "--report", "--json"}, contract.ExitOK},
 		{"rule_report_type_error.json", with([]string{"rule", "add", "Ordering.Money", "--expression", "amount >= 'zero'"}),
-			[]string{"rule", "report", "--rule", "R-003", "--json"}, contract.ExitOK},
+			[]string{"rule", "test", "R-003", "--report", "--json"}, contract.ExitOK},
 		{"rule_report_prose.json", with([]string{"rule", "add", "Ordering.Money", "--message", "Amounts are fair."}),
-			[]string{"rule", "report", "--rule", "R-003", "--json"}, contract.ExitUsage},
+			[]string{"rule", "test", "R-003", "--report", "--json"}, contract.ExitUsage},
 		{"rule_scaffold.json", example, []string{"rule", "scaffold", "R-001", "--json"}, contract.ExitOK},
 		{"rule_scaffold.txt", example, []string{"rule", "scaffold", "R-002"}, contract.ExitOK},
 		{"rule_scaffold_not_found.json", example, []string{"rule", "scaffold", "R-009", "--json"}, contract.ExitNotFound},
@@ -190,25 +189,25 @@ func TestBehaviour_Golden(t *testing.T) {
 		{"rule_case_add_several.json", example, []string{"rule", "case", "add", "R-002",
 			"--case", `{"name": "no lines", "expect": "pass", "payload": {"lines": []}}`,
 			"--case", `{"name": "usd line", "expect": "fail", "payload": {"lines": [{"price": {"currency": "USD"}}], "total": {"currency": "EUR"}}}`, "--json"}, contract.ExitOK},
-		{"rule_report_two_filters.json", example, []string{"rule", "report", "--rule", "R-001", "--object", "Ordering.Order", "--json"}, contract.ExitUsage},
+		{"rule_report_two_filters.json", example, []string{"rule", "test", "R-001", "--report", "--object", "Ordering.Order", "--json"}, contract.ExitUsage},
 		// L5A: traces (docs/project-behaviour.md, Why a rule failed: traces).
 		{"rule_test_trace.json", example, []string{"rule", "test", "R-002", "--payload", usdLine, "--trace", "--json"}, contract.ExitOK},
 		{"rule_test_trace.txt", example, []string{"rule", "test", "R-002", "--payload", usdLine, "--trace"}, contract.ExitOK},
 		{"rule_test_trace_error.json", example, []string{"rule", "test", "Ordering.Order", "--expression", "lines[0].quantity > 0",
-			"--payload", `{"lines": []}`, "--trace", "--json"}, contract.ExitInvalid},
+			"--payload", `{"lines": []}`, "--trace", "--json"}, contract.ExitOK},
 		{"rule_test_trace_gate.json", failingCase, []string{"rule", "test", "R-001", "--trace", "--json"}, contract.ExitInvalid},
 		{"rule_test_trace_gate.txt", failingCase, []string{"rule", "test", "R-001", "--trace"}, contract.ExitInvalid},
 		{"rule_test_trace_field.json", example, []string{"rule", "test", "Ordering.OrderLine.quantity", "--payload", `{"quantity": 100}`, "--trace", "--json"}, contract.ExitOK},
-		{"rule_report_trace.txt", failingCase, []string{"rule", "report", "--trace"}, contract.ExitOK},
-		{"rule_report_trace.json", failingCase, []string{"rule", "report", "--rule", "R-001", "--trace", "--json"}, contract.ExitOK},
+		{"rule_report_trace.txt", failingCase, []string{"rule", "test", "--report", "--trace"}, contract.ExitOK},
+		{"rule_report_trace.json", failingCase, []string{"rule", "test", "R-001", "--report", "--trace", "--json"}, contract.ExitOK},
 		// object check (docs/project-behaviour.md, Checking an instance)
-		{"object_check.json", example, []string{"object", "check", "Ordering.Order", "--json", "--payload",
+		{"object_check.json", example, []string{"object", "check", "Ordering.Order", "--report", "--json", "--payload",
 			`{"customer": null, "lines": [{"id": "l1", "sku": "S", "quantity": 0, "price": {"amount": 10.005, "currency": "EUR"}}, {"quantity": 1.5}, null], "total": {"amount": 10, "currency": "EUR"}, "status": "Placed", "extra": 1}`}, contract.ExitOK},
-		{"object_check.txt", example, []string{"object", "check", "Ordering.Order", "--payload",
+		{"object_check.txt", example, []string{"object", "check", "Ordering.Order", "--report", "--payload",
 			`{"lines": [{"quantity": 100}], "total": {"amount": 10, "currency": "EUR"}}`}, contract.ExitOK},
 		{"object_check_valid.json", example, []string{"object", "check", "Ordering.Order", "--json", "--payload",
 			`{"id": "o1", "customer": "c1", "lines": [{"id": "l1", "sku": "S", "quantity": 1, "price": {"amount": 10, "currency": "EUR"}}], "total": {"amount": 10, "currency": "EUR"}}`}, contract.ExitOK},
-		{"object_check_rule_fails.json", example, []string{"object", "check", "Ordering.Order", "--json", "--payload",
+		{"object_check_rule_fails.json", example, []string{"object", "check", "Ordering.Order", "--report", "--json", "--payload",
 			`{"id": "o1", "customer": "c1", "lines": [{"id": "l1", "sku": "S", "quantity": 2, "price": {"amount": 10, "currency": "USD"}}], "total": {"amount": 10, "currency": "EUR"}}`}, contract.ExitOK},
 		{"object_check_no_payload.json", example, []string{"object", "check", "Ordering.Order", "--json"}, contract.ExitUsage},
 		{"object_check_not_a_mapping.json", example, []string{"object", "check", "Ordering.Order", "--payload", "[1]", "--json"}, contract.ExitUsage},
@@ -378,10 +377,16 @@ func TestReviewNits(t *testing.T) {
 	require.NoError(t, json.Unmarshal(p.ok(t, "machine", "simulate", "Ordering.Order", "--event", "Nope", "--event", "OrderShipped").Data, &sim))
 	assert.Equal(t, "unknown", sim.Steps[0].Outcome)
 	assert.Equal(t, "rejected", sim.Steps[1].Outcome)
-	// An ad-hoc expression that cannot be evaluated is not a pass.
+	// An ad-hoc expression that cannot be evaluated is not a pass: a
+	// payload with no expectation is an evaluation, its result error.
 	r := p.run("rule", "test", "Ordering.Order", "--expression", "total.amount > 0.0", "--payload", "{}", "--json")
-	assert.Equal(t, contract.ExitInvalid, r.code)
-	assert.Contains(t, envelope(t, r).Problems[0].Message, "could not be evaluated")
+	assert.Equal(t, contract.ExitOK, r.code)
+	var ev struct {
+		Results []struct{ Result string }
+	}
+	require.NoError(t, json.Unmarshal(envelope(t, r).Data, &ev))
+	require.Len(t, ev.Results, 1)
+	assert.Equal(t, "error", ev.Results[0].Result)
 	// Unknown payload keys are warned about.
 	env := p.ok(t, "rule", "test", "Ordering.Order", "--expression", "true", "--payload", `{"totl": 1, "total": {"amont": 1}}`)
 	require.Len(t, env.Problems, 1)

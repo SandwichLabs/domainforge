@@ -99,6 +99,10 @@ and every other command that reports a verdict exits 0 unless `--check`. No old 
 - `object check` is a gate: exit 1 when the state is not a valid instance. `--report` gives the old
   exit 0; `object check --check` is gone.
 - `rule typecheck --check` is new: exit 1 when the expression does not type-check.
+- `rule test RULE --payload P` without `--expect` is an evaluation: exit 0 with its result, `error`
+  included (it was exit 1 when the payload could not be evaluated).
+- A failed `validate` prints its report (`Failed: N files checked, …`) on stdout, as every failed
+  gate does.
 
 Output:
 

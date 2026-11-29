@@ -53,7 +53,7 @@ func TestText_ShortUnlessVerbose(t *testing.T) {
 	// A failing gen diff --check prints only what changes; a simulation's
 	// infos never fold.
 	require.Equal(t, contract.ExitOK, p.run("object", "field", "add", "Ordering.Customer", "nickname", "text").code)
-	chk := p.run("gen", "diff", "--check", "--stat")
+	chk := p.run("gen", "run", "--check", "--stat")
 	assert.Equal(t, contract.ExitInvalid, chk.code)
 	assert.NotContains(t, chk.stdout, "  = ")
 	assert.Contains(t, chk.stdout, "  ~ gen/")

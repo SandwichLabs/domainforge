@@ -1,0 +1,12 @@
+flow Ordering.PlaceOrder
+description   A customer checks out and pays for the order.
+requirements  REQ-001, REQ-002
+file          contexts/ordering/flows/place-order.yaml
+Instances:
+  NAME     AGGREGATE         START  WITH
+  order    Order
+  payment  Payments.Payment
+Steps:
+  #  COMMAND         ACTOR     AGGREGATE       EVENT            FAILURES
+  1  PlaceOrder      Customer  order           OrderPlaced      The order has no lines
+  2  CapturePayment  Payments  payment, order  PaymentReceived  The amount received is not the payment's amount or the order's total
