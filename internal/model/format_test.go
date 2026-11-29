@@ -83,10 +83,10 @@ func TestFormats_ExpressionsAreDialectFree(t *testing.T) {
 	}
 }
 
-// evalrt's testdata/formats.tsv is the table, for the Pike VM's worst-case
+// evalrt's formats_table_test.tsv is the table, for the Pike VM's worst-case
 // test (evalrt cannot import model).
 func TestFormats_EvalrtCopyIsTheTable(t *testing.T) {
-	data, err := os.ReadFile("../gen/evalrt/testdata/formats.tsv")
+	data, err := os.ReadFile("../gen/evalrt/formats_table_test.tsv")
 	require.NoError(t, err)
 	var want strings.Builder
 	for _, d := range FormatDefs() {

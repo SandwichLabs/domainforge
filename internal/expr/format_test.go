@@ -61,7 +61,7 @@ func TestFormat_IssuesAndOrder(t *testing.T) {
 	}
 	assert.Empty(t, check(`"site": "https://example.com/a?b=c", "mail": "a@b.co", "ids": ["`+goodUUID+`"], "same": "`+goodUUID+`", "born": "yesterday", "owners": ["`+otherID+`"]`).Issues)
 
-	got := issueTexts(check(`"id": "o1", "customer": "c1", "site": "//example.com", "ids": ["`+goodUUID+`", "x"], "same": "no", "owners": ["`+otherID+`", "c2"]`))
+	got := issueTexts(check(`"id": "o1", "customer": "c1", "site": "//example.com", "ids": ["` + goodUUID + `", "x"], "same": "no", "owners": ["` + otherID + `", "c2"]`))
 	assert.Equal(t, []string{
 		"id:format:id: it is not a valid uuid (8-4-4-4-12 hexadecimal digits, 36 characters)",
 		"customer:format:customer: it is not a valid uuid, the format of Customer's identity (8-4-4-4-12 hexadecimal digits, 36 characters)",

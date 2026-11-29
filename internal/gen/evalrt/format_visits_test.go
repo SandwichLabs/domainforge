@@ -11,12 +11,12 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// formatTable reads testdata/formats.tsv: the format table of
+// formatTable reads formats_table_test.tsv: the format table of
 // internal/model (a model test holds the file to it), as name, cap and
 // expression.
 func formatTable(t *testing.T) (names []string, caps map[string]int, exprs map[string]string) {
 	t.Helper()
-	data, err := os.ReadFile("testdata/formats.tsv")
+	data, err := os.ReadFile("formats_table_test.tsv")
 	require.NoError(t, err)
 	caps, exprs = map[string]int{}, map[string]string{}
 	for _, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
