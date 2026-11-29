@@ -453,7 +453,7 @@ func decodeObject(d decoder, root *yaml.Node) *Object {
 			Description: d.str(v["description"], "description"),
 			Schema:      d.str(v["schema"], "schema"),
 			Custom:      d.boolean(v["custom"], "custom"),
-			Enum:        d.strs(v["enum"], "enum"),
+			Enum:        d.enumStrs(v["enum"], d.str(v["name"], "field name")),
 			Min:         d.number(v["min"], "min"),
 			Max:         d.number(v["max"], "max"),
 			Scale:       d.count(v["scale"], "scale"),

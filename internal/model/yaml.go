@@ -239,10 +239,53 @@ func (d decoder) seq(n *yaml.Node, what string) []*yaml.Node {
 
 func (d decoder) strs(n *yaml.Node, what string) []string {
 	var out []string
-	for _, c := range d.seq(n, what) {
-		out = append(out, d.str(c, what+" entries"))
+	for i, c := range d.seq(n, what) {
+		out = append(out, d.item(c, what, i, false))
 	}
 	return out
+}
+
+// enumStrs reads an enum's items (strs, and a bool is refused too); field names it in a message.
+func (d decoder) enumStrs(n *yaml.Node, field string) []string {
+	what := "the enum of " + field
+	var out []string
+	for i, c := range d.seq(n, what) {
+		out = append(out, d.item(c, what, i, true))
+	}
+	return out
+}
+
+// item reads item i of a list of strings. A null is never meant (it would
+// read as an empty name), and for an enum, whose items are values, nor is a
+// bool: both are model.bad_value with a hint to quote the text. A number
+// keeps its text.
+func (d decoder) item(c *yaml.Node, what string, i int, enum bool) string {
+	t := deref(c)
+	switch {
+	case t == nil || isNull(t):
+		d.failValue(c, what, i, "is null", "quote it to mean the text (\"null\")")
+		return ""
+	case enum && t.Kind == yaml.ScalarNode && t.Tag == "!!bool":
+		d.failValue(c, what, i, "is a bool ("+t.Value+")", "quote it to mean the text (\""+t.Value+"\")")
+		return ""
+	}
+	return d.str(c, what+" entries")
+}
+
+// failValue is a model.bad_value problem about item i of a list.
+func (d decoder) failValue(n *yaml.Node, what string, i int, why, hint string) {
+	if len(*d.probs) >= MaxProblems {
+		*d.probs = append(*d.probs, contract.Problem{Code: CodeParseError, Severity: contract.SeverityError})
+		return
+	}
+	line := 0
+	if n != nil {
+		line = n.Line
+	}
+	*d.probs = append(*d.probs, contract.Problem{
+		Code: CodeBadValue, Severity: contract.SeverityError,
+		Message: fmt.Sprintf("%s: item %d of %s %s; %s", d.file, i+1, what, why, hint), Location: d.at(line),
+	})
 }
 
 // strMap reads a mapping of strings (meta.fields, meta.refs, meta.terms).

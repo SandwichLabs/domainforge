@@ -22,6 +22,7 @@ func FuzzLoadSave(f *testing.F) {
 		read("contexts/ordering/context.yaml"), read("contexts/ordering/objects/order.yaml"))
 	f.Add(minimalProject, "terms: []\n", "requirements:\n  - {id: REQ-001, title: \"\\tx\\ny\", status: draft}\n",
 		"name: A\n", "name: O\nkind: event\nfields:\n  - {name: a, type: string, enum: [yes, \"\\r\"]}\n")
+	f.Add(minimalProject, "", "", "name: A\n", "name: O\nkind: event\nfields:\n  - {name: a, type: integer, enum: [1, 07, 2.50, null, ~, true, [x], {k: v}, \"\"]}\n")
 	f.Add("project: {name: x, namespace: a.b}\n", "", "", "name: A\ndescription: \"\\u2028\"\n", "name: A1\nkind: entity\naggregate: A1\n")
 	f.Fuzz(func(t *testing.T, project, glossary, reqs, ctx, obj string) {
 		fsys := modeltest.NewMemFS(map[string]string{

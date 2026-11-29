@@ -124,12 +124,12 @@ func TestSave_QuotesStringsThatLookLikeOtherTypes(t *testing.T) {
 	fsys := withProject(map[string]string{
 		ProjectFile:                 "project:\n  name: Shop\n  namespace: com.example.shop\n  schemaorg_version: 30.1\n",
 		"contexts/a/context.yaml":   "name: A\n",
-		"contexts/a/objects/o.yaml": "name: O\nkind: value_object\nfields:\n  - name: answer\n    type: string\n    enum: [yes, no, 'true', '1.0', null]\n",
+		"contexts/a/objects/o.yaml": "name: O\nkind: value_object\nfields:\n  - name: answer\n    type: string\n    enum: [yes, no, 'true', '1.0', 2]\n",
 	})
 	p, err := Load(fsys)
 	require.NoError(t, err)
 	assert.Equal(t, "30.1", p.SchemaorgVersion)
-	assert.Equal(t, []string{"yes", "no", "true", "1.0", ""}, p.Contexts[0].Objects[0].Fields[0].Enum)
+	assert.Equal(t, []string{"yes", "no", "true", "1.0", "2"}, p.Contexts[0].Objects[0].Fields[0].Enum)
 	p.Contexts[0].Objects[0].Fields[0].Enum[4] = "~"
 	_, err = Save(p, fsys, testIDs())
 	require.NoError(t, err)
@@ -168,4 +168,75 @@ func TestSave_RoundTripsAwkwardStrings(t *testing.T) {
 	ch, err := Save(again, fsys, testIDs())
 	require.NoError(t, err)
 	assert.True(t, ch.Empty(), "%+v", ch)
+}
+
+func loadEnum(t *testing.T, enum string) (*Project, error) {
+	t.Helper()
+	return Load(withProject(map[string]string{
+		ProjectFile:                 minimalProject,
+		"contexts/a/context.yaml":   "name: A\n",
+		"contexts/a/objects/o.yaml": "name: O\nkind: value_object\nfields:\n  - name: state\n    type: string\n    enum: " + enum + "\n",
+	}))
+}
+
+// An enum item is a string; a number keeps its text; a null, a bool or a
+// collection is model.bad_value naming the file, line, field and item.
+func TestLoad_EnumItems(t *testing.T) {
+	p, err := loadEnum(t, "[yes, 1, 2.50, 0x1F, '']")
+	require.NoError(t, err, "an empty value loads, so it can be repaired")
+	assert.Equal(t, []string{"yes", "1", "2.50", "0x1F", ""}, p.Contexts[0].Objects[0].Fields[0].Enum)
+
+	for _, tc := range []struct{ name, enum, msg string }{
+		{"null", "[number, null, other]", "item 2 of the enum of state is null; quote it"},
+		{"tilde", "[a, ~]", "item 2 of the enum of state is null"},
+		{"true", "[a, b, true]", `item 3 of the enum of state is a bool (true); quote it to mean the text ("true")`},
+		{"false", "[False]", "item 1 of the enum of state is a bool"},
+		{"list", "[[x]]", "the enum of state entries must be a string"},
+		{"mapping", "[{k: v}]", "the enum of state entries must be a string"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := loadEnum(t, tc.enum)
+			require.Error(t, err)
+			probs := contract.ProblemsOf(err)
+			require.NotEmpty(t, probs)
+			assert.Contains(t, probs[0].Message, tc.msg)
+			assert.Contains(t, probs[0].Message, "contexts/a/objects/o.yaml")
+			assert.Equal(t, "contexts/a/objects/o.yaml:6", probs[0].Location)
+			if tc.name != "list" && tc.name != "mapping" {
+				assert.Equal(t, CodeBadValue, probs[0].Code)
+			}
+		})
+	}
+}
+
+// The other string lists refuse a null item too.
+func TestLoad_NullInStringLists(t *testing.T) {
+	_, err := Load(withProject(map[string]string{
+		ProjectFile:                 minimalProject,
+		"contexts/a/context.yaml":   "name: A\n",
+		"contexts/a/objects/o.yaml": "name: O\nkind: value_object\nrequirements: [REQ-001, null]\n",
+	}))
+	require.Error(t, err)
+	assert.Equal(t, CodeBadValue, contract.ProblemsOf(err)[0].Code)
+	assert.Contains(t, contract.ProblemsOf(err)[0].Message, "item 2 of requirements is null")
+}
+
+// A project that holds an empty or repeated enum value loads, validate
+// reports it as structural, and a hand-written 07 equals 7.
+func TestValidate_EnumEmptyAndDuplicates(t *testing.T) {
+	p, err := Load(withProject(map[string]string{
+		ProjectFile:                 minimalProject,
+		"contexts/a/context.yaml":   "name: A\n",
+		"contexts/a/objects/o.yaml": "name: O\nkind: value_object\nfields:\n  - {name: n, type: integer, enum: [7, 07, '']}\n",
+	}))
+	require.NoError(t, err)
+	probs := Validate(t.Context(), p, Options{})
+	require.True(t, BlocksWrite(probs), "%+v", probs)
+	var msgs []string
+	for _, pr := range probs {
+		if pr.Code == CodeInvalid {
+			msgs = append(msgs, pr.Message)
+		}
+	}
+	assert.Len(t, msgs, 2, "%v", msgs)
 }
