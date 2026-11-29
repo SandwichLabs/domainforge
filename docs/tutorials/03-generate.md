@@ -446,6 +446,7 @@ domainforge gen locate R-001
 
 ```text
 rule R-001
+files  contexts/lending/objects/loan.yaml
 Locations:
   AT                           TARGET      LABEL
   gen/openapi.yaml:661-666     openapi     rule R-001

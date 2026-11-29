@@ -275,6 +275,47 @@ contexts:
               - {from: Idle, to: Idle, event: Far, effects: {at: "at + duration('2562047h')"}}
               - {from: Idle, to: Idle, event: Zone, effects: {at: "timestamp('2024-03-09T12:00:00-06:00') + dur"}}
               - {from: Idle, to: Done, event: Check, guard: "string(at).endsWith('-06:00') && decimals.round(bal, 0) >= 1.0"}
+      # Dates below the top level: a list date and an embedded object's
+      # date (one embedded, one in a list), given in the state and set by
+      # effects, each written as its UTC day at any depth; the embedded
+      # datetime beside them stays RFC 3339 (docs/eval.md).
+      - {name: Log, kind: event}
+      - {name: Jot, kind: event}
+      - {name: File, kind: event}
+      - {name: Close, kind: event}
+      - name: Dated
+        kind: value_object
+        fields:
+          - {name: "on", type: date, required: true}
+          - {name: at, type: datetime}
+          - {name: note, type: string}
+      - name: Diary
+        kind: aggregate
+        fields:
+          - {name: id, type: uuid, identity: true}
+          - {name: status, type: string}
+          - {name: day, type: date}
+          - {name: days, type: list date}
+          - {name: entry, type: Dated}
+          - {name: entries, type: list Dated}
+          - {name: dur, type: duration}
+        rules:
+          - id: R-032
+            expression: "size(days) < 3"
+            tests:
+              - {expect: pass, payload: {days: ['2024-02-29']}}
+              - {expect: fail, payload: {days: ['2024-02-29', '2024-03-01', '2024-03-02']}}
+        machines:
+          - name: diary
+            field: status
+            states:
+              - {name: Open, initial: true}
+              - {name: Shut, terminal: true}
+            transitions:
+              - {from: Open, to: Open, event: Log, effects: {days: "days + [day]", day: "day + dur"}}
+              - {from: Open, to: Open, event: Jot, effects: {entry: "{'on': day, 'at': timestamp('2024-03-09T12:00:00-06:00') + dur, 'note': 'x'}"}}
+              - {from: Open, to: Open, event: File, effects: {entries: "entries + [entry]"}}
+              - {from: Open, to: Shut, event: Close, guard: "size(entries) > 0 && entries[0].on <= day"}
       # Two machines on one status field: the evaluator refuses the object.
       - name: Shared
         kind: aggregate

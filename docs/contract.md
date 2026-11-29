@@ -47,6 +47,7 @@ breaking change unless it only adds fields.
 - [MCP](#mcp)
   - [Server instructions](#server-instructions)
   - [Tool descriptions](#tool-descriptions)
+  - [Gone inputs](#gone-inputs)
   - [MCP-only inputs](#mcp-only-inputs)
   - [Output schemas and the size of the tool list](#output-schemas-and-the-size-of-the-tool-list)
 - [Agents](#agents)
@@ -151,8 +152,18 @@ locate`, `gen settings`, `db status`, `db pull`, `embed status` and
   use (`NAME  TYPE  REQUIRED`), or one line per item where an item is a
   sentence (a requirement's acceptance criteria).
 - **Left out:** an empty string, a false flag, an empty list and its
-  heading, and a zero that means none. Meta URIs (the element's and its
-  parts') print only with `--verbose`; the `file` row always prints.
+  heading, a zero that means none, and a table's optional column when no
+  row has a value in it (DESCRIPTION, COMMAND, ACTIONS, …: the layouts
+  below mark them *opt*). Meta URIs (the element's and its parts', a URI
+  column last) and the columns marked *-v* print only with `--verbose`;
+  the `file` row always prints.
+- **Nothing dropped.** With `--verbose`, every string and number of
+  `data` is in the text, but for the few a layout shows another way (the
+  context shown is the headline, a transition's name is its FROM, EVENT
+  and TO): `TestText_EveryFieldShown` (in `internal/cli`) gives each
+  field of each output above a distinct value and fails on one the text
+  leaves out that its list of those (`shownElsewhere`, each with why) does
+  not name.
 - **The verdict first.** A report with a verdict starts with it, never
   with `ok: false`: `Lending.Member: 3 issues` or `Lending.Member: valid`
   (`object check`), `Ordering.Order#lifecycle: 1 error, 2 warnings`
@@ -172,23 +183,23 @@ Each one's layout:
 
 | Output (command) | Headline | Rows | Sections |
 |---|---|---|---|
-| `ContextShowOut` (`context show`) | `context NAME` (`import I` when an import's) | description, file | Relations (`→ TO  KIND  ROLE`), Related by (`FROM →`), Objects (`NAME  KIND  FIELDS`) |
-| `ObjectShowOut` (`object show`) | `KIND Context.Name` (aggregate root or its aggregate, schema) | description, requirements, machines, rules, source, file | Fields (`NAME  TYPE  REQUIRED  SCHEMA  CONSTRAINTS`: `identity` and `custom` in REQUIRED's place when set; constraints as `min 1, max_length 40, enum a\|b`), References, Referenced by |
+| `ContextShowOut` (`context show`) | `context NAME` (`import I` when an import's) | description, file | Relations (`→ TO  KIND  ROLE`), Related by (`FROM →`), Objects (`NAME  KIND  FIELDS`, SCHEMA *opt*) |
+| `ObjectShowOut` (`object show`) | `KIND Context.Name` (aggregate root or its aggregate, schema) | description, requirements, machines, rules, source, file | Fields (`NAME  TYPE  REQUIRED  SCHEMA  CONSTRAINTS`: `identity` and `custom` in REQUIRED's place when set; constraints as `min 1, max_length 40, enum a\|b`; DESCRIPTION *opt*), References, Referenced by (each reference's URI after it with `--verbose`) |
 | `TermShowOut` (`term show`) | `term NAME` | definition, synonyms, forbidden, shard, file | Used by, Forbidden uses, Sources |
 | `ReqShowOut` (`req show`) | `REQ-nnn TITLE (STATUS)` | external id, shard | Body (as written), Acceptance (one line each), Linked by, Sources |
-| `MachineShowOut` (`machine show`) | `machine Context.Object#name (field F)` | description, file | States (`STATE  INITIAL  TERMINAL  REACHABLE`, each mark `yes` or `no`), Transitions (`FROM  EVENT  TO  GUARD  EFFECTS`) |
-| `FlowShowOut` (`flow show`) | `flow Context.Name` | description, requirements, file | Instances (`NAME  AGGREGATE  START  WITH`), Steps (`#  COMMAND  ACTOR  AGGREGATE  EVENT  FAILURES`), Interruptions |
+| `MachineShowOut` (`machine show`) | `machine Context.Object#name (field F)` | description, file | States (`STATE  INITIAL  TERMINAL  REACHABLE`, each mark `yes` or `no`; DESCRIPTION *opt*), Transitions (`FROM  EVENT  TO  GUARD  EFFECTS`; COMMAND after TO, ACTIONS and DESCRIPTION last, each *opt*) |
+| `FlowShowOut` (`flow show`) | `flow Context.Name` | description, requirements, file | Instances (`NAME  AGGREGATE  START  WITH`), Steps (`#  COMMAND  ACTOR  EVENT`; AGGREGATE, INSTANCE (its instance or instances), HOLDS, RELEASES and POLICY *opt*), Failures (every step's, `STEP  WHEN`; EVENT, INSTANCES and COMPENSATION *opt*), Interruptions |
 | `RuleShowOut` (`rule show`) | `R-nnn KIND on TARGET (SEVERITY, ENFORCEMENT)` | expression, message, requirements, file | Cases (`#  NAME  EXPECT  PAYLOAD`, the payload as one line of JSON, clipped at 80 columns) |
-| `ObjectCheckOut` (`object check`) | the verdict | | Field issues (`PATH  KIND  MESSAGE`, the message without the path it starts with; `… and N more` when truncated), Rules (`ID  RESULT  MESSAGE`, `missing` after an unchecked one) |
+| `ObjectCheckOut` (`object check`) | the verdict | | Field issues (`PATH  KIND  MESSAGE`, the message without the path it starts with; `… and N more` when truncated), Rules (`ID  SEVERITY  RESULT  MESSAGE`, `missing` after an unchecked one, an error after the message in parentheses; REQUIREMENTS *-v*) |
 | `MachineAnalyzeOut` (`machine analyze`) | the verdict | | States (`STATE  REACHABLE  DEAD END`, each `yes` or `no`); the findings are its problems |
 | `RuleCheckOut` (`rule typecheck`) | the verdict | expression, event, field | Issues (`LINE:COL  MESSAGE`), Reads |
-| `RuleScaffoldOut` (`rule scaffold`) | `R-nnn on Context.Object` | expression | Valid sample, Invalid sample (each: its result, what it violates, the payload as indented JSON), Notes |
+| `RuleScaffoldOut` (`rule scaffold`) | `R-nnn on Context.Object` | expression | Valid sample, Invalid sample (each headed with its case name: its result, what it violates, the payload as indented JSON), Notes |
 | `RuleTestOut` with `--report` (`rule test --report`) | `N passed, N failed, N not run, N rules broken` | | per rule as `rule test` prints a traced run today (`renderRuleRuns`), traced or not |
 | `SourceListOut` (`source list`) | `base DIR` | note | Sources (`ELEMENT  #  SOURCE`) |
-| `ImportListOut` (`import list`) | | | Imports (`NAME  PATH  PIN  STATE  USES`), then each message that is not empty |
-| `GenLocateOut` (`gen locate`) | `KIND LABEL` | | Locations (`AT  TARGET  LABEL`, `AT` the file and its lines, `FILE:FROM-TO`; `(inside)` after a label that is not the element itself; `POINTER` with `--verbose`) |
-| `GenSettingsOut` (`gen settings`) | | | per target, `TARGET (enabled\|disabled): SUMMARY`, then `KEY  VALUE  KIND` rows and the key's problem under it |
-| `DBInfo` (`db status`, `db pull`) | `active VERSION` or `no database installed` | dir | Installed (`VERSION  BYTES  MODEL  DIMS  BUILT`) |
+| `ImportListOut` (`import list`) | | | Imports (`NAME  PATH  NAMESPACE  PIN  STATE  USES`; TERMS *opt*, FINGERPRINT *-v*), then each message that is not empty under its import's name; with `--verbose`, per import its uses (`NAME  AS  BY`) and terms (`TERM  SYNONYMS  DEFINITION`) |
+| `GenLocateOut` (`gen locate`) | `KIND LABEL` (the element's label, which starts with its kind) | files | Locations (`AT  TARGET  LABEL`, `AT` the file and its lines, `FILE:FROM-TO`; `(inside)` after a label that is not the element itself; `KIND`, `POINTER` and `TEXT` with `--verbose`) |
+| `GenSettingsOut` (`gen settings`) | | | per target, `TARGET (enabled\|disabled): SUMMARY`, then `KEY  VALUE  KIND` rows (with `--verbose` the kind's values, `SOURCE` and `DOC`) and the key's problem under it |
+| `DBInfo` (`db status`, `db pull`) | `active VERSION` or `no database installed` | dir | Installed (`VERSION  BYTES  MODEL  DIMS  BUILT`; PATH *-v*) |
 | `ModelInfo` (`embed status`, `embed pull`) | `PROVIDER ID (DIMS dims)` | server, check, similarity, path, installed, bytes | |
 
 Each layout is pinned by a golden file (`text_<op>.txt` under
@@ -846,6 +857,9 @@ meaning are gone ([CHANGELOG.md](../CHANGELOG.md)).
   0), every rule's within it. `payload`, `expect` and `expression` need a
   rule (`model.bad_value`, exit 2). `trace` changes no verdict and no exit
   code.
+- `object check --report`'s problems are the gate's findings
+  (`object.bad_field`, `object.rule_failed`, errors), then its warnings, as
+  `validate --report`'s are its errors.
 - `validate` fails on any error, a stale import pin (`import.changed`)
   counted as one; `validate --report` reports at exit 0 (`data.errors`
   counts the errors, the problems list them, a stale pin as a warning).
@@ -916,8 +930,10 @@ has `isError: true` exactly when `ok` is false. A parity test
 JSON. MCP output schemas cannot be recursive, so tree output (`schema tree`) is a flat list with `parent` and `depth`.
 
 One gap: when the MCP SDK rejects arguments before DomainForge sees them (a
-missing required argument, an unknown property), the tool result is a
-plain-text error with no envelope.
+missing required argument, an unknown property, a value of the wrong type),
+the tool result is a plain-text error with no envelope. The inputs S6
+replaced that agents still send are the exception ([Gone
+inputs](#gone-inputs)): they get an envelope.
 
 Each tool's annotations carry `readOnlyHint`. `destructiveHint` is set
 (true) only on removals: `model_rm`, and `generate`, whose writes remove
@@ -999,7 +1015,8 @@ disagree: `agentGuide`, one string literal today, becomes named consts that both
 
 1. The loop: `model_get` to read the model; write a document with only what changes;
    `model_apply` with `dry_run: true`, then without; `validate`; `generate` (a dry run unless
-   `write` is true; with `write: true` it writes, as `gen all` does). `model_rm` (with
+   `write` is true; with `write: true` it writes, as `gen all` does), and one sentence that
+   `generate` takes no `dry_run` and `validate` no `check` ([Gone inputs](#gone-inputs)). `model_rm` (with
    `yes: true`) and `model_rename` remove, rename and move, which `model_apply` never does.
 2. The apply document: a compact example (an object with two fields and a rule with one case,
    under ten lines of YAML) and one sentence on its shape: the document `model_get` returns,
@@ -1053,9 +1070,24 @@ holding only what changes; elements match by meta: identity, else by name; e.g. 
 Ordering, objects: [{name: Order, fields: [{name: notes, type: text}]}]}]}". On the CLI that is
 the `-f` flag's usage, after "read". A test applies the inline example to the checkout example.
 
-There are no deprecated inputs on MCP: a field tagged `deprecated:` (`validate`'s `strict`,
-`model_apply`'s `check_unchanged`) is left out of the tool's input schema, so the SDK refuses it
-as an unknown property. S6 removes the old names from the CLI too.
+There are no deprecated inputs on MCP, and no aliases: `validate`'s `strict` and `model_apply`'s
+`check_unchanged` are not in the input schemas, so the SDK refuses them as unknown properties. S6
+removed the old names from the CLI too.
+
+### Gone inputs
+
+Two inputs S6 replaced are ones a small model sends anyway, having learnt `dry_run` from every
+other write: `generate`'s `dry_run` (now `write`: a dry run unless `write: true`) and `validate`'s
+`check` (now `report`: validate is a gate unless `report: true`). Each stays in its tool's input
+schema as a property of any type, described `gone: use write (…); a call with dry_run is refused`,
+only so that a call sending it, whatever its value (`dry_run: false` too), is refused with an
+envelope rather than the SDK's bare "unexpected additional properties": `ok: false`, one
+`model.bad_value` per gone input (`generate takes no dry_run: use write (generate is a dry run
+unless write: true)`, hint the CLI command), exit 2, and nothing run. They are never aliases. The
+table is `core.GoneInputs` (MCP only: the CLI never had them as these names, and `agent describe`
+lists what a tool takes, so the catalog test sets them aside); the server instructions say so in
+one sentence; `TestMCP_GoneInputsRefused` sends each, both values, and checks the envelope and
+that the project is untouched.
 
 ### MCP-only inputs
 
@@ -1092,8 +1124,10 @@ At 85cd6a6 the `tools/list` result was 149,457 bytes of compact JSON: input sche
 output schemas 132 KB (`machine_simulate`'s 36.6 KB, `model_get`'s 13 KB, `rule_test`'s 9.6
 KB), and even `version`'s was 1.8 KB, mostly the envelope and its problem definition repeated.
 
-- **No output schema** for `version`, `db_status`, `db_pull`, `embed_status`, `embed_pull` and
-  `model_fmt`: an agent reads their data and does not branch on its fields. Their structured
+- **No output schema** for `version`, `db_status`, `db_pull`, `embed_status`, `embed_pull`,
+  `model_fmt`, `model_rm`, `model_rename`, `schema_map` and `schema_unmap`: an agent reads their
+  data and does not branch on its fields (the last four return one edit result, 5,510 bytes of
+  schema each, read for its diffs and problems). Their structured
   content is unchanged (the same envelope): their handler's output type is `any` (where the
   others' is `contract.Envelope[Out]`), so the SDK neither advertises nor checks a schema.
 - **Every other output schema is cut below two levels under `data`**: `data`'s properties keep
@@ -1104,11 +1138,12 @@ KB), and even `version`'s was 1.8 KB, mostly the envelope and its problem defini
 - **The budget**: `TestMCP_ToolListBytes`, beside `TestMCP_ToolCount`, measures the compact JSON
   of the `tools/list` result plus the server instructions, and fails above its cap. The cap is
   set when it lands, at the measured size rounded up to the next KiB: 85 KiB, for 86,010 bytes,
-  and raising it needs a reason, as a new tool does.
+  and raising it needs a reason, as a new tool does. S6's descriptions grew it to 2 bytes under;
+  leaving out the four edit tools' output schemas brought it to 65,701 bytes (21,339
+  under the cap), and the descriptions keep their meaning rather than being cut to fit.
 - `agent describe` keeps the full schemas. The catalog test compares each tool's input schema with
-  the catalog's as it is (a `deprecated:` field left out), and its output schema with the
-  catalog's after the same cut; for
-  the six tools above it checks that none is listed.
+  the catalog's as it is (the [gone inputs](#gone-inputs) set aside), and its output schema with
+  the catalog's after the same cut; for the ten tools above it checks that none is listed.
 
 ## Agents
 

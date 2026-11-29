@@ -102,7 +102,16 @@ and every other command that reports a verdict exits 0 unless `--check`. No old 
 - `rule test RULE --payload P` without `--expect` is an evaluation: exit 0 with its result, `error`
   included (it was exit 1 when the payload could not be evaluated).
 - A failed `validate` prints its report (`Failed: N files checked, …`) on stdout, as every failed
-  gate does.
+  gate does, and so does a failed `rule test RULE` (its cases' results, traced or not).
+- `object check --report`'s problems are its findings (`object.bad_field`, `object.rule_failed`),
+  as the gate's are; they were `[]` beside `data.ok: false`.
+- Over MCP, `generate` with `dry_run` and `validate` with `check` (any value) fail with an envelope,
+  `model.bad_value` naming `write` and `report`, instead of the SDK's "unexpected additional
+  properties" ([contract.md, Gone inputs](docs/contract.md#gone-inputs)); they never act.
+- `model_rm`, `model_rename`, `schema_map` and `schema_unmap` advertise no output schema (their
+  structured content is unchanged).
+- The TUI's and the playground's header count `validate --report`'s problems: a stale import pin
+  is a warning there, not the gate's error.
 
 Output:
 
@@ -116,3 +125,6 @@ Output:
   `machine analyze`, `rule typecheck`, `rule scaffold`, `rule test --report`, `source list`, `import
   list`, `gen locate`, `gen settings`, `db status`, `db pull`, `embed status` and `embed pull`
   ([contract.md, Text output](docs/contract.md#text-output)). `--json` and `-o yaml` are unchanged.
+  With `--verbose` the text drops nothing: descriptions (fields, states, transitions), a
+  transition's command and actions, a flow step's instances, holds, releases, policy and failures,
+  an import's namespace and fingerprint, a database's path; a test holds every field to it.

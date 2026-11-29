@@ -1,6 +1,6 @@
 R-002 on Ordering.Order
 expression  lines.all(l, l.price.currency == total.currency)
-Valid sample:
+Valid sample (valid sample):
   result: pass
   {
     "customer": "customer-1",
@@ -23,7 +23,7 @@ Valid sample:
       "currency": "sample"
     }
   }
-Invalid sample:
+Invalid sample (invalid: lines[0].id is not a UUID):
   result: pass
   violates: lines[0].id is not a UUID
   {

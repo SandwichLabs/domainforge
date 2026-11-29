@@ -8,7 +8,7 @@ db pull                  db_pull           Download, verify and install the sche
 embed status             embed_status      Show the embedding model semantic search uses
 embed pull               embed_pull        Download the embedding model for a local embeddings server
 init                     project_init      Create a DomainForge project in the project directory
-validate                 validate          Check the project model: a gate unless --report
+validate                 validate          Check the project model and report problems: a gate unless --report
 export                   model_get         Return the whole model as one document, the shape apply reads
 apply                    model_apply       Add and update model elements from one YAML or JSON document; never deletes
 fmt                      model_fmt         Rewrite stale names, assign missing identities and write the files in canonical form

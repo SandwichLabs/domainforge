@@ -1,4 +1,5 @@
 machine Ordering.Order#lifecycle
+files  contexts/ordering/objects/order.yaml
 Locations:
   AT                              TARGET      LABEL
   gen/openapi.yaml:<n>-291        openapi     machine Ordering.Order#lifecycle

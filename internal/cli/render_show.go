@@ -72,6 +72,63 @@ func (s *sheet) table(heading, header string, n int, row func(i int) []string) {
 	})
 }
 
+// col is a column of a section's table: its header and its cell per
+// row. An optional column whose every cell is empty is left out, as an
+// empty row is (docs/contract.md, Text output); a verbose one prints only
+// with --verbose.
+type col struct {
+	head     string
+	cell     func(i int) string
+	optional bool
+	verbose  bool
+}
+
+// always is a column always shown, optional one left out when empty,
+// verboseOnly one shown only with --verbose (and then left out when
+// empty).
+func always(head string, cell func(i int) string) col { return col{head: head, cell: cell} }
+func optional(head string, cell func(i int) string) col {
+	return col{head: head, cell: cell, optional: true}
+}
+func verboseOnly(head string, cell func(i int) string) col {
+	return col{head: head, cell: cell, verbose: true, optional: true}
+}
+
+// columns adds a section of n rows over cols, leaving out the optional
+// columns with nothing in them and, without --verbose, the verbose ones.
+func (s *sheet) columns(heading string, n int, cols ...col) {
+	var keep []col
+	for _, cl := range cols {
+		if cl.verbose && !s.verbose {
+			continue
+		}
+		if cl.optional {
+			empty := true
+			for i := range n {
+				if cl.cell(i) != "" {
+					empty = false
+					break
+				}
+			}
+			if empty {
+				continue
+			}
+		}
+		keep = append(keep, cl)
+	}
+	heads := make([]string, len(keep))
+	for j, cl := range keep {
+		heads[j] = cl.head
+	}
+	s.table(heading, strings.Join(heads, "\t"), n, func(i int) []string {
+		cells := make([]string, len(keep))
+		for j, cl := range keep {
+			cells[j] = cl.cell(i)
+		}
+		return cells
+	})
+}
+
 // lines adds a section of one line per item.
 func (s *sheet) lines(heading string, items []string) {
 	if len(items) == 0 {
@@ -150,12 +207,15 @@ func oneJSON(v any, maxCols int) string {
 	return textsafe.ClipRunes(string(b), maxCols)
 }
 
-func refLines(refs []model.Reference) []string {
+func refLines(refs []model.Reference, verbose bool) []string {
 	out := make([]string, 0, len(refs))
 	for _, r := range refs {
 		l := r.From + " → " + r.To
 		if r.Text != "" {
 			l += " (" + r.Text + ")"
+		}
+		if verbose && r.URI != "" {
+			l += "  " + r.URI
 		}
 		out = append(out, l)
 	}
@@ -222,11 +282,11 @@ func renderShow(w io.Writer, data any, verbose bool) (done bool, err error) {
 	case core.SourceListOut:
 		return true, renderSourceList(w, d, verbose)
 	case core.ImportListOut:
-		return true, renderImportList(w, d)
+		return true, renderImportList(w, d, verbose)
 	case core.GenLocateOut:
 		return true, renderGenLocate(w, d, verbose)
 	case core.GenSettingsOut:
-		return true, renderGenSettings(w, d)
+		return true, renderGenSettings(w, d, verbose)
 	case core.DBInfo:
 		return true, renderDBInfo(w, d, verbose)
 	case core.ModelInfo:
@@ -252,14 +312,18 @@ func renderContextShow(w io.Writer, d core.ContextShowOut, verbose bool) error {
 		r := d.RelatedBy[i]
 		return []string{r.From + " →", r.Kind, r.Role, r.Note}
 	})
-	s.table("Objects", "NAME\tKIND\tFIELDS", len(d.Objects), func(i int) []string {
-		o := d.Objects[i]
-		kind := o.Kind
-		if o.Aggregate != "" {
-			kind += " in " + o.Aggregate
-		}
-		return []string{o.Name, kind, strconv.Itoa(o.Fields)}
-	})
+	obj := func(i int) core.ObjectSummary { return d.Objects[i] }
+	s.columns("Objects", len(d.Objects),
+		always("NAME", func(i int) string { return obj(i).Name }),
+		always("KIND", func(i int) string {
+			if o := obj(i); o.Aggregate != "" {
+				return o.Kind + " in " + o.Aggregate
+			}
+			return obj(i).Kind
+		}),
+		always("FIELDS", func(i int) string { return strconv.Itoa(obj(i).Fields) }),
+		optional("SCHEMA", func(i int) string { return obj(i).Schema }),
+		verboseOnly("URI", func(i int) string { return obj(i).URI }))
 	return s.done()
 }
 
@@ -297,29 +361,29 @@ func renderObjectShow(w io.Writer, d core.ObjectShowOut, verbose bool) error {
 	s.row("source", d.Source)
 	s.uri(d.URI)
 	s.row("file", d.File)
-	cols := "NAME\tTYPE\tREQUIRED\tSCHEMA\tCONSTRAINTS"
-	if verbose {
-		cols += "\tURI"
-	}
-	s.table("Fields", cols, len(d.Fields), func(i int) []string {
-		f := d.Fields[i]
-		var req []string
-		for _, x := range []struct {
-			on   bool
-			name string
-		}{{f.Required, "required"}, {f.Identity, "identity"}, {f.Custom, "custom"}} {
-			if x.on {
-				req = append(req, x.name)
+	fld := func(i int) core.FieldView { return d.Fields[i] }
+	s.columns("Fields", len(d.Fields),
+		always("NAME", func(i int) string { return fld(i).Name }),
+		always("TYPE", func(i int) string { return fld(i).Type }),
+		always("REQUIRED", func(i int) string {
+			f := fld(i)
+			var req []string
+			for _, x := range []struct {
+				on   bool
+				name string
+			}{{f.Required, "required"}, {f.Identity, "identity"}, {f.Custom, "custom"}} {
+				if x.on {
+					req = append(req, x.name)
+				}
 			}
-		}
-		row := []string{f.Name, f.Type, strings.Join(req, ", "), f.Schema, fieldConstraints(f)}
-		if verbose {
-			row = append(row, f.URI)
-		}
-		return row
-	})
-	s.lines("References", refLines(d.References))
-	s.lines("Referenced by", refLines(d.ReferencedBy))
+			return strings.Join(req, ", ")
+		}),
+		always("SCHEMA", func(i int) string { return fld(i).Schema }),
+		always("CONSTRAINTS", func(i int) string { return fieldConstraints(fld(i)) }),
+		optional("DESCRIPTION", func(i int) string { return fld(i).Description }),
+		verboseOnly("URI", func(i int) string { return fld(i).URI }))
+	s.lines("References", refLines(d.References, verbose))
+	s.lines("Referenced by", refLines(d.ReferencedBy, verbose))
 	return s.done()
 }
 
@@ -382,7 +446,7 @@ func renderReqShow(w io.Writer, d core.ReqShowOut, verbose bool) error {
 	s.uri(d.URI)
 	s.text("Body", d.Body)
 	s.lines("Acceptance", d.Acceptance)
-	s.lines("Linked by", refLines(d.LinkedBy))
+	s.lines("Linked by", refLines(d.LinkedBy, verbose))
 	s.lines("Sources", sourceLines(d.Sources))
 	return s.done()
 }
@@ -392,18 +456,31 @@ func renderMachineShow(w io.Writer, d core.MachineShowOut, verbose bool) error {
 	s.row("description", d.Description)
 	s.uri(d.URI)
 	s.row("file", d.File)
-	s.table("States", "STATE\tINITIAL\tTERMINAL\tREACHABLE", len(d.States), func(i int) []string {
-		st := d.States[i]
-		return []string{st.Name, yesNo(st.Initial), yesNo(st.Terminal), yesNo(st.Reachable)}
-	})
-	s.table("Transitions", "FROM\tEVENT\tTO\tGUARD\tEFFECTS", len(d.Transitions), func(i int) []string {
-		t := d.Transitions[i]
-		var eff []string
-		for _, e := range t.Effects {
-			eff = append(eff, e.Field+" = "+e.Expression)
-		}
-		return []string{t.From, t.Event, t.To, t.Guard, strings.Join(eff, "; ")}
-	})
+	st := func(i int) core.StateView { return d.States[i] }
+	s.columns("States", len(d.States),
+		always("STATE", func(i int) string { return st(i).Name }),
+		always("INITIAL", func(i int) string { return yesNo(st(i).Initial) }),
+		always("TERMINAL", func(i int) string { return yesNo(st(i).Terminal) }),
+		always("REACHABLE", func(i int) string { return yesNo(st(i).Reachable) }),
+		optional("DESCRIPTION", func(i int) string { return st(i).Description }),
+		verboseOnly("URI", func(i int) string { return st(i).URI }))
+	tr := func(i int) core.TransitionView { return d.Transitions[i] }
+	s.columns("Transitions", len(d.Transitions),
+		always("FROM", func(i int) string { return tr(i).From }),
+		always("EVENT", func(i int) string { return tr(i).Event }),
+		always("TO", func(i int) string { return tr(i).To }),
+		optional("COMMAND", func(i int) string { return tr(i).Command }),
+		always("GUARD", func(i int) string { return tr(i).Guard }),
+		always("EFFECTS", func(i int) string {
+			var eff []string
+			for _, e := range tr(i).Effects {
+				eff = append(eff, e.Field+" = "+e.Expression)
+			}
+			return strings.Join(eff, "; ")
+		}),
+		optional("ACTIONS", func(i int) string { return strings.Join(tr(i).Actions, "; ") }),
+		optional("DESCRIPTION", func(i int) string { return tr(i).Description }),
+		verboseOnly("URI", func(i int) string { return tr(i).URI }))
 	return s.done()
 }
 
@@ -425,21 +502,42 @@ func renderFlowShow(w io.Writer, d core.FlowShowOut, verbose bool) error {
 		}
 		return []string{name, in.Aggregate, in.Start, strings.Join(with, ", ")}
 	})
-	s.table("Steps", "#\tCOMMAND\tACTOR\tAGGREGATE\tEVENT\tFAILURES", len(d.Steps), func(i int) []string {
-		st := d.Steps[i]
-		agg := st.Aggregate
-		switch {
-		case st.Instance != "":
-			agg = st.Instance
-		case len(st.Instances) > 0:
-			agg = strings.Join(st.Instances, ", ")
-		}
-		var fails []string
+	step := func(i int) core.StepView { return d.Steps[i] }
+	s.columns("Steps", len(d.Steps),
+		always("#", func(i int) string { return strconv.Itoa(i + 1) }),
+		always("COMMAND", func(i int) string { return step(i).Command }),
+		always("ACTOR", func(i int) string { return step(i).Actor }),
+		optional("AGGREGATE", func(i int) string { return step(i).Aggregate }),
+		optional("INSTANCE", func(i int) string {
+			st := step(i)
+			names := st.Instances
+			if st.Instance != "" {
+				names = append([]string{st.Instance}, names...)
+			}
+			return strings.Join(names, ", ")
+		}),
+		always("EVENT", func(i int) string { return step(i).Event }),
+		optional("HOLDS", func(i int) string { return strings.Join(step(i).Holds, ", ") }),
+		optional("RELEASES", func(i int) string { return strings.Join(step(i).Releases, ", ") }),
+		optional("POLICY", func(i int) string { return step(i).Policy }),
+		verboseOnly("URI", func(i int) string { return step(i).URI }))
+	type stepFailure struct {
+		step int
+		f    core.FailureView
+	}
+	var fails []stepFailure
+	for i, st := range d.Steps {
 		for _, f := range st.Failures {
-			fails = append(fails, f.When)
+			fails = append(fails, stepFailure{i + 1, f})
 		}
-		return []string{strconv.Itoa(i + 1), st.Command, st.Actor, agg, st.Event, strings.Join(fails, "; ")}
-	})
+	}
+	fl := func(i int) stepFailure { return fails[i] }
+	s.columns("Failures", len(fails),
+		always("STEP", func(i int) string { return strconv.Itoa(fl(i).step) }),
+		always("WHEN", func(i int) string { return fl(i).f.When }),
+		optional("EVENT", func(i int) string { return fl(i).f.Event }),
+		optional("INSTANCES", func(i int) string { return strings.Join(fl(i).f.Instances, ", ") }),
+		optional("COMPENSATION", func(i int) string { return fl(i).f.Compensation }))
 	s.table("Interruptions", "WHEN\tEVENT\tINSTANCES\tCOMPENSATION", len(d.Interruptions), func(i int) []string {
 		in := d.Interruptions[i]
 		return []string{in.When, in.Event, strings.Join(in.Instances, ", "), in.Compensation}
@@ -480,18 +578,28 @@ func renderObjectCheck(w io.Writer, d core.ObjectCheckOut, verbose bool) error {
 	if d.Truncated {
 		s.lines("Field issues left out", []string{"… and more (over 1000 issues)"})
 	}
-	s.table("Rules", "ID\tRESULT\tMESSAGE", len(d.Rules), func(i int) []string {
-		r := d.Rules[i]
-		res := r.Result
-		if len(r.Missing) > 0 {
-			res += " (missing " + strings.Join(r.Missing, ", ") + ")"
-		}
-		msg := r.Message
-		if r.Error != "" {
-			msg = r.Error
-		}
-		return []string{r.ID, res, msg}
-	})
+	rl := func(i int) model.InstanceRule { return d.Rules[i] }
+	s.columns("Rules", len(d.Rules),
+		always("ID", func(i int) string { return rl(i).ID }),
+		always("SEVERITY", func(i int) string { return rl(i).Severity }),
+		always("RESULT", func(i int) string {
+			r := rl(i)
+			if len(r.Missing) > 0 {
+				return r.Result + " (missing " + strings.Join(r.Missing, ", ") + ")"
+			}
+			return r.Result
+		}),
+		always("MESSAGE", func(i int) string {
+			r := rl(i)
+			switch {
+			case r.Error != "" && r.Message != "":
+				return r.Message + " (" + r.Error + ")"
+			case r.Error != "":
+				return r.Error
+			}
+			return r.Message
+		}),
+		verboseOnly("REQUIREMENTS", func(i int) string { return strings.Join(rl(i).Requirements, ", ") }))
 	return s.done()
 }
 
@@ -502,10 +610,12 @@ func renderMachineAnalyze(w io.Writer, d core.MachineAnalyzeOut, verbose bool) e
 	for _, x := range d.DeadEnds {
 		dead[x] = true
 	}
-	s.table("States", "STATE\tREACHABLE\tDEAD END", len(d.States), func(i int) []string {
-		st := d.States[i]
-		return []string{st.Name, yesNo(st.Reachable), yesNo(dead[st.Name])}
-	})
+	st := func(i int) core.StateView { return d.States[i] }
+	s.columns("States", len(d.States),
+		always("STATE", func(i int) string { return st(i).Name }),
+		always("REACHABLE", func(i int) string { return yesNo(st(i).Reachable) }),
+		always("DEAD END", func(i int) string { return yesNo(dead[st(i).Name]) }),
+		verboseOnly("URI", func(i int) string { return st(i).URI }))
 	return s.done()
 }
 
@@ -534,6 +644,9 @@ func renderScaffold(w io.Writer, d core.RuleScaffoldOut, verbose bool) error {
 	s := newSheet(w, verbose, printable(d.Rule)+" on "+printable(d.Object))
 	s.row("expression", d.Expression)
 	sample := func(heading string, x core.ScaffoldSample) {
+		if x.Name != "" {
+			heading += " (" + x.Name + ")"
+		}
 		var body []string
 		res := x.Result
 		if x.Error != "" {
@@ -564,30 +677,57 @@ func renderSourceList(w io.Writer, d core.SourceListOut, verbose bool) error {
 		s.lines("Sources", []string{"No sources."})
 		return s.done()
 	}
-	s.table("Sources", "ELEMENT\t#\tSOURCE", len(d.Sources), func(i int) []string {
-		r := d.Sources[i]
-		return []string{r.Element.Label, strconv.Itoa(r.Index), sourceText(r.Source)}
-	})
+	src := func(i int) core.SourceRow { return d.Sources[i] }
+	s.columns("Sources", len(d.Sources),
+		always("ELEMENT", func(i int) string { return src(i).Element.Label }),
+		always("#", func(i int) string { return strconv.Itoa(src(i).Index) }),
+		always("SOURCE", func(i int) string { return sourceText(src(i).Source) }),
+		verboseOnly("URI", func(i int) string { return src(i).Element.URI }))
 	return s.done()
 }
 
-func renderImportList(w io.Writer, d core.ImportListOut) error {
+func renderImportList(w io.Writer, d core.ImportListOut, verbose bool) error {
 	if len(d.Imports) == 0 {
 		_, err := fmt.Fprintln(w, "No imports.")
 		return err
 	}
-	if err := table(w, "NAME\tPATH\tPIN\tSTATE\tUSES", len(d.Imports), func(i int) string {
-		im := d.Imports[i]
-		return strings.Join([]string{printable(im.Name), printable(im.Path), printable(im.Pin), printable(im.State), strconv.Itoa(len(im.Uses))}, "\t")
-	}); err != nil {
-		return err
-	}
-	for _, im := range d.Imports {
-		if im.Message != "" {
-			_, _ = fmt.Fprintf(w, "%s: %s\n", printable(im.Name), printable(im.Message))
+	im := func(i int) core.ImportView { return d.Imports[i] }
+	s := &sheet{w: w, verbose: verbose}
+	s.columns("Imports", len(d.Imports),
+		always("NAME", func(i int) string { return im(i).Name }),
+		always("PATH", func(i int) string { return im(i).Path }),
+		always("NAMESPACE", func(i int) string { return im(i).Namespace }),
+		always("PIN", func(i int) string { return im(i).Pin }),
+		always("STATE", func(i int) string { return im(i).State }),
+		always("USES", func(i int) string { return strconv.Itoa(len(im(i).Uses)) }),
+		optional("TERMS", func(i int) string {
+			if n := im(i).TermCount; n > 0 {
+				return strconv.Itoa(n)
+			}
+			return ""
+		}),
+		verboseOnly("FINGERPRINT", func(i int) string { return im(i).Fingerprint }))
+	for _, x := range d.Imports {
+		if x.Message != "" {
+			s.lines(x.Name, []string{x.Message})
 		}
 	}
-	return nil
+	if verbose {
+		for _, x := range d.Imports {
+			use := func(i int) core.ImportUse { return x.Uses[i] }
+			s.columns(x.Name+" uses", len(x.Uses),
+				always("NAME", func(i int) string { return use(i).Name }),
+				always("AS", func(i int) string { return use(i).As }),
+				always("BY", func(i int) string { return use(i).By.Label }),
+				optional("URI", func(i int) string { return use(i).By.URI }))
+			term := func(i int) core.ImportTerm { return x.Terms[i] }
+			s.columns(x.Name+" terms", len(x.Terms),
+				always("TERM", func(i int) string { return term(i).Qualified }),
+				optional("SYNONYMS", func(i int) string { return strings.Join(term(i).Synonyms, ", ") }),
+				optional("DEFINITION", func(i int) string { return term(i).Definition }))
+		}
+	}
+	return s.done()
 }
 
 func renderGenLocate(w io.Writer, d core.GenLocateOut, verbose bool) error {
@@ -601,33 +741,34 @@ func renderGenLocate(w io.Writer, d core.GenLocateOut, verbose bool) error {
 	}
 	s := newSheet(w, verbose, printable(label))
 	s.uri(d.Element.URI)
-	cols := "AT\tTARGET\tLABEL"
-	if verbose {
-		cols += "\tPOINTER"
-	}
-	s.table("Locations", cols, len(d.Locations), func(i int) []string {
-		l := d.Locations[i]
-		at := l.File
-		switch {
-		case l.To > l.From:
-			at += ":" + strconv.Itoa(l.From) + "-" + strconv.Itoa(l.To)
-		case l.From > 0:
-			at += ":" + strconv.Itoa(l.From)
-		}
-		lab := l.Label
-		if !l.Direct {
-			lab += " (inside)"
-		}
-		row := []string{at, l.Target, lab}
-		if verbose {
-			row = append(row, l.Pointer)
-		}
-		return row
-	})
+	s.list("files", d.Element.Paths)
+	loc := func(i int) core.GenLocation { return d.Locations[i] }
+	s.columns("Locations", len(d.Locations),
+		always("AT", func(i int) string {
+			l := loc(i)
+			at := l.File
+			switch {
+			case l.To > l.From:
+				at += ":" + strconv.Itoa(l.From) + "-" + strconv.Itoa(l.To)
+			case l.From > 0:
+				at += ":" + strconv.Itoa(l.From)
+			}
+			return at
+		}),
+		always("TARGET", func(i int) string { return loc(i).Target }),
+		always("LABEL", func(i int) string {
+			if l := loc(i); !l.Direct {
+				return l.Label + " (inside)"
+			}
+			return loc(i).Label
+		}),
+		verboseOnly("KIND", func(i int) string { return loc(i).Kind }),
+		verboseOnly("POINTER", func(i int) string { return loc(i).Pointer }),
+		verboseOnly("TEXT", func(i int) string { return loc(i).Text }))
 	return s.done()
 }
 
-func renderGenSettings(w io.Writer, d core.GenSettingsOut) error {
+func renderGenSettings(w io.Writer, d core.GenSettingsOut, verbose bool) error {
 	for i, t := range d.Targets {
 		if i > 0 {
 			_, _ = fmt.Fprintln(w)
@@ -643,7 +784,15 @@ func renderGenSettings(w io.Writer, d core.GenSettingsOut) error {
 		var b bytes.Buffer
 		tw := tabwriter.NewWriter(&b, 0, 4, 2, ' ', 0)
 		for _, k := range t.Keys {
-			_, _ = fmt.Fprintf(tw, "  %s\t%s\t%s\n", printable(k.Key), printable(k.Value), printable(k.Kind))
+			kind := k.Kind
+			if verbose && len(k.Values) > 0 {
+				kind += " (" + strings.Join(k.Values, "|") + ")"
+			}
+			if verbose {
+				_, _ = fmt.Fprintf(tw, "  %s\t%s\t%s\t%s\t%s\n", printable(k.Key), printable(k.Value), printable(kind), printable(k.Source), printable(k.Doc))
+				continue
+			}
+			_, _ = fmt.Fprintf(tw, "  %s\t%s\t%s\n", printable(k.Key), printable(k.Value), printable(kind))
 		}
 		_ = tw.Flush()
 		writeTrimmed(w, &b)
@@ -666,14 +815,19 @@ func renderDBInfo(w io.Writer, d core.DBInfo, verbose bool) error {
 	}
 	s := newSheet(w, verbose, head)
 	s.row("dir", d.Dir)
-	s.table("Installed", "VERSION\tBYTES\tMODEL\tDIMS\tBUILT", len(d.Installed), func(i int) []string {
-		x := d.Installed[i]
-		dims := ""
-		if x.Dims > 0 {
-			dims = strconv.Itoa(x.Dims)
-		}
-		return []string{x.SchemaOrgVersion, strconv.FormatInt(x.Bytes, 10), x.ModelID, dims, x.BuiltAt}
-	})
+	in := func(i int) core.DBInstall { return d.Installed[i] }
+	s.columns("Installed", len(d.Installed),
+		always("VERSION", func(i int) string { return in(i).SchemaOrgVersion }),
+		always("BYTES", func(i int) string { return strconv.FormatInt(in(i).Bytes, 10) }),
+		always("MODEL", func(i int) string { return in(i).ModelID }),
+		always("DIMS", func(i int) string {
+			if in(i).Dims > 0 {
+				return strconv.Itoa(in(i).Dims)
+			}
+			return ""
+		}),
+		always("BUILT", func(i int) string { return in(i).BuiltAt }),
+		verboseOnly("PATH", func(i int) string { return in(i).Path }))
 	return s.done()
 }
 

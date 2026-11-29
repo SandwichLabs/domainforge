@@ -80,7 +80,12 @@ func ruleCheckExpr(in RuleCheckIn) (string, error) {
 	}
 	src := strings.TrimSpace(expr)
 	if src == "" {
-		return "", usage(model.CodeBadValue, "give the expression to check", "domainforge rule typecheck --object "+quote(in.Object)+" --expression '…'")
+		// The hint runs as given: the object named, else the example's.
+		obj := strings.TrimSpace(in.Object)
+		if obj == "" {
+			obj = "Ordering.Order"
+		}
+		return "", usage(model.CodeBadValue, "give the expression to check", "domainforge rule typecheck --object "+quote(obj)+" --expression 'true'")
 	}
 	return src, nil
 }

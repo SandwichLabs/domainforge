@@ -123,7 +123,16 @@ func TestAgentDescribe_MatchesMCP(t *testing.T) {
 		n++
 		tool := byName[*op.Tool]
 		require.NotNil(t, tool, *op.Tool)
-		assert.JSONEq(t, jsonOf(t, tool.InputSchema), jsonOf(t, op.InputSchema), *op.Tool)
+		// The gone inputs are MCP's alone: the catalog lists what a tool
+		// takes (docs/contract.md, Gone inputs).
+		var in map[string]any
+		require.NoError(t, json.Unmarshal([]byte(jsonOf(t, tool.InputSchema)), &in))
+		for _, g := range core.GoneInputs(*op.Tool) {
+			props, _ := in["properties"].(map[string]any) //nolint:errcheck // a tool's input schema has properties
+			require.Contains(t, props, g.Name, *op.Tool)
+			delete(props, g.Name)
+		}
+		assert.JSONEq(t, jsonOf(t, in), jsonOf(t, op.InputSchema), *op.Tool)
 		assert.Equal(t, op.ReadOnly, tool.Annotations.ReadOnlyHint, *op.Tool)
 		if op.Destructive {
 			require.NotNil(t, tool.Annotations.DestructiveHint, *op.Tool)

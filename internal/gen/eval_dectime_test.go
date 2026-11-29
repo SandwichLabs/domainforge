@@ -2,9 +2,11 @@ package gen
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"math/rand/v2"
 	"os"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -643,6 +645,100 @@ func evalClockCases() []evalSimCase {
 		}
 	}
 	return out
+}
+
+// evalDiaryCases are the directed runs of machines.yaml's Diary: dates
+// below the top level (a list date, an embedded object's date, a list of
+// embedded objects), given in the state and set by effects, with a day
+// and an hour (a date moved off midnight: blocked) as the step.
+func evalDiaryCases() []evalSimCase {
+	ev := func(names ...string) []evalrt.SimEvent {
+		var out []evalrt.SimEvent
+		for _, n := range names {
+			out = append(out, evalrt.SimEvent{Name: n})
+		}
+		return out
+	}
+	runs := [][]evalrt.SimEvent{
+		ev("Log", "Log", "Jot", "File", "Log", "Close"),
+		ev("Jot", "File", "File", "Close"),
+		ev("Close", "Log", "Log", "Log"),
+	}
+	var out []evalSimCase
+	for _, events := range runs {
+		for _, du := range []string{"24h", "1h"} {
+			st := map[string]any{"day": "2024-02-28", "days": []any{"2024-02-27"}, "dur": du,
+				"entry":   map[string]any{"on": "2024-02-27", "at": "2024-02-27T10:00:00Z", "note": "first"},
+				"entries": []any{map[string]any{"on": "2024-02-26", "note": "zero"}}}
+			out = append(out, evalSimCase{machine: "diary", states: map[string]string{}, state: st, events: events})
+		}
+	}
+	return out
+}
+
+// Dates at depth (docs/contract.md, Dates and other values): a list
+// date's elements and an embedded object's date, in a list or not, are
+// written as their UTC day in the evaluator's state and changes, as
+// model.Simulate writes them; the embedded datetime stays RFC 3339.
+func TestEval_SimulateDatesAtDepth(t *testing.T) {
+	t.Parallel()
+	p := evalMachinesFixture(t)
+	ev, _ := evalBundle(t, p)
+	or := newEvalOracle(t, p)
+	c, o := evalObjectNamed(t, p, "Diary")
+	steps, unsure, changes, rules := 0, 0, 0, 0
+	days := regexp.MustCompile(`^\d{4}-\d{2}-\d{2}$`)
+	for i, sc := range evalDiaryCases() {
+		want, werr := evalOracleSim(t, or, c, o, sc)
+		require.NoError(t, werr)
+		in := evalrt.SimInput{Object: c.Name + "." + o.Name, Machine: sc.machine, State: evalWire(t, sc.state)}
+		in.Events = append(in.Events, sc.events...)
+		got, gerr := ev.Simulate(in)
+		require.NoError(t, gerr, "run %d", i)
+		evalCompareSim(t, o, sc, want, got, &steps, &unsure, &changes, &rules)
+		// The state's dates, at every depth, are days.
+		var st struct {
+			Day     string   `json:"day"`
+			Days    []string `json:"days"`
+			Entry   struct{ On, At string }
+			Entries []struct{ On string } `json:"entries"`
+		}
+		require.NoError(t, json.Unmarshal([]byte(evalJSONOf(t, got.State)), &st))
+		assert.Regexp(t, days, st.Day)
+		require.NotEmpty(t, st.Days)
+		for _, d := range st.Days {
+			assert.Regexp(t, days, d, "a list date's element")
+		}
+		assert.Regexp(t, days, st.Entry.On, "an embedded object's date")
+		assert.Regexp(t, `T.*(Z|[+-]\d{2}:\d{2})$`, st.Entry.At, "an embedded datetime stays RFC 3339")
+		for _, e := range st.Entries {
+			assert.Regexp(t, days, e.On, "an embedded date in a list")
+		}
+		for _, s := range got.Steps {
+			for _, ch := range s.Changes {
+				if b, err := json.Marshal(ch); err == nil {
+					assert.NotContains(t, string(b), "T00:00:00Z", "a change's date is a day: %s", b)
+				}
+			}
+		}
+	}
+	assert.Zero(t, unsure)
+	assert.Positive(t, changes)
+	t.Logf("%d steps, %d changes, %d rule changes", steps, changes, rules)
+}
+
+// evalObjectNamed is p's object named name, with its context.
+func evalObjectNamed(t *testing.T, p *model.Project, name string) (*model.Context, *model.Object) {
+	t.Helper()
+	for _, c := range p.Contexts {
+		for _, o := range c.Objects {
+			if o.Name == name {
+				return c, o
+			}
+		}
+	}
+	require.Failf(t, "no object", "%s", name)
+	return nil, nil
 }
 
 // The checkout example lowers whole: no expression is refused,

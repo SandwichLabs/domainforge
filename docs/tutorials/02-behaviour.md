@@ -450,6 +450,12 @@ domainforge object check Catalogue.Book --report --payload '{"id": "0b9d2c1e-8f4
 ```
 
 ```text
+error: isbn: it does not match its pattern "^(97[89])?[0-9]{9}[0-9X]$"
+  at:  contexts/catalogue/objects/book.yaml:8 (Book.isbn)
+error: copies[0].id is an identity field and absent
+  at:  contexts/catalogue/objects/book.yaml:17 (Book.copies)
+error: copies[0].shelf.position: it is below its min 1
+  at:  contexts/catalogue/objects/book.yaml:17 (Book.copies)
 Catalogue.Book: 3 issues
 Field issues:
   PATH                      KIND      MESSAGE
@@ -458,9 +464,11 @@ Field issues:
   copies[0].shelf.position  min       it is below its min 1
 ```
 
-`object check` is a gate, as every command named `check` or `test` is:
-without `--report` it exits 1 when the state is not a valid instance, so
-a fixture can gate CI; `--report` prints the same and exits 0. See
+Each issue is also a problem (the `error:` lines, on stderr), as a
+report's findings are. `object check` is a gate, as every command named
+`check` or `test` is: without `--report` it exits 1 when the state is not
+a valid instance, so a fixture can gate CI; `--report` prints the same and
+exits 0. See
 [project-behaviour.md, Checking an
 instance](../project-behaviour.md#checking-an-instance).
 

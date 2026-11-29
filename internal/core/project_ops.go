@@ -283,7 +283,7 @@ type ValidateIn struct {
 func Validate() Op[ValidateIn, ValidateOut] {
 	return Op[ValidateIn, ValidateOut]{
 		Meta: Meta{Name: "validate", Path: []string{"validate"}, Tool: "validate",
-			Summary: "Check the project model: a gate unless {{report}}", ReadOnly: true},
+			Summary: "Check the project model and report problems: a gate unless {{report}}", ReadOnly: true},
 		Run: runValidate,
 	}
 }

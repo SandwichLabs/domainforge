@@ -86,10 +86,13 @@ func runObjectCheck(ctx context.Context, d Deps, in ObjectCheckIn) (Result[Objec
 		}
 	}
 	probs := unknownKeyWarnings(sc, model.ExprType{Kind: model.ExprObject, Object: c.Name + "." + o.Name}, payload, "payload")
+	findings := objectFindings(p, c, o, out)
 	if !in.Report && !out.OK {
-		return Result[ObjectCheckOut]{}, checkFailed(out, objectFindings(p, c, o, out), probs)
+		return Result[ObjectCheckOut]{}, checkFailed(out, findings, probs)
 	}
-	return Result[ObjectCheckOut]{Data: out, Problems: probs, Next: []string{"domainforge object show " + quote(objRef(c, o))}}, nil
+	// A report's problems are its findings, errors included, then the
+	// warnings (docs/contract.md, Checks).
+	return Result[ObjectCheckOut]{Data: out, Problems: append(findings, probs...), Next: []string{"domainforge object show " + quote(objRef(c, o))}}, nil
 }
 
 func checkErr(ctx context.Context, err error) error {
@@ -103,7 +106,7 @@ func checkErr(ctx context.Context, err error) error {
 	return contract.Fail(contract.ExitUsage, model.CodeBadValue, err.Error(), "")
 }
 
-// objectFindings are object check --check's findings: one error per field
+// objectFindings are object check's findings: one error per field
 // issue (at the top-level field its path starts in), one for a truncated
 // list, then one per error-severity rule that fails or errs.
 func objectFindings(p *model.Project, c *model.Context, o *model.Object, out ObjectCheckOut) []contract.Problem {

@@ -1,0 +1,19 @@
+aggregate Diary.Journal (aggregate root)
+description  One person's diary.
+machines     Diary.Journal#diary
+uri          df://com.example.diary/diary/Journal#01M3250V00ZWK89QT1070320GF
+file         contexts/diary/objects/journal.yaml
+Fields:
+  NAME     TYPE        REQUIRED  SCHEMA  CONSTRAINTS  DESCRIPTION                        URI
+  id       uuid        identity                       The journal's identity.            df://com.example.diary/diary/Journal/id#01M3250V00JWGDDXS9QVTMH2PE
+  status   string                                     Where the journal is in its life.  df://com.example.diary/diary/Journal/status#01M3250V00E84T1MS69NXFN0X6
+  day      date                                       The day being written.             df://com.example.diary/diary/Journal/day#01M3250V00V8SKQDX74V77Q0RZ
+  days     list date                                  The days already logged.           df://com.example.diary/diary/Journal/days#01M3250V00AFCEEKWSENXHQN14
+  entry    Dated                                      The latest entry.                  df://com.example.diary/diary/Journal/entry#01M3250V00W53PKGGA4ZCP42K9
+  entries  list Dated                                                                    df://com.example.diary/diary/Journal/entries#01M3250V00PNK56MR789PK5PBS
+References:
+  field Diary.Journal.entry → object Diary.Dated (Dated)  df://com.example.diary/diary/Journal/entry#01M3250V00W53PKGGA4ZCP42K9
+  field Diary.Journal.entries → object Diary.Dated (list Dated)  df://com.example.diary/diary/Journal/entries#01M3250V00PNK56MR789PK5PBS
+  transition Diary.Journal#diary/Open:Logged:Open → object Diary.Logged (event: Logged)  df://com.example.diary/diary/Journal/machine:diary/Open:Logged:Open#01M3250V00GMJWVRFAKNRE9BVV
+  transition Diary.Journal#diary/Open:Jotted:Open → object Diary.Jotted (event: Jotted)  df://com.example.diary/diary/Journal/machine:diary/Open:Jotted:Open#01M3250V00RT5ZRKK3JFKP8AKQ
+  transition Diary.Journal#diary/Open:Closed:Shut → object Diary.Closed (event: Closed)  df://com.example.diary/diary/Journal/machine:diary/Open:Closed:Shut#01M3250V00VHD03S7MYA9PB1H1

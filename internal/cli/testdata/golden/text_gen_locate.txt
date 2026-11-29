@@ -1,4 +1,5 @@
 field Ordering.Order.total
+files  contexts/ordering/objects/order.yaml
 Locations:
   AT                            TARGET      LABEL
   gen/openapi.yaml:<n>-923      openapi     field Ordering.Order.total

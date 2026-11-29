@@ -1,0 +1,13 @@
+machine Diary.Journal#diary (field status)
+description  A journal from first page to last.
+uri          df://com.example.diary/diary/Journal/machine:diary#01M3250V00KKHA1P7D8J7V61ZV
+file         contexts/diary/objects/journal.yaml
+States:
+  STATE  INITIAL  TERMINAL  REACHABLE  DESCRIPTION                     URI
+  Open   yes      no        yes        Pages are still being written.  df://com.example.diary/diary/Journal/machine:diary/Open#01M3250V00AWNMJQRGYE3SCBTP
+  Shut   no       yes       yes        The last page is written.       df://com.example.diary/diary/Journal/machine:diary/Shut#01M3250V00P84PYD3D9C3JANK9
+Transitions:
+  FROM  EVENT   TO    COMMAND  GUARD  EFFECTS                                                                                          ACTIONS     DESCRIPTION                  URI
+  Open  Logged  Open  log             days = days + [day]                                                                                          Log the day being written.   df://com.example.diary/diary/Journal/machine:diary/Open:Logged:Open#01M3250V00GMJWVRFAKNRE9BVV
+  Open  Jotted  Open  jot             entries = dyn(entries) + [{'on': day, 'note': 'jotted'}]; entry = {'on': day, 'note': 'jotted'}                                           df://com.example.diary/diary/Journal/machine:diary/Open:Jotted:Open#01M3250V00RT5ZRKK3JFKP8AKQ
+  Open  Closed  Shut  close                                                                                                            Archive it  Close the journal for good.  df://com.example.diary/diary/Journal/machine:diary/Open:Closed:Shut#01M3250V00VHD03S7MYA9PB1H1

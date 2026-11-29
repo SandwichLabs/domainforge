@@ -7,6 +7,10 @@ Instances:
   order    Order
   payment  Payments.Payment
 Steps:
-  #  COMMAND         ACTOR     AGGREGATE       EVENT            FAILURES
-  1  PlaceOrder      Customer  order           OrderPlaced      The order has no lines
-  2  CapturePayment  Payments  payment, order  PaymentReceived  The amount received is not the payment's amount or the order's total
+  #  COMMAND         ACTOR     INSTANCE        EVENT            POLICY
+  1  PlaceOrder      Customer  order           OrderPlaced      When an order is placed, request payment for its total.
+  2  CapturePayment  Payments  payment, order  PaymentReceived  One payment, seen by both: the payment is captured and the order paid together, when the amount received is the payment's amount and the order's total.
+Failures:
+  STEP  WHEN                                                                  EVENT                     INSTANCES       COMPENSATION
+  1     The order has no lines                                                                                          Keep the order in Draft
+  2     The amount received is not the payment's amount or the order's total  Payments.PaymentDeclined  order, payment  Decline the payment and cancel the order

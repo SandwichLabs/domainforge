@@ -16,6 +16,7 @@ import (
 	"github.com/SandwichLabs/domainforge/internal/contract"
 	"github.com/SandwichLabs/domainforge/internal/core"
 	"github.com/SandwichLabs/domainforge/internal/mcp"
+	"github.com/SandwichLabs/domainforge/internal/store"
 )
 
 // maxToolListBytes caps what a small model reads before the user speaks:
@@ -196,4 +197,47 @@ func TestMCP_NoDeprecatedInputs(t *testing.T) {
 	res := callTool(t, core.Deps{Log: discard()}, "validate", map[string]any{"strict": true})
 	assert.True(t, res.IsError)
 	assert.Nil(t, res.StructuredContent, "refused before DomainForge sees it")
+}
+
+// The inputs S6 replaced (generate's dry_run, validate's check) are in the
+// input schemas only to be refused with an envelope naming the
+// replacement, whatever their value: never aliases, the run never starts
+// (docs/contract.md, Gone inputs).
+func TestMCP_GoneInputsRefused(t *testing.T) {
+	t.Parallel()
+	tools, _ := listTools(t)
+	schemas := map[string]string{}
+	for _, tool := range tools.Tools {
+		b, err := json.Marshal(tool.InputSchema)
+		require.NoError(t, err)
+		schemas[tool.Name] = string(b)
+	}
+	for _, tc := range []struct {
+		tool, name, use string
+		args            map[string]any
+	}{
+		{"generate", "dry_run", "write", map[string]any{"dry_run": true}},
+		{"generate", "dry_run", "write", map[string]any{"dry_run": false}},
+		{"generate", "dry_run", "write", map[string]any{"dry_run": "true", "write": true}},
+		{"validate", "check", "report", map[string]any{"check": true}},
+		{"validate", "check", "report", map[string]any{"check": false, "report": true}},
+	} {
+		assert.Contains(t, schemas[tc.tool], `"`+tc.name+`":{"description":"gone: use `+tc.use, tc.tool)
+		dir := copyExample(t)
+		before := treeOf(t, dir)
+		res := callTool(t, core.Deps{Build: testBuild, Log: discard(), Files: func() (core.Files, error) { return store.Open(dir) }}, tc.tool, tc.args)
+		require.True(t, res.IsError, "%s %v", tc.tool, tc.args)
+		require.NotNil(t, res.StructuredContent, "an envelope, not the SDK's refusal")
+		b, err := json.Marshal(res.StructuredContent)
+		require.NoError(t, err)
+		var env contract.Envelope[json.RawMessage]
+		require.NoError(t, json.Unmarshal(b, &env))
+		assert.False(t, env.OK)
+		assert.Nil(t, env.Data)
+		require.Len(t, env.Problems, 1)
+		assert.Equal(t, "model.bad_value", env.Problems[0].Code)
+		assert.Contains(t, env.Problems[0].Message, tc.tool+" takes no "+tc.name+": use "+tc.use)
+		assert.Equal(t, before, treeOf(t, dir), "nothing ran: %s %v", tc.tool, tc.args)
+	}
+	assert.Contains(t, core.MCPInstructions(), "generate takes no dry_run and validate no check")
 }

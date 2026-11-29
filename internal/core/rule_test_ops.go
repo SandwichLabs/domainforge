@@ -15,11 +15,11 @@ import (
 
 // RuleTestIn is what rule test evaluates.
 type RuleTestIn struct {
-	Rule       string `json:"rule,omitempty" arg:"rule" jsonschema:"the rule: R-001 (its cases), a field with constraints, or a transition with a guard; with expression, the object (or transition) to evaluate it against; none: every rule's cases"`
-	Payload    string `json:"payload,omitempty" flag:"payload" payload:"value" jsonschema:"a sample to evaluate instead of the rule's cases, JSON or YAML: the object's fields (for a guard, event: the event's payload too)"`
+	Rule       string `json:"rule,omitempty" arg:"rule" jsonschema:"the rule: R-001 (its cases), a field with constraints, or a transition with a guard; with expression, the object (or transition) to evaluate it against; none: every rule's cases (a gate: exit 1 if any fails, does not type-check or did not run)"`
+	Payload    string `json:"payload,omitempty" flag:"payload" payload:"value" jsonschema:"a sample to evaluate instead of the rule's cases, as JSON or YAML: the object's fields (and, for a guard, event: the event's payload)"`
 	Expect     string `json:"expect,omitempty" flag:"expect" jsonschema:"with {{payload}}: pass or fail; a different result is a failure"`
 	Expression string `json:"expression,omitempty" flag:"expression" jsonschema:"an ad-hoc CEL expression to type-check and evaluate on {{payload}}, instead of the rule's"`
-	Trace      bool   `json:"trace,omitempty" flag:"trace" jsonschema:"add each result's trace (results[].trace): the values that decided it; a failure's message ends with the why; no result or exit code changes"`
+	Trace      bool   `json:"trace,omitempty" flag:"trace" jsonschema:"add each result's trace: the sub-expressions' values that decided it (results[].trace; with no rule, rules[].results[].trace, failures first within the output's budget); a failure's message then ends with the why. It changes no result, count or exit code"`
 	Object     string `json:"object,omitempty" flag:"object" jsonschema:"with no rule: only this object's rules (Context.Object)"`
 	Context    string `json:"context,omitempty" flag:"context" jsonschema:"with no rule: only this context's rules"`
 	Report     bool   `json:"report,omitempty" flag:"report" jsonschema:"every result as data, exit 0, instead of the gate (exit 1); not with {{payload}}"`
@@ -31,13 +31,13 @@ type RuleTestOut struct {
 	Expression string             `json:"expression" jsonschema:"the expression evaluated"`
 	Results    []model.TestResult `json:"results" jsonschema:"one per case or payload, in order"`
 	Passed     int                `json:"passed" jsonschema:"results with an expectation that are what was expected"`
-	Failed     int                `json:"failed" jsonschema:"results with an expectation that are not"`
-	Evaluated  int                `json:"evaluated" jsonschema:"a payload with no expectation: reported, not checked"`
+	Failed     int                `json:"failed" jsonschema:"results with an expectation that are not (rule test then fails, exit 1, unless report)"`
+	Evaluated  int                `json:"evaluated" jsonschema:"a payload with no expectation, evaluated (pass, fail, or error when it could not be evaluated): reported, not checked"`
 	NotRun     int                `json:"not_run" jsonschema:"cases the time budget did not reach"`
 	Broken     int                `json:"broken" jsonschema:"rules that do not type-check"`
 	Issues     []ExprIssueView    `json:"issues" jsonschema:"why the rule named does not type-check"`
 	// Rules is set when no rule was named: every rule's run.
-	Rules []RuleRun `json:"rules" jsonschema:"with no rule named: each rule's run, in model order (the counts are the totals)"`
+	Rules []RuleRun `json:"rules" jsonschema:"with no rule named: each rule run, in model order (rule, expression and results are then empty; passed, failed, not_run and broken the totals)"`
 }
 
 // RuleTest runs a rule's cases, or evaluates a rule or an ad-hoc expression
@@ -109,11 +109,9 @@ func runRuleTest(ctx context.Context, d Deps, in RuleTestIn) (Result[RuleTestOut
 		if in.Report {
 			return Result[RuleTestOut]{Data: out, Problems: probs, Next: []string{"domainforge rule show " + quote(out.Rule)}}, nil
 		}
-		if in.Trace {
-			// The same envelope; text mode also prints the traces.
-			return Result[RuleTestOut]{}, checkFailed(out, probs, nil)
-		}
-		return Result[RuleTestOut]{}, contract.Problems(contract.ExitInvalid, probs)
+		// The same envelope either way; text mode also prints the report
+		// (docs/contract.md, Checks).
+		return Result[RuleTestOut]{}, checkFailed(out, probs, nil)
 	}
 	warn := []contract.Problem{}
 	if in.Payload != "" {
@@ -140,11 +138,11 @@ func brokenRuleTest(in RuleTestIn, out RuleTestOut, issues []model.ExprIssue, ur
 		probs = append(probs, contract.Problem{Code: model.CodeRuleTypeError, Severity: contract.SeverityError,
 			Message: fmt.Sprintf("%s: %s (line %d, column %d)", out.Rule, is.Message, is.Line, is.Column), URI: uri})
 	}
+	out.Broken = 1
 	if in.Report {
-		out.Broken = 1
 		return Result[RuleTestOut]{Data: out, Problems: probs, Next: []string{"domainforge rule show " + quote(out.Rule)}}, nil
 	}
-	return Result[RuleTestOut]{}, contract.Problems(contract.ExitInvalid, probs)
+	return Result[RuleTestOut]{}, checkFailed(out, probs, nil)
 }
 
 // ruleTestForm refuses the input combinations rule test does not take:

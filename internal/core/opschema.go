@@ -85,10 +85,13 @@ func CutEnvelopeSchema(env *jsonschema.Schema) *jsonschema.Schema {
 }
 
 // NoOutputSchema lists the tools that advertise no output schema: an agent
-// reads their data and does not branch on its fields.
+// reads their data and does not branch on its fields (model_rm,
+// model_rename, schema_map and schema_unmap share one 5.5 KB edit result
+// an agent reads for its diffs and problems, never a field).
 func NoOutputSchema(tool string) bool {
 	switch tool {
-	case "version", "db_status", "db_pull", "embed_status", "embed_pull", "model_fmt":
+	case "version", "db_status", "db_pull", "embed_status", "embed_pull", "model_fmt",
+		"model_rm", "model_rename", "schema_map", "schema_unmap":
 		return true
 	}
 	return false

@@ -37,7 +37,7 @@ func MCPInstructions() string {
 		"1. model_get reads the whole model as one document.\n" +
 		"2. Write a document with only what changes; model_apply with dry_run: true shows the diffs and problems, then model_apply without it writes.\n" +
 		"3. validate lists every problem in the model.\n" +
-		"4. generate is a dry run of the generated files unless write: true, which writes them.\n" +
+		"4. generate is a dry run of the generated files unless write: true, which writes them. generate takes no dry_run and validate no check (validate fails on any error unless report: true).\n" +
 		"model_apply adds and changes, never removes; model_rm (with yes: true) removes, model_rename renames, or moves an object (new name Context.Name).\n\n" +
 		"The apply document has the shape model_get returns; elements match by meta: identity, else by name. For example:\n```yaml\n" +
 		MCPApplyExample + "```\n\n")

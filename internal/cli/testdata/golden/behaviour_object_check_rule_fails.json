@@ -23,7 +23,15 @@
       }
     ]
   },
-  "problems": [],
+  "problems": [
+    {
+      "code": "object.rule_failed",
+      "severity": "error",
+      "message": "rule R-001 fails on the state",
+      "location": "contexts/ordering/objects/order.yaml:<n> (R-001)",
+      "uri": "df://com.example.checkout/ordering/Order/rule:R-001#01M7NQ08S4RNXJPKS0VYP8EZSA"
+    }
+  ],
   "next": [
     "domainforge object show Ordering.Order"
   ]

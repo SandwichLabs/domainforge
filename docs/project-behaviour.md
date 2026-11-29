@@ -1713,7 +1713,8 @@ null field stays in, as it does in a simulation. Only the object's own
 rules run, not those of embedded objects. `ok` is true when there is no
 issue and no rule of severity `error` is `fail` or `error`; `unchecked`,
 `prose` and a warning's or info's failure leave it true. `object check
---report` reports: it exits 0 whatever it finds.
+--report` reports: it exits 0 whatever it finds, with the gate's findings
+(below) as its problems.
 
 `object check` is a gate by its name ([contract.md,
 Checks](contract.md#checks)): it fails, exit 1, exactly when `ok` is
@@ -1730,5 +1731,5 @@ cases its budget did not reach). In text mode the report prints too, as
 without the check. The state can come from a file (`--payload
 @fixture.json`, or `-` for stdin: [contract.md, Payloads from a
 file](contract.md#payloads-from-a-file)), so `object check Support.Ticket
---payload @fixtures/ticket-1042.json --check` replaces `--payload "$(cat
+--payload @fixtures/ticket-1042.json` replaces `--payload "$(cat
 …)"`.

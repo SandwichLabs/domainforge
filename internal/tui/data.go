@@ -128,9 +128,10 @@ func loadSnapshot(ctx context.Context, d core.Deps, gen int) snapshot {
 		return s
 	}
 	s.state, s.doc = stateReady, exp.Data
-	// validate fails (exit 1) when the model has errors; its problems are
-	// what the header counts either way.
-	val, err := core.Validate().Run(ctx, d, core.ValidateIn{})
+	// validate's report: its problems at their severities (a stale import
+	// pin a warning, as the gate would count it an error) are what the
+	// header counts.
+	val, err := core.Validate().Run(ctx, d, core.ValidateIn{Report: true})
 	if err != nil {
 		s.problems = contract.ProblemsOf(err)
 	} else {

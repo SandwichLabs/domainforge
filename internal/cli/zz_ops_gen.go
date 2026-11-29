@@ -153,7 +153,7 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 		var in core.ValidateIn
 		cmd := &cobra.Command{
 			Use:         "validate",
-			Short:       "Check the project model: a gate unless --report",
+			Short:       "Check the project model and report problems: a gate unless --report",
 			Args:        usageArgs(cobra.ExactArgs(0)),
 			Annotations: map[string]string{"operation": "validate", "read_only": "true"},
 			RunE: func(cmd *cobra.Command, args []string) error {
@@ -2291,7 +2291,7 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 		cmd := &cobra.Command{
 			Use:         "test [rule]",
 			Short:       "Run a rule's test cases, or evaluate a rule, field constraint, guard or ad-hoc CEL expression on a sample payload",
-			Long:        "Run a rule's test cases, or evaluate a rule, field constraint, guard or ad-hoc CEL expression on a sample payload\n\nArguments:\n  [rule]  the rule: R-001 (its cases), a field with constraints, or a transition with a guard; with expression, the object (or transition) to evaluate it against; none: every rule's cases",
+			Long:        "Run a rule's test cases, or evaluate a rule, field constraint, guard or ad-hoc CEL expression on a sample payload\n\nArguments:\n  [rule]  the rule: R-001 (its cases), a field with constraints, or a transition with a guard; with expression, the object (or transition) to evaluate it against; none: every rule's cases (a gate: exit 1 if any fails, does not type-check or did not run)",
 			Example:     "  # run a rule's test cases\n  domainforge rule test R-001",
 			Args:        usageArgs(cobra.RangeArgs(0, 1)),
 			Annotations: map[string]string{"operation": "rule.test", "read_only": "true"},
@@ -2306,10 +2306,10 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 				return runOp(cmd, a, core.RuleTest(), in)
 			},
 		}
-		cmd.Flags().StringVar(&in.Payload, "payload", "", "a sample to evaluate instead of the rule's cases, JSON or YAML: the object's fields (for a guard, event: the event's payload too) (@FILE or - reads it from a file or stdin)")
+		cmd.Flags().StringVar(&in.Payload, "payload", "", "a sample to evaluate instead of the rule's cases, as JSON or YAML: the object's fields (and, for a guard, event: the event's payload) (@FILE or - reads it from a file or stdin)")
 		cmd.Flags().StringVar(&in.Expect, "expect", "", "with --payload: pass or fail; a different result is a failure")
 		cmd.Flags().StringVar(&in.Expression, "expression", "", "an ad-hoc CEL expression to type-check and evaluate on --payload, instead of the rule's")
-		cmd.Flags().BoolVar(&in.Trace, "trace", false, "add each result's trace (results[].trace): the values that decided it; a failure's message ends with the why; no result or exit code changes")
+		cmd.Flags().BoolVar(&in.Trace, "trace", false, "add each result's trace: the sub-expressions' values that decided it (results[].trace; with no rule, rules[].results[].trace, failures first within the output's budget); a failure's message then ends with the why. It changes no result, count or exit code")
 		cmd.Flags().StringVar(&in.Object, "object", "", "with no rule: only this object's rules (Context.Object)")
 		cmd.Flags().StringVar(&in.Context, "context", "", "with no rule: only this context's rules")
 		cmd.Flags().BoolVar(&in.Report, "report", false, "every result as data, exit 0, instead of the gate (exit 1); not with --payload")

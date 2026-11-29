@@ -544,13 +544,17 @@ domainforge object check Support.Ticket --report --payload @../fixtures/ticket-1
 ```
 
 ```text
+error: priority: it is above its max 4
+  at:  contexts/support/objects/ticket.yaml:19 (Ticket.priority)
+error: rule R-001 fails on the state
+  at:  contexts/support/objects/ticket.yaml:77 (R-001)
 Support.Ticket: 2 issues
 Field issues:
   PATH      KIND  MESSAGE
   priority  max   it is above its max 4
 Rules:
-  ID     RESULT  MESSAGE
-  R-001  fail    A ticket being worked on has an assignee.
+  ID     SEVERITY  RESULT  MESSAGE
+  R-001  error     fail    A ticket being worked on has an assignee.
 ```
 
 With `--report` it reports and exits 0 whatever it finds; without it,

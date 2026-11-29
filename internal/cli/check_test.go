@@ -238,6 +238,10 @@ func TestCheck_FailingCheckWritesNothingAndReportsUnlessQuiet(t *testing.T) {
 		{"gen", stale, []string{"gen", "run", "--check"}, "--- a/gen/openapi.yaml"},
 		{"apply", withStdin(example, refundYAML), []string{"apply", "-f", "-", "--check"}, "+++ b/contexts/payments/objects/refund.yaml"},
 		{"rule", failingRule, []string{"rule", "test"}, "3 wrong: pass (expected fail)"},
+		// A named rule's gate prints its run too, traced or not.
+		{"one rule", failingRule, []string{"rule", "test", "R-001"}, "3 wrong: pass (expected fail)"},
+		{"one rule that does not type-check", with([]string{"rule", "add", "Ordering.Money", "--expression", "amount >= 'zero'"}),
+			[]string{"rule", "test", "R-003"}, "amount >= 'zero'"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			p := tc.setup(t)
