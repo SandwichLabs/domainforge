@@ -2,8 +2,11 @@ package gen
 
 import (
 	"encoding/json"
+	"go/format"
 	"os"
 	"path/filepath"
+	"strings"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -29,7 +32,31 @@ func generate(t *testing.T, p *model.Project, ov map[string]Override) *Output {
 	require.NoError(t, err)
 	out, err := Generate(p, cfgs)
 	require.NoError(t, err)
+	requireGofmtClean(t, out)
 	return out
+}
+
+// gofmtChecked remembers the emitted Go already checked (the runtime's
+// files repeat in every run).
+var gofmtChecked sync.Map
+
+// requireGofmtClean asserts every .go file the eval target emitted is what
+// go/format writes, so each test that generates (the random ones too)
+// checks it.
+func requireGofmtClean(t *testing.T, out *Output) {
+	t.Helper()
+	for _, f := range out.Files {
+		if f.Target != TargetEval || !strings.HasSuffix(f.Path, ".go") {
+			continue
+		}
+		if _, done := gofmtChecked.Load(string(f.Data)); done {
+			continue
+		}
+		got, err := format.Source(f.Data)
+		require.NoError(t, err, f.Path)
+		require.Equal(t, string(f.Data), string(got), "%s is not gofmt-clean", f.Path)
+		gofmtChecked.Store(string(f.Data), true)
+	}
 }
 
 // The checkout example's generated files are committed in

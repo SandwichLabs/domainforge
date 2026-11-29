@@ -34,8 +34,7 @@ contexts:
 `)
 	fixtures := append(evalFixtures(t),
 		evalFixture{"names", names},
-		evalFixture{"flows", evalFlowsFixture(t)},
-		evalFixture{"checkout", loadExample(t)})
+		evalFixture{"flows", evalFlowsFixture(t)})
 	goFiles := 0
 	bundles := 0
 	for _, fx := range fixtures {
