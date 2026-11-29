@@ -41,6 +41,10 @@ Commands, flags and help (the CLI):
   does not exist fails on the context first (`model.not_found`, exit 3, hint `domainforge context
   add …`), where it was the missing `--kind` (exit 2).
 - "Analyze" is spelled as the command in `machine analyze`'s and the `machine` group's summaries.
+- `rule.number_equality`'s hint names the field it compares (`domainforge object field edit
+  Ordering.Order.total --type decimal`) where the comparison reads one by name, else
+  `<Context.Object.field>`, no longer `CONTEXT.OBJECT.FIELD`.
+- The `object add` hint for a missing `--kind` keeps every flag given.
 
 ### Added
 
