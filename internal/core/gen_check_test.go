@@ -798,5 +798,5 @@ func TestGenCheck_SplitAdviceOnlyForSpace(t *testing.T) {
 	pr, ok := uncheckedSummary([]GenCheckModule{{Checks: runs}}, 30)
 	require.True(t, ok)
 	assert.NotContains(t, pr.Message, "R-001")
-	assert.Equal(t, map[string]bool{"states": true, "nesting": false, "timeout": true, "not reached": false, "holds": false}, got)
+	assert.Equal(t, map[string]bool{"states": true, "nesting": false, "timeout": false, "not reached": false, "holds": false}, got)
 }
