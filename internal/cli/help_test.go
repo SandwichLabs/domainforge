@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -56,6 +57,12 @@ func TestUsageErrors(t *testing.T) {
 		{[]string{"objects", "list"}, `unknown command "objects" for "domainforge" (did you mean object?)`, "domainforge object --help"},
 		{[]string{"rule", "case", "add", "R-001", "--exp", "pass"}, "unknown flag: --exp (did you mean --expect?)", "domainforge rule case add --help"},
 		{[]string{"rule", "case", "add", "R-001", "--expcet", "pass"}, "unknown flag: --expcet (did you mean --expect?)", "domainforge rule case add --help"},
+		// A flag renamed without an alias says its new name, and still fails.
+		{[]string{"flow", "simulate", "PlaceOrder", "--object", "order={}"}, "unknown flag: --object (did you mean --instance-payload?)", "domainforge flow simulate --help"},
+		{[]string{"machine", "simulate", "Ordering.Order", "--instance-object", "order={}"},
+			"unknown flag: --instance-object (did you mean flow simulate --instance-payload?)", "domainforge machine simulate --help"},
+		{[]string{"machine", "simulate", "Ordering.Order", "--expect", "done"},
+			"unknown flag: --expect (did you mean flow simulate --expect?)", "domainforge machine simulate --help"},
 		{[]string{"object", "show"}, "object show takes <object>: got none", "domainforge object show --help"},
 		{[]string{"object", "show", "a", "b"}, "object show takes <object>: got 2", "domainforge object show --help"},
 		{[]string{"machine", "simulate", "--flow", "PlaceOrder"}, "machine simulate takes <machine>: got none", "domainforge machine simulate --help"},
@@ -73,6 +80,26 @@ func TestUsageErrors(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, contract.ExitOK, run(t, nil, words...).code, tc.hint)
 		})
+	}
+}
+
+// Every renamed flag is gone from its command, and what it suggests
+// exists.
+func TestRenamedFlags_SuggestRealFlags(t *testing.T) {
+	root := newRootCmd(newApp(Options{}, io.Discard, io.Discard))
+	for path, flags := range renamedFlags() {
+		cmd, _, err := root.Find(strings.Fields(path))
+		require.NoError(t, err, path)
+		for old, now := range flags {
+			assert.Nil(t, cmd.Flags().Lookup(old), "%s --%s still exists", path, old)
+			on, flag := path, strings.TrimPrefix(now, "--")
+			if c, f, ok := strings.Cut(now, " --"); ok {
+				on, flag = c, f
+			}
+			target, _, err := root.Find(strings.Fields(on))
+			require.NoError(t, err, now)
+			assert.NotNil(t, target.Flags().Lookup(flag), "%s --%s suggests %s, which does not exist", path, old, now)
+		}
 	}
 }
 

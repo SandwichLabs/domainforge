@@ -1830,7 +1830,7 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 		}
 		cmd.Flags().StringVar(&flagActor, "actor", "", "who or what sends the command; empty clears")
 		cmd.Flags().StringVar(&flagAggregate, "aggregate", "", "the object that handles it (clears --instance); empty clears")
-		cmd.Flags().StringVar(&flagInstance, "instance", "", "the flow's instance that handles it (clears aggregate and instances); empty clears")
+		cmd.Flags().StringVar(&flagInstance, "instance", "", "the flow's instance that handles it (clears --aggregate and --instances); empty clears")
 		cmd.Flags().StringSliceVar(&flagInstances, "instances", nil, "several of the flow's instances that take its event together (clears --aggregate and --instance); empty clears (comma-separated)")
 		cmd.Flags().StringSliceVar(&flagHolds, "holds", nil, "shared instances whose lock the step takes for its run; empty clears (comma-separated)")
 		cmd.Flags().StringSliceVar(&flagReleases, "releases", nil, "instances whose lock the step lets go of; empty clears (comma-separated)")
@@ -1914,7 +1914,7 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 		}
 		cmd.Flags().StringVar(&flagWhen, "when", "", "what goes wrong (it names the failure)")
 		cmd.Flags().StringVar(&flagEvent, "event", "", "the event raised; empty clears")
-		cmd.Flags().StringVar(&flagInstance, "instance", "", "the instance its event goes to (clears instances); empty: the step's")
+		cmd.Flags().StringVar(&flagInstance, "instance", "", "the instance its event goes to (clears --instances); empty: the step's")
 		cmd.Flags().StringSliceVar(&flagInstances, "instances", nil, "several instances its event goes to (clears --instance); empty: the step's (comma-separated)")
 		cmd.Flags().StringVar(&flagCompensation, "compensation", "", "how it is put right; empty clears")
 		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the changes without writing")

@@ -1878,7 +1878,12 @@ the hints that led newcomers astray.
     keeps `domainforge export`, the only command that prints every URI.
   - The name meant: `model.Nearest` (the distances above) over the names of that kind under the
     same parent (a bare name: contexts, then objects, then terms, so a tie goes to the context).
-    A rule's or a requirement's ID gets none: `R-009` is not a typo of `R-001`.
+    Only the kind asked is offered, so following the name resolves: `flow rm Ordering.Ordr` gets
+    no `Ordering.Order` (an object), `object show Ordering.PlaceOrdr` no flow; `A.B` with no
+    kind given offers either. A machine, state or transition reference without its `#` gets
+    none, but `machine rm A.B` for an object with one machine gets `A.B#lifecycle` (hint
+    `domainforge machine list --object A.B`). A rule's or a requirement's ID gets none: `R-009`
+    is not a typo of `R-001`.
     The message ends `(did you mean Lending.Loan?)`, as for types; the hint stays the list, which
     runs whatever was meant. `rename Lending.User Address` in a project whose `Lending` holds
     `Loan` and `Copy` is `Lending.User is not in this project`, hint `domainforge context show

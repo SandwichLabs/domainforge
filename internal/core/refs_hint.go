@@ -6,6 +6,7 @@ package core
 // probably meant.
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/SandwichLabs/domainforge/internal/model"
@@ -91,11 +92,14 @@ func notFoundHint(p *model.Project, ref, kind string) (hint, near string) {
 		}
 		return "domainforge context list", ""
 	case KindMachine, KindState, KindTransition:
-		objPart, rest, _ := strings.Cut(ref, "#")
+		objPart, rest, hasHash := strings.Cut(ref, "#")
+		if !hasHash {
+			return machineFormHint(p, ref, k)
+		}
 		mach, sub, hasSub := strings.Cut(rest, "/")
 		c, o, err := findObject(p, objPart)
 		if err != nil {
-			return objectHint(p, objPart)
+			return objectHint(p, objPart, KindObject)
 		}
 		m := model.MachineNamed(o, mach)
 		if m == nil {
@@ -118,8 +122,7 @@ func notFoundHint(p *model.Project, ref, kind string) (hint, near string) {
 		flowPart, cmd, _ := strings.Cut(ref, "/")
 		el, err := resolve(p, flowPart, KindFlow)
 		if err != nil {
-			h, n := flowHint(p, flowPart)
-			return h, n
+			return flowHint(p, flowPart)
 		}
 		names := make([]string, 0, len(el.flow.Steps))
 		for _, s := range el.flow.Steps {
@@ -135,7 +138,7 @@ func notFoundHint(p *model.Project, ref, kind string) (hint, near string) {
 		}
 		c, o, err := findObject(p, ref[:i])
 		if err != nil {
-			return objectHint(p, ref[:i])
+			return objectHint(p, ref[:i], KindObject)
 		}
 		names := make([]string, 0, len(o.Fields))
 		for _, f := range o.Fields {
@@ -143,7 +146,11 @@ func notFoundHint(p *model.Project, ref, kind string) (hint, near string) {
 		}
 		return "domainforge object show " + quote(objRef(c, o)), nearIn(objRef(c, o)+"."+ref[i+1:], names)
 	case KindObject:
-		return objectHint(p, ref)
+		if kind == "" {
+			// Only the shape says object: a flow of that name resolves too.
+			return objectHint(p, ref, KindObject, KindFlow)
+		}
+		return objectHint(p, ref, KindObject)
 	}
 	// A bare name: a context, an object or a term, in that order on a tie.
 	var names []string
@@ -158,46 +165,71 @@ func notFoundHint(p *model.Project, ref, kind string) (hint, near string) {
 }
 
 // objectHint is the hint for Context.Object (or a bare Object) that names
-// no object: the context's contents when the context exists.
-func objectHint(p *model.Project, ref string) (string, string) {
+// no element of kinds (an object, a flow or both): the context's contents
+// when the context exists, and only names of those kinds, so the name it
+// suggests resolves as the same kind.
+func objectHint(p *model.Project, ref string, kinds ...string) (string, string) {
+	objects, flows := slices.Contains(kinds, KindObject), slices.Contains(kinds, KindFlow)
+	list := "domainforge object list"
+	if !objects {
+		list = "domainforge flow list"
+	}
 	ctxName, name, ok := strings.Cut(ref, ".")
 	if !ok {
 		var names []string
 		for _, c := range p.Contexts {
-			for _, o := range c.Objects {
-				names = append(names, o.Name)
-			}
+			names = append(names, childNames(c, objects, flows, false)...)
 		}
-		return "domainforge object list", model.Nearest(ref, names)
+		return list, model.Nearest(ref, names)
 	}
 	c := model.ContextNamed(p, ctxName)
 	if c == nil {
 		return "domainforge context list", nearIn(ref, contextNames(p))
 	}
-	names := make([]string, 0, len(c.Objects)+len(c.Flows))
-	for _, o := range c.Objects {
-		names = append(names, c.Name+"."+o.Name)
+	return "domainforge context show " + quote(c.Name), nearIn(c.Name+"."+name, childNames(c, objects, flows, true))
+}
+
+// childNames is a context's objects' and flows' names, qualified by the
+// context when qualified is set.
+func childNames(c *model.Context, objects, flows, qualified bool) []string {
+	prefix := ""
+	if qualified {
+		prefix = c.Name + "."
 	}
-	for _, f := range c.Flows {
-		names = append(names, c.Name+"."+f.Name)
+	var names []string
+	if objects {
+		for _, o := range c.Objects {
+			names = append(names, prefix+o.Name)
+		}
 	}
-	_ = name
-	return "domainforge context show " + quote(c.Name), nearIn(c.Name+"."+name, names)
+	if flows {
+		for _, f := range c.Flows {
+			names = append(names, prefix+f.Name)
+		}
+	}
+	return names
 }
 
 // flowHint is the hint for Context.Flow (or a bare Flow) that names no
-// flow.
+// flow: only flows are suggested.
 func flowHint(p *model.Project, ref string) (string, string) {
-	if !strings.Contains(ref, ".") {
-		var names []string
-		for _, c := range p.Contexts {
-			for _, f := range c.Flows {
-				names = append(names, f.Name)
-			}
-		}
-		return "domainforge flow list", model.Nearest(ref, names)
+	return objectHint(p, ref, KindFlow)
+}
+
+// machineFormHint is the hint for a machine, state or transition reference
+// without its #: no name near it is one of those kinds, so it suggests only
+// the machine an object of that exact name has (when it has one, the
+// machine reference resolves) and lists the machines.
+func machineFormHint(p *model.Project, ref, kind string) (string, string) {
+	c, o, err := findObject(p, ref)
+	if err != nil {
+		return "domainforge machine list", ""
 	}
-	return objectHint(p, ref)
+	hint := "domainforge machine list --object " + quote(objRef(c, o))
+	if kind == KindMachine && len(o.Machines) == 1 {
+		return hint, machineRef(c, o, o.Machines[0])
+	}
+	return hint, ""
 }
 
 // nearIn is the candidate nearest to ref, comparing the last segment only

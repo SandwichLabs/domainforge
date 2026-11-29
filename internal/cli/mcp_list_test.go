@@ -5,6 +5,8 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"regexp"
+	"strings"
 	"testing"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -72,6 +74,81 @@ func TestMCP_Instructions(t *testing.T) {
 		"schema_suggest", "schema_map", "one object per request"} {
 		assert.Contains(t, instructions, want)
 	}
+}
+
+// Every argument the instructions name exists on the tool its clause is
+// about: in a clause (to a ";", "." or line end) the nearest tool named
+// before each "with x", "with x and y" and "x:" owns it, and a call ("tool
+// with ...") has each of its required inputs named in its paragraph. The apply example
+// and the command-to-tool list are left out (the list's own argument is
+// checked by name).
+func TestMCP_InstructionsNameRealArguments(t *testing.T) {
+	t.Parallel()
+	tools, instructions := listTools(t)
+	props := map[string]map[string]bool{}
+	required := map[string][]string{}
+	for _, tool := range tools.Tools {
+		b, err := json.Marshal(tool.InputSchema)
+		require.NoError(t, err)
+		var s struct {
+			Properties map[string]json.RawMessage `json:"properties"`
+			Required   []string                   `json:"required"`
+		}
+		require.NoError(t, json.Unmarshal(b, &s))
+		required[tool.Name] = s.Required
+		props[tool.Name] = map[string]bool{}
+		for name := range s.Properties {
+			props[tool.Name][name] = true
+		}
+	}
+	require.Contains(t, instructions, "gen all → generate (dry_run: false)")
+	assert.True(t, props["generate"]["dry_run"])
+	text := strings.Replace(instructions, core.MCPApplyExample, "", 1)
+	text = strings.Replace(text, core.CLITools(), "", 1)
+	toolWord := regexp.MustCompile(`\b[a-z]+(?:_[a-z]+)+\b|\bgenerate\b|\bvalidate\b`)
+	argRe := regexp.MustCompile(`\bwith ([a-z_]+)(?: and ([a-z_]+))?|\b([a-z_]+): `)
+	checked := 0
+	for _, para := range strings.Split(text, "\n\n") {
+		for _, clause := range regexp.MustCompile(`[;\n]|\. `).Split(para, -1) {
+			// Each argument belongs to the nearest tool named before it.
+			var at [][2]int
+			for _, w := range toolWord.FindAllStringIndex(clause, -1) {
+				if _, ok := props[clause[w[0]:w[1]]]; ok {
+					at = append(at, [2]int{w[0], w[1]})
+				}
+			}
+			for _, m := range argRe.FindAllStringSubmatchIndex(clause, -1) {
+				tool := ""
+				for _, w := range at {
+					if w[1] <= m[0] {
+						tool = clause[w[0]:w[1]]
+					}
+				}
+				if tool == "" {
+					continue
+				}
+				if strings.HasPrefix(clause[m[0]:], "with ") && strings.HasSuffix(clause[:m[0]], tool+" ") {
+					// "tool with ..." is a call: its paragraph names every
+					// required input.
+					for _, r := range required[tool] {
+						assert.Regexp(t, `\b`+r+`\b`, para, "the instructions call %s without its required %q", tool, r)
+					}
+				}
+				for g := 1; g <= 3; g++ {
+					if m[2*g] < 0 {
+						continue
+					}
+					arg := clause[m[2*g]:m[2*g+1]]
+					if arg == "the" || arg == "it" {
+						continue
+					}
+					checked++
+					assert.True(t, props[tool][arg], "the instructions name %s's argument %q, which it does not take", tool, arg)
+				}
+			}
+		}
+	}
+	assert.Greater(t, checked, 8)
 }
 
 // The instructions' example and model_apply's inline one apply cleanly:

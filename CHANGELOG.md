@@ -36,7 +36,10 @@ Commands, flags and help (the CLI):
   (`unknown command "shwo" for "domainforge object" (did you mean show?)`, hint `domainforge
   object show --help`), no longer `domainforge --help`.
 - A reference that names nothing hints its nearest existing parent (`domainforge context show
-  Lending`), no longer `domainforge export`, and names the element probably meant.
+  Lending`), no longer `domainforge export`, and names the element of the kind asked probably
+  meant (never an object for a flow).
+- A flag renamed without an alias is suggested by its new name (`unknown flag: --object (did you
+  mean --instance-payload?)`).
 - `init` in an existing project hints `domainforge project show`; `object add` into a context that
   does not exist fails on the context first (`model.not_found`, exit 3, hint `domainforge context
   add …`), where it was the missing `--kind` (exit 2).

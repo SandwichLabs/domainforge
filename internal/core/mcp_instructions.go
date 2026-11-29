@@ -37,30 +37,30 @@ func MCPInstructions() string {
 		"1. model_get reads the whole model as one document.\n" +
 		"2. Write a document with only what changes; model_apply with dry_run: true shows the diffs and problems, then model_apply without it writes.\n" +
 		"3. validate lists every problem in the model.\n" +
-		"4. generate is a dry run of the generated files unless dry_run is false, which writes them.\n" +
-		"model_apply adds and changes, never removes: model_rm (with yes: true) removes, model_rename renames, or moves an object (new name Context.Name).\n\n" +
+		"4. generate is a dry run of the generated files unless dry_run: false, which writes them.\n" +
+		"model_apply adds and changes, never removes; model_rm (with yes: true) removes, model_rename renames, or moves an object (new name Context.Name).\n\n" +
 		"The apply document has the shape model_get returns; elements match by meta: identity, else by name. For example:\n```yaml\n" +
 		MCPApplyExample + "```\n\n")
-	b.WriteString(guideRefs + "\n\n")
-	b.WriteString("Field types:\n" + guideFieldTypes() + "\n")
+	b.WriteString(guideRefs)
+	b.WriteString("Field types:\n" + guideFieldTypes())
 	b.WriteString("Results: branch on ok and problem codes (isError is ok false), never on message. " +
-		"A problem's hint and a result's next are CLI commands; as tools: " + cliTools() + ". " +
+		"A problem's hint and a result's next are CLI commands; as tools: " + CLITools() + ". " +
 		"An add or edit command (and object field mv, a reorder) is model_apply with the same change as a document, " +
 		"rm is model_rm, object mv and rename are model_rename, and a show or list is model_get.\n\n" +
 		"Grounding in schema.org, one object per request, the objects others hold first: " +
 		"schema_suggest with object ranks types (schema_show reads one); schema_suggest with object and type scores its fields; " +
-		"schema_map with the type, field: [\"f=property\", ...] and dry_run: true, then without; " +
-		"schema_unmap with custom: true where nothing fits; then validate.\n\n" +
+		"schema_map with target: Context.Object, term: the type, field: [\"f=property\", ...] and dry_run: true, then without; " +
+		"schema_unmap with target and custom: true where nothing fits; then validate.\n\n" +
 		"Simulation: rule_test runs a rule's cases, or an expression on a payload; machine_simulate steps a lifecycle through events, " +
-		"and with flow and no machine runs a flow's steps.\n\n" +
+		"and with flow (no machine) runs a flow's steps.\n\n" +
 		"Full output schemas: domainforge agent describe --json (CLI).\n")
 	return b.String()
 }
 
-// cliTools maps each command that has a tool to it, from the operation
+// CLITools maps each command that has a tool to it, from the operation
 // table (Meta.Tool), and the commands whose inputs a tool takes only on MCP
 // (Meta.MCPOnlyVia) to that tool.
-func cliTools() string {
+func CLITools() string {
 	var pairs []string
 	for _, d := range Operations() {
 		m := d.Describe().Meta
@@ -75,6 +75,8 @@ func cliTools() string {
 			pairs = append(pairs, strings.ReplaceAll(m.MCPOnlyVia, ".", " ")+" → "+m.Tool+" (flow, no machine)")
 		}
 	}
+	// gen all writes every enabled target: generate with no target, writing.
+	pairs = append(pairs, "gen all → generate (dry_run: false)")
 	sort.Strings(pairs)
 	return strings.Join(pairs, ", ")
 }

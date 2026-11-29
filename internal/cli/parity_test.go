@@ -413,6 +413,23 @@ func TestParity_ProjectOperations(t *testing.T) {
 	}
 }
 
+// machine_simulate with neither a machine nor a flow is a bad value whose
+// hint lists the machines: MCP only, since the CLI's machine simulate takes
+// <machine> and flow simulate <flow> (docs/contract.md, MCP-only inputs).
+func TestMCP_MachineSimulateWithNothing(t *testing.T) {
+	dir := copyExample(t)
+	res := callTool(t, core.Deps{Build: testBuild, Log: discard(),
+		Files: func() (core.Files, error) { return store.Open(dir) }}, "machine_simulate", map[string]any{})
+	require.True(t, res.IsError)
+	b, err := json.Marshal(res.StructuredContent)
+	require.NoError(t, err)
+	env := envelope(t, result{stdout: string(b)})
+	assert.False(t, env.OK)
+	require.Len(t, env.Problems, 1)
+	assert.Equal(t, "model.bad_value", env.Problems[0].Code)
+	assert.Equal(t, "domainforge machine list", env.Problems[0].Hint)
+}
+
 // flowRunOf is machine_simulate's envelope of a flow run as flow simulate's:
 // its data is the tool's data.run, whose other fields are empty
 // (docs/contract.md, MCP-only inputs).

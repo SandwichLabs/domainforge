@@ -591,6 +591,7 @@ help, never the root's:
 | the same with nothing near | `unknown command "frob" for "domainforge object"` | `domainforge object --help` |
 | an unknown top-level command (`objects list`) | `unknown command "objects" for "domainforge" (did you mean object?)` | `domainforge object --help` |
 | an unknown flag (`rule case add R-001 --exp pass`) | `unknown flag: --exp (did you mean --expect?)` | `domainforge rule case add --help` |
+| a flag renamed without an alias (`flow simulate PlaceOrder --object …`) | `unknown flag: --object (did you mean --instance-payload?)` | `domainforge flow simulate --help` |
 | too few or too many arguments (`object show`) | `object show takes <object>: got none` | `domainforge object show --help` |
 
 - The verb suggestion is cobra's (`SuggestionsFor`: distance 2, or a prefix), the first one; the
@@ -599,6 +600,10 @@ help, never the root's:
   ([project-format.md, Hints](project-format.md#hints) has its distances). The suggestion goes in
   the message, in the `(did you mean X?)` form other hints use, and the hint stays a command that
   runs: `--help` of the suggested command, which needs no arguments.
+- A flag renamed or moved with no alias ([CHANGELOG.md](../CHANGELOG.md), Removed) is suggested
+  by name from `renamedFlags` (`internal/cli/help.go`), before the nearest: `flow simulate
+  --object` is `--instance-payload`, and `machine simulate`'s flow-run flags are `flow simulate
+  --expect` and the rest. It is a suggestion only: the old flag still fails.
 - The message is one line (cobra's multi-line "Did you mean this?" is not kept).
 - Other usage errors (a bad flag value, a config value) keep their message and get the failing
   command's `--help` as hint, unless core gave one of its own.
@@ -803,13 +808,15 @@ disagree: `agentGuide`, one string literal today, becomes named consts that both
    (`object show`, `… list`) is `model_get`. Hints stay CLI commands.
 5. Grounding in schema.org, as tutorial 05 §13 found a small model needs it: one object per
    request, the objects other objects hold first; `schema_suggest` with `object`, then with
-   `type` for its fields; `schema_map` with `field` and `dry_run: true`, then without;
-   `schema_unmap` with `custom: true` where nothing fits; `validate`.
+   `type` for its fields; `schema_map` with `target`, `term`, `field` and `dry_run: true`, then
+   without; `schema_unmap` with `target` and `custom: true` where nothing fits; `validate`.
 6. Simulation: `rule_test` for a rule's cases or an expression on a payload, `machine_simulate`
    for a lifecycle, and, with `flow` and no `machine`, for a flow run.
 
 They are at most 4 KiB (a test), and a test applies the example to a new project, as it does
-`agent init`'s. They name `domainforge agent describe --json` (CLI) for the full output schemas.
+`agent init`'s. Another holds every argument they name to the tool named before it, and each
+call (`schema_map with …`) to its tool's required inputs. The command list adds `gen all` →
+`generate` (`dry_run: false`), which has no tool of its own. They name `domainforge agent describe --json` (CLI) for the full output schemas.
 
 ### Tool descriptions
 

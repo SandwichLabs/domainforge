@@ -122,12 +122,33 @@ func flagError(cmd *cobra.Command, err error) error {
 		}
 		cmd.LocalFlags().VisitAll(visit)
 		cmd.InheritedFlags().VisitAll(visit)
-		if near := nearestFlag(m[1], names); near != "" {
+		if was := renamedFlag(strings.TrimPrefix(cmd.CommandPath(), cmd.Root().Name()+" "), m[1]); was != "" {
+			msg += " (did you mean " + was + "?)"
+		} else if near := nearestFlag(m[1], names); near != "" {
 			msg += " (did you mean --" + near + "?)"
 		}
 	}
 	return contract.Usage(errors.New(msg), helpHint(cmd))
 }
+
+// renamedFlags is each command's flags renamed or moved without an alias
+// (CHANGELOG.md, Removed): the old name to the new, "--new" on the same
+// command or "command --new" on another. It is for the usage error's
+// suggestion only: the old flag still fails.
+func renamedFlags() map[string]map[string]string {
+	flowRun := func(f string) string { return "flow simulate --" + f }
+	return map[string]map[string]string{
+		"flow simulate": {"object": "--instance-payload"},
+		"machine simulate": {
+			"instance-object": flowRun("instance-payload"), "payload": flowRun("payload"), "failure": flowRun("failure"),
+			"failure-payload": flowRun("failure-payload"), "interrupt-at": flowRun("interrupt-at"),
+			"expect": flowRun("expect"), "held": flowRun("held"), "check": flowRun("check"),
+		},
+	}
+}
+
+// renamedFlag is what the flag name of the command at path is now, or "".
+func renamedFlag(path, name string) string { return renamedFlags()[path][name] }
 
 // argsError is an argument validator's error on cmd as a usage error. Under
 // a group (or the root), an argument is an unknown command: the message

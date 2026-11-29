@@ -329,7 +329,7 @@ type FlowStepEditIn struct {
 	Step      string    `json:"step" arg:"step" jsonschema:"the step: Ordering.PlaceOrder/PlaceOrder"`
 	Actor     *string   `json:"actor,omitempty" flag:"actor" jsonschema:"who or what sends the command; empty clears"`
 	Aggregate *string   `json:"aggregate,omitempty" flag:"aggregate" jsonschema:"the object that handles it (clears {{instance}}); empty clears"`
-	Instance  *string   `json:"instance,omitempty" flag:"instance" jsonschema:"the flow's instance that handles it (clears aggregate and instances); empty clears"`
+	Instance  *string   `json:"instance,omitempty" flag:"instance" jsonschema:"the flow's instance that handles it (clears {{aggregate}} and {{instances}}); empty clears"`
 	Instances *[]string `json:"instances,omitempty" flag:"instances" split:"," jsonschema:"several of the flow's instances that take its event together (clears {{aggregate}} and {{instance}}); empty clears"`
 	Holds     *[]string `json:"holds,omitempty" flag:"holds" split:"," jsonschema:"shared instances whose lock the step takes for its run; empty clears"`
 	Releases  *[]string `json:"releases,omitempty" flag:"releases" split:"," jsonschema:"instances whose lock the step lets go of; empty clears"`
@@ -560,7 +560,7 @@ type FlowFailureEditIn struct {
 	Failure      string    `json:"failure" arg:"failure" jsonschema:"the failure: its when text, or its number (1 is the first)"`
 	When         *string   `json:"when,omitempty" flag:"when" jsonschema:"what goes wrong (it names the failure)"`
 	Event        *string   `json:"event,omitempty" flag:"event" jsonschema:"the event raised; empty clears"`
-	Instance     *string   `json:"instance,omitempty" flag:"instance" jsonschema:"the instance its event goes to (clears instances); empty: the step's"`
+	Instance     *string   `json:"instance,omitempty" flag:"instance" jsonschema:"the instance its event goes to (clears {{instances}}); empty: the step's"`
 	Instances    *[]string `json:"instances,omitempty" flag:"instances" split:"," jsonschema:"several instances its event goes to (clears {{instance}}); empty: the step's"`
 	Compensation *string   `json:"compensation,omitempty" flag:"compensation" jsonschema:"how it is put right; empty clears"`
 	DryRun       bool      `json:"dry_run,omitempty" flag:"dry-run" jsonschema:"show the changes without writing"`
