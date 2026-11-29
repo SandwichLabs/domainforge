@@ -288,7 +288,7 @@ that read as valid before can now be refused ([CHANGELOG.md](../CHANGELOG.md)).
   |---|---|---|
   | `uuid` | 8-4-4-4-12 hexadecimal digits, upper or lower case or mixed, any version and variant, the nil UUID (`00000000-0000-0000-0000-000000000000`) included; no braces, no `urn:uuid:` | 36 (its grammar) |
   | `email` | the WHATWG HTML standard's "valid email address" (the `input type=email` grammar): an ASCII local part of letters, digits and ``.!#$%&'*+/=?^_`{|}~-``, then `@`, then dot-separated labels of 1 to 63 letters, digits and hyphens, none starting or ending with a hyphen. No quoted local part, no comments, no address literal, no Unicode (`idn-email` is another format) | 254 |
-  | `uri` | an RFC 3986 `URI`: a scheme, `:`, a hierarchical part (`//` authority and path, or a path with no `//`), an optional `?query` and an optional `#fragment`, every character as the grammar allows it (a space, a non-ASCII letter or a bad `%` escape is refused). The scheme is required, so `//a/b` and `/a/b` are `uri-reference`s, not `uri`s | 2048 |
+  | `uri` | an RFC 3986 `URI`: a scheme, `:`, a hierarchical part (`//` authority and path, or a path with no `//`), an optional `?query` and an optional `#fragment`, every character as the grammar allows it (a space, a non-ASCII letter or a bad `%` escape is refused). The scheme is required, so `//a/b` and `/a/b` are `uri-reference`s, not `uri`s | 8192 |
 
 - **The expressions**, exact (the table in `internal/model` holds these
   strings, and a test holds this document to it). Each is RE2 with no flags,
@@ -315,20 +315,28 @@ that read as valid before can now be refused ([CHANGELOG.md](../CHANGELOG.md)).
   trimmed. The programs are 40 (uuid), 259 (email) and 1092 (uri)
   instructions, under the evaluators' cap of 4096.
 - **The length cap comes first.** A value of more characters (code points) than
-  its cap is a `format` issue without running the expression (an expression
-  cannot bound the whole: unlimited labels), which also bounds the work (a
-  uri of 8000 characters runs in no time; 60000 is "too costly" as a plain
-  pattern is). The cap is not `max_length`: it has its own message and a
-  field's `max_length` may be lower.
+  its cap (36 for a uuid too, which its grammar already implies) is a `format`
+  issue without running the expression, in core and in both evaluators, written
+  as the check `size(v) <= CAP && v.matches(EXPRESSION)` (so a 60000-character
+  value is that issue, never `constraint_error`, though the same text is "too
+  costly" as a plain pattern). An expression cannot bound the whole (labels are
+  unlimited), and the cap bounds the work: a test pins the Pike VM's worst case
+  at the cap below the evaluators' budget of 1M visits. The cap is not
+  `max_length`: a field's `max_length` may be lower and has its own issue. A
+  value over the cap gets the message of a value that does not match (below),
+  which names the cap.
 - **Which fields.** A field of type `uuid`, `uri` or `email` (so `list uuid`
   too: each element, at its own path, `ids[2]`), and a text field with `format:
   uuid`, `uri` or `email` (`format` applies to text, so not to a list: as
   today). A type and a `format` that disagree (`type: uuid, format: email`)
-  both apply: a value must satisfy each, so no value is valid, and `validate`
-  warns (`rule.bad_constraint`: "Customer.id is a uuid, but its format is
-  email: no value is both"). Agreeing ones (`type: uuid, format: uuid`) are
-  one check. A `format` with no definition (`date-time`) beside a `uuid`
-  type is the info below and the type's check.
+  both apply, the type's format first: a value failing both has two `format`
+  issues at the one path, in that order, one failing a single one has one, and
+  `validate` warns (`rule.bad_constraint`: "Customer.id is a uuid, but its format
+  is email: no value is both"). Agreeing ones (`type: uuid, format: uuid`) are
+  one check. A `format` with no definition (`date-time`) beside a `uuid` type
+  is the info below and the type's check. (The JSON Schema target lets
+  `format` replace the type's format, `schema.go`'s `identity`; a disagreement
+  is a model error either way, so the checks do not follow it.)
 - **The issue.** A value that fails is one issue, kind `format`, at the
   field's path, listed after `pattern` (the order is `min`, `max`,
   `min_length`, `max_length`, `pattern`, `format`; both a broken `pattern` and
@@ -336,11 +344,11 @@ that read as valid before can now be refused ([CHANGELOG.md](../CHANGELOG.md)).
   a pattern is, and it never quotes the value (it may be as long as the
   payload cap allows). The messages, with the path in front as every field issue
   has it (`id: it is not a valid uuid (...)`):
-  - `it is not a valid uuid (8-4-4-4-12 hexadecimal digits)`
+  - `it is not a valid uuid (8-4-4-4-12 hexadecimal digits, 36 characters)`
   - `it is not a valid email (the HTML standard's grammar, at most 254 characters)`
-  - `it is not a valid uri (RFC 3986 with a scheme, at most 2048 characters)`
+  - `it is not a valid uri (RFC 3986 with a scheme, at most 8192 characters)`
   - a `ref`'s value, with the target: `it is not a valid uuid, the format of
-    Customer's identity (8-4-4-4-12 hexadecimal digits)`.
+    Customer's identity (8-4-4-4-12 hexadecimal digits, 36 characters)`.
 - **`enum` values** are checked too: an enum value of a field with a defined
   format that is not valid in it (`not-a-uuid` on a `uuid` field) is the
   `rule.bad_constraint` warning of an enum value that is not of the field's type
@@ -360,8 +368,8 @@ that read as valid before can now be refused ([CHANGELOG.md](../CHANGELOG.md)).
   with the format of X's identity field: its type (`uuid`, `uri`, `email`) or its
   `format`, as for any field. The identity is found as the JSON Schema target
   finds it, the first field with `identity: true`: with two (composite
-  identity is not modelled) the first decides, and a second one is not
-  checked; with none, or an identity of another type (an `integer` id: the
+  identity is not modelled: `validate` warns, `ddd.multiple_identity`) the first
+  decides and the second is not used; with none, or an identity of another type (an `integer` id: the
   value stays a string, as in CEL) or a format that is not defined, nothing is
   checked. An imported X is resolved through its import, as every ref is
   (`Billing:Invoicing.Invoice`), and its identity field's format applies;
@@ -374,12 +382,20 @@ that read as valid before can now be refused ([CHANGELOG.md](../CHANGELOG.md)).
   the field's pattern (a `format` entry with the expression and its program),
   from the one table, so Go, TypeScript and DomainForge agree
   (random strings, Go against TypeScript, are tested).
-  It is not a rule: `rule list`, `rule test` and the field's CEL do not
-  show it (`ConstraintParts` leaves it out, as it does today), a `rule test`
-  payload and a simulated event payload are converted, not constraint-checked
-  (as before), and CEL in rules is unchanged. The tla target is unchanged: a
+  A field's row in `rule list` (a field with a constraint or a `format:`) shows
+  its format check in the expression, as `size(f) <= CAP && f.matches("…")`
+  (`f.all(item, …)` on a list), and `rule test` on that field runs it, as it
+  runs `pattern`; a field with only a type (a bare `uuid`) has no row, and is
+  still checked by `object check`. A rule case's payload and a simulated
+  object or event payload are converted, not constraint-checked, as for
+  `pattern`, and CEL in rules is unchanged. The tla target is unchanged: a
   text value is an opaque string there. The JSON Schema and OpenAPI targets
   already write `format`.
+- **The `ids` setting.** With `ids: ulid` or `opaque` the published schema
+  gives an identity (and a `ref`) a ULID pattern or a plain string, while the
+  checks above use the model's identity field: a uuid identity refuses a ULID
+  that the generated schema accepts. `ids: model` agrees with them (`ids: uuid`
+  too, for a uuid identity); use it to keep the two the same.
 
 ### CEL
 
