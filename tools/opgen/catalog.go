@@ -20,13 +20,13 @@ type catalog struct {
 }
 
 // renderCatalog writes every operation's CLI binding, input schema (the
-// one the MCP SDK infers: jsonschema.ForType) and output schema, as JSON
+// one the MCP server lists: core.InputSchema) and output schema, as JSON
 // for internal/core to embed. Output schemas are shared by type name.
 func renderCatalog(ops []op) ([]byte, error) {
 	c := catalog{Operations: make([]core.CatalogOp, 0, len(ops)), Schemas: map[string]any{}}
 	outTypes := map[string]reflect.Type{}
 	for _, o := range ops {
-		in, err := jsonschema.ForType(o.In, &jsonschema.ForOptions{})
+		in, err := core.InputSchema(o.In)
 		if err != nil {
 			return nil, fmt.Errorf("operation %s: input schema: %w", o.Name, err)
 		}
@@ -43,7 +43,7 @@ func renderCatalog(ops []op) ([]byte, error) {
 			c.Schemas[outName] = out
 		}
 		co := core.CatalogOp{
-			Name: o.Name, Command: strings.Join(o.Path, " "), Summary: o.Summary,
+			Name: o.Name, Command: strings.Join(o.Path, " "), Summary: o.Short, Examples: o.Examples,
 			ReadOnly: o.ReadOnly, Destructive: o.Destructive,
 			Args: []core.CatalogArg{}, Flags: []core.CatalogFlag{},
 			InputSchema: in, OutputType: outName,

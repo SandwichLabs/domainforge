@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/google/jsonschema-go/jsonschema"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/spf13/pflag"
 	"github.com/stretchr/testify/assert"
@@ -131,13 +132,22 @@ func TestAgentDescribe_MatchesMCP(t *testing.T) {
 		} else {
 			assert.Nil(t, tool.Annotations.DestructiveHint, *op.Tool)
 		}
-		// MCP's output schema is the envelope; its data is the catalog's.
+		// MCP's output schema is the envelope; its data is the catalog's,
+		// cut below two levels (docs/contract.md, Output schemas and the size
+		// of the tool list), and the tools an agent does not branch on list
+		// none.
+		if core.NoOutputSchema(*op.Tool) {
+			assert.Nil(t, tool.OutputSchema, *op.Tool)
+			continue
+		}
+		var full jsonschema.Schema
+		require.NoError(t, json.Unmarshal([]byte(jsonOf(t, c.Schemas[op.OutputType])), &full))
 		var out map[string]any
 		require.NoError(t, json.Unmarshal([]byte(jsonOf(t, tool.OutputSchema)), &out))
 		props, ok := out["properties"].(map[string]any)
 		require.True(t, ok, *op.Tool)
 		data := props["data"]
-		assert.JSONEq(t, jsonOf(t, c.Schemas[op.OutputType]), jsonOf(t, stripNull(data)), *op.Tool)
+		assert.JSONEq(t, jsonOf(t, core.CutSchema(&full, core.OutputCutDepth)), jsonOf(t, stripNull(data)), *op.Tool)
 	}
 	assert.Equal(t, len(tools.Tools), n, "every tool is in the catalog")
 	// Removals, and generate: a write removes the generated files the model

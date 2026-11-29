@@ -81,13 +81,25 @@ func catalogOp(t testing.TB, name string) core.CatalogOp {
 	return core.CatalogOp{}
 }
 
-// properties returns an operation's input schema properties: name to type
-// ("string", "integer", "boolean", "number", "array").
+// properties returns an operation's input schema properties that the
+// command line also takes: name to type ("string", "integer", "boolean",
+// "number", "array"). An MCP-only input (machine_simulate's flow run) is
+// left out: the CLI's form of it is another operation's (flow simulate).
 func properties(op core.CatalogOp) map[string]string {
 	out := map[string]string{}
 	s, _ := op.InputSchema.(map[string]any)
 	ps, _ := s["properties"].(map[string]any)
+	bound := map[string]bool{}
+	for _, f := range op.Flags {
+		bound[f.Property] = true
+	}
+	for _, a := range op.Args {
+		bound[a.Property] = true
+	}
 	for name, v := range ps {
+		if !bound[name] {
+			continue
+		}
 		p, _ := v.(map[string]any)
 		switch ty := p["type"].(type) {
 		case string:
@@ -110,6 +122,12 @@ func required(op core.CatalogOp) []string {
 	for _, r := range asSlice(s["required"]) {
 		if name, ok := r.(string); ok {
 			out = append(out, name)
+		}
+	}
+	// An argument the CLI requires though MCP does not (mcp:"optional").
+	for _, a := range op.Args {
+		if !a.Optional && !slices.Contains(out, a.Property) {
+			out = append(out, a.Property)
 		}
 	}
 	return out
@@ -207,7 +225,7 @@ var fixtures = map[string][]fixture{
 	"export":        {{}},
 	"apply": {{in: map[string]any{"document": refundDoc}},
 		// The check (docs/contract.md, Checks): a document that would change the project fails it.
-		{label: "check", in: map[string]any{"document": refundDoc, "check_unchanged": true}, fails: true}},
+		{label: "check", in: map[string]any{"document": refundDoc, "check": true}, fails: true}},
 	"fmt":                 {{prep: handEdit, in: map[string]any{}}},
 	"project.restore":     {{inFn: restoreGlossary, in: map[string]any{"yes": true}}},
 	"import.list":         {{prep: withImport}},
@@ -271,10 +289,15 @@ var fixtures = map[string][]fixture{
 		"event": "OrderRefunded", "effect": []any{"total={'amount': 0.0, 'currency': total.currency}"}}}},
 	"machine.transition.edit": {{in: map[string]any{"transition": "Ordering.Order#lifecycle/Paid:OrderShipped:Shipped", "command": "dispatch"}},
 		{in: map[string]any{"transition": "Ordering.Order#lifecycle/Placed:PaymentReceived:Paid", "effect": []any{"total=event.amount", "placedAt=placedAt"}}}},
-	"machine.analyze": {{in: map[string]any{"machine": "Ordering.Order#lifecycle"}}},
-	"machine.simulate": {{in: map[string]any{"machine": "Ordering.Order#lifecycle", "event": []any{"OrderPlaced"}}},
-		{in: map[string]any{"flow": "Ordering.PlaceOrder", "instance_object": []any{`order={"lines": [], "total": {"amount": 0, "currency": "EUR"}}`}, "expect": "failed@1"}}},
-	"flow.simulate": {{in: map[string]any{"flow": "Ordering.PlaceOrder", "object": []any{`order={"lines": [{"quantity": 1, "price": {"amount": 10, "currency": "EUR"}}], "total": {"amount": 10, "currency": "EUR"}}`,
+	"machine.analyze":       {{in: map[string]any{"machine": "Ordering.Order#lifecycle"}}},
+	"machine.simulate":      {{in: map[string]any{"machine": "Ordering.Order#lifecycle", "event": []any{"OrderPlaced"}}}},
+	"machine.rm":            {{in: map[string]any{"machine": "Payments.Payment#lifecycle", "yes": true}}},
+	"machine.state.rm":      {{in: map[string]any{"state": "Payments.Payment#lifecycle/Declined", "yes": true}}},
+	"machine.transition.rm": {{in: map[string]any{"transition": "Ordering.Order#lifecycle/Paid:OrderShipped:Shipped", "yes": true}}},
+	"rule.rm":               {{in: map[string]any{"rule": "R-002", "yes": true}}},
+	"flow.rm":               {{in: map[string]any{"flow": "Ordering.PlaceOrder", "yes": true}}},
+	"flow.step.rm":          {{in: map[string]any{"step": "Ordering.PlaceOrder/CapturePayment", "yes": true}}},
+	"flow.simulate": {{in: map[string]any{"flow": "Ordering.PlaceOrder", "instance_payload": []any{`order={"lines": [{"quantity": 1, "price": {"amount": 10, "currency": "EUR"}}], "total": {"amount": 10, "currency": "EUR"}}`,
 		`payment={"amount": {"amount": 10, "currency": "EUR"}}`}, "payload": []any{`CapturePayment={"amount": {"amount": 10, "currency": "EUR"}}`},
 		"expect": "done"}},
 		{label: "a run that does not end as expected", in: map[string]any{"flow": "Ordering.PlaceOrder", "expect": "done"}, fails: true}},

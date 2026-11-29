@@ -561,11 +561,11 @@ flow means](../project-behaviour.md#what-a-flow-means).
 
 ## 8. Run the flow
 
-`flow simulate` runs the flow once with concrete payloads. `--object`
+`flow simulate` runs the flow once with concrete payloads. `--instance-payload`
 gives the loan's starting fields and `--payload` each step's event:
 
 ```sh
-domainforge flow simulate BorrowCopy --object 'Loan={"borrowedOn": "2026-03-02", "dueOn": "2026-03-23"}' --payload 'HandOut={"handedOutOn": "2026-03-02"}' --payload 'ReturnCopy={"returnedOn": "2026-03-20"}'
+domainforge flow simulate BorrowCopy --instance-payload 'Loan={"borrowedOn": "2026-03-02", "dueOn": "2026-03-23"}' --payload 'HandOut={"handedOutOn": "2026-03-02"}' --payload 'ReturnCopy={"returnedOn": "2026-03-20"}'
 ```
 
 ```text
@@ -592,7 +592,7 @@ guard blocks `HandOut`. `--expect` turns a run into a check that exits 1 when th
 ends any other way, so each path can be a line in CI:
 
 ```sh
-domainforge flow simulate BorrowCopy --object 'Loan={"borrowedOn": "2026-03-02", "dueOn": "2026-03-23"}' --payload 'HandOut={"handedOutOn": "2026-03-03"}' --expect failed@HandOut
+domainforge flow simulate BorrowCopy --instance-payload 'Loan={"borrowedOn": "2026-03-02", "dueOn": "2026-03-23"}' --payload 'HandOut={"handedOutOn": "2026-03-03"}' --expect failed@HandOut
 ```
 
 ```text
@@ -612,7 +612,7 @@ What if a return is dated before the loan began? The guard on
 `Active → Returned` blocks it, and `ReturnCopy` has no failure path:
 
 ```sh
-domainforge flow simulate BorrowCopy --object 'Loan={"borrowedOn": "2026-03-02", "dueOn": "2026-03-23"}' --payload 'HandOut={"handedOutOn": "2026-03-02"}' --payload 'ReturnCopy={"returnedOn": "2026-03-01"}' --expect done   # exit 1
+domainforge flow simulate BorrowCopy --instance-payload 'Loan={"borrowedOn": "2026-03-02", "dueOn": "2026-03-23"}' --payload 'HandOut={"handedOutOn": "2026-03-02"}' --payload 'ReturnCopy={"returnedOn": "2026-03-01"}' --expect done   # exit 1
 ```
 
 ```text
@@ -639,7 +639,7 @@ path, and the same run ends `failed`:
 
 ```sh
 domainforge flow failure add Lending.BorrowCopy/ReturnCopy --when "The return is dated before the loan began" --compensation "Check the date stamp and record the return again"
-domainforge flow simulate BorrowCopy --object 'Loan={"borrowedOn": "2026-03-02", "dueOn": "2026-03-23"}' --payload 'HandOut={"handedOutOn": "2026-03-02"}' --payload 'ReturnCopy={"returnedOn": "2026-03-01"}' --expect failed@ReturnCopy
+domainforge flow simulate BorrowCopy --instance-payload 'Loan={"borrowedOn": "2026-03-02", "dueOn": "2026-03-23"}' --payload 'HandOut={"handedOutOn": "2026-03-02"}' --payload 'ReturnCopy={"returnedOn": "2026-03-01"}' --expect failed@ReturnCopy
 ```
 
 ```text

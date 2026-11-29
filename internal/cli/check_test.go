@@ -26,8 +26,8 @@ import (
 // simulate --check.
 
 // happyFlow is the inputs of a PlaceOrder run that ends done.
-var happyFlow = []string{"--object", `order={"lines": [{"quantity": 1, "price": {"amount": 10, "currency": "EUR"}}], "total": {"amount": 10, "currency": "EUR"}}`,
-	"--object", `payment={"amount": {"amount": 10, "currency": "EUR"}}`, "--payload", `CapturePayment={"amount": {"amount": 10, "currency": "EUR"}}`}
+var happyFlow = []string{"--instance-payload", `order={"lines": [{"quantity": 1, "price": {"amount": 10, "currency": "EUR"}}], "total": {"amount": 10, "currency": "EUR"}}`,
+	"--instance-payload", `payment={"amount": {"amount": 10, "currency": "EUR"}}`, "--payload", `CapturePayment={"amount": {"amount": 10, "currency": "EUR"}}`}
 
 // badRef is the example with a field whose type names nothing (an error).
 var badRef = with([]string{"object", "field", "add", "Ordering.Order", "coupon", "ref Coupon"})
@@ -205,7 +205,7 @@ func TestCheck_ExitCodes(t *testing.T) {
 		{"flow simulate check with expect", example, append([]string{"flow", "simulate", "PlaceOrder", "--check", "--expect", "done"}, happyFlow...), contract.ExitOK, ""},
 		{"flow simulate expect alone is the gate", example, []string{"flow", "simulate", "PlaceOrder", "--expect", "done"}, contract.ExitInvalid, core.CodeFlowUnexpectedEnd},
 		{"flow simulate without check", example, []string{"flow", "simulate", "PlaceOrder"}, contract.ExitOK, ""},
-		{"machine simulate check is a flow run's", example, []string{"machine", "simulate", "Ordering.Order", "--check"}, contract.ExitUsage, model.CodeBadValue},
+		{"machine simulate has no check: a flow run is flow simulate's", example, []string{"machine", "simulate", "Ordering.Order", "--check"}, contract.ExitUsage, "usage"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -319,17 +319,12 @@ func TestParity_Checks(t *testing.T) {
 			map[string]any{"targets": []string{"eval"}, "check": true}},
 		{"gen eval strict run fails", evalStrict, []string{"gen", "diff", "--target", "eval", "--dry-run=false"}, "", "generate",
 			map[string]any{"targets": []string{"eval"}, "dry_run": false}},
-		{"apply check passes", example, []string{"apply", "-f", "-", "--check-unchanged"}, "contexts:\n  - name: Payments\n",
-			"model_apply", map[string]any{"document": "contexts:\n  - name: Payments\n", "check_unchanged": true}},
-		{"apply check fails", example, []string{"apply", "-f", "-", "--check-unchanged"}, refundYAML,
-			"model_apply", map[string]any{"document": refundYAML, "check_unchanged": true}},
 		{"apply check (new name) passes", example, []string{"apply", "-f", "-", "--check"}, "contexts:\n  - name: Payments\n",
 			"model_apply", map[string]any{"document": "contexts:\n  - name: Payments\n", "check": true}},
 		{"apply check (new name) fails", example, []string{"apply", "-f", "-", "--check"}, refundYAML,
 			"model_apply", map[string]any{"document": refundYAML, "check": true}},
 		{"validate check passes", example, []string{"validate", "--check"}, "", "validate", map[string]any{"check": true}},
 		{"validate check fails", badRef, []string{"validate", "--check"}, "", "validate", map[string]any{"check": true}},
-		{"validate strict, the old name", badRef, []string{"validate", "--strict"}, "", "validate", map[string]any{"strict": true}},
 		{"flow simulate check fails", example, []string{"flow", "simulate", "Ordering.PlaceOrder", "--check"}, "",
 			"machine_simulate", map[string]any{"flow": "Ordering.PlaceOrder", "check": true}},
 		{"rule test every rule", example, []string{"rule", "test"}, "", "rule_test", map[string]any{}},
@@ -364,6 +359,9 @@ func TestParity_Checks(t *testing.T) {
 				Files: func() (core.Files, error) { return store.Open(m.dir) }}, tc.tool, tc.toolIn)
 			got, err := json.Marshal(res.StructuredContent)
 			require.NoError(t, err)
+			if tc.cliArgs[0] == "flow" && tc.cliArgs[1] == "simulate" {
+				got = flowRunOf(t, got)
+			}
 			assert.JSONEq(t, cli.stdout, string(got))
 			var env struct{ OK bool }
 			require.NoError(t, json.Unmarshal(got, &env))

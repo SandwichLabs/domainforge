@@ -498,6 +498,25 @@ func notFoundHere(ctx context.Context, d Deps, err error) error {
 	return &out
 }
 
+// commandFor is the command line that runs op with in, rendered through
+// Deps.CommandLine so a hint that repeats the command with a fix keeps
+// every flag given (docs/project-format.md, Hints); short when the seam is
+// nil or refuses the input (one only MCP can send).
+func commandFor(d Deps, op string, in any, short string) string {
+	if d.CommandLine == nil {
+		return short
+	}
+	args, err := d.CommandLine(op, in)
+	if err != nil {
+		return short
+	}
+	words := []string{"domainforge"}
+	for _, a := range args {
+		words = append(words, textsafe.ShellQuote(a))
+	}
+	return strings.Join(words, " ")
+}
+
 // commandThatRan is the running operation's command line, its arguments
 // rendered from its input (Deps.CommandLine), so a hint adding --project
 // to it is runnable; the command path alone where it cannot be rendered.

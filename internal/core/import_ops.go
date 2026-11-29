@@ -202,7 +202,7 @@ func notLoaded(i *model.Import) error {
 // ImportRmIn removes an import.
 type ImportRmIn struct {
 	Name   string `json:"name" arg:"name" jsonschema:"the import's name"`
-	Yes    bool   `json:"yes,omitempty" flag:"yes" short:"y" jsonschema:"confirm the removal when elements still name the import"`
+	Yes    bool   `json:"yes,omitempty" flag:"yes" jsonschema:"confirm the removal when elements still name the import"`
 	DryRun bool   `json:"dry_run,omitempty" flag:"dry-run" jsonschema:"show the changes without writing"`
 }
 
@@ -325,7 +325,7 @@ func slicesDelete(list []*model.Import, i *model.Import) []*model.Import {
 
 // ImportPinIn pins imports.
 type ImportPinIn struct {
-	Name   string `json:"name,omitempty" arg:"name" jsonschema:"the import to pin; empty with all"`
+	Name   string `json:"name,omitempty" arg:"name" jsonschema:"the import to pin; empty with {{all}}"`
 	All    bool   `json:"all,omitempty" flag:"all" jsonschema:"pin every import"`
 	DryRun bool   `json:"dry_run,omitempty" flag:"dry-run" jsonschema:"show the changes without writing"`
 }

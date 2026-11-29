@@ -18,9 +18,9 @@ import (
 
 // RuleReportIn chooses the rules to run.
 type RuleReportIn struct {
-	Rule    string `json:"rule,omitempty" flag:"rule" jsonschema:"only this rule: R-001 (also when it has no cases); not with object or context"`
-	Object  string `json:"object,omitempty" flag:"object" jsonschema:"only this object's rules: Context.Object; not with rule or context"`
-	Context string `json:"context,omitempty" flag:"context" jsonschema:"only this context's rules; not with rule or object"`
+	Rule    string `json:"rule,omitempty" flag:"rule" jsonschema:"only this rule: R-001 (also when it has no cases); not with {{object}} or {{context}}"`
+	Object  string `json:"object,omitempty" flag:"object" jsonschema:"only this object's rules: Context.Object; not with {{rule}} or {{context}}"`
+	Context string `json:"context,omitempty" flag:"context" jsonschema:"only this context's rules; not with {{rule}} or {{object}}"`
 	Check   bool   `json:"check,omitempty" flag:"check" jsonschema:"a gate (docs/contract.md, Checks): fail (exit 1) if a case fails or errs, a rule does not type-check or the budget left cases unrun, as rule test does; the report is printed in text mode"`
 	Trace   bool   `json:"trace,omitempty" flag:"trace" jsonschema:"add each result's trace: the sub-expressions' values that decided it (rules[].results[].trace), failures first within the output's budget; it changes no result, count or exit code"`
 }
@@ -51,7 +51,7 @@ type RuleReportOut struct {
 func RuleReport() Op[RuleReportIn, RuleReportOut] {
 	return Op[RuleReportIn, RuleReportOut]{
 		Meta: Meta{Name: "rule.report", Path: []string{"rule", "report"}, ReadOnly: true,
-			Summary: "Run the test cases of one rule or every rule and report each result as data (exit 0; with --check a gate that fails, as rule test does)"},
+			Summary: "Run the test cases of one rule or every rule and report each result as data (exit 0; with {{check}} a gate that fails, as rule test does)"},
 		Run: runRuleReport,
 	}
 }

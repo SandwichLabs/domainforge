@@ -89,7 +89,12 @@ func exists(what, hint string) error {
 
 // notFound is the error for a reference to nothing.
 func notFound(what, hint string) error {
-	return contract.Fail(contract.ExitNotFound, model.CodeNotFound, what+" is not in this project", hint)
+	return notFoundMsg(what+" is not in this project", hint)
+}
+
+// notFoundMsg is model.not_found with its message whole.
+func notFoundMsg(msg, hint string) error {
+	return contract.Fail(contract.ExitNotFound, model.CodeNotFound, msg, hint)
 }
 
 // isProblem reports whether err carries a problem with the given code.

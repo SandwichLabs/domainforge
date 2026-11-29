@@ -61,7 +61,7 @@ type FlowInstanceAddIn struct {
 	Name        string   `json:"name" arg:"name" jsonschema:"the instance's name, an identifier unique in the flow: old"`
 	Aggregate   string   `json:"aggregate" flag:"aggregate" jsonschema:"the object it is an instance of: an aggregate of the flow's context, or Context.Name"`
 	Start       string   `json:"start,omitempty" flag:"start" jsonschema:"the state its machine starts in (Machine/State when the object has several machines); default: the initial state"`
-	With        []string `json:"with,omitempty" flag:"with" jsonschema:"a field value it starts with: FIELD=VALUE, VALUE a YAML or JSON value (repeat the flag for more): conflicts=0"`
+	With        []string `json:"with,omitempty" flag:"with" jsonschema:"a field value it starts with: FIELD=VALUE, VALUE a YAML or JSON value: conflicts=0"`
 	Shared      bool     `json:"shared,omitempty" flag:"shared" jsonschema:"one aggregate every run of the flow drives when several runs are checked together (the tla target's runs): two tabs on one directory"`
 	IfNotExists bool     `json:"if_not_exists,omitempty" flag:"if-not-exists" jsonschema:"succeed without changes when the flow already has an instance with this name"`
 	DryRun      bool     `json:"dry_run,omitempty" flag:"dry-run" jsonschema:"show the changes without writing"`
@@ -120,8 +120,8 @@ type FlowInstanceEditIn struct {
 	NewName   *string  `json:"new_name,omitempty" flag:"name" jsonschema:"rename it: every step, failure path and interruption that names it follows"`
 	Aggregate *string  `json:"aggregate,omitempty" flag:"aggregate" jsonschema:"the object it is an instance of"`
 	Start     *string  `json:"start,omitempty" flag:"start" jsonschema:"the state its machine starts in; empty: the initial state"`
-	With      []string `json:"with,omitempty" flag:"with" jsonschema:"a field value it starts with: FIELD=VALUE (repeat the flag for more; FIELD= removes it)"`
-	WithClear bool     `json:"with_clear,omitempty" flag:"with-clear" jsonschema:"remove every with value first (with --with: replace them)"`
+	With      []string `json:"with,omitempty" flag:"with" jsonschema:"a field value it starts with: FIELD=VALUE (FIELD= removes it)"`
+	WithClear bool     `json:"with_clear,omitempty" flag:"with-clear" jsonschema:"remove every with value first (with {{with}}: replace them)"`
 	Shared    *bool    `json:"shared,omitempty" flag:"shared" jsonschema:"one aggregate every run of the flow drives (true), or each run's own (false)"`
 	DryRun    bool     `json:"dry_run,omitempty" flag:"dry-run" jsonschema:"show the changes without writing"`
 }
@@ -259,8 +259,8 @@ func dropForeignWith(p *model.Project, f *model.Flow, in *model.Instance) []stri
 type FlowInstanceRmIn struct {
 	Flow   string `json:"flow" arg:"flow" jsonschema:"the flow: Tooling.RenameProject"`
 	Name   string `json:"name" arg:"name" jsonschema:"the instance: its name"`
-	Yes    bool   `json:"yes,omitempty" flag:"yes" short:"y" jsonschema:"confirm the removal"`
-	DryRun bool   `json:"dry_run,omitempty" flag:"dry-run" jsonschema:"show the changes without writing (needs no yes)"`
+	Yes    bool   `json:"yes,omitempty" flag:"yes" jsonschema:"confirm the removal"`
+	DryRun bool   `json:"dry_run,omitempty" flag:"dry-run" jsonschema:"show the changes without writing (needs no {{yes}})"`
 }
 
 // FlowInstanceRm removes an instance from a flow; the steps that name it
@@ -318,7 +318,7 @@ type FlowInterruptionAddIn struct {
 	When         string   `json:"when" flag:"when" jsonschema:"what happens, at any step: The tab closes"`
 	Event        string   `json:"event,omitempty" flag:"event" jsonschema:"the event delivered as compensation, if any: an event object, or Context.Name"`
 	Instance     string   `json:"instance,omitempty" flag:"instance" jsonschema:"the instance its event goes to (default: every instance)"`
-	Instances    []string `json:"instances,omitempty" flag:"instances" split:"," jsonschema:"or several instances its event goes to, comma-separated: old,new"`
+	Instances    []string `json:"instances,omitempty" flag:"instances" split:"," jsonschema:"or several instances its event goes to: old,new"`
 	Compensation string   `json:"compensation,omitempty" flag:"compensation" jsonschema:"what is left, and how it is put right"`
 	IfNotExists  bool     `json:"if_not_exists,omitempty" flag:"if-not-exists" jsonschema:"succeed without changes when the flow already has an interruption with this when"`
 	DryRun       bool     `json:"dry_run,omitempty" flag:"dry-run" jsonschema:"show the changes without writing"`
@@ -374,7 +374,7 @@ type FlowInterruptionEditIn struct {
 	When         *string   `json:"when,omitempty" flag:"when" jsonschema:"what happens (it names the interruption)"`
 	Event        *string   `json:"event,omitempty" flag:"event" jsonschema:"the event delivered as compensation; empty clears"`
 	Instance     *string   `json:"instance,omitempty" flag:"instance" jsonschema:"the instance its event goes to (clears instances); empty: every instance"`
-	Instances    *[]string `json:"instances,omitempty" flag:"instances" split:"," jsonschema:"several instances its event goes to, comma-separated (clears instance); empty: every instance"`
+	Instances    *[]string `json:"instances,omitempty" flag:"instances" split:"," jsonschema:"several instances its event goes to (clears {{instance}}); empty: every instance"`
 	Compensation *string   `json:"compensation,omitempty" flag:"compensation" jsonschema:"what is left, and how it is put right; empty clears"`
 	DryRun       bool      `json:"dry_run,omitempty" flag:"dry-run" jsonschema:"show the changes without writing"`
 }
@@ -422,8 +422,8 @@ func FlowInterruptionEdit() Op[FlowInterruptionEditIn, EditOut] {
 type FlowInterruptionRmIn struct {
 	Flow         string `json:"flow" arg:"flow" jsonschema:"the flow: Tooling.RenameProject"`
 	Interruption string `json:"interruption" arg:"interruption" jsonschema:"the interruption: its when text, or its number (1 is the first)"`
-	Yes          bool   `json:"yes,omitempty" flag:"yes" short:"y" jsonschema:"confirm the removal"`
-	DryRun       bool   `json:"dry_run,omitempty" flag:"dry-run" jsonschema:"show the changes without writing (needs no yes)"`
+	Yes          bool   `json:"yes,omitempty" flag:"yes" jsonschema:"confirm the removal"`
+	DryRun       bool   `json:"dry_run,omitempty" flag:"dry-run" jsonschema:"show the changes without writing (needs no {{yes}})"`
 }
 
 // FlowInterruptionRm removes one interruption from a flow.

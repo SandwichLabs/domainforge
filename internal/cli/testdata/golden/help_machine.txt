@@ -1,0 +1,31 @@
+Add, show, change, remove, analyze and simulate state machines (lifecycles)
+
+Usage:
+  domainforge machine [flags]
+  domainforge machine [command]
+
+Available Commands:
+  add         Add a state machine (a lifecycle) to an object, bound to its status field
+  analyze     Analyze a state machine: unreachable states, dead ends, a missing initial state, overlapping or ill-typed guards
+  edit        Change a state machine's status field or description
+  list        List state machines, optionally of one context or object
+  rm          Remove a state machine with its states and transitions; references to it are reported, not rewritten
+  show        Show a state machine: states, transitions and their problems
+  simulate    Step a state machine through events with sample payloads: which transitions fire and which guards pass or fail
+  state       Add, change and remove a machine's states
+  transition  Add, change and remove a machine's transitions
+
+Flags:
+  -h, --help   help for machine
+
+Global Flags:
+      --config string    user config file (default: ~/.config/domainforge/config.yaml)
+      --json             alias for --output json
+      --no-input         never prompt; on by default without a terminal
+      --offline          never touch the network
+  -o, --output string    output format: text, json or yaml
+      --project string   project directory (default: current directory)
+  -q, --quiet            print only results, no warnings
+  -v, --verbose          write debug logs to stderr and list everything in text output
+
+Use "domainforge machine [command] --help" for more information about a command.

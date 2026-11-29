@@ -1291,7 +1291,7 @@ func TestFlows_InstanceWithShown(t *testing.T) {
 	h.press("enter")
 	require.Nil(t, h.m.form)
 	in := h.m.fw.run.in(h.m.fwFlow().c, h.m.fwFlow().f)
-	assert.Equal(t, []string{`old={"lines": [{"x": 1}]}`}, in.Object, "with: is never sent: core applies it under the object")
+	assert.Equal(t, []string{`old={"lines": [{"x": 1}]}`}, in.InstancePayload, "with: is never sent: core applies it under the object")
 
 	// ASCII stays ASCII.
 	h2 := newHarness(t, "checkout", 120, 36, withTheme(ThemeMono, GlyphsASCII))
@@ -1426,7 +1426,7 @@ func TestFlows_RunFlowMarksTheSwimlane(t *testing.T) {
 	assert.Contains(t, f, "✓ Payments")
 	assert.Contains(t, f, "now order Paid · payment Captured ◉")
 	require.Len(t, h.m.log, 1, "one log line per flow: a run replaces it")
-	assert.Equal(t, `domainforge flow simulate Ordering.PlaceOrder --object 'order={"lines": [{"quantity": 1, "price": {"amount": 10, "currency": "EUR"}}], "total": {"amount": 10, "currency": "EUR"}}' --object 'payment={"amount": {"amount": 10, "currency": "EUR"}}' --payload 'CapturePayment={"amount": {"amount": 10, "currency": "EUR"}}'`, h.lastLog())
+	assert.Equal(t, `domainforge flow simulate Ordering.PlaceOrder --instance-payload 'order={"lines": [{"quantity": 1, "price": {"amount": 10, "currency": "EUR"}}], "total": {"amount": 10, "currency": "EUR"}}' --instance-payload 'payment={"amount": {"amount": 10, "currency": "EUR"}}' --payload 'CapturePayment={"amount": {"amount": 10, "currency": "EUR"}}'`, h.lastLog())
 	assert.Equal(t, before, h.read("contexts/ordering/flows/place-order.yaml"), "running writes nothing")
 
 	// The step-by-step simulator is still x on a state.

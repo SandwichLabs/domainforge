@@ -286,7 +286,7 @@ func ContextRename() Op[ContextRenameIn, EditOut] {
 // ContextRmIn removes a context.
 type ContextRmIn struct {
 	Context string `json:"context" arg:"context" jsonschema:"the context to remove, with all its objects"`
-	Yes     bool   `json:"yes,omitempty" flag:"yes" short:"y" jsonschema:"confirm the removal"`
+	Yes     bool   `json:"yes,omitempty" flag:"yes" jsonschema:"confirm the removal"`
 	DryRun  bool   `json:"dry_run,omitempty" flag:"dry-run" jsonschema:"show the changes and the problems they would leave, without writing"`
 }
 

@@ -216,7 +216,7 @@ func objectField(el element, name string) (*model.Field, error) {
 // SchemaMap maps an object to a schema.org type or a field to a property.
 func SchemaMap() Op[SchemaMapIn, EditOut] {
 	return Op[SchemaMapIn, EditOut]{
-		Meta: Meta{Name: "schema.map", Path: []string{"schema", "map"}, Tool: "schema_map",
+		Meta: Meta{Name: "schema.map", Examples: []Example{{Args: `schema map Ordering.Order schema:Order --field placedAt=schema:orderDate --dry-run`, Comment: "map an object and a field in one write"}}, Path: []string{"schema", "map"}, Tool: "schema_map",
 			Summary: "Map an object to a schema.org type, or a field to a schema.org property"},
 		Run: func(ctx context.Context, d Deps, in SchemaMapIn) (Result[EditOut], error) {
 			pairs, err := fieldPairs(in.Field)

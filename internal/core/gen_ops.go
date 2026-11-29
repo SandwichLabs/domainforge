@@ -96,7 +96,7 @@ type GenOut struct {
 // GenTargetIn is the input to gen openapi and gen jsonschema.
 type GenTargetIn struct {
 	Output string   `json:"output,omitempty" flag:"output" jsonschema:"write here instead (a path in the project; a directory for jsonschema, tla and docs)"`
-	Set    []string `json:"set,omitempty" flag:"set" jsonschema:"a setting for this run, KEY=VALUE (repeat; see gen targets)"`
+	Set    []string `json:"set,omitempty" flag:"set" jsonschema:"a setting for this run, KEY=VALUE (see gen targets)"`
 	DryRun bool     `json:"dry_run,omitempty" flag:"dry-run" jsonschema:"show each file's diff without writing"`
 	Yes    bool     `json:"yes,omitempty" flag:"yes" jsonschema:"replace or remove generated files edited by hand since"`
 }
@@ -180,8 +180,8 @@ func GenAll() Op[GenAllIn, GenOut] {
 // writes it when dry_run is false.
 func GenDiff() Op[GenerateIn, GenOut] {
 	return Op[GenerateIn, GenOut]{
-		Meta: Meta{Name: "gen.diff", Path: []string{"gen", "diff"}, Tool: "generate", Destructive: genDestructive,
-			Summary: "Generate OpenAPI, JSON Schema, TLA+, docs and an evaluator from the model: a dry run with each file's diff unless dry_run is false"},
+		Meta: Meta{Name: "gen.diff", Examples: []Example{{Args: `gen diff`, Comment: "what generating would change"}}, Path: []string{"gen", "diff"}, Tool: "generate", Destructive: genDestructive,
+			Summary: "Generate OpenAPI, JSON Schema, TLA+, docs and an evaluator from the model: a dry run with each file's diff unless {{dry_run}} is false"},
 		Run: func(ctx context.Context, d Deps, in GenerateIn) (Result[GenOut], error) {
 			dry := in.DryRun == nil || *in.DryRun
 			if in.Check && !dry {

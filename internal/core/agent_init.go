@@ -335,31 +335,39 @@ func agentSection(rel string) string {
 	for _, e := range ExitCodes() {
 		exits.WriteString("| " + strconv.Itoa(e.Code) + " | " + e.Meaning + " |\n")
 	}
-	guide := strings.Replace(agentGuide, "{{exit codes}}", exits.String(), 1)
-	prims := make([]string, 0, len(model.Primitives()))
-	for _, p := range model.Primitives() {
-		prims = append(prims, "`"+p+"`")
-	}
-	guide = strings.Replace(guide, "{{primitives}}", strings.Join(prims, ", "), 1)
 	where := ""
 	if rel != "." {
 		q := textsafe.ShellQuote(rel)
 		where = "The DomainForge project is in `" + rel + "/`: run `domainforge` from there, or pass `--project " + q +
 			"` from here (the commands below leave it out). Start the MCP server with `--project " + q + "` too.\n\n"
 	}
-	guide = strings.Replace(guide, "{{where}}", where, 1)
+	guide := guideIntro + where + guideCLI + guideRefs + "### Field types\n\n" + guideFieldTypes() +
+		guideBehaviour + exits.String() + "\n" + guideNeverBlock
 	return AgentBeginMarker + "\n" + guide + AgentEndMarker
 }
 
-const agentGuide = "## DomainForge\n\n" +
+// guideFieldTypes is the field types' list: the primitives, then the rest.
+func guideFieldTypes() string {
+	prims := make([]string, 0, len(model.Primitives()))
+	for _, p := range model.Primitives() {
+		prims = append(prims, "`"+p+"`")
+	}
+	return "- A primitive: " + strings.Join(prims, ", ") + ".\n" + guideFieldTypesRest
+}
+
+// The guide agent init writes, in named parts that MCPInstructions reuses
+// (docs/contract.md, Server instructions); agentSection joins them.
+const guideIntro = "## DomainForge\n\n" +
 	"This repository models its domain with [DomainForge](https://github.com/SandwichLabs/domainforge): " +
 	"bounded contexts, aggregates, entities, value objects and events, a glossary and requirements, " +
 	"state machines (an aggregate's lifecycle), business rules in CEL with sample payloads, and flows (use cases as steps), " +
 	"kept as YAML under the directory holding `domainforge.yaml`. Objects and fields can be mapped to " +
 	"schema.org terms, and OpenAPI 3.1 and JSON Schema 2020-12 are generated from the model into `gen/`. " +
-	"Change the model through `domainforge`, not by editing its YAML by hand.\n\n" +
-	"{{where}}" +
-	"### Start with these commands\n\n" +
+	"Change the model through `domainforge`, not by editing its YAML by hand.\n\n"
+
+// guideCLI is the commands, the loop, grounding and the apply document,
+// spelled for the CLI.
+const guideCLI = "### Start with these commands\n\n" +
 	"- `domainforge agent describe --json`: every command, its flags, input and output JSON Schemas, and the exit codes (`--op 'object add'` for one).\n" +
 	"- `domainforge schema search \"<noun>\" --json`: schema.org types and properties for a concept.\n" +
 	"- `domainforge apply -f model.yaml --dry-run --json`: what a model document would change, as diffs; drop `--dry-run` to write.\n" +
@@ -385,19 +393,24 @@ const agentGuide = "## DomainForge\n\n" +
 	"A partial document is a patch: elements are matched by identity (the `meta:` URIs `export` writes), else by name. " +
 	"`apply` adds and updates, and never deletes; elements the document leaves out are reported, not removed. " +
 	"Remove and rename with `domainforge rm <ref>` and `domainforge rename <ref> <new>`.\n\n" +
-	"```yaml\n" + AgentExample + "```\n\n" +
-	"References: `Context`, `Context.Object`, `Context.Object.field`, a glossary term, `REQ-nnn`, `From -> To` for a relation, " +
+	"```yaml\n" + AgentExample + "```\n\n"
+
+// guideRefs is the reference grammar.
+const guideRefs = "References: `Context`, `Context.Object`, `Context.Object.field`, a glossary term, `REQ-nnn`, `From -> To` for a relation, " +
 	"`Context.Object#lifecycle` for a state machine (`/State`, or `/From:Event:To` for a transition), `R-nnn` for a rule, " +
-	"`Context.Flow` for a flow (`/Command` for a step).\n\n" +
-	"### Field types\n\n" +
-	"- A primitive: {{primitives}}.\n" +
-	"- An object's name embeds it: a value object, or one of the aggregate's own entities.\n" +
+	"`Context.Flow` for a flow (`/Command` for a step).\n\n"
+
+// guideFieldTypesRest follows the primitives in the field types' list.
+const guideFieldTypesRest = "- An object's name embeds it: a value object, or one of the aggregate's own entities.\n" +
 	"- `ref X` holds X's identity, not a copy: use it for another aggregate.\n" +
 	"- `list T` is a list of any of these (`list ref Order` too).\n" +
 	"- A bare name resolves in the field's own context; `Context.Name` names an object in another context. " +
 	"Cross-context references are allowed (usually `ref Payments.Payment`).\n" +
-	"- A type may name an object you have not created yet: the write succeeds, reports `model.unknown_type` with a hint, and the reference resolves once the object exists.\n\n" +
-	"### Lifecycles, rules and flows\n\n" +
+	"- A type may name an object you have not created yet: the write succeeds, reports `model.unknown_type` with a hint, and the reference resolves once the object exists.\n\n"
+
+// guideBehaviour is lifecycles, rules, flows, generation, relations and
+// the exit-code table's head.
+const guideBehaviour = "### Lifecycles, rules and flows\n\n" +
 	"- A machine lives in its object (`machines:`), bound to a status field; one state is `initial`, end states are `terminal`. " +
 	"Each transition is `from`, `to` and the `event` object that fires it, with an optional `guard` and `command` (the verb that asks for it, `cancel`: it names the generated `POST /orders/{id}/cancel`), " +
 	"and `effects`: fields it sets as it fires (`effects: {attempts: attempts + 1}`), CEL over the guard's variables, all evaluated on the object before the transition; never a status or identity field.\n" +
@@ -419,9 +432,10 @@ const agentGuide = "## DomainForge\n\n" +
 	"Declaring the other side on To is optional; if both sides declare the relation, the kinds must agree and the roles be one upstream and one downstream (`model.relation_mismatch` otherwise).\n\n" +
 	"### Exit codes\n\n" +
 	"| Code | Meaning |\n" +
-	"|---|---|\n" +
-	"{{exit codes}}\n" +
-	"### Never block\n\n" +
+	"|---|---|\n"
+
+// guideNeverBlock ends the guide.
+const guideNeverBlock = "### Never block\n\n" +
 	"- Pass `--json` and branch on `ok`, problem `code`s and the exit code, never on message text.\n" +
 	"- Pass `--no-input`: nothing prompts (it is the default without a terminal).\n" +
 	"- Removals need `--yes`; without it nothing is removed and the error lists what would break.\n" +

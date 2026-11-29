@@ -175,7 +175,7 @@ type GenCheckVar struct {
 func GenCheck() Op[GenCheckIn, GenCheckOut] {
 	return Op[GenCheckIn, GenCheckOut]{
 		Meta: Meta{Name: "gen.check", Path: []string{"gen", "check"}, ReadOnly: true,
-			Summary: "Model-check the tla target's modules with the built-in checker: each check's verdict, states and trace; a gate unless --report"},
+			Summary: "Model-check the tla target's modules with the built-in checker: each check's verdict, states and trace; a gate unless {{report}}"},
 		Run: runGenCheck,
 	}
 }

@@ -215,7 +215,7 @@ func (v *validator) checkRule(ctx context.Context, sc *Scope, rc *caseRun, c *Co
 		return
 	}
 	if e.DoubleEquality() {
-		v.numberEquality(ruleLoc(c, o, r), "rule "+r.ID)
+		v.numberEquality(ruleLoc(c, o, r), "rule "+r.ID, c, o, e.DoubleEqualityField())
 	}
 	self := ExprType{Kind: ExprObject, Object: c.Name + "." + o.Name}
 	types := sc.typesKey(vars)
@@ -240,14 +240,20 @@ func (v *validator) checkGuard(sc *Scope, c *Context, o *Object, m *Machine, t *
 	ge, issues := sc.Compile(GuardVars(v.r, c, o, t), t.Guard)
 	if !v.typeErrorsWith(transitionLoc(c, o, m, t), what, issues,
 		"domainforge machine transition edit "+textsafe.ShellQuote(c.Name+"."+MachineRef(o, m)+"/"+t.Key())+" --guard '…'", v.eventFieldHint(o, t)) && ge.DoubleEquality() {
-		v.numberEquality(transitionLoc(c, o, m, t), what)
+		v.numberEquality(transitionLoc(c, o, m, t), what, c, o, ge.DoubleEqualityField())
 	}
 }
 
 // numberEquality suggests a decimal field where an expression compares a
-// number (a binary double) with == or !=.
-func (v *validator) numberEquality(loc, what string) {
-	v.add(CodeNumberEquality, contract.SeverityInfo, loc, "domainforge object field edit CONTEXT.OBJECT.FIELD --type decimal",
+// number (a binary double) with == or !=: the field it names when the
+// comparison reads one of the object's by name (docs/project-format.md,
+// Hints), else a placeholder.
+func (v *validator) numberEquality(loc, what string, c *Context, o *Object, field string) {
+	ref := "<Context.Object.field>"
+	if field != "" && FieldNamed(o, field) != nil {
+		ref = textsafe.ShellQuote(c.Name + "." + o.Name + "." + field)
+	}
+	v.add(CodeNumberEquality, contract.SeverityInfo, loc, "domainforge object field edit "+ref+" --type decimal",
 		"%s compares a number with == or !=: a number is a binary double, which rarely equals what its text says (0.1 + 0.2 is not 0.3); a decimal field compares exactly", what)
 }
 

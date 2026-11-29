@@ -20,7 +20,7 @@ type FieldAddIn struct {
 	Description string   `json:"description,omitempty" flag:"description" jsonschema:"what the field holds"`
 	Schema      string   `json:"schema,omitempty" flag:"schema" jsonschema:"its schema.org property, e.g. schema:orderDate"`
 	Custom      bool     `json:"custom,omitempty" flag:"custom" jsonschema:"deliberately unmapped to schema.org"`
-	Enum        []string `json:"enum,omitempty" flag:"enum" split:"," jsonschema:"allowed values, comma-separated: draft,placed"`
+	Enum        []string `json:"enum,omitempty" flag:"enum" split:"," jsonschema:"allowed values: draft,placed"`
 	Min         string   `json:"min,omitempty" flag:"min" jsonschema:"numbers: the smallest value allowed, e.g. 1"`
 	Max         string   `json:"max,omitempty" flag:"max" jsonschema:"numbers: the largest value allowed, e.g. 99"`
 	Scale       string   `json:"scale,omitempty" flag:"scale" jsonschema:"decimals: the most digits after the point (0 to 18), e.g. 2 for cents; a value with more is refused, never rounded"`
@@ -35,7 +35,7 @@ type FieldAddIn struct {
 // ObjectFieldAdd appends a field to an object.
 func ObjectFieldAdd() Op[FieldAddIn, EditOut] {
 	return Op[FieldAddIn, EditOut]{
-		Meta: Meta{Name: "object.field.add", Path: []string{"object", "field", "add"}, Summary: "Add a field to an object"},
+		Meta: Meta{Name: "object.field.add", Examples: []Example{{Args: `object field add Ordering.Order notes text`, Comment: "a primitive type"}, {Args: `object field add Ordering.Order referrer 'ref Customer'`, Comment: "ref X holds another aggregate's identity"}, {Args: `object field add Ordering.Customer favourites 'list ref Order'`, Comment: "list T: a list of any type"}}, Path: []string{"object", "field", "add"}, Summary: "Add a field to an object"},
 		Run: func(ctx context.Context, d Deps, in FieldAddIn) (Result[EditOut], error) {
 			typ, err := checkType(in.Type)
 			if err != nil {
@@ -112,7 +112,7 @@ type FieldEditIn struct {
 	Description *string   `json:"description,omitempty" flag:"description" jsonschema:"what it holds; empty clears"`
 	Schema      *string   `json:"schema,omitempty" flag:"schema" jsonschema:"its schema.org property; empty clears"`
 	Custom      *bool     `json:"custom,omitempty" flag:"custom" jsonschema:"deliberately unmapped (true also clears the mapping)"`
-	Enum        *[]string `json:"enum,omitempty" flag:"enum" split:"," jsonschema:"allowed values, comma-separated; empty clears"`
+	Enum        *[]string `json:"enum,omitempty" flag:"enum" split:"," jsonschema:"allowed values; empty clears"`
 	Min         *string   `json:"min,omitempty" flag:"min" jsonschema:"numbers: the smallest value allowed; empty clears"`
 	Max         *string   `json:"max,omitempty" flag:"max" jsonschema:"numbers: the largest value allowed; empty clears"`
 	Scale       *string   `json:"scale,omitempty" flag:"scale" jsonschema:"decimals: the most digits after the point (0 to 18); empty clears"`
@@ -235,7 +235,7 @@ func ObjectFieldRename() Op[FieldRenameIn, EditOut] {
 // FieldRmIn removes a field.
 type FieldRmIn struct {
 	Field  string `json:"field" arg:"field" jsonschema:"the field: Context.Object.field"`
-	Yes    bool   `json:"yes,omitempty" flag:"yes" short:"y" jsonschema:"confirm the removal"`
+	Yes    bool   `json:"yes,omitempty" flag:"yes" jsonschema:"confirm the removal"`
 	DryRun bool   `json:"dry_run,omitempty" flag:"dry-run" jsonschema:"show the changes without writing"`
 }
 

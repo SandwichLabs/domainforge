@@ -205,6 +205,17 @@ func (s *Scope) compileKeyed(key string, vars []ExprVar, src string) (*Check, []
 	return c, issues
 }
 
+// DoubleEqualityField is the object field a DoubleEquality comparison
+// reads by name (validate's hint names it), "" when none or the engine
+// does not say.
+func (c *Check) DoubleEqualityField() string {
+	d, ok := c.e.(interface{ DoubleEqualityField() string })
+	if !ok {
+		return ""
+	}
+	return d.DoubleEqualityField()
+}
+
 // DoubleEquality reports whether the expression compares doubles with ==
 // or != (an engine that does not say is taken to not).
 func (c *Check) DoubleEquality() bool {

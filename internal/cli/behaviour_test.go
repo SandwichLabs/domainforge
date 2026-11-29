@@ -41,7 +41,7 @@ func TestBehaviour_Golden(t *testing.T) {
 		// A line in another currency: R-002 fails.
 		usdLine = `{"total": {"amount": 5, "currency": "EUR"}, "lines": [{"quantity": 1, "price": {"amount": 5, "currency": "USD"}}]}`
 	)
-	happyRun := []string{"--object", runOrder, "--object", runPayment, "--payload", "CapturePayment=" + runPaid, "--expect", "done"}
+	happyRun := []string{"--instance-payload", runOrder, "--instance-payload", runPayment, "--payload", "CapturePayment=" + runPaid, "--expect", "done"}
 	cases := []struct {
 		name     string
 		setup    func(t *testing.T) *project
@@ -132,14 +132,14 @@ func TestBehaviour_Golden(t *testing.T) {
 		{"machine_simulate_interrupt_no_flow.json", example, []string{"machine", "simulate", machine, "--interrupt", "1", "--json"}, contract.ExitUsage},
 		// flow simulate: a flow run end to end (issue #47).
 		{"flow_simulate.txt", example, append([]string{"flow", "simulate", "PlaceOrder"}, happyRun...), contract.ExitOK},
-		{"flow_simulate_failed.json", example, []string{"flow", "simulate", "PlaceOrder", "--object", runOrder, "--object", runPayment,
+		{"flow_simulate_failed.json", example, []string{"flow", "simulate", "PlaceOrder", "--instance-payload", runOrder, "--instance-payload", runPayment,
 			"--payload", `CapturePayment={"amount": {"amount": 9, "currency": "EUR"}}`, "--expect", "failed@CapturePayment", "--json"}, contract.ExitOK},
 		{"flow_simulate_expect_failed.txt", example, []string{"flow", "simulate", "PlaceOrder", "--expect", "done"}, contract.ExitInvalid},
 		{"flow_simulate_expect_failed.json", example, []string{"flow", "simulate", "PlaceOrder", "--expect", "done", "--json"}, contract.ExitInvalid},
 		{"flow_simulate_interrupted.txt", withSecond, append([]string{"flow", "simulate", "PlaceOrder", "--interrupt", "The customer leaves", "--interrupt-at", "Settle",
-			"--object", `second={"total": {"amount": 10, "currency": "EUR"}}`}, happyRun[:6]...), contract.ExitOK},
-		{"flow_simulate_unknown_instance.json", example, []string{"flow", "simulate", "PlaceOrder", "--object", "nobody={}", "--json"}, contract.ExitNotFound},
-		{"machine_simulate_flow_run.json", example, []string{"machine", "simulate", "--flow", "PlaceOrder", "--instance-object", runOrder,
+			"--instance-payload", `second={"total": {"amount": 10, "currency": "EUR"}}`}, happyRun[:6]...), contract.ExitOK},
+		{"flow_simulate_unknown_instance.json", example, []string{"flow", "simulate", "PlaceOrder", "--instance-payload", "nobody={}", "--json"}, contract.ExitNotFound},
+		{"machine_simulate_flow_run.json", example, []string{"flow", "simulate", "PlaceOrder", "--instance-payload", runOrder,
 			"--payload", "1={}", "--expect", "stuck", "--json"}, contract.ExitInvalid},
 		{"rename_state_with_start.json", withSecond, []string{"rename", machine + "/Placed", "Ordered", "--json"}, contract.ExitOK},
 		{"rm_state_with_start.json", withSecond, []string{"rm", machine + "/Placed", "--yes", "--json"}, contract.ExitOK},

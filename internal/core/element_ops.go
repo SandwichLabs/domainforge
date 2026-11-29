@@ -13,16 +13,16 @@ import (
 type RmIn struct {
 	Ref    string `json:"ref" arg:"ref" jsonschema:"what to remove: Context, Context.Object, Context.Object.field, a term, REQ-nnn, 'From -> To' (a relation), Context.Object#machine, Context.Object#machine/State, Context.Object#machine/From:Event:To (a transition), R-nnn (a rule), Context.Flow, Context.Flow/Command (a step) or a meta URI"`
 	Kind   string `json:"kind,omitempty" flag:"kind" jsonschema:"narrow the reference to one kind: context, object, field, term, requirement, relation, machine, state, transition, rule, flow or step"`
-	Yes    bool   `json:"yes,omitempty" flag:"yes" short:"y" jsonschema:"confirm the removal; without it nothing is removed and the problems it would leave are listed"`
-	DryRun bool   `json:"dry_run,omitempty" flag:"dry-run" jsonschema:"show the changes and the problems they would leave, without writing (needs no yes)"`
+	Yes    bool   `json:"yes,omitempty" flag:"yes" jsonschema:"confirm the removal; without it nothing is removed and the problems it would leave are listed"`
+	DryRun bool   `json:"dry_run,omitempty" flag:"dry-run" jsonschema:"show the changes and the problems they would leave, without writing (needs no {{yes}})"`
 }
 
 // Rm removes any model element. The per-noun rm commands are this with the
 // kind fixed.
 func Rm() Op[RmIn, EditOut] {
 	return Op[RmIn, EditOut]{
-		Meta: Meta{Name: "rm", Destructive: true, Path: []string{"rm"}, Tool: "model_rm",
-			Summary: "Remove a context, object, field, term, requirement, relation, machine, state, transition, rule, flow or step by reference; needs yes"},
+		Meta: Meta{Name: "rm", Examples: []Example{{Args: `rm REQ-002 --dry-run`, Comment: "what removing an element would break, without writing"}}, Destructive: true, Path: []string{"rm"}, Tool: "model_rm",
+			Summary: "Remove a context, object, field, term, requirement, relation, machine, state, transition, rule, flow or step by reference; needs {{yes}}"},
 		Run: func(ctx context.Context, d Deps, in RmIn) (Result[EditOut], error) {
 			return remove(ctx, d, in, "rm")
 		},
@@ -166,7 +166,7 @@ type RenameIn struct {
 // reference to it.
 func Rename() Op[RenameIn, EditOut] {
 	return Op[RenameIn, EditOut]{
-		Meta: Meta{Name: "rename", Path: []string{"rename"}, Tool: "model_rename",
+		Meta: Meta{Name: "rename", Examples: []Example{{Args: `rename Ordering.Customer Buyer --dry-run`, Comment: "rename an object and see the references it rewrites"}}, Path: []string{"rename"}, Tool: "model_rename",
 			Summary: "Rename a context, object, field, term, machine, state, rule, flow or step (or move an object to another context), keeping its identity and rewriting references"},
 		Run: rename,
 	}

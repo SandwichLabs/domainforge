@@ -26,6 +26,7 @@ func TestCLIForm_RoundTripsThroughTheParser(t *testing.T) {
 		desc := d.Describe()
 		for _, variant := range []fill{fillValues, fillZeroPointers, fillDashArg, fillEmpty} {
 			in, stdin := variant.make(desc.In)
+			mcpOnlyInputs(t, desc, in)
 			t.Run(desc.Name+"/"+variant.name, func(t *testing.T) {
 				args, err := cliform.Args(desc.Name, in.Interface())
 				require.NoError(t, err)
@@ -46,6 +47,31 @@ func TestCLIForm_RoundTripsThroughTheParser(t *testing.T) {
 	}
 }
 
+// mcpOnlyInputs makes in an input the command line can carry: an input only
+// MCP takes (mcp:"only") has no flag, so cliform must refuse it, and is
+// cleared; an argument optional only on MCP (mcp:"optional") is given.
+func mcpOnlyInputs(t *testing.T, desc core.Descriptor, in reflect.Value) {
+	t.Helper()
+	for i := range desc.In.NumField() {
+		f := desc.In.Field(i)
+		switch f.Tag.Get("mcp") {
+		case "only":
+			if in.Field(i).IsZero() {
+				continue
+			}
+			_, err := cliform.Args(desc.Name, in.Interface())
+			require.Error(t, err, "%s: cliform renders the MCP-only %s", desc.Name, f.Name)
+			in.Field(i).SetZero()
+		case "optional":
+			if in.Field(i).String() == "" {
+				_, err := cliform.Args(desc.Name, in.Interface())
+				require.Error(t, err, "%s: cliform renders a CLI-required %s left out", desc.Name, f.Name)
+				in.Field(i).SetString("Ordering.Order#lifecycle")
+			}
+		}
+	}
+}
+
 // The rendered line, run by a real POSIX shell, yields exactly the
 // arguments it came from: the quoting is right, not only the parsing.
 func TestCLIForm_ShellRoundTrip(t *testing.T) {
@@ -58,6 +84,7 @@ func TestCLIForm_ShellRoundTrip(t *testing.T) {
 		desc := d.Describe()
 		for _, variant := range []fill{fillValues, fillZeroPointers, fillDashArg, fillEmpty} {
 			in, _ := variant.make(desc.In)
+			mcpOnlyInputs(t, desc, in)
 			args, err := cliform.Args(desc.Name, in.Interface())
 			require.NoError(t, err)
 			args = append(args, "=lead", "~home", "a'b", "", "x\ny", "$(nope)", "*")

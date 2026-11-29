@@ -6,7 +6,7 @@
       "code": "model.not_found",
       "severity": "error",
       "message": "machine Ordering.Customer#lifecycle is not in this project",
-      "hint": "domainforge machine list"
+      "hint": "domainforge machine list --object Ordering.Customer"
     }
   ],
   "next": []

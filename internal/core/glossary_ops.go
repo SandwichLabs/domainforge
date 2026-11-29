@@ -50,8 +50,8 @@ func termView(p *model.Project, t *model.Term) TermView {
 type TermAddIn struct {
 	Name        string   `json:"name" arg:"name" jsonschema:"the term, free text: Order, Line Item"`
 	Definition  string   `json:"definition,omitempty" flag:"definition" jsonschema:"what it means in this domain"`
-	Synonyms    []string `json:"synonyms,omitempty" flag:"synonym" jsonschema:"another word for it (repeat the flag for more)"`
-	Forbidden   []string `json:"forbidden,omitempty" flag:"forbidden" jsonschema:"a word not to use for it (repeat the flag for more)"`
+	Synonyms    []string `json:"synonyms,omitempty" flag:"synonym" jsonschema:"another word for it"`
+	Forbidden   []string `json:"forbidden,omitempty" flag:"forbidden" jsonschema:"a word not to use for it"`
 	Shard       *string  `json:"shard,omitempty" flag:"shard" jsonschema:"the shard of glossary/ to add it to (dir layout; default the first shard)"`
 	IfNotExists bool     `json:"if_not_exists,omitempty" flag:"if-not-exists" jsonschema:"succeed without changes when the term already exists"`
 	DryRun      bool     `json:"dry_run,omitempty" flag:"dry-run" jsonschema:"show the changes without writing"`
@@ -290,7 +290,7 @@ func TermRename() Op[TermRenameIn, EditOut] {
 // TermRmIn removes a term.
 type TermRmIn struct {
 	Term   string `json:"term" arg:"term" jsonschema:"the term's name"`
-	Yes    bool   `json:"yes,omitempty" flag:"yes" short:"y" jsonschema:"confirm the removal"`
+	Yes    bool   `json:"yes,omitempty" flag:"yes" jsonschema:"confirm the removal"`
 	DryRun bool   `json:"dry_run,omitempty" flag:"dry-run" jsonschema:"show the changes without writing"`
 }
 

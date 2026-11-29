@@ -91,7 +91,7 @@ type RuleAddIn struct {
 	Expression  string   `json:"expression,omitempty" flag:"expression" jsonschema:"a CEL expression that holds for every valid object, over its fields by name and self: endDate > startDate, or total.amount == lines.map(l, l.price.amount * double(l.quantity)).sum(); leave it out for a rule in prose only"`
 	Message     string   `json:"message,omitempty" flag:"message" jsonschema:"what the rule says, as people read it (shown when it is broken)"`
 	Severity    string   `json:"severity,omitempty" flag:"severity" jsonschema:"error (the default), warning or info"`
-	Requirement []string `json:"requirement,omitempty" flag:"requirement" jsonschema:"a requirement it implements, REQ-nnn (repeat the flag for more)"`
+	Requirement []string `json:"requirement,omitempty" flag:"requirement" jsonschema:"a requirement it implements, REQ-nnn"`
 	ID          string   `json:"id,omitempty" flag:"id" jsonschema:"its ID, R-nnn (default: the next free one)"`
 	IfNotExists bool     `json:"if_not_exists,omitempty" flag:"if-not-exists" jsonschema:"succeed without changes when the object already has a rule with this expression (or, without one, this message)"`
 	DryRun      bool     `json:"dry_run,omitempty" flag:"dry-run" jsonschema:"show the changes without writing"`
@@ -100,7 +100,7 @@ type RuleAddIn struct {
 // RuleAdd adds a rule to an object.
 func RuleAdd() Op[RuleAddIn, EditOut] {
 	return Op[RuleAddIn, EditOut]{
-		Meta: Meta{Name: "rule.add", Path: []string{"rule", "add"}, Summary: "Add a rule to an object: a CEL expression every valid instance satisfies, or prose; it takes the next R-nnn ID"},
+		Meta: Meta{Name: "rule.add", Examples: []Example{{Args: `rule add Ordering.Order --expression 'size(lines) <= 50' --message 'At most 50 lines.'`, Comment: "a rule in CEL over the object's fields"}}, Path: []string{"rule", "add"}, Summary: "Add a rule to an object: a CEL expression every valid instance satisfies, or prose; it takes the next R-nnn ID"},
 		Run: func(ctx context.Context, d Deps, in RuleAddIn) (Result[EditOut], error) {
 			expr, msg := strings.TrimSpace(in.Expression), strings.TrimSpace(in.Message)
 			if expr == "" && msg == "" {
@@ -261,7 +261,7 @@ type RuleEditIn struct {
 	Expression  *string   `json:"expression,omitempty" flag:"expression" jsonschema:"its CEL expression; empty makes it a rule in prose only"`
 	Message     *string   `json:"message,omitempty" flag:"message" jsonschema:"what it says; empty clears"`
 	Severity    *string   `json:"severity,omitempty" flag:"severity" jsonschema:"error, warning or info; empty means error"`
-	Requirement *[]string `json:"requirement,omitempty" flag:"requirement" jsonschema:"the requirements it implements (repeat; replaces the list; empty clears)"`
+	Requirement *[]string `json:"requirement,omitempty" flag:"requirement" jsonschema:"the requirements it implements (replaces the list; empty clears)"`
 	DryRun      bool      `json:"dry_run,omitempty" flag:"dry-run" jsonschema:"show the changes without writing"`
 }
 
@@ -304,7 +304,7 @@ func RuleEdit() Op[RuleEditIn, EditOut] {
 type RuleCaseAddIn struct {
 	Rule        string   `json:"rule" arg:"rule" jsonschema:"the rule: R-001"`
 	Payload     string   `json:"payload,omitempty" flag:"payload" payload:"value" jsonschema:"the sample: the object's fields as JSON or YAML, e.g. {\"quantity\": 0}; omitted, {} (no fields)"`
-	Expect      string   `json:"expect,omitempty" flag:"expect" jsonschema:"what the rule should make of it: pass or fail (needed unless case gives the cases)"`
+	Expect      string   `json:"expect,omitempty" flag:"expect" jsonschema:"what the rule should make of it: pass or fail (needed unless {{case}} gives the cases)"`
 	Name        string   `json:"name,omitempty" flag:"name" jsonschema:"a name for the case: total matches the lines (not a number: numbers name cases by position)"`
 	Case        []string `json:"case,omitempty" flag:"case" payload:"value" jsonschema:"several cases at once, all or none: each a JSON object {\"name\": …, \"expect\": \"pass\", \"payload\": {…}} (repeat the flag; instead of payload, expect and name)"`
 	IfNotExists bool     `json:"if_not_exists,omitempty" flag:"if-not-exists" jsonschema:"succeed without changes when the rule already has a case with this name (or, unnamed, this payload)"`
@@ -483,8 +483,8 @@ func caseNamed(ts []*model.RuleTest, name string, skip int) int {
 type RuleCaseRmIn struct {
 	Rule   string `json:"rule" arg:"rule" jsonschema:"the rule: R-001"`
 	Case   string `json:"case" arg:"case" jsonschema:"the case: its name, or its number (1 is the first)"`
-	Yes    bool   `json:"yes,omitempty" flag:"yes" short:"y" jsonschema:"confirm the removal"`
-	DryRun bool   `json:"dry_run,omitempty" flag:"dry-run" jsonschema:"show the changes without writing (needs no yes)"`
+	Yes    bool   `json:"yes,omitempty" flag:"yes" jsonschema:"confirm the removal"`
+	DryRun bool   `json:"dry_run,omitempty" flag:"dry-run" jsonschema:"show the changes without writing (needs no {{yes}})"`
 }
 
 // RuleCaseRm removes one test case from a rule.

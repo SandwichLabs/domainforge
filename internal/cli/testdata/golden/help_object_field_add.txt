@@ -1,0 +1,45 @@
+Add a field to an object
+
+Arguments:
+  <object>  the object: Context.Object
+  <name>    the field's name, an identifier: placedAt
+  <type>    a primitive (string, text, integer, number, decimal, boolean, date, datetime, duration, uuid, uri, email); an object's name, which embeds it (a value object, or the aggregate's own entity); ref X, which holds X's identity; or list T of any of these. Names resolve in the field's own context; Context.Name names another context's object (cross-context references are allowed, usually ref Context.Aggregate). An object not created yet is reported and resolves once it exists
+
+Usage:
+  domainforge object field add <object> <name> <type> [flags]
+
+Examples:
+  # a primitive type
+  domainforge object field add Ordering.Order notes text
+  # ref X holds another aggregate's identity
+  domainforge object field add Ordering.Order referrer 'ref Customer'
+  # list T: a list of any type
+  domainforge object field add Ordering.Customer favourites 'list ref Order'
+
+Flags:
+      --custom               deliberately unmapped to schema.org
+      --description string   what the field holds
+      --dry-run              show the changes without writing
+      --enum strings         allowed values: draft,placed (comma-separated)
+      --format string        text: a JSON Schema format, e.g. email, uri, date-time, uuid
+  -h, --help                 help for add
+      --identity             the field is the object's identity
+      --if-not-exists        succeed without changes when the object already has the field
+      --max string           numbers: the largest value allowed, e.g. 99
+      --max-length string    text and lists: the most characters or items allowed
+      --min string           numbers: the smallest value allowed, e.g. 1
+      --min-length string    text and lists: the fewest characters or items allowed
+      --pattern string       text: a regular expression (RE2 syntax) the value must match
+      --required             the field is required
+      --scale string         decimals: the most digits after the point (0 to 18), e.g. 2 for cents; a value with more is refused, never rounded
+      --schema string        its schema.org property, e.g. schema:orderDate
+
+Global Flags:
+      --config string    user config file (default: ~/.config/domainforge/config.yaml)
+      --json             alias for --output json
+      --no-input         never prompt; on by default without a terminal
+      --offline          never touch the network
+  -o, --output string    output format: text, json or yaml
+      --project string   project directory (default: current directory)
+  -q, --quiet            print only results, no warnings
+  -v, --verbose          write debug logs to stderr and list everything in text output

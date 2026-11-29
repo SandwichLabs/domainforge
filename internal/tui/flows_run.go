@@ -98,7 +98,7 @@ func (r *flowRun) in(c *model.DocContext, f *model.DocFlow) core.FlowSimulateIn 
 	given := func(s string) bool { s = strings.TrimSpace(s); return s != "" && s != "{}" }
 	for _, k := range runKeys(c, f) {
 		if v := r.objects[k]; given(v) {
-			in.Object = append(in.Object, k+"="+strings.TrimSpace(v))
+			in.InstancePayload = append(in.InstancePayload, k+"="+strings.TrimSpace(v))
 		}
 	}
 	for _, s := range f.Steps {

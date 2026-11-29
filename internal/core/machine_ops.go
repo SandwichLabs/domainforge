@@ -422,8 +422,8 @@ type MachineTransitionAddIn struct {
 	Event       string   `json:"event" flag:"event" jsonschema:"the domain event that fires it: an event object of the machine's context (created, kind event, when it does not exist yet) or Context.Event"`
 	Command     string   `json:"command,omitempty" flag:"command" jsonschema:"the verb that asks for it (cancel, pay): it names the generated action operation (POST /orders/{id}/cancel); default the event's name less the object's"`
 	Guard       string   `json:"guard,omitempty" flag:"guard" jsonschema:"a CEL condition that must hold for it to fire, over the object's fields, self (the object) and event (the event's payload): event.amount == total"`
-	Effect      []string `json:"effect,omitempty" flag:"effect" jsonschema:"a field it sets as it fires: FIELD=EXPR, a CEL expression over the guard's variables evaluated on the object before the transition (repeat the flag for more): attempts=attempts + 1"`
-	Action      []string `json:"action,omitempty" flag:"action" jsonschema:"what the system does as it fires (repeat the flag for more)"`
+	Effect      []string `json:"effect,omitempty" flag:"effect" jsonschema:"a field it sets as it fires: FIELD=EXPR, a CEL expression over the guard's variables evaluated on the object before the transition: attempts=attempts + 1"`
+	Action      []string `json:"action,omitempty" flag:"action" jsonschema:"what the system does as it fires"`
 	Description string   `json:"description,omitempty" flag:"description" jsonschema:"what it means"`
 	IfNotExists bool     `json:"if_not_exists,omitempty" flag:"if-not-exists" jsonschema:"succeed without changes when the machine already has this transition (same states and event)"`
 	DryRun      bool     `json:"dry_run,omitempty" flag:"dry-run" jsonschema:"show the changes without writing"`
@@ -432,7 +432,7 @@ type MachineTransitionAddIn struct {
 // MachineTransitionAdd adds a transition, creating its event when it is new.
 func MachineTransitionAdd() Op[MachineTransitionAddIn, EditOut] {
 	return Op[MachineTransitionAddIn, EditOut]{
-		Meta: Meta{Name: "machine.transition.add", Path: []string{"machine", "transition", "add"},
+		Meta: Meta{Name: "machine.transition.add", Examples: []Example{{Args: `machine transition add 'Ordering.Order#lifecycle' Paid Placed --event PaymentReceived --guard 'event.amount != total'`, Comment: "a transition fired by an event, guarded in CEL over the object and event"}}, Path: []string{"machine", "transition", "add"},
 			Summary: "Add a transition between two states, fired by an event (created when new), with an optional guard"},
 		Run: func(ctx context.Context, d Deps, in MachineTransitionAddIn) (Result[EditOut], error) {
 			if err := exprTooLarge("a guard", in.Guard); err != nil {
@@ -604,9 +604,9 @@ type MachineTransitionEditIn struct {
 	Event        *string   `json:"event,omitempty" flag:"event" jsonschema:"the event that fires it (created when it does not exist yet)"`
 	Command      *string   `json:"command,omitempty" flag:"command" jsonschema:"the verb that asks for it (cancel), naming its generated operation; empty clears"`
 	Guard        *string   `json:"guard,omitempty" flag:"guard" jsonschema:"a CEL condition that must hold; empty clears"`
-	Effect       []string  `json:"effect,omitempty" flag:"effect" jsonschema:"set a field as it fires: FIELD=EXPR (repeat the flag for more; FIELD= removes that effect)"`
-	EffectsClear bool      `json:"effects_clear,omitempty" flag:"effects-clear" jsonschema:"remove every effect first (with --effect: replace them)"`
-	Action       *[]string `json:"action,omitempty" flag:"action" jsonschema:"what the system does as it fires (repeat; replaces the list; empty clears)"`
+	Effect       []string  `json:"effect,omitempty" flag:"effect" jsonschema:"set a field as it fires: FIELD=EXPR (FIELD= removes that effect)"`
+	EffectsClear bool      `json:"effects_clear,omitempty" flag:"effects-clear" jsonschema:"remove every effect first (with {{effect}}: replace them)"`
+	Action       *[]string `json:"action,omitempty" flag:"action" jsonschema:"what the system does as it fires (replaces the list; empty clears)"`
 	Description  *string   `json:"description,omitempty" flag:"description" jsonschema:"what it means; empty clears"`
 	DryRun       bool      `json:"dry_run,omitempty" flag:"dry-run" jsonschema:"show the changes without writing"`
 }
@@ -699,7 +699,7 @@ type MachineAnalyzeIn struct {
 func MachineAnalyze() Op[MachineAnalyzeIn, MachineAnalyzeOut] {
 	return Op[MachineAnalyzeIn, MachineAnalyzeOut]{
 		Meta: Meta{Name: "machine.analyze", Path: []string{"machine", "analyze"}, ReadOnly: true,
-			Summary: "Analyse a state machine: unreachable states, dead ends, a missing initial state, overlapping or ill-typed guards"},
+			Summary: "Analyze a state machine: unreachable states, dead ends, a missing initial state, overlapping or ill-typed guards"},
 		Run: func(ctx context.Context, d Deps, in MachineAnalyzeIn) (Result[MachineAnalyzeOut], error) {
 			p, _, err := loadProject(d)
 			if err != nil {

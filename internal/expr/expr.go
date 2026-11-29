@@ -262,7 +262,8 @@ func (s *scope) compile(vars []model.ExprVar, src string, check func(*types.Type
 	for _, v := range vars {
 		types[v.Name] = v.Type
 	}
-	c := &compiled{prg: prg, doubleEq: doubleEquality(checked.NativeRep()), trace: newTraceProg(s, vars, src, check, what, rootWant)}
+	dEq, dField := doubleEquality(checked.NativeRep())
+	c := &compiled{prg: prg, doubleEq: dEq, doubleField: dField, trace: newTraceProg(s, vars, src, check, what, rootWant)}
 	c.fields, c.deep = analyse(checked.NativeRep(), types)
 	c.roots = absentRoots(checked.NativeRep(), types)
 	c.state = &stateProgram{env: env, ast: checked}
@@ -346,6 +347,9 @@ type compiled struct {
 	constant any
 	isConst  bool
 	doubleEq bool
+	// doubleField is the object field a double comparison reads, when it
+	// is one by name (self.x too): validate's hint names it.
+	doubleField string
 	trace    *traceProg // built on the first Trace
 	// roots are the read chains' root fields by node ID (absentRoots).
 	roots map[int64][]absentRoot
@@ -356,6 +360,10 @@ type compiled struct {
 // number field) with == or !=: binary doubles rarely equal what the text
 // says, so validate suggests a decimal field.
 func (c *compiled) DoubleEquality() bool { return c.doubleEq }
+
+// DoubleEqualityField is the object field such a comparison reads, "" when
+// it reads none by name.
+func (c *compiled) DoubleEqualityField() string { return c.doubleField }
 
 func (c *compiled) Fields() []string      { return c.fields }
 func (c *compiled) Deep() bool            { return c.deep }
@@ -588,8 +596,8 @@ func sumFunction() cel.EnvOption {
 	)
 }
 
-func doubleEquality(a *ast.AST) bool {
-	found := false
+func doubleEquality(a *ast.AST) (bool, string) {
+	found, field := false, ""
 	ast.PreOrderVisit(a.Expr(), ast.NewExprVisitor(func(e ast.Expr) {
 		if e.Kind() != ast.CallKind {
 			return
@@ -601,10 +609,31 @@ func doubleEquality(a *ast.AST) bool {
 		for _, x := range c.Args() {
 			if t := a.GetType(x.ID()); t != nil && t.IsExactType(types.DoubleType) {
 				found = true
+				if field == "" {
+					field = objectField(x)
+				}
 			}
 		}
 	}))
-	return found
+	return found, field
+}
+
+// objectField is the object field x reads by name: an identifier (total)
+// or a select on self (self.total); "" for anything else (event.amount, a
+// value object's field, a computed value).
+func objectField(x ast.Expr) string {
+	switch x.Kind() {
+	case ast.IdentKind:
+		if n := x.AsIdent(); n != "event" && n != "self" {
+			return n
+		}
+	case ast.SelectKind:
+		s := x.AsSelect()
+		if op := s.Operand(); op.Kind() == ast.IdentKind && op.AsIdent() == "self" {
+			return s.FieldName()
+		}
+	}
+	return ""
 }
 
 // growthFunctions are functions the extensions provide that build values

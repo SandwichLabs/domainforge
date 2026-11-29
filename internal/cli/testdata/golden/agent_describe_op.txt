@@ -1,11 +1,11 @@
 domainforge rm <ref> [flags]
-  Remove a context, object, field, term, requirement, relation, machine, state, transition, rule, flow or step by reference; needs yes
+  Remove a context, object, field, term, requirement, relation, machine, state, transition, rule, flow or step by reference; needs --yes
   MCP tool: model_rm
   Destructive: its removals (and overwrites of hand edits) need --yes.
 
 Flags:
   --kind     string  narrow the reference to one kind: context, object, field, term, requirement, relation, machine, state, transition, rule, flow or step
   -y, --yes  bool    confirm the removal; without it nothing is removed and the problems it would leave are listed
-  --dry-run  bool    show the changes and the problems they would leave, without writing (needs no yes)
+  --dry-run  bool    show the changes and the problems they would leave, without writing (needs no --yes)
 
 Output: EditOut (--json for the schemas)

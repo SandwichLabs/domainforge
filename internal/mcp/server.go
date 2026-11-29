@@ -21,7 +21,9 @@ import (
 	"context"
 	"errors"
 	"io"
+	"reflect"
 
+	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/SandwichLabs/domainforge/internal/contract"
@@ -32,7 +34,7 @@ import (
 func NewServer(d core.Deps) *mcp.Server {
 	s := mcp.NewServer(
 		&mcp.Implementation{Name: "domainforge", Version: d.Build.Version},
-		&mcp.ServerOptions{Logger: d.Log},
+		&mcp.ServerOptions{Logger: d.Log, Instructions: core.MCPInstructions()},
 	)
 	addGeneratedTools(s, d)
 	return s
@@ -59,12 +61,34 @@ func addTool[In, Out any](s *mcp.Server, d core.Deps, op core.Op[In, Out]) {
 		destructive := true
 		ann.DestructiveHint = &destructive
 	}
-	tool := &mcp.Tool{Name: op.Tool, Description: op.Summary, Annotations: ann}
-	mcp.AddTool(s, tool, func(ctx context.Context, _ *mcp.CallToolRequest, in In) (*mcp.CallToolResult, contract.Envelope[Out], error) {
+	inType := reflect.TypeFor[In]()
+	// The input schema and the descriptions, rendered for MCP by the one
+	// renderer opgen uses for the catalog (opgen has checked them).
+	inSchema, err := core.InputSchema(inType)
+	if err != nil {
+		panic("mcp: input schema of " + op.Tool + ": " + err.Error())
+	}
+	tool := &mcp.Tool{Name: op.Tool, Description: core.MustRenderText(op.Summary, inType, core.FrontMCP),
+		InputSchema: inSchema, Annotations: ann}
+	handler := func(ctx context.Context, _ *mcp.CallToolRequest, in In) (*mcp.CallToolResult, contract.Envelope[Out], error) {
 		env, err := op.Envelope(ctx, d, in)
 		if err != nil {
 			return &mcp.CallToolResult{IsError: true}, env, nil
 		}
 		return nil, env, nil
-	})
+	}
+	if core.NoOutputSchema(op.Tool) {
+		// An untyped output: the SDK neither advertises nor checks a
+		// schema, and the structured content is still the envelope.
+		mcp.AddTool(s, tool, func(ctx context.Context, req *mcp.CallToolRequest, in In) (*mcp.CallToolResult, any, error) {
+			return handler(ctx, req, in)
+		})
+		return
+	}
+	out, err := jsonschema.For[contract.Envelope[Out]](&jsonschema.ForOptions{})
+	if err != nil {
+		panic("mcp: output schema of " + op.Tool + ": " + err.Error())
+	}
+	tool.OutputSchema = core.CutEnvelopeSchema(out)
+	mcp.AddTool(s, tool, handler)
 }

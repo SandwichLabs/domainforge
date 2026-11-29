@@ -71,18 +71,23 @@ machine add              -                 Add a state machine (a lifecycle) to 
 machine list             -                 List state machines, optionally of one context or object
 machine show             -                 Show a state machine: states, transitions and their problems
 machine edit             -                 Change a state machine's status field or description
+machine rm               -                 Remove a state machine with its states and transitions; references to it are reported, not rewritten
 machine state add        -                 Add a state to a state machine
 machine state edit       -                 Mark a state initial or terminal, or change its description
+machine state rm         -                 Remove a state from a state machine; the transitions and flows that name it are reported, not rewritten
 machine transition add   -                 Add a transition between two states, fired by an event (created when new), with an optional guard
 machine transition edit  -                 Change a transition's event, command, guard, effects, actions or description
-machine analyze          -                 Analyse a state machine: unreachable states, dead ends, a missing initial state, overlapping or ill-typed guards
-machine simulate         machine_simulate  Step a state machine through events with sample payloads: which transitions fire and which guards pass or fail; with a flow and no machine, run the flow's steps end to end (flow simulate)
+machine transition rm    -                 Remove a transition from a state machine
+machine analyze          -                 Analyze a state machine: unreachable states, dead ends, a missing initial state, overlapping or ill-typed guards
+machine simulate         machine_simulate  Step a state machine through events with sample payloads: which transitions fire and which guards pass or fail
 flow add                 -                 Add a flow (a use case of ordered steps) to a context
 flow list                -                 List flows, optionally of one context
 flow show                -                 Show a flow: its steps and the objects they name
+flow rm                  -                 Remove a flow with its steps, instances and interruptions
 flow simulate            -                 Run a flow's steps end to end with sample payloads: each step's transitions, failure paths, the end and the final objects
 flow step add            -                 Add a step to a flow: actor, command, aggregate, resulting event and policy
 flow step edit           -                 Change a flow step's actor, aggregate or instance, event or policy
+flow step rm             -                 Remove a step from a flow with its failure paths
 flow failure add         -                 Add a failure path to a flow step: what goes wrong, the event raised and the compensation
 flow failure edit        -                 Change a failure path of a flow step: what goes wrong, its event, where the event goes, the compensation
 flow failure rm          -                 Remove a failure path from a flow step
@@ -96,6 +101,7 @@ rule add                 -                 Add a rule to an object: a CEL expres
 rule list                -                 List rules (object rules, field constraints and guards) with their kind and enforcement: native, extension or docs
 rule show                -                 Show a rule: its expression, kind, enforcement, sample payloads and problems
 rule edit                -                 Change a rule's expression, message, severity or requirements
+rule rm                  -                 Remove a rule with its test cases
 rule case add            -                 Add a test case to a rule: a sample payload and whether the rule should pass or fail on it (or several at once)
 rule case edit           -                 Change a rule's test case: its payload, expectation or name
 rule case rm             -                 Remove a test case from a rule
@@ -111,7 +117,7 @@ gen tla                  -                 Generate TLA+: a module and TLC confi
 gen docs                 -                 Generate Markdown docs: an index, a page per context, the glossary and the requirements, with Mermaid diagrams (off unless enabled) (default gen/docs)
 gen eval                 -                 Generate Evaluator: the rules and field constraints as one expression document and a TypeScript and a Go runtime that check a state as DomainForge does (off unless enabled) (default gen/eval)
 gen all                  -                 Generate every enabled target (openapi, jsonschema; tla, docs and eval when enabled) into gen/
-gen diff                 generate          Generate OpenAPI, JSON Schema, TLA+, docs and an evaluator from the model: a dry run with each file's diff unless dry_run is false
+gen diff                 generate          Generate OpenAPI, JSON Schema, TLA+, docs and an evaluator from the model: a dry run with each file's diff unless --dry-run is false
 gen trace                trace             Trace a line of a generated file back to the model element it comes from
 gen targets              -                 List the generators' targets: enabled, output, settings, and whether their files are up to date
 gen settings             -                 List each target's output and settings as domainforge.yaml sets them, with what is wrong; works when gen: does not resolve
@@ -122,7 +128,7 @@ gen unset                -                 Return a target's output or setting t
 gen locate               -                 List the generated lines an element is the source of (gen trace the other way round)
 gen check                -                 Model-check the tla target's modules with the built-in checker: each check's verdict, states and trace; a gate unless --report
 rename                   model_rename      Rename a context, object, field, term, machine, state, rule, flow or step (or move an object to another context), keeping its identity and rewriting references
-rm                       model_rm          Remove a context, object, field, term, requirement, relation, machine, state, transition, rule, flow or step by reference; needs yes
+rm                       model_rm          Remove a context, object, field, term, requirement, relation, machine, state, transition, rule, flow or step by reference; needs --yes
 agent describe           -                 Describe every command for agents: usage, flags, schemas, exit codes
 agent init               -                 Write DomainForge guidance for coding agents into AGENTS.md (and a Claude Code skill)
 config get               -                 Show a config key's resolved value and where it came from

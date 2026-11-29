@@ -6,7 +6,7 @@
       "code": "model.not_found",
       "severity": "error",
       "message": "field Ordering.Order.price is not in this project",
-      "hint": "domainforge object list"
+      "hint": "domainforge object show Ordering.Order"
     }
   ],
   "next": []

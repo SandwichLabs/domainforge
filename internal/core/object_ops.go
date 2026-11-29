@@ -67,29 +67,36 @@ type ObjectAddIn struct {
 // ObjectAdd adds an object to a context.
 func ObjectAdd() Op[ObjectAddIn, EditOut] {
 	return Op[ObjectAddIn, EditOut]{
-		Meta: Meta{Name: "object.add", Path: []string{"object", "add"}, Summary: "Add an aggregate, entity, value object, event or service to a context"},
+		Meta: Meta{Name: "object.add", Examples: []Example{{Args: `object add Ordering.Coupon --kind value_object --description 'A discount code.'`, Comment: "a value object in the Ordering context"}}, Path: []string{"object", "add"}, Summary: "Add an aggregate, entity, value object, event or service to a context"},
 		Run: func(ctx context.Context, d Deps, in ObjectAddIn) (Result[EditOut], error) {
 			ctxName, name, err := splitNew(in.Object, "new object", "Context.Name, e.g. Ordering.Order")
 			if err != nil {
 				return Result[EditOut]{}, err
 			}
-			if in.Kind == "" {
-				return Result[EditOut]{}, usage(model.CodeBadValue, "an object needs a kind: one of "+strings.Join(model.Kinds(), ", "),
-					"domainforge object add "+quote(in.Object)+" --kind aggregate")
-			}
-			if err := oneOf("kind", in.Kind, model.Kinds()); err != nil {
-				return Result[EditOut]{}, err
+			if in.Kind != "" {
+				if err := oneOf("kind", in.Kind, model.Kinds()); err != nil {
+					return Result[EditOut]{}, err
+				}
 			}
 			var c *model.Context
 			var o *model.Object
 			var m mapping
 			e, err := edit(ctx, d, editOpts{dryRun: in.DryRun}, func(p *model.Project) error {
 				var err error
+				// The context first: a kind hint would fail on it next
+				// (docs/project-format.md, Hints: A hint is the next step
+				// that works).
 				if c, err = findContext(p, ctxName); err != nil {
 					if contract.ExitCode(err) == contract.ExitNotFound {
 						return notFound("context "+ctxName, "domainforge context add "+quote(ctxName))
 					}
 					return err
+				}
+				if in.Kind == "" {
+					fixed := in
+					fixed.Kind = model.KindAggregate
+					return usage(model.CodeBadValue, "an object needs a kind: one of "+strings.Join(model.Kinds(), ", "),
+						commandFor(d, "object.add", fixed, "domainforge object add "+quote(in.Object)+" --kind aggregate"))
 				}
 				if o = objectLike(c, name); o != nil {
 					if in.IfNotExists {
@@ -360,7 +367,7 @@ func ObjectMv() Op[ObjectMvIn, EditOut] {
 // ObjectRmIn removes an object.
 type ObjectRmIn struct {
 	Object string `json:"object" arg:"object" jsonschema:"the object: Context.Object"`
-	Yes    bool   `json:"yes,omitempty" flag:"yes" short:"y" jsonschema:"confirm the removal"`
+	Yes    bool   `json:"yes,omitempty" flag:"yes" jsonschema:"confirm the removal"`
 	DryRun bool   `json:"dry_run,omitempty" flag:"dry-run" jsonschema:"show the changes and the problems they would leave, without writing"`
 }
 
