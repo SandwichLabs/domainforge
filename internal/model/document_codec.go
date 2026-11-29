@@ -318,11 +318,12 @@ func (d decoder) docObject(n *yaml.Node) *DocObject {
 		o.Fields = []*DocField{}
 		for _, f := range d.seq(fn, "fields") {
 			fv := d.docMapping(f, "a field", append(fieldKeys(), "meta")...)
+			name := d.str(fv["name"], "field name")
 			o.Fields = append(o.Fields, &DocField{
-				Name: d.str(fv["name"], "field name"), Type: d.optStr(fv["type"], "type"),
+				Name: name, Type: d.optStr(fv["type"], "type"),
 				Required: d.optBool(fv["required"], "required"), Identity: d.optBool(fv["identity"], "identity"),
 				Description: d.optStr(fv["description"], "description"), Schema: d.optStr(fv["schema"], "schema"),
-				Custom: d.optBool(fv["custom"], "custom"), Enum: d.optStrs(fv["enum"], "enum"),
+				Custom: d.optBool(fv["custom"], "custom"), Enum: d.optEnum(fv["enum"], name),
 				Min: d.optNumber(fv["min"], "min"), Max: d.optNumber(fv["max"], "max"),
 				Scale:     d.optCount(fv["scale"], "scale"),
 				MinLength: d.optCount(fv["min_length"], "min_length"), MaxLength: d.optCount(fv["max_length"], "max_length"),
@@ -405,8 +406,21 @@ func (d decoder) optStrs(n *yaml.Node, what string) []string {
 		return nil
 	}
 	out := []string{}
-	for _, c := range d.seq(n, what) {
-		out = append(out, d.str(c, what+" entries"))
+	for i, c := range d.seq(n, what) {
+		out = append(out, d.item(c, what, i, false))
+	}
+	return out
+}
+
+// optEnum is optStrs for a field's enum (a bool is refused too).
+func (d decoder) optEnum(n *yaml.Node, field string) []string {
+	if n == nil {
+		return nil
+	}
+	what := enumWhat(field)
+	out := []string{}
+	for i, c := range d.seq(n, what) {
+		out = append(out, d.item(c, what, i, true))
 	}
 	return out
 }

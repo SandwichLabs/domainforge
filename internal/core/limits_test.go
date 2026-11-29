@@ -49,6 +49,22 @@ func TestEdit_RefusesOverlongAndInvalidText(t *testing.T) {
 			_, err := ObjectFieldEdit().Run(ctx, d, FieldEditIn{Field: "Ordering.Customer.email", Format: ptr("\xff")})
 			return err
 		}, model.CodeInvalid},
+		{"field add duplicate enum value", func(d Deps) error {
+			_, err := ObjectFieldAdd().Run(ctx, d, FieldAddIn{Object: "Ordering.Order", Name: "mood", Type: "decimal", Enum: []string{"1.0", "1.00"}})
+			return err
+		}, model.CodeInvalid},
+		{"field edit duplicate enum value", func(d Deps) error {
+			_, err := ObjectFieldEdit().Run(ctx, d, FieldEditIn{Field: "Ordering.Order.status", Enum: &[]string{"a", "b", "a"}})
+			return err
+		}, model.CodeInvalid},
+		{"apply null enum value", func(d Deps) error {
+			_, err := Apply().Run(ctx, d, ApplyIn{Document: `{"contexts":[{"name":"Ordering","objects":[{"name":"Order","fields":[{"name":"status","enum":["a",null]}]}]}]}`})
+			return err
+		}, model.CodeBadValue},
+		{"apply empty enum value", func(d Deps) error {
+			_, err := Apply().Run(ctx, d, ApplyIn{Document: `{"contexts":[{"name":"Ordering","objects":[{"name":"Order","fields":[{"name":"status","enum":["a",""]}]}]}]}`})
+			return err
+		}, model.CodeInvalid},
 		{"pattern over 4 KiB", func(d Deps) error {
 			_, err := ObjectFieldEdit().Run(ctx, d, FieldEditIn{Field: "Ordering.Customer.email", Pattern: ptr(strings.Repeat("a", model.MaxPatternLen+1))})
 			return err
@@ -187,4 +203,23 @@ func TestRuleCaseAdd_PayloadDefaultsToEmpty(t *testing.T) {
 	require.NoError(t, json.Unmarshal(schema, &in))
 	// expect is needed unless case gives whole cases: core checks it.
 	assert.Equal(t, []string{"rule"}, in.Required)
+}
+
+// A project that already holds an empty enum value loads (validate says
+// what is wrong), and the edit that removes it goes through.
+func TestEdit_RepairsEmptyEnumValue(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	dir := copyTree(t)
+	file := filepath.Join(dir, "contexts/ordering/objects/order.yaml")
+	data, err := os.ReadFile(file)
+	require.NoError(t, err)
+	require.Contains(t, string(data), "enum: [")
+	broken := strings.Replace(string(data), "enum: [", `enum: ["", `, 1)
+	require.NoError(t, os.WriteFile(file, []byte(broken), 0o600))
+	d := storeDeps(t, dir)
+	_, err = ObjectFieldAdd().Run(ctx, d, FieldAddIn{Object: "Ordering.Order", Name: "note2", Type: "text"})
+	require.Error(t, err, "an unrelated write does not hide the empty value")
+	_, err = ObjectFieldEdit().Run(ctx, d, FieldEditIn{Field: "Ordering.Order.status", Enum: &[]string{"draft", "placed"}})
+	require.NoError(t, err)
 }

@@ -18,3 +18,13 @@ func FuzzDescribeValue(f *testing.F) {
 		textsafetest.CheckEcho(t, s, out[len("the string "):], 4*40+5)
 	})
 }
+
+// FuzzEnumWhat: a field name an enum message repeats is escaped and capped.
+func FuzzEnumWhat(f *testing.F) {
+	for _, s := range textsafetest.Seeds() {
+		f.Add(s)
+	}
+	f.Fuzz(func(t *testing.T, s string) {
+		textsafetest.CheckEcho(t, s, enumWhat(s)[len("the enum of "):], 4*maxEnumFieldEcho+5)
+	})
+}

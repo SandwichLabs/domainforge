@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -377,6 +378,7 @@ func textPrimitive(p string) bool {
 func (v *validator) checkConstraints(c *Context, o *Object) {
 	for _, f := range o.Fields {
 		t, err := ParseType(f.Type)
+		v.checkEnumUnique(c, o, f, t, err == nil)
 		if err != nil {
 			continue // model.bad_type says so
 		}
@@ -412,6 +414,81 @@ func EnumValueFits(prim, v string) bool {
 		return err == nil && checkDate(ts, "") == nil
 	}
 	return true
+}
+
+// enumKey is an enum value's identity for a duplicate check: the value the
+// field's primitive reads it as (1.0 and 1.00 on a decimal, 7 and 07 on an
+// integer), the text for a value that does not read or another type.
+func enumKey(prim, e string) string {
+	if prim != "" && EnumValueFits(prim, e) {
+		switch prim {
+		case "integer":
+			n, _ := strconv.ParseInt(e, 10, 64)
+			return "i" + strconv.FormatInt(n, 10)
+		case "number":
+			f, _ := strconv.ParseFloat(e, 64)
+			if f == 0 {
+				f = 0 // -0 and 0 are one value (integer and decimal read them so)
+			}
+			return "f" + strconv.FormatFloat(f, 'g', -1, 64)
+		case "decimal":
+			if d, err := decimal.Parse(e); err == nil {
+				return "d" + d.String()
+			}
+		case "boolean":
+			b, _ := strconv.ParseBool(e)
+			return "b" + strconv.FormatBool(b)
+		case "duration":
+			if d, err := time.ParseDuration(e); err == nil {
+				return "u" + strconv.FormatInt(int64(d), 10)
+			}
+		case "datetime", "date":
+			if ts, err := ParseTime(e); err == nil {
+				return "t" + strconv.FormatInt(ts.Unix(), 10) + "." + strconv.Itoa(ts.Nanosecond())
+			}
+		}
+	}
+	return "s" + e
+}
+
+// checkEnumUnique reports an empty enum value and a duplicate one (compared
+// by enumKey): model.invalid, structural, so a write refuses them while a
+// project that holds one still loads and can be repaired.
+func (v *validator) checkEnumUnique(c *Context, o *Object, f *Field, t FieldType, typed bool) {
+	if len(f.Enum) == 0 {
+		return
+	}
+	prim := ""
+	if typed {
+		prim = t.Primitive
+	}
+	loc := fieldLoc(c, o, f)
+	hint := "domainforge object field edit " + textsafe.ShellQuote(c.Name+"."+o.Name+"."+f.Name) + " --enum <values>"
+	same := func(e, first string) string {
+		if e == first {
+			return ""
+		}
+		return " (as " + strconv.Quote(Clip(first)) + ")"
+	}
+	seen := make(map[string]string, len(f.Enum))
+	empty, dups := false, 0
+	for _, e := range f.Enum {
+		if e == "" {
+			if !empty {
+				v.add(CodeInvalid, contract.SeverityError, loc, hint, "%s.%s has an empty enum value; a value is at least one character", o.Name, f.Name)
+			}
+			empty = true
+			continue
+		}
+		k := enumKey(prim, e)
+		if first, dup := seen[k]; dup {
+			if dups++; dups <= 5 {
+				v.add(CodeInvalid, contract.SeverityError, loc, hint, "%s.%s lists the enum value %s twice%s", o.Name, f.Name, strconv.Quote(Clip(e)), same(e, first))
+			}
+			continue
+		}
+		seen[k] = e
+	}
 }
 
 // checkEnumValues warns about enum values that are not values of the

@@ -173,6 +173,9 @@ func TestParity_ProjectOperations(t *testing.T) {
 	const withSources = "requirements:\n  - {id: REQ-001, external_id: MCC-13-72, sources: [{ref: \"MCC § 13-72\", url: \"https://example.org/m\"}]}\ncontexts:\n  - name: Ordering\n    objects:\n      - name: Order\n        sources: [{path: app/order.ts, line: 4}]\n"
 	const badSource = "glossary:\n  - {name: Order, sources: [{url: \"javascript:alert(1)\"}]}\n"
 	const badEvent = newEvent + "              - {from: Paid, to: Cancelled, event: Customer}\n              - {from: Paid, to: Cancelled, event: \"x y\"}\n"
+	enumDoc := func(enum string) string {
+		return `{"contexts":[{"name":"Ordering","objects":[{"name":"Order","fields":[{"name":"mood","type":"string","enum":` + enum + `}]}]}]}`
+	}
 	empty := func(t *testing.T) string { return t.TempDir() }
 	missing := func(t *testing.T) string { return filepath.Join(t.TempDir(), "new", "project") }
 	initialised := func(t *testing.T) string {
@@ -276,6 +279,16 @@ func TestParity_ProjectOperations(t *testing.T) {
 			"model_apply", map[string]any{"document": withSources}},
 		{"apply bad source", copyExample, nil, []string{"apply", "-f", "-"}, badSource,
 			"model_apply", map[string]any{"document": badSource}},
+		{"apply enum null", copyExample, nil, []string{"apply", "-f", "-"}, enumDoc(`["a",null]`),
+			"model_apply", map[string]any{"document": enumDoc(`["a",null]`)}},
+		{"apply enum bool", copyExample, nil, []string{"apply", "-f", "-"}, enumDoc(`[true]`),
+			"model_apply", map[string]any{"document": enumDoc(`[true]`)}},
+		{"apply enum empty value", copyExample, nil, []string{"apply", "-f", "-"}, enumDoc(`["a",""]`),
+			"model_apply", map[string]any{"document": enumDoc(`["a",""]`)}},
+		{"apply enum duplicate", copyExample, nil, []string{"apply", "-f", "-"}, enumDoc(`["a","b","a"]`),
+			"model_apply", map[string]any{"document": enumDoc(`["a","b","a"]`)}},
+		{"apply enum numbers", copyExample, nil, []string{"apply", "-f", "-"}, enumDoc(`[1,2.5]`),
+			"model_apply", map[string]any{"document": enumDoc(`[1,2.5]`)}},
 		{"export sharded", copySharded, nil, []string{"export"}, "", "model_get", map[string]any{}},
 		{"apply shard", copySharded, nil, []string{"apply", "-f", "-"}, withShard,
 			"model_apply", map[string]any{"document": withShard}},

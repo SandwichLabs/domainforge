@@ -350,6 +350,20 @@ func TestBehaviour_Validate(t *testing.T) {
 		{"unknown format", func(p *Project) { findObject(p, "Ordering", "OrderLine").Fields[1].Format = "sku" }, CodeBadConstraint, contract.SeverityWarning, "not a JSON Schema format"},
 		{"length on a number", func(p *Project) { n := 2; findObject(p, "Ordering", "OrderLine").Fields[2].MaxLength = &n },
 			CodeBadConstraint, contract.SeverityError, "bound text and lists"},
+		{"empty enum value", func(p *Project) { FieldNamed(order(p), "status").Enum = []string{"Draft", ""} },
+			CodeInvalid, contract.SeverityError, "has an empty enum value"},
+		{"duplicate enum value", func(p *Project) { FieldNamed(order(p), "status").Enum = []string{"Draft", "Placed", "Draft"} },
+			CodeInvalid, contract.SeverityError, `lists the enum value "Draft" twice`},
+		{"enum duplicate by integer value", func(p *Project) { findObject(p, "Ordering", "OrderLine").Fields[2].Enum = []string{"7", "07"} },
+			CodeInvalid, contract.SeverityError, `lists the enum value "07" twice (as "7")`},
+		{"enum duplicate -0 and 0 on a number", func(p *Project) {
+			f := findObject(p, "Ordering", "OrderLine").Fields[2]
+			f.Type, f.Enum = "number", []string{"0", "-0"}
+		}, CodeInvalid, contract.SeverityError, `lists the enum value "-0" twice (as "0")`},
+		{"enum duplicate by decimal value", func(p *Project) {
+			f := findObject(p, "Ordering", "OrderLine").Fields[2]
+			f.Type, f.Enum = "decimal", []string{"1.0", "1.00"}
+		}, CodeInvalid, contract.SeverityError, `lists the enum value "1.00" twice (as "1.0")`},
 		{"flow names a missing object", func(p *Project) { p.Contexts[0].Flows[0].Steps[0].Aggregate = "Basket" },
 			CodeFlowUnknownObject, contract.SeverityError, "the aggregate Basket is not an object in Ordering"},
 		{"flow event is not an event", func(p *Project) { p.Contexts[0].Flows[0].Steps[0].Event = "Money" },
