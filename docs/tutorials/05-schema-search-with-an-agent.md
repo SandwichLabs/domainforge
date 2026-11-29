@@ -1077,23 +1077,25 @@ memory of the last. "Right" means every mapping is one a reviewer would
 keep and `validate` passes; an `id` mapped to `schema:identifier` or
 marked custom both count. Each turn had just under three minutes
 (`timeout 170`, 170 seconds), and a request that ran past one continued in
-the same session. The
-whole-model runs were made before `agent init`'s guidance had its
-schema.org section; the others with this version.
+the same session, for at most four turns. The first and third rows were
+measured again after the MCP server began sending its instructions (the
+loop, the grounding steps and a compact apply document) and its tool list
+was cut from 149 KB to 86 KB; the other two rows are from before that,
+with the same guidance from `agent init`.
 
 | Request | Runs | Right | Tool calls per run (with reading the skill) | What went wrong |
 |---|---|---|---|---|
-| One object per request, four requests (above) | 4 | 4 | 32 to 43 for the four | once a type was written without its dry run; once a session ran out of time before its last `validate` |
+| One object per request, four requests (above) | 3 | 3 | 33 to 38 for the four | nothing: every write came after its dry run; in each run one request needed a second turn |
 | Add `Speaker` with `model_apply` | 3 | 2 | 8 to 10 | once it marked `website` custom, judging that `schema:url` does not mean a person's own site |
-| The whole model in one request | 2 | 1 | 16 to 23 | once it was still reading candidates, with nothing written, after four turns |
+| The whole model in one request | 2 | 1 | 22 to 25 | once the four turns ran out with every type and most fields written but the identity fields, `places` and `doorCode` neither mapped nor marked custom (their dry runs done, the writes not), and its first write skipped its dry run |
 | "Find the best schema.org type for Programme.Booking and map it. Use a dry run first." | 3 | 3 chose `EventReservation`, dry run first; 2 wrote it in one turn | 5 to 10 | it went on to map the fields too, as the guidance describes, and once ran out of its turn after the dry run |
 
 What a model this size needs, from those runs:
 
 - **One object per request.** Asked for the whole model at once, it
-  chose well but read every candidate list before writing anything: once
-  it finished in two turns, once it had written nothing after four. One object per request finished
-  in two to three minutes each, and the candidate lists it reads stay
+  chose well but needed all four turns: once it finished, once it ran out
+  with the custom fields still to write. One object per request finished
+  in one or two turns each, and the candidate lists it reads stay
   short.
 - **The held objects first.** Mapping `Address` before `Venue` and
   `Venue` before `Event` means each object's field suggestions already
