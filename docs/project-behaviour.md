@@ -322,12 +322,18 @@ that read as valid before can now be refused ([CHANGELOG.md](../CHANGELOG.md)).
   costly" as a plain pattern). An expression cannot bound the whole (labels are
   unlimited), and the cap bounds the work: a test pins the Pike VM's worst case
   at the cap (about 155,000 visits for a uri of 8192 characters) below the
-  evaluators' budget of 1M visits. The budget is one evaluation's, so a payload of
-  some eight worst-case uris (a 64 KiB payload holds that many) ends in
-  `constraint_error`, never authoritative, as a costly pattern does. The cap is not
-  `max_length`: a field's `max_length` may be lower and has its own issue. A
-  value over the cap gets the message of a value that does not match (below),
-  which names the cap.
+  evaluators' budget of 1M visits.
+
+  The budget is one evaluation's and each value is its own run (the
+  evaluators start afresh per value, `formatOne`; core checks natively with no
+  budget), so a format check never ends in `constraint_error`, however many
+  worst-case uris a payload holds (seven fit in 64 KiB: no issue, or seven
+  `format` issues; `TestEval_FormatsSevenWorstCaseUrisNeverErr`), as a costly
+  pattern can.
+
+  The cap is not `max_length`: a field's `max_length` may be lower and has its
+  own issue. A value over the cap gets the message of a value that does not
+  match (below), which names the cap.
 - **Which fields.** A field of type `uuid`, `uri` or `email` (so `list uuid`
   too: each element, at its own path, `ids[2]`), and a text field with `format:
   uuid`, `uri` or `email` (`format` applies to text, so not to a list: as
@@ -363,8 +369,9 @@ that read as valid before can now be refused ([CHANGELOG.md](../CHANGELOG.md)).
   An effect's CEL is not evaluated, so it is not checked.
 - **Other formats.** A name from JSON Schema's list with no definition here
   (`date-time`, `hostname`, `ipv4`, `idn-email`, ...) is not checked: `validate`
-  gives one info problem per field, `model.format_unchecked` ("Customer.born:
-  the format date-time is not checked"), however many values it meets. The
+  gives one info problem per field, `model.format_unchecked` ("Customer.born: the
+  format date-time is not checked: DomainForge checks uuid, email, uri only, so
+  its values are not tested against it"), however many values it meets. The
   second tier is [#134](https://github.com/SandwichLabs/domainforge/issues/134).
   A name that is not on the list is the existing `rule.bad_constraint` warning.
 - **`ref X`.** A ref's value is a string, the identity of an X, and is checked

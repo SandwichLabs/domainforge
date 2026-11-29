@@ -29,6 +29,7 @@ contexts:
           - {name: reviewers, type: "list ref Person"}
           - {name: mail, type: email}
           - {name: site, type: uri}
+          - {name: sites, type: list uri}
           - {name: ids, type: list uuid}
           - {name: note, type: string, format: email, pattern: "^[a-z]"}
           - {name: both, type: uuid, format: email}
@@ -124,5 +125,57 @@ func (c *tsCorpus) formats(t *testing.T) {
 	strs := formatStrings()
 	for i, s := range strs {
 		c.checkObject("formats", "Fm.Doc", formatState(s, strs[(i+1)%len(strs)]))
+	}
+	c.checkObject("formats", "Fm.Doc", worstCaseSites(true))
+	c.checkObject("formats", "Fm.Doc", worstCaseSites(false))
+}
+
+// worstCaseSites is seven uris of the cap's length (a 64 KiB payload holds
+// that many): valid ones, or each broken by a last space.
+func worstCaseSites(valid bool) map[string]any {
+	site := "a:" + strings.Repeat("b", 8190)
+	if !valid {
+		site = site[:len(site)-1] + " "
+	}
+	sites := make([]any, 7)
+	for i := range sites {
+		sites[i] = site
+	}
+	return map[string]any{"id": "00000000-0000-4000-8000-000000000001", "sites": sites}
+}
+
+// A format check never ends in constraint_error, however many worst-case
+// values one payload holds: each value is its own run, in core and in the
+// Go evaluator (and the TypeScript one, in its corpus).
+func TestEval_FormatsSevenWorstCaseUrisNeverErr(t *testing.T) {
+	t.Parallel()
+	p := projectFrom(t, evalFormatsDoc)
+	ev, _ := evalBundle(t, p)
+	or := newEvalOracle(t, p)
+	doc := p.Contexts[0].Objects[1]
+	for _, valid := range []bool{true, false} {
+		state := worstCaseSites(valid)
+		want, err := model.CheckInstance(context.Background(), p, or.sc, doc, evalWireModel(t, state))
+		require.NoError(t, err)
+		got, err := ev.CheckObject("Fm.Doc", evalWire(t, state))
+		require.NoError(t, err)
+		wantFormat := 0
+		if !valid {
+			wantFormat = 7
+		}
+		var coreKinds, goKinds []string
+		for _, is := range want.Issues {
+			coreKinds = append(coreKinds, is.Kind)
+		}
+		for _, f := range got.Fields {
+			goKinds = append(goKinds, f.Kind)
+		}
+		for name, issues := range map[string][]string{"core": coreKinds, "go": goKinds} {
+			assert.NotContains(t, issues, "constraint_error", "%s, valid=%t", name, valid)
+			assert.Len(t, issues, wantFormat, "%s, valid=%t", name, valid)
+			for _, k := range issues {
+				assert.Equal(t, "format", k, name)
+			}
+		}
 	}
 }
