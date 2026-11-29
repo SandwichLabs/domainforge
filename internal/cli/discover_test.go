@@ -14,6 +14,7 @@ import (
 
 	"github.com/SandwichLabs/domainforge/internal/cliform"
 	"github.com/SandwichLabs/domainforge/internal/contract"
+	"github.com/SandwichLabs/domainforge/internal/contract/contracttest"
 	"github.com/SandwichLabs/domainforge/internal/core"
 	"github.com/SandwichLabs/domainforge/internal/model"
 	"github.com/SandwichLabs/domainforge/internal/store"
@@ -170,7 +171,7 @@ func TestDiscover_InitRefusesInsideAModel(t *testing.T) {
 			}
 			r := runFrom(t, top, home, append(args, "--json")...)
 			assert.Equal(t, contract.ExitUsage, r.code, "%s dry=%v: %s", dir, dry, r.stdout)
-			assert.Equal(t, []string{"project.nested"}, contract.CodesOf(envelope(t, r).Problems), dir)
+			assert.Equal(t, []string{"project.nested"}, contracttest.CodesOf(envelope(t, r).Problems), dir)
 			assert.NoDirExists(t, filepath.Join(top, filepath.FromSlash(dir), "contexts"))
 			assert.NoFileExists(t, filepath.Join(top, filepath.FromSlash(dir), model.ProjectFile))
 		}
@@ -178,7 +179,7 @@ func TestDiscover_InitRefusesInsideAModel(t *testing.T) {
 	// Elsewhere inside it: a warning, and init goes ahead.
 	r := runFrom(t, top, home, "init", "Inner", "--project", mkdir(t, filepath.Join(top, "services", "inner")), "--json")
 	require.Equal(t, contract.ExitOK, r.code, r.stdout)
-	assert.Contains(t, contract.CodesOf(envelope(t, r).Problems), "init.inside_project")
+	assert.Contains(t, contracttest.CodesOf(envelope(t, r).Problems), "init.inside_project")
 }
 
 func TestDiscover_AgentInitWritesAtTheRoot(t *testing.T) {
@@ -195,7 +196,7 @@ func TestDiscover_AgentInitWritesAtTheRoot(t *testing.T) {
 	var out core.AgentInitOut
 	require.NoError(t, json.Unmarshal(env.Data, &out))
 	assert.Equal(t, "..", out.Root)
-	assert.Equal(t, []string{"agent.old_section"}, contract.CodesOf(env.Problems))
+	assert.Equal(t, []string{"agent.old_section"}, contracttest.CodesOf(env.Problems))
 	agents, err := os.ReadFile(filepath.Join(top, core.AgentsFile))
 	require.NoError(t, err)
 	assert.Contains(t, string(agents), "The DomainForge project is in `domain/`: run `domainforge` from there, or pass `--project domain` from here")
@@ -273,6 +274,6 @@ func TestStateMismatch_MissingStateExtendsTheEnum(t *testing.T) {
 		}
 	}
 	require.NotEmpty(t, hint)
-	assert.True(t, strings.HasPrefix(hint, "domainforge object field edit Ordering.Order.status --enum '"), hint)
-	assert.True(t, strings.HasSuffix(hint, ",disputed'"), hint)
+	assert.True(t, strings.HasPrefix(hint, "domainforge object field edit Ordering.Order.status --enum "), hint)
+	assert.True(t, strings.HasSuffix(hint, ",disputed"), hint)
 }

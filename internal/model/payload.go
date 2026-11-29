@@ -11,6 +11,7 @@ import (
 
 	"github.com/SandwichLabs/domainforge/internal/contract"
 	"github.com/SandwichLabs/domainforge/internal/decimal"
+	"github.com/SandwichLabs/domainforge/internal/textsafe"
 )
 
 // Payloads are sample data: a rule test's payload, an event's payload in a
@@ -114,7 +115,7 @@ func (d decoder) payloadFloat(n *yaml.Node, what string) any {
 		d.fail(n, "%s: %q is not a finite number", what, n.Value)
 		return nil
 	}
-	d.fail(n, "%s: %s cannot be kept exactly: a number has at most %d significant digits and %d places", what, short(n.Value), decimal.MaxDigits, decimal.MaxPlaces)
+	d.fail(n, "%s: %s cannot be kept exactly: a number has at most %d significant digits and %d places", what, textsafe.Echo(n.Value, 40), decimal.MaxDigits, decimal.MaxPlaces)
 	return nil
 }
 
@@ -321,11 +322,3 @@ func ParsePayload(text, what string) (any, error) {
 // CodePayload is a sample payload given on the command line or over MCP
 // that does not read (exit 2).
 const CodePayload = "model.bad_payload"
-
-// short is a value's text for a message, cut at 40 characters.
-func short(s string) string {
-	if len(s) > 40 {
-		return strconv.Quote(s[:40]) + "…"
-	}
-	return strconv.Quote(s)
-}

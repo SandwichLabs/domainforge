@@ -492,7 +492,7 @@ func confirmRemove[In any](m *Model, label string, op core.Op[In, core.EditOut],
 		probs := m.opProbs
 		m.opProbs = nil
 		if len(probs) > 0 {
-			lines = append(lines, fmt.Sprintf("It leaves %d problem%s:", len(probs), plural(len(probs))))
+			lines = append(lines, fmt.Sprintf("It leaves %d problem%s:", len(probs), pluralS(len(probs))))
 		}
 		for i, p := range probs {
 			if i == 4 && len(probs) > 5 {

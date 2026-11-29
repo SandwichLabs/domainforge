@@ -42,7 +42,7 @@ func ObjectFieldAdd() Op[FieldAddIn, EditOut] {
 				return Result[EditOut]{}, err
 			}
 			if in.Custom && in.Schema != "" {
-				return Result[EditOut]{}, usage(CodeBadValue, "a field is either mapped (schema) or custom, not both", "")
+				return Result[EditOut]{}, usage(model.CodeBadValue, "a field is either mapped (schema) or custom, not both", "")
 			}
 			cons, err := parseConstraints(constraintsIn{&in.Min, &in.Max, &in.MinLength, &in.MaxLength, &in.Pattern, &in.Format, &in.Scale})
 			if err != nil {
@@ -170,7 +170,7 @@ func (in FieldEditIn) check() (string, error) {
 		return "", usage(CodeNothingToChange, "give at least one of type, required, identity, description, schema, custom, enum, min, max, scale, min_length, max_length, pattern, format", "")
 	}
 	if in.Custom != nil && *in.Custom && in.Schema != nil && strings.TrimSpace(*in.Schema) != "" {
-		return "", usage(CodeBadValue, "a field is either mapped (schema) or custom, not both", "")
+		return "", usage(model.CodeBadValue, "a field is either mapped (schema) or custom, not both", "")
 	}
 	if in.Type == nil {
 		return "", nil
@@ -263,7 +263,7 @@ func ObjectFieldMv() Op[FieldMvIn, EditOut] {
 		Meta: Meta{Name: "object.field.mv", Path: []string{"object", "field", "mv"}, Summary: "Reorder a field: put it before or after another field of the same object"},
 		Run: func(ctx context.Context, d Deps, in FieldMvIn) (Result[EditOut], error) {
 			if (in.Before == "") == (in.After == "") {
-				return Result[EditOut]{}, usage(CodeBadValue, "give exactly one of before and after", "")
+				return Result[EditOut]{}, usage(model.CodeBadValue, "give exactly one of before and after", "")
 			}
 			var c *model.Context
 			var o *model.Object
@@ -328,7 +328,7 @@ func parseConstraints(in constraintsIn) (constraints, error) {
 		if s := strings.TrimSpace(*v); s != "" {
 			f, err := strconv.ParseFloat(s, 64)
 			if err != nil || math.IsInf(f, 0) || math.IsNaN(f) {
-				return usage(CodeBadValue, fmt.Sprintf("%s %q is not a number", name, s), "")
+				return usage(model.CodeBadValue, fmt.Sprintf("%s %q is not a number", name, s), "")
 			}
 			*dst = &f
 		}
@@ -342,7 +342,7 @@ func parseConstraints(in constraintsIn) (constraints, error) {
 		if s := strings.TrimSpace(*v); s != "" {
 			n, err := strconv.Atoi(s)
 			if err != nil || n < 0 {
-				return usage(CodeBadValue, fmt.Sprintf("%s %q is not a whole number, 0 or more", name, s), "")
+				return usage(model.CodeBadValue, fmt.Sprintf("%s %q is not a whole number, 0 or more", name, s), "")
 			}
 			*dst = &n
 		}
@@ -398,7 +398,7 @@ func wholeBounds(f *model.Field) error {
 	}
 	for _, b := range []*float64{f.Min, f.Max} {
 		if b != nil && *b != math.Trunc(*b) {
-			return usage(CodeBadValue, fmt.Sprintf("%s is an integer: its bounds must be whole numbers, not %v", f.Name, *b), "")
+			return usage(model.CodeBadValue, fmt.Sprintf("%s is an integer: its bounds must be whole numbers, not %v", f.Name, *b), "")
 		}
 	}
 	return nil

@@ -43,6 +43,8 @@ const (
 	CodeSchemaBadID           = "schema.bad_id"             // a schema.org id that is not a term name (exit 2)
 	CodeSchemaNotFound        = "schema.not_found"          // a term the database does not have (exit 3)
 	CodeSemanticDisabled      = "search.semantic_disabled"  // warning: a search ran keyword-only, and why
+	CodePendingHidden         = "search.pending_hidden"     // info: pending terms left out of a search (the TUI reads it)
+	CodeFileNotFound          = "file.not_found"            // a file a command names that does not exist (assets, the CLI's file flags; exit 3)
 	CodeTreeBadDepth          = "schema.tree.bad_depth"     // a tree depth out of range (exit 2)
 	CodeInitBadTemplate       = "init.bad_template"         // init with a template that is not one (exit 2)
 	CodeInitDefaultNamespace  = "init.default_namespace"    // info: init chose the namespace
@@ -82,7 +84,7 @@ func usage(code, msg, hint string) error { return contract.Fail(contract.ExitUsa
 
 // exists is the error for adding an element that is already there.
 func exists(what, hint string) error {
-	return contract.Fail(contract.ExitConflict, CodeExists, what+" already exists", hint)
+	return contract.Fail(contract.ExitConflict, model.CodeExists, what+" already exists", hint)
 }
 
 // notFound is the error for a reference to nothing.
@@ -101,5 +103,5 @@ func oneOf(what, v string, allowed []string) error {
 	if v == "" || slices.Contains(allowed, v) {
 		return nil
 	}
-	return usage(CodeBadValue, fmt.Sprintf("%s %q is not one of %s", what, v, strings.Join(allowed, ", ")), "")
+	return usage(model.CodeBadValue, fmt.Sprintf("%s %q is not one of %s", what, v, strings.Join(allowed, ", ")), "")
 }

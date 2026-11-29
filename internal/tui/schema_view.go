@@ -1132,7 +1132,7 @@ func (m *Model) schemaHelp() []string {
 // pendingHidden is how many pending terms the last search left out.
 func (m *Model) pendingHidden() int {
 	for _, p := range m.sch.probs {
-		if p.Code == "search.pending_hidden" {
+		if p.Code == core.CodePendingHidden {
 			var n int
 			if _, err := fmt.Sscanf(p.Message, "%d", &n); err == nil {
 				return n

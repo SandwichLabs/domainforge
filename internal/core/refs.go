@@ -146,7 +146,7 @@ func resolve(p *model.Project, ref, kind string) (element, error) {
 		return element{}, usage(CodeBadReference, "a reference is required: Context, Context.Object, Context.Object.field, a term, REQ-nnn, Context.Object#machine[/State], R-nnn, Context.Flow[/Command] or a meta URI", "")
 	}
 	if kind != "" && !slices.Contains(ElementKinds(), kind) {
-		return element{}, usage(CodeBadValue, fmt.Sprintf("kind %q is not one of %s", kind, strings.Join(ElementKinds(), ", ")), "")
+		return element{}, usage(model.CodeBadValue, fmt.Sprintf("kind %q is not one of %s", kind, strings.Join(ElementKinds(), ", ")), "")
 	}
 	if imp := declaredImport(p, ref); imp != nil {
 		// An imported element (or a name into an import): the read

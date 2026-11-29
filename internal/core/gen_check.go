@@ -15,6 +15,7 @@ import (
 	"github.com/SandwichLabs/domainforge/internal/contract"
 	"github.com/SandwichLabs/domainforge/internal/gen"
 	"github.com/SandwichLabs/domainforge/internal/model"
+	"github.com/SandwichLabs/domainforge/internal/textsafe"
 	"github.com/SandwichLabs/domainforge/internal/tlacheck"
 )
 
@@ -190,7 +191,7 @@ func checkOptions(d Deps, in GenCheckIn) (CheckCaps, []contract.Problem, error) 
 	}
 	def := DefaultCheckOptions()
 	if in.MaxStates < 0 || in.MaxMemoryMB < 0 || in.Timeout < 0 || in.Workers < 0 {
-		return CheckCaps{}, nil, usage(CodeBadValue, "a cap is a positive number (0 or left out: the default)", "domainforge gen check --help")
+		return CheckCaps{}, nil, usage(model.CodeBadValue, "a cap is a positive number (0 or left out: the default)", "domainforge gen check --help")
 	}
 	got := CheckCaps{MaxStates: pick64(int64(in.MaxStates), def.MaxStates), MaxMemoryMB: pick64(int64(in.MaxMemoryMB), def.MaxMemoryMB),
 		TimeoutSecs: pickInt(in.Timeout, def.TimeoutSecs), Workers: pickInt(in.Workers, def.Workers)}
@@ -357,7 +358,7 @@ func modelBlocked(ctx context.Context, d Deps, p *model.Project) *contract.Probl
 	}
 	first := valid[slices.IndexFunc(valid, func(p contract.Problem) bool { return p.Severity == contract.SeverityError })]
 	return &contract.Problem{Code: CodeGenBlocked, Severity: contract.SeverityError, Location: first.Location, URI: first.URI,
-		Message: fmt.Sprintf("the model has %d %s, so its TLA+ is not checked; the first: %s", n, plural(n, "error", "errors"), first.Message),
+		Message: fmt.Sprintf("the model has %d %s, so its TLA+ is not checked; the first: %s", n, textsafe.Plural(n, "error", "errors"), first.Message),
 		Hint:    "domainforge validate"}
 }
 
@@ -828,7 +829,7 @@ func uncheckedSummary(mods []GenCheckModule, timeout int) (contract.Problem, boo
 		hint = "domainforge gen check"
 	}
 	return contract.Problem{Code: CodeTLAUnchecked, Severity: contract.SeverityError,
-		Message: fmt.Sprintf("%d %s not checked: %s", n, plural(n, "check was", "checks were"), why), Hint: hint}, true
+		Message: fmt.Sprintf("%d %s not checked: %s", n, textsafe.Plural(n, "check was", "checks were"), why), Hint: hint}, true
 }
 
 func depthText(r GenCheckRun) string {
@@ -871,15 +872,9 @@ func actions(steps []GenCheckStep) string {
 // violated; witnesses 11 reached, 0 unreached; 0 not finished". The
 // CLI, the TUI and the playground say the same.
 func GenCheckSummary(t GenCheckTotals, modules int) string {
-	plural := func(n int, one, many string) string {
-		if n == 1 {
-			return one
-		}
-		return many
-	}
 	return fmt.Sprintf("%d %s in %d %s: properties %d %s, %d violated; witnesses %d reached, %d unreached; %d not finished",
-		t.Checks, plural(t.Checks, "check", "checks"), modules, plural(modules, "module", "modules"),
-		t.Holds, plural(t.Holds, "holds", "hold"), t.Violated, t.Reached, t.Unreached, t.Errors)
+		t.Checks, textsafe.Plural(t.Checks, "check", "checks"), modules, textsafe.Plural(modules, "module", "modules"),
+		t.Holds, textsafe.Plural(t.Holds, "holds", "hold"), t.Violated, t.Reached, t.Unreached, t.Errors)
 }
 
 // CheckWords are a check's expect and verdict as the text shows them: a

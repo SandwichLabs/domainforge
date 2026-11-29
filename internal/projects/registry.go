@@ -37,6 +37,7 @@ import (
 
 	"github.com/SandwichLabs/domainforge/internal/contract"
 	"github.com/SandwichLabs/domainforge/internal/core"
+	"github.com/SandwichLabs/domainforge/internal/textsafe"
 )
 
 const (
@@ -254,7 +255,7 @@ func (r *Registry) read() *state {
 		st.bad = true
 		st.warn = append(st.warn, contract.Problem{Code: core.CodeProjectsUnreadable, Severity: contract.SeverityWarning, Location: p,
 			Message: fmt.Sprintf("%d %s of the list of projects %s malformed or repeated, so %s left out; the file is kept aside as %s.unreadable-<time> when the list is next changed",
-				skipped, plural(skipped, "entry", "entries"), plural(skipped, "is", "are"), plural(skipped, "it is", "they are"), FileName)})
+				skipped, textsafe.Plural(skipped, "entry", "entries"), textsafe.Plural(skipped, "is", "are"), textsafe.Plural(skipped, "it is", "they are"), FileName)})
 	}
 	sortRecords(st.recs)
 	return st
@@ -267,13 +268,6 @@ func (st *state) unreadable(p, why string) *state {
 			FileName + ".unreadable-<time>",
 	})
 	return st
-}
-
-func plural(n int, one, many string) string {
-	if n == 1 {
-		return one
-	}
-	return many
 }
 
 func valid(e core.ProjectEntry) bool {
@@ -577,7 +571,7 @@ func (r *Registry) Touch(ctx context.Context, dir, name string) (core.ProjectEnt
 			rec.Path = p // by its canonical name from now on
 			st.recs = slices.Delete(st.recs, i, i+1)
 		}
-		rec.Name = clip(name)
+		rec.Name = storedName(name)
 		rec.LastOpened = r.now().UTC().Format(timeLayout)
 		st.recs = append([]record{rec}, st.recs...)
 		out = rec.ProjectEntry
@@ -606,7 +600,7 @@ func (r *Registry) Update(ctx context.Context, dir string, change func(e *core.P
 		before := st.recs[i].ProjectEntry
 		e := before
 		change(&e)
-		e.Path, e.LastOpened, e.Name = before.Path, before.LastOpened, clip(e.Name)
+		e.Path, e.LastOpened, e.Name = before.Path, before.LastOpened, storedName(e.Name)
 		out = e
 		if e == before {
 			return false, "", nil // nothing to write
@@ -642,8 +636,11 @@ func (r *Registry) Forget(ctx context.Context, dir string) (bool, error) {
 	return found, nil
 }
 
-// clip keeps a cached name to one line of at most maxField bytes.
-func clip(s string) string {
+// storedName keeps a cached name to one line of at most maxField bytes,
+// cut on a rune boundary with no ellipsis. It is a stored value, not an
+// echo (so not textsafe.Echo): cutting it again changes nothing, which
+// Update's "nothing to write" check relies on.
+func storedName(s string) string {
 	s = strings.Map(func(r rune) rune {
 		if r < 0x20 || r == 0x7f {
 			return -1

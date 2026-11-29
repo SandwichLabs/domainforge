@@ -9,6 +9,8 @@ import (
 	"context"
 	"encoding/json"
 	"strings"
+
+	"github.com/SandwichLabs/domainforge/internal/textsafe"
 )
 
 // Limits on traces.
@@ -114,14 +116,14 @@ func TraceResult(ctx context.Context, e *Check, vars map[string]any, res TestRes
 	}
 	bound, err := e.Bind(vars)
 	if err != nil {
-		return &Trace{Omitted: TraceOmittedBind + oneLine(err.Error())}
+		return &Trace{Omitted: TraceOmittedBind + whyText(err.Error())}
 	}
 	t, err := tr.Trace(ctx, bound)
 	switch {
 	case ctx.Err() != nil && (err != nil || traceClass(t) != res.Result):
 		return &Trace{Omitted: TraceOmittedTime}
 	case err != nil:
-		return &Trace{Omitted: TraceOmittedErred + oneLine(err.Error())}
+		return &Trace{Omitted: TraceOmittedErred + whyText(err.Error())}
 	case traceClass(t) != res.Result:
 		return &Trace{Omitted: TraceOmittedDisagreed}
 	}
@@ -148,12 +150,10 @@ func traceClass(t *Trace) string {
 	return ResultError
 }
 
-func oneLine(s string) string {
-	s = strings.Join(strings.Fields(s), " ")
-	if r := []rune(s); len(r) > MaxTraceWhyText {
-		s = string(r[:MaxTraceWhyText-1]) + "…"
-	}
-	return s
+// whyText is an error's text for a trace: its white space collapsed to
+// single spaces, at most MaxTraceWhyText code points.
+func whyText(s string) string {
+	return textsafe.ClipRunes(strings.Join(strings.Fields(s), " "), MaxTraceWhyText)
 }
 
 // WhyClause is the trace's why as one clause for a message, "" when it has

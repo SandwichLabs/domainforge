@@ -55,7 +55,7 @@ export function cmd(path, args, flags = []) {
   return [...out, ...args, ...f];
 }
 
-// quote is cliform.Quote: one shell word, single-quoted when it needs to
+// quote is textsafe.ShellQuote: one shell word, single-quoted when it needs to
 // be. Only for showing and prefilling lines; Go splits what is run.
 export function quote(s) {
   if (s !== "" && !s.startsWith("=") && /^[A-Za-z0-9\-_./:,=@+%]+$/.test(s)) return s;

@@ -59,8 +59,8 @@ func TestEffects_Ops(t *testing.T) {
 		{[]string{"status='paid'"}, contract.ExitInvalid, model.CodeEffectStatus},
 		{[]string{"id='x'"}, contract.ExitInvalid, model.CodeEffectIdentity},
 		{[]string{"nope=1"}, contract.ExitInvalid, model.CodeEffectUnknownField},
-		{[]string{"=1"}, contract.ExitUsage, CodeBadValue},
-		{[]string{"total"}, contract.ExitUsage, CodeBadValue},
+		{[]string{"=1"}, contract.ExitUsage, model.CodeBadValue},
+		{[]string{"total"}, contract.ExitUsage, model.CodeBadValue},
 		{[]string{"total=" + strings.Repeat("x", MaxCheckExpr+1)}, contract.ExitUsage, model.CodeTooLarge},
 		{manyEffects(model.MaxEffects + 1), contract.ExitUsage, model.CodeTooLarge},
 	} {

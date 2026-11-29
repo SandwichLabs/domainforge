@@ -8,7 +8,7 @@ import (
 )
 
 // CodeMissingID is the problem code for Plan given an element without an
-// identity: a caller bug (call AssignIDs first; Save does).
+// identity: a caller bug (call AssignIDs first; core's edit does).
 const CodeMissingID = "model.missing_id"
 
 // claim is one element's hold on an identity (a URI fragment).
@@ -205,7 +205,7 @@ func checkIDs(p *Project) error {
 func missingID(c claim, why string) *contract.Error {
 	return &contract.Error{Exit: contract.ExitInternal, Problems: []contract.Problem{{
 		Code: CodeMissingID, Severity: contract.SeverityError,
-		Message:  fmt.Sprintf("%s cannot be written: %s; call model.AssignIDs first (Save does)", c.what, why),
+		Message:  fmt.Sprintf("%s cannot be written: %s; call model.AssignIDs first (core's edit does)", c.what, why),
 		Location: location(c.pos, c.elem),
 	}}}
 }

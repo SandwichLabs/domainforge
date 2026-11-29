@@ -17,6 +17,7 @@ import (
 	"github.com/SandwichLabs/domainforge/internal/contract"
 	"github.com/SandwichLabs/domainforge/internal/core"
 	"github.com/SandwichLabs/domainforge/internal/model"
+	"github.com/SandwichLabs/domainforge/internal/textsafe"
 )
 
 // The Projects workspace (S13): [1] Recent projects (the list of projects
@@ -924,7 +925,7 @@ func (m *Model) deleteDryRun(e core.ProjectInfo, st *deleteState) tea.Cmd {
 				m.form.title = st.title()
 				m.form.busy = false
 				m.form.err = fmt.Sprintf("the project's files changed since: it now removes %d %s; type its name again to delete them",
-					len(out.Files), plurals(len(out.Files), "file", "files"))
+					len(out.Files), textsafe.Plural(len(out.Files), "file", "files"))
 				m.form.fields[0].in = newInput("")
 				return nil
 			}
@@ -948,7 +949,7 @@ type deleteState struct{ out core.ProjectDeleteOut }
 
 func (st *deleteState) title() string {
 	n := len(st.out.Files)
-	return fmt.Sprintf("Delete %d %s of %s: type its name", n, plurals(n, "file", "files"), oneLine(st.out.Name))
+	return fmt.Sprintf("Delete %d %s of %s: type its name", n, textsafe.Plural(n, "file", "files"), oneLine(st.out.Name))
 }
 
 // deleteFiles deletes the files the dry run listed (expect: its digest).
@@ -963,7 +964,7 @@ func (m *Model) deleteFiles(e core.ProjectInfo, st *deleteState, typed string) t
 			m.pjInvalidate(e.Path)
 			m.pj.list = slices.DeleteFunc(m.pj.list, func(x core.ProjectInfo) bool { return x.Path == e.Path })
 			m.pjRestore()
-			msg := fmt.Sprintf("%s Deleted %s: %d %s", m.g.check, out.Name, len(out.Files), plurals(len(out.Files), "file", "files"))
+			msg := fmt.Sprintf("%s Deleted %s: %d %s", m.g.check, out.Name, len(out.Files), textsafe.Plural(len(out.Files), "file", "files"))
 			if n := len(out.LeftBehind); n > 0 {
 				msg += fmt.Sprintf("; %d listed outside gen/ left in place", n)
 			}

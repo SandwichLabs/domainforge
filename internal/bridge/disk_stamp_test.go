@@ -15,6 +15,7 @@ import (
 
 	"github.com/SandwichLabs/domainforge/internal/filesapi"
 	"github.com/SandwichLabs/domainforge/internal/store"
+	"github.com/SandwichLabs/domainforge/internal/store/storetest"
 )
 
 // serverStamp is GET /{id}/stamp's stamp, as the page's worker asks it.
@@ -66,7 +67,7 @@ func TestDisk_RunCarriesTheTreesStamp(t *testing.T) {
 	assert.False(t, has, "only a run that asks for its stamp")
 	assert.Equal(t, d.serverStamp(t), load(), "after its own write, the reload's stamp is the disk's")
 	// An OPFS project's run has none.
-	ob := &Bridge{Backend: func() store.Backend { return store.NewMemBackend() }}
+	ob := &Bridge{Backend: func() store.Backend { return storetest.NewMemBackend() }}
 	ores := ob.Run(Request{Args: []string{"version", "--json"}, Stamp: true})
 	_, has = ores["diskStamp"]
 	assert.False(t, has)

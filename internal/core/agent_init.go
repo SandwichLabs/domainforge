@@ -15,6 +15,7 @@ import (
 
 	"github.com/SandwichLabs/domainforge/internal/contract"
 	"github.com/SandwichLabs/domainforge/internal/model"
+	"github.com/SandwichLabs/domainforge/internal/textsafe"
 )
 
 // The markers around the section agent init owns in AGENTS.md and the
@@ -303,7 +304,7 @@ func mcpConfigs(rel, abs string) []MCPConfig {
 	codexArgs, codexFile := args, "~/.codex/config.toml"
 	if rel != "." {
 		q, _ := json.Marshal(rel)
-		cmd, args = " --project "+model.QuoteArg(rel), `"mcp", "--project", `+string(q)
+		cmd, args = " --project "+textsafe.ShellQuote(rel), `"mcp", "--project", `+string(q)
 		desktop += "; give --project as an absolute path to a client that starts the server elsewhere, as Claude Desktop does"
 		qa, _ := json.Marshal(abs)
 		codexArgs = `"mcp", "--project", ` + string(qa)
@@ -342,7 +343,7 @@ func agentSection(rel string) string {
 	guide = strings.Replace(guide, "{{primitives}}", strings.Join(prims, ", "), 1)
 	where := ""
 	if rel != "." {
-		q := model.QuoteArg(rel)
+		q := textsafe.ShellQuote(rel)
 		where = "The DomainForge project is in `" + rel + "/`: run `domainforge` from there, or pass `--project " + q +
 			"` from here (the commands below leave it out). Start the MCP server with `--project " + q + "` too.\n\n"
 	}

@@ -169,7 +169,7 @@ func MachineAdd() Op[MachineAddIn, EditOut] {
 					}
 				}
 				if field == "" {
-					return usage(CodeBadValue, objRef(c, o)+" has no status or state field; name the field that holds the machine's state",
+					return usage(model.CodeBadValue, objRef(c, o)+" has no status or state field; name the field that holds the machine's state",
 						"domainforge machine add "+quote(in.Machine)+" --field <field>")
 				}
 				el.mach = &model.Machine{Name: name, Field: field, Description: strings.TrimSpace(in.Description)}
@@ -444,7 +444,7 @@ func MachineTransitionAdd() Op[MachineTransitionAddIn, EditOut] {
 			}
 			ev := strings.TrimSpace(in.Event)
 			if ev == "" {
-				return Result[EditOut]{}, usage(CodeBadValue, "a transition needs the event that fires it",
+				return Result[EditOut]{}, usage(model.CodeBadValue, "a transition needs the event that fires it",
 					"domainforge machine transition add "+quote(in.Machine)+" "+quote(in.From)+" "+quote(in.To)+" --event <Event>")
 			}
 			var el element
@@ -667,7 +667,7 @@ func checkTransitionEdit(in MachineTransitionEditIn) ([]effectArg, error) {
 		return nil, usage(CodeNothingToChange, "give at least one of event, command, guard, effect, effects_clear, action, description", "")
 	}
 	if in.Event != nil && strings.TrimSpace(*in.Event) == "" {
-		return nil, usage(CodeBadValue, "a transition needs the event that fires it", "")
+		return nil, usage(model.CodeBadValue, "a transition needs the event that fires it", "")
 	}
 	if in.Guard != nil {
 		if err := exprTooLarge("a guard", *in.Guard); err != nil {

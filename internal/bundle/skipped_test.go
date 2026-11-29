@@ -11,20 +11,21 @@ import (
 
 	"github.com/SandwichLabs/domainforge/internal/bundle"
 	"github.com/SandwichLabs/domainforge/internal/store"
+	"github.com/SandwichLabs/domainforge/internal/store/storetest"
 )
 
 // diskLike is a project on a backend that stands in for a directory on
 // disk, with the entries a disk project's tree skips: seen, never read.
-func diskLike(t *testing.T, mem *store.MemBackend) *store.Browser {
+func diskLike(t *testing.T, mem *storetest.MemBackend) *store.Browser {
 	t.Helper()
 	f, err := store.OpenBrowser(mem, "/disk/x", nil)
 	require.NoError(t, err)
 	return f
 }
 
-func skippedProject(t *testing.T) *store.MemBackend {
+func skippedProject(t *testing.T) *storetest.MemBackend {
 	t.Helper()
-	mem := store.NewMemBackend()
+	mem := storetest.NewMemBackend()
 	mem.Mkdir("/disk/x")
 	require.NoError(t, mem.Write("/disk/x", "domainforge.yaml", []byte(project)))
 	require.NoError(t, mem.Write("/disk/x", "gen/openapi.yaml", []byte("openapi: 3.1.0\n")))
@@ -74,7 +75,7 @@ func TestSkippedEntries_FingerprintAndExport(t *testing.T) {
 
 // Without skipped entries (OPFS) the fingerprint is what it always was.
 func TestSkippedEntries_NoneLeavesTheFingerprint(t *testing.T) {
-	mem := store.NewMemBackend()
+	mem := storetest.NewMemBackend()
 	mem.Mkdir("/disk/x")
 	require.NoError(t, mem.Write("/disk/x", "domainforge.yaml", []byte(project)))
 	f := diskLike(t, mem)

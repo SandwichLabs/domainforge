@@ -287,7 +287,7 @@ func (m *Model) batchDone(b *batch) tea.Cmd {
 	}
 	switch {
 	case len(b.failed) == 0:
-		cmds = append(cmds, m.say(fmt.Sprintf("%s Mapped %d field%s of %s", m.g.check, b.ok, plural(b.ok), b.obj)))
+		cmds = append(cmds, m.say(fmt.Sprintf("%s Mapped %d field%s of %s", m.g.check, b.ok, pluralS(b.ok), b.obj)))
 	case b.ok > 0:
 		cmds = append(cmds, m.say(fmt.Sprintf("Mapped %d of %d fields; %s failed (! lists why)", b.ok, len(b.jobs), strings.Join(b.failed, ", "))))
 	}

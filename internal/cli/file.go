@@ -48,7 +48,7 @@ func readFileFlag(cmd *cobra.Command, a *app, flag, path string, dst *string) er
 	case errors.As(err, &ce):
 		return err
 	case errors.Is(err, fs.ErrNotExist):
-		return contract.Fail(contract.ExitNotFound, "file.not_found",
+		return contract.Fail(contract.ExitNotFound, core.CodeFileNotFound,
 			"--"+flag+": "+path+" does not exist", "")
 	case err != nil:
 		return &contract.Error{Exit: contract.ExitUnavailable, Err: err, Problems: []contract.Problem{{
@@ -123,14 +123,14 @@ func (r *payloadReads) value(flag string, dst *string) error {
 		return nil
 	}
 	if v == "@" {
-		return contract.Fail(contract.ExitUsage, core.CodeBadValue, "--"+flag+": @ needs a file: @PATH, or - for stdin", "")
+		return contract.Fail(contract.ExitUsage, model.CodeBadValue, "--"+flag+": @ needs a file: @PATH, or - for stdin", "")
 	}
 	var data []byte
 	var err error
 	what := "stdin"
 	if v == "-" || v == "@-" {
 		if r.stdin {
-			return contract.Fail(contract.ExitUsage, core.CodeBadValue, "--"+flag+": stdin can be read once per command", "")
+			return contract.Fail(contract.ExitUsage, model.CodeBadValue, "--"+flag+": stdin can be read once per command", "")
 		}
 		r.stdin = true
 		data, err = io.ReadAll(io.LimitReader(r.cmd.InOrStdin(), model.MaxPayloadText+1))
@@ -161,7 +161,7 @@ func (r *payloadReads) value(flag string, dst *string) error {
 		if what == "stdin" {
 			msg = "--" + flag + " " + v + ": stdin is empty"
 		}
-		return contract.Fail(contract.ExitUsage, core.CodeBadValue, msg, "")
+		return contract.Fail(contract.ExitUsage, model.CodeBadValue, msg, "")
 	}
 	*dst = string(data)
 	return nil
@@ -188,7 +188,7 @@ func (r *payloadReads) readFile(flag, path string) ([]byte, error) {
 	case errors.As(err, &ce):
 		return nil, err
 	case errors.Is(err, fs.ErrNotExist):
-		return nil, contract.Fail(contract.ExitNotFound, "file.not_found", "--"+flag+": "+path+" does not exist", "")
+		return nil, contract.Fail(contract.ExitNotFound, core.CodeFileNotFound, "--"+flag+": "+path+" does not exist", "")
 	case err != nil:
 		return nil, unreadable(flag, path, "cannot read "+path+": "+err.Error())
 	}

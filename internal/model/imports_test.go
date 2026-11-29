@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/SandwichLabs/domainforge/internal/contract"
+	"github.com/SandwichLabs/domainforge/internal/contract/contracttest"
 	"github.com/SandwichLabs/domainforge/internal/model/modeltest"
 )
 
@@ -133,7 +134,7 @@ func TestImportEntry_Structural(t *testing.T) {
 			p := loadMem(t, map[string]string{"domainforge.yaml": "project: {name: X, namespace: x.y}\nimports:\n" + body})
 			probs := BlockingProblems(p)
 			want, _, _ := strings.Cut(name, " ")
-			assert.Contains(t, contract.CodesOf(probs), want)
+			assert.Contains(t, contracttest.CodesOf(probs), want)
 			assert.True(t, BlocksWrite(probs))
 		})
 	}
@@ -238,7 +239,7 @@ func TestImports_NotImportablePositions(t *testing.T) {
 	c.Relations = []*Relation{{To: "RLTO:Leasing", Kind: "conformist"}}
 	c.Objects = append(c.Objects, &Object{Name: "Line", Kind: KindEntity, Aggregate: "RLTO:Leasing.RentalAgreement"})
 	probs := Validate(context.Background(), p, Options{})
-	assert.Len(t, problemsWith(probs, CodeImportNotImportable), 2, "%v", contract.CodesOf(probs))
+	assert.Len(t, problemsWith(probs, CodeImportNotImportable), 2, "%v", contracttest.CodesOf(probs))
 }
 
 func TestImports_UnloadedKeepsMetaRefs(t *testing.T) {
@@ -297,7 +298,7 @@ func TestImports_StaleNameAfterRenameThere(t *testing.T) {
 	require.True(t, renamed)
 	q.Imports[0].Project = ip
 	probs := Validate(context.Background(), q, Options{})
-	assert.NotEmpty(t, problemsWith(probs, CodeStaleName), "%v", contract.CodesOf(probs))
+	assert.NotEmpty(t, problemsWith(probs, CodeStaleName), "%v", contracttest.CodesOf(probs))
 	assert.Equal(t, 1, RewriteStaleNames(q))
 	assert.Equal(t, "RLTO:Leasing.Amount", q.Contexts[0].Objects[0].Fields[0].Type)
 }
@@ -329,7 +330,7 @@ func TestImports_DocumentRoundTrip(t *testing.T) {
 	res, err = ApplyDocument(fresh, other)
 	require.NoError(t, err)
 	assert.Len(t, fresh.Imports, 2)
-	assert.Contains(t, contract.CodesOf(res.Problems), CodeNotInDocument)
+	assert.Contains(t, contracttest.CodesOf(res.Problems), CodeNotInDocument)
 
 	// A new import without a path is refused.
 	bad, err := ParseDocument([]byte("imports:\n  - name: X\n"))

@@ -1,10 +1,13 @@
-package store
+package store_test
 
 import (
 	"errors"
 	"io/fs"
 	"strconv"
 	"testing"
+
+	"github.com/SandwichLabs/domainforge/internal/store"
+	"github.com/SandwichLabs/domainforge/internal/store/storetest"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -27,9 +30,9 @@ func unreadable(t *testing.T, err error, what string) {
 
 // A project on disk with links: one at a file (the target of a write), one
 // at a directory (a parent), and one planted at a temp file's name.
-func linkedProject(t *testing.T) (*MemBackend, *Browser) {
+func linkedProject(t *testing.T) (*storetest.MemBackend, *store.Browser) {
 	t.Helper()
-	b := NewMemBackend()
+	b := storetest.NewMemBackend()
 	b.Mkdir(dir)
 	require.NoError(t, b.Write(dir, "domainforge.yaml", []byte("project: {}\n")))
 	require.NoError(t, b.Write(dir, "contexts/sales/context.yaml", []byte("name: Sales\n")))
@@ -122,13 +125,13 @@ func TestBrowser_WriteTempSkipsAPlantedLink(t *testing.T) {
 }
 
 func TestBrowser_SkippedEntries(t *testing.T) {
-	b := NewMemBackend()
+	b := storetest.NewMemBackend()
 	b.Mkdir(dir)
 	require.NoError(t, b.Write(dir, "domainforge.yaml", []byte("project: {}\n")))
-	b.AddSkipped(dir, Skipped{Path: ".env", Kind: SkipFile, Size: 42, Why: "dot file"})
-	b.AddSkipped(dir, Skipped{Path: ".github", Kind: SkipDir, Why: "dot directory"})
-	b.AddSkipped(dir, Skipped{Path: "contexts/sales/fifo", Kind: SkipOther, Why: "not a regular file"})
-	b.AddSkipped(dir, Skipped{Path: "docs/video.mp4", Kind: SkipFile, Size: 17 << 20, Why: "over 16 MiB"})
+	b.AddSkipped(dir, store.Skipped{Path: ".env", Kind: store.SkipFile, Size: 42, Why: "dot file"})
+	b.AddSkipped(dir, store.Skipped{Path: ".github", Kind: store.SkipDir, Why: "dot directory"})
+	b.AddSkipped(dir, store.Skipped{Path: "contexts/sales/fifo", Kind: store.SkipOther, Why: "not a regular file"})
+	b.AddSkipped(dir, store.Skipped{Path: "docs/video.mp4", Kind: store.SkipFile, Size: 17 << 20, Why: "over 16 MiB"})
 	f := loaded(t, b, nil)
 
 	for p, want := range map[string]struct {
@@ -170,7 +173,7 @@ func TestBrowser_SkippedEntries(t *testing.T) {
 // spelling, a new name under a stored directory takes its spelling, and an
 // exclusive create under another spelling finds the file.
 func TestBrowser_CaseFolding(t *testing.T) {
-	b := NewMemBackend()
+	b := storetest.NewMemBackend()
 	b.Fold = true
 	b.Mkdir(dir)
 	require.NoError(t, b.Write(dir, "domainforge.yaml", []byte("project: {}\n")))
@@ -243,7 +246,7 @@ func TestBrowser_CaseFolding(t *testing.T) {
 
 // A case-sensitive backend never folds: another spelling is another name.
 func TestBrowser_NoFoldingWithoutCaseInsensitive(t *testing.T) {
-	b := NewMemBackend()
+	b := storetest.NewMemBackend()
 	b.Mkdir(dir)
 	require.NoError(t, b.Write(dir, "contexts/Ordering/a.yaml", []byte("a")))
 	f := loaded(t, b, nil)
@@ -262,72 +265,72 @@ func TestBrowser_LoadRefusesWhatADiskCannotHold(t *testing.T) {
 	t.Run("two spellings of an unlisted directory", func(t *testing.T) {
 		// Neither A nor a is listed: they come from their files' paths.
 		for range 20 { // map order varies: every order refuses
-			_, err := OpenBrowser(treeBackend{Tree{
+			_, err := store.OpenBrowser(treeBackend{store.Tree{
 				Files:           map[string][]byte{"A/x.yaml": nil, "a/y.yaml": nil, "b.yaml": nil},
 				CaseInsensitive: true,
 			}}, dir, nil)
 			assert.ErrorContains(t, err, "one name on a case-insensitive disk")
 		}
-		_, err := OpenBrowser(treeBackend{Tree{
-			Files: map[string][]byte{"A/x.yaml": nil}, Skipped: []Skipped{{Path: "a/.env", Kind: SkipFile}},
+		_, err := store.OpenBrowser(treeBackend{store.Tree{
+			Files: map[string][]byte{"A/x.yaml": nil}, Skipped: []store.Skipped{{Path: "a/.env", Kind: store.SkipFile}},
 			CaseInsensitive: true,
 		}}, dir, nil)
 		assert.ErrorContains(t, err, "one name on a case-insensitive disk", "a skipped entry's directory too")
-		f, err := OpenBrowser(treeBackend{Tree{Files: map[string][]byte{"A/x.yaml": nil, "a/y.yaml": nil}}}, dir, nil)
+		f, err := store.OpenBrowser(treeBackend{store.Tree{Files: map[string][]byte{"A/x.yaml": nil, "a/y.yaml": nil}}}, dir, nil)
 		require.NoError(t, err, "a case-sensitive disk holds both")
 		assert.False(t, f.Skipped("A/x.yaml"))
 	})
 	t.Run("two spellings", func(t *testing.T) {
-		b := NewMemBackend()
+		b := storetest.NewMemBackend()
 		b.Mkdir(dir)
 		require.NoError(t, b.Write(dir, "a.yaml", nil))
 		require.NoError(t, b.Write(dir, "A.yaml", nil))
 		b.Fold = true
-		_, err := OpenBrowser(b, dir, nil)
+		_, err := store.OpenBrowser(b, dir, nil)
 		assert.ErrorContains(t, err, "one name on a case-insensitive disk")
 	})
 	t.Run("a link that is also a file", func(t *testing.T) {
-		_, err := OpenBrowser(treeBackend{Tree{Files: map[string][]byte{"a": nil}, Links: map[string]string{"a": "b"}}}, dir, nil)
+		_, err := store.OpenBrowser(treeBackend{store.Tree{Files: map[string][]byte{"a": nil}, Links: map[string]string{"a": "b"}}}, dir, nil)
 		assert.ErrorContains(t, err, "listed as a link")
 	})
 	t.Run("a skipped entry with a file under it", func(t *testing.T) {
-		_, err := OpenBrowser(treeBackend{Tree{Files: map[string][]byte{".git/x": nil}, Skipped: []Skipped{{Path: ".git", Kind: SkipDir}}}}, dir, nil)
+		_, err := store.OpenBrowser(treeBackend{store.Tree{Files: map[string][]byte{".git/x": nil}, Skipped: []store.Skipped{{Path: ".git", Kind: store.SkipDir}}}}, dir, nil)
 		assert.ErrorContains(t, err, "listed as skipped")
 	})
 	t.Run("bad paths", func(t *testing.T) {
 		for _, p := range []string{"../x", "/abs", ".", "a//b"} {
-			_, err := OpenBrowser(treeBackend{Tree{Links: map[string]string{p: "x"}}}, dir, nil)
+			_, err := store.OpenBrowser(treeBackend{store.Tree{Links: map[string]string{p: "x"}}}, dir, nil)
 			assert.Error(t, err, p)
-			_, err = OpenBrowser(treeBackend{Tree{Skipped: []Skipped{{Path: p}}}}, dir, nil)
+			_, err = store.OpenBrowser(treeBackend{store.Tree{Skipped: []store.Skipped{{Path: p}}}}, dir, nil)
 			assert.Error(t, err, p)
 		}
 	})
 	t.Run("entries over the cap", func(t *testing.T) {
 		links := map[string]string{}
-		for i := range MaxBrowserEntries + 1 {
+		for i := range store.MaxBrowserEntries + 1 {
 			links["l"+string(rune('a'+i%26))+"/"+strconv.Itoa(i)] = "x"
 		}
-		_, err := OpenBrowser(treeBackend{Tree{Links: links}}, dir, nil)
+		_, err := store.OpenBrowser(treeBackend{store.Tree{Links: links}}, dir, nil)
 		var ce *contract.Error
 		require.True(t, errors.As(err, &ce))
 		assert.Equal(t, "project.too_large", ce.Problems[0].Code)
 	})
 	t.Run("too deep", func(t *testing.T) {
 		deep := "a"
-		for range MaxBrowserDepth {
+		for range store.MaxBrowserDepth {
 			deep += "/a"
 		}
-		_, err := OpenBrowser(treeBackend{Tree{Skipped: []Skipped{{Path: deep + "/x"}}}}, dir, nil)
+		_, err := store.OpenBrowser(treeBackend{store.Tree{Skipped: []store.Skipped{{Path: deep + "/x"}}}}, dir, nil)
 		var ce *contract.Error
 		require.True(t, errors.As(err, &ce))
 		assert.Equal(t, "project.too_large", ce.Problems[0].Code)
 	})
 }
 
-// treeBackend is a TreeLoader that returns a fixed tree and refuses writes.
-type treeBackend struct{ t Tree }
+// treeBackend is a store.TreeLoader that returns a fixed tree and refuses writes.
+type treeBackend struct{ t store.Tree }
 
-func (b treeBackend) LoadTree(string) (Tree, error) { return b.t, nil }
+func (b treeBackend) LoadTree(string) (store.Tree, error) { return b.t, nil }
 func (b treeBackend) Load(string) (map[string][]byte, []string, error) {
 	return b.t.Files, b.t.Dirs, nil
 }

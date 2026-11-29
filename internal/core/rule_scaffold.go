@@ -75,7 +75,7 @@ func RuleScaffold() Op[RuleScaffoldIn, RuleScaffoldOut] {
 			}
 			rl := el.rule
 			if rl.Expression == "" {
-				return Result[RuleScaffoldOut]{}, usage(CodeBadValue, el.label()+" is a rule in prose only: there is no expression to sample", "domainforge rule edit "+rl.ID+" --expression '…'")
+				return Result[RuleScaffoldOut]{}, usage(model.CodeBadValue, el.label()+" is a rule in prose only: there is no expression to sample", "domainforge rule edit "+rl.ID+" --expression '…'")
 			}
 			sc, err := newScope(d, p)
 			if err != nil {

@@ -16,9 +16,9 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/SandwichLabs/domainforge/internal/cliform"
 	"github.com/SandwichLabs/domainforge/internal/contract"
 	"github.com/SandwichLabs/domainforge/internal/gen"
+	"github.com/SandwichLabs/domainforge/internal/textsafe"
 )
 
 // gitChange is one generated file git reports as changed.
@@ -135,7 +135,7 @@ func (m *Model) openCommitForm(changes []gitChange) tea.Cmd {
 	}
 	n := len(changes)
 	m.form = &form{title: "Commit the generated files", fields: []*formField{textField("Message", msg)},
-		hint: fmt.Sprintf("git add and commit %d file%s, nothing else; git gets the terminal %s enter commit %s esc cancel", n, plural(n), m.g.dot, m.g.dot),
+		hint: fmt.Sprintf("git add and commit %d file%s, nothing else; git gets the terminal %s enter commit %s esc cancel", n, pluralS(n), m.g.dot, m.g.dot),
 		submit: func(m *Model, v []string) tea.Cmd {
 			if strings.TrimSpace(v[0]) == "" {
 				m.form.busy, m.form.err = false, "a commit needs a message"
@@ -179,9 +179,9 @@ func (m *Model) gitCommit(msg string, changes []gitChange) tea.Cmd {
 	var paths, quoted []string
 	for _, c := range changes {
 		paths = append(paths, c.path)
-		quoted = append(quoted, cliform.Quote(c.path))
+		quoted = append(quoted, textsafe.ShellQuote(c.path))
 	}
-	line := "git add -- " + strings.Join(quoted, " ") + " && git commit -m " + cliform.Quote(msg) + " -- " + strings.Join(quoted, " ")
+	line := "git add -- " + strings.Join(quoted, " ") + " && git commit -m " + textsafe.ShellQuote(msg) + " -- " + strings.Join(quoted, " ")
 	formID := 0
 	if m.form != nil {
 		formID = m.form.id

@@ -174,7 +174,7 @@ func (o *openapi) roots() {
 			continue
 		}
 		name := o.g.names[x.o]
-		r := &root{c: x.c, o: x.o, name: name, plural: plural(name), path: "/" + o.segment(plural(x.o.Name))}
+		r := &root{c: x.c, o: x.o, name: name, plural: pluralNoun(name), path: "/" + o.segment(pluralNoun(x.o.Name))}
 		o.aggs = append(o.aggs, r)
 		count[r.path]++
 	}
@@ -700,7 +700,7 @@ func (o *openapi) components() *Node {
 
 // plural is a name's English plural, by the regular rules: Order is
 // Orders, Category Categories, Address Addresses.
-func plural(name string) string {
+func pluralNoun(name string) string {
 	lower := strings.ToLower(name)
 	switch {
 	case strings.HasSuffix(lower, "s") || strings.HasSuffix(lower, "x") || strings.HasSuffix(lower, "z") ||

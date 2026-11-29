@@ -240,7 +240,7 @@ func setDone(msg string) func(m *Model, out core.EditOut) tea.Cmd {
 		case !wrote:
 			n := len(out.Files)
 			return m.say(fmt.Sprintf("domainforge.yaml already says so %s wrote the project's pending changes (%d file%s, as fmt would)",
-				m.g.dash, n, plural(n)))
+				m.g.dash, n, pluralS(n)))
 		}
 		return m.say(m.g.check + " " + msg)
 	}

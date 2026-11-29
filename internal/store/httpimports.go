@@ -49,7 +49,7 @@ func importReadOnly() error {
 func (h *HTTPImports) Open(projectDir, path string) (*core.ImportDir, error) {
 	dir, err := h.open(projectDir, path)
 	if err != nil {
-		code := "files.unavailable"
+		code := filesapi.CodeUnavailable
 		if ps := contract.ProblemsOf(err); len(ps) > 0 {
 			code = ps[0].Code
 		}

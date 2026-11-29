@@ -23,6 +23,7 @@ import (
 
 	"github.com/SandwichLabs/domainforge/internal/assets"
 	"github.com/SandwichLabs/domainforge/internal/contract"
+	"github.com/SandwichLabs/domainforge/internal/contract/contracttest"
 	"github.com/SandwichLabs/domainforge/internal/core"
 	"github.com/SandwichLabs/domainforge/internal/model"
 	"github.com/SandwichLabs/domainforge/internal/model/modeltest"
@@ -252,10 +253,10 @@ func TestProject_DeleteGolden(t *testing.T) {
 	golden(t, "project_delete_dry_run.txt", r.stdout)
 	r = p.run("project", "delete", dir, "--json")
 	assert.Equal(t, contract.ExitUsage, r.code)
-	assert.Equal(t, []string{core.CodeConfirmRequired}, contract.CodesOf(envelope(t, r).Problems))
+	assert.Equal(t, []string{core.CodeConfirmRequired}, contracttest.CodesOf(envelope(t, r).Problems))
 	r = p.run("project", "delete", dir, "--yes", "--confirm-name", "checkout", "--json")
 	assert.Equal(t, contract.ExitUsage, r.code)
-	assert.Equal(t, []string{core.CodeConfirmName}, contract.CodesOf(envelope(t, r).Problems))
+	assert.Equal(t, []string{core.CodeConfirmName}, contracttest.CodesOf(envelope(t, r).Problems))
 	_, err := os.Stat(filepath.Join(dir, "domainforge.yaml"))
 	require.NoError(t, err, "nothing was deleted")
 	r = p.run("project", "delete", dir, "--yes", "--confirm-name", "Checkout")
@@ -405,7 +406,7 @@ func TestProject_ApplyReadsFiles(t *testing.T) {
 	p := newProject(t, copyExample(t))
 	r := p.run("apply", "-f", filepath.Join(t.TempDir(), "missing.yaml"), "--json")
 	assert.Equal(t, contract.ExitNotFound, r.code)
-	assert.Equal(t, []string{"file.not_found"}, contract.CodesOf(envelope(t, r).Problems))
+	assert.Equal(t, []string{"file.not_found"}, contracttest.CodesOf(envelope(t, r).Problems))
 
 	path := writeFile(t, filepath.Join(t.TempDir(), "doc.json"), `{"glossary": [{"name": "Refund", "definition": "Money returned."}]}`)
 	r = p.run("apply", "--file", path, "--json")
@@ -457,7 +458,7 @@ func TestProject_FmtRewritesStaleNames(t *testing.T) {
 
 	r := p.run("validate", "--json")
 	require.Equal(t, contract.ExitOK, r.code, r.stdout)
-	assert.Contains(t, contract.CodesOf(envelope(t, r).Problems), "meta.stale_name")
+	assert.Contains(t, contracttest.CodesOf(envelope(t, r).Problems), "meta.stale_name")
 
 	r = p.run("fmt", "--json")
 	require.Equal(t, contract.ExitOK, r.code, r.stdout)
@@ -514,7 +515,7 @@ func TestProject_SchemaChecksNeverDownload(t *testing.T) {
 		}, append(args, "--project", dir, "--config", cfg, "--json")...)
 		require.Equal(t, contract.ExitOK, r.code, "%v: %s", args, r.stdout)
 		if len(args) < 2 || args[1] != "show" { // show reports only the object's own problems
-			assert.Contains(t, contract.CodesOf(envelope(t, r).Problems), "model.schema_unchecked", "%v", args)
+			assert.Contains(t, contracttest.CodesOf(envelope(t, r).Problems), "model.schema_unchecked", "%v", args)
 		}
 	}
 	assert.Zero(t, requests.Load(), "validate and apply must not reach the network")
@@ -525,7 +526,7 @@ func TestProject_FileInput(t *testing.T) {
 
 	r := p.run("apply", "-f", t.TempDir(), "--json") // a directory cannot be read
 	assert.Equal(t, contract.ExitUnavailable, r.code, r.stdout)
-	assert.Equal(t, []string{"file.unreadable"}, contract.CodesOf(envelope(t, r).Problems))
+	assert.Equal(t, []string{"file.unreadable"}, contracttest.CodesOf(envelope(t, r).Problems))
 
 	p.stdin = "glossary: [{name: Refund}]\n"
 	r = p.run("apply", "-f", "-", "--json")
@@ -536,7 +537,7 @@ func TestProject_FileInput(t *testing.T) {
 	require.NoError(t, os.WriteFile(big, bytes.Repeat([]byte("#\n"), core.MaxDocumentBytes/2+1), 0o644))
 	r = p.run("apply", "-f", big, "--json")
 	assert.Equal(t, contract.ExitUsage, r.code)
-	assert.Equal(t, []string{"apply.too_large"}, contract.CodesOf(envelope(t, r).Problems))
+	assert.Equal(t, []string{"apply.too_large"}, contracttest.CodesOf(envelope(t, r).Problems))
 }
 
 // Text output escapes control characters in user text.

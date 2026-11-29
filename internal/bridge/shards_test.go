@@ -8,13 +8,13 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/SandwichLabs/domainforge/internal/contract"
-	"github.com/SandwichLabs/domainforge/internal/store"
+	"github.com/SandwichLabs/domainforge/internal/store/storetest"
 )
 
 // sharded makes /projects/x's glossary and requirements directories of
 // shards (the move the format describes: the file into the directory,
 // then layout: dir), through the backend as a hand edit would.
-func sharded(t *testing.T) (*Bridge, *store.MemBackend, func() map[string][]byte) {
+func sharded(t *testing.T) (*Bridge, *storetest.MemBackend, func() map[string][]byte) {
 	t.Helper()
 	b, mem := project(t)
 	files := func() map[string][]byte {

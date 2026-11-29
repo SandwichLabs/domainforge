@@ -53,12 +53,12 @@ func runRuleTest(ctx context.Context, d Deps, in RuleTestIn) (Result[RuleTestOut
 			return Result[RuleTestOut]{}, err
 		}
 		if in.Payload == "" {
-			return Result[RuleTestOut]{}, usage(CodeBadValue, "expect goes with a payload", "")
+			return Result[RuleTestOut]{}, usage(model.CodeBadValue, "expect goes with a payload", "")
 		}
 	}
 	adHoc := strings.TrimSpace(in.Expression)
 	if adHoc != "" && strings.TrimSpace(in.Payload) == "" {
-		return Result[RuleTestOut]{}, usage(CodeBadValue, "an ad-hoc expression needs a payload to evaluate it on", "domainforge rule test "+quote(in.Rule)+" --expression '…' --payload '{…}'")
+		return Result[RuleTestOut]{}, usage(model.CodeBadValue, "an ad-hoc expression needs a payload to evaluate it on", "domainforge rule test "+quote(in.Rule)+" --expression '…' --payload '{…}'")
 	}
 	payload, err := payloadMap(in.Payload, "payload")
 	if err != nil {
@@ -130,7 +130,7 @@ func runRuleTest(ctx context.Context, d Deps, in RuleTestIn) (Result[RuleTestOut
 // fails it.
 func runEveryRuleTest(ctx context.Context, d Deps, in RuleTestIn) (Result[RuleTestOut], error) {
 	if in.Payload != "" || in.Expect != "" || strings.TrimSpace(in.Expression) != "" {
-		return Result[RuleTestOut]{}, usage(CodeBadValue, "a payload, an expectation or an expression needs a rule to go with", "domainforge rule test R-001 --payload '{…}'")
+		return Result[RuleTestOut]{}, usage(model.CodeBadValue, "a payload, an expectation or an expression needs a rule to go with", "domainforge rule test R-001 --payload '{…}'")
 	}
 	p, _, err := loadProject(d)
 	if err != nil {
@@ -189,7 +189,7 @@ func compileRuleTest(p *model.Project, sc *model.Scope, el element, adHoc string
 		src, vars = adHoc, model.RuleVars(r, el.ctx, el.obj)
 	case el.kind == KindRule:
 		if el.rule.Expression == "" {
-			return "", nil, nil, usage(CodeBadValue, el.label()+" is a rule in prose only: it has no expression to test", "domainforge rule edit "+el.rule.ID+" --expression '…'")
+			return "", nil, nil, usage(model.CodeBadValue, el.label()+" is a rule in prose only: it has no expression to test", "domainforge rule edit "+el.rule.ID+" --expression '…'")
 		}
 		src, vars = el.rule.Expression, model.RuleVars(r, el.ctx, el.obj)
 	case el.kind == KindTransition:
@@ -249,6 +249,6 @@ func ruleTestResults(ctx context.Context, el element, in RuleTestIn, e *model.Ch
 		}
 		return out, vars, nil
 	}
-	return nil, nil, usage(CodeBadValue, el.label()+" has no test cases; give a payload to evaluate it on",
+	return nil, nil, usage(model.CodeBadValue, el.label()+" has no test cases; give a payload to evaluate it on",
 		"domainforge rule test "+quote(in.Rule)+" --payload '{…}'")
 }

@@ -26,7 +26,7 @@ import (
 	"github.com/SandwichLabs/domainforge/internal/config"
 	"github.com/SandwichLabs/domainforge/internal/contract"
 	"github.com/SandwichLabs/domainforge/internal/core"
-	"github.com/SandwichLabs/domainforge/internal/embed"
+	"github.com/SandwichLabs/domainforge/internal/embedding/embeddingtest"
 	"github.com/SandwichLabs/domainforge/internal/schemadb"
 	"github.com/SandwichLabs/domainforge/internal/schemaorg"
 )
@@ -39,7 +39,7 @@ func buildDB(t *testing.T, dir, version string) string {
 	v, err := schemaorg.Parse(f)
 	require.NoError(t, err)
 	path := filepath.Join(dir, "schemaorg-"+version+".db")
-	require.NoError(t, schemadb.Build(context.Background(), path, v, embed.Fake{}, schemadb.BuildInfo{
+	require.NoError(t, schemadb.Build(context.Background(), path, v, embeddingtest.Fake{}, schemadb.BuildInfo{
 		SchemaOrgVersion: version, BuiltAt: time.Date(2026, 11, 16, 0, 0, 0, 0, time.UTC),
 		ModelURL: "file:///nonexistent/model.gguf", ModelBytes: 1,
 	}))
@@ -220,8 +220,8 @@ func TestSemanticFallsBackWithoutServer(t *testing.T) {
 	assert.Equal(t, contract.ExitNotFound, contract.ExitCode(err), "the fixture's model URL points nowhere")
 }
 
-// fakeServer serves embed.Fake's vectors over the OpenAI embeddings API, so
-// they match a database built with embed.Fake. skew reverses each vector,
+// fakeServer serves embeddingtest.Fake's vectors over the OpenAI embeddings API, so
+// they match a database built with embeddingtest.Fake. skew reverses each vector,
 // to simulate a server running another model.
 func fakeServer(t *testing.T, skew bool) string {
 	t.Helper()
@@ -230,7 +230,7 @@ func fakeServer(t *testing.T, skew bool) string {
 			Input []string `json:"input"`
 		}
 		require.NoError(t, json.NewDecoder(r.Body).Decode(&req))
-		vecs, err := embed.Fake{}.Embed(r.Context(), req.Input)
+		vecs, err := embeddingtest.Fake{}.Embed(r.Context(), req.Input)
 		require.NoError(t, err)
 		data := []map[string]any{}
 		for i, v := range vecs {

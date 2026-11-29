@@ -18,6 +18,7 @@ import (
 	"github.com/SandwichLabs/domainforge/internal/core"
 	"github.com/SandwichLabs/domainforge/internal/model"
 	"github.com/SandwichLabs/domainforge/internal/store"
+	"github.com/SandwichLabs/domainforge/internal/store/storetest"
 )
 
 // Real commands over store.Browser on a backend that stands in for a
@@ -58,11 +59,11 @@ func memOK(t *testing.T, b store.Backend, ids model.IDs, args ...string) string 
 // contexts/ordering directory spelled contexts/Ordering and its
 // objects/order.yaml spelled objects/Order.yaml: a project renamed by hand
 // on a case-insensitive disk (macOS, Windows).
-func respelled(t *testing.T, src *store.MemBackend) *store.MemBackend {
+func respelled(t *testing.T, src *storetest.MemBackend) *storetest.MemBackend {
 	t.Helper()
 	tree, err := src.LoadTree(diskDir)
 	require.NoError(t, err)
-	b := store.NewMemBackend()
+	b := storetest.NewMemBackend()
 	b.Fold = true
 	b.Mkdir(diskDir)
 	n := 0
@@ -79,7 +80,7 @@ func respelled(t *testing.T, src *store.MemBackend) *store.MemBackend {
 
 // notFolding hides a folding backend's case-insensitivity from the
 // Browser: what store.Browser did before it folded.
-type notFolding struct{ *store.MemBackend }
+type notFolding struct{ *storetest.MemBackend }
 
 func (b notFolding) LoadTree(dir string) (store.Tree, error) {
 	t, err := b.MemBackend.LoadTree(dir)
@@ -87,9 +88,9 @@ func (b notFolding) LoadTree(dir string) (store.Tree, error) {
 	return t, err
 }
 
-func exampleOnFoldingDisk(t *testing.T) *store.MemBackend {
+func exampleOnFoldingDisk(t *testing.T) *storetest.MemBackend {
 	t.Helper()
-	b := store.NewMemBackend()
+	b := storetest.NewMemBackend()
 	b.Fold = true
 	b.Mkdir(diskDir)
 	ids := seededIDs(3)
@@ -153,7 +154,7 @@ func TestDiskStore_FoldingRoundTrips(t *testing.T) {
 		{"gen", "all"},
 		{"gen", "all", "--json"},
 	}
-	plain, folding := store.NewMemBackend(), store.NewMemBackend()
+	plain, folding := storetest.NewMemBackend(), storetest.NewMemBackend()
 	folding.Fold = true
 	plain.Mkdir(diskDir)
 	folding.Mkdir(diskDir)
@@ -189,7 +190,7 @@ func TestDiskStore_FoldingRoundTrips(t *testing.T) {
 // through or replaced from the playground (natively gen replaces it): the
 // run fails, the link stays, and nothing is left beside it.
 func TestDiskStore_GenRefusesALinkedOutput(t *testing.T) {
-	b := store.NewMemBackend()
+	b := storetest.NewMemBackend()
 	b.Mkdir(diskDir)
 	ids := seededIDs(3)
 	memOK(t, b, ids, "init", "Checkout", "--namespace", "com.example.checkout")
@@ -210,7 +211,7 @@ func TestDiskStore_GenRefusesALinkedOutput(t *testing.T) {
 	assert.Len(t, tree.Files, before-1, "no file written in its place, no temp file left")
 
 	// A link at a parent: gen's own check refuses before any write.
-	b2 := store.NewMemBackend()
+	b2 := storetest.NewMemBackend()
 	b2.Mkdir(diskDir)
 	memOK(t, b2, ids, "init", "Checkout", "--namespace", "com.example.checkout")
 	memOK(t, b2, ids, "apply", "-f", "model.yaml")

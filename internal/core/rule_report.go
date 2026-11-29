@@ -7,6 +7,7 @@ import (
 
 	"github.com/SandwichLabs/domainforge/internal/contract"
 	"github.com/SandwichLabs/domainforge/internal/model"
+	"github.com/SandwichLabs/domainforge/internal/textsafe"
 )
 
 // rule report runs rules' test cases and reports every result as data
@@ -132,7 +133,7 @@ func runRules(ctx context.Context, d Deps, p *model.Project, only *model.Rule, k
 			why = "the run was cancelled"
 		}
 		probs = append(probs, contract.Problem{Code: model.CodeRuleUnchecked, Severity: contract.SeverityWarning,
-			Message: fmt.Sprintf("%d rule %s not run: %s", out.Unchecked, plural(out.Unchecked, "case", "cases"), why)})
+			Message: fmt.Sprintf("%d rule %s not run: %s", out.Unchecked, textsafe.Plural(out.Unchecked, "case", "cases"), why)})
 	}
 	return out, probs, nil
 }
@@ -148,7 +149,7 @@ func reportFilter(p *model.Project, in RuleReportIn) (*model.Rule, func(*model.C
 		}
 	}
 	if given > 1 {
-		return nil, nil, usage(CodeBadValue, "give one of rule, object and context (or none, for every rule)", "domainforge rule report --object Ordering.Order")
+		return nil, nil, usage(model.CodeBadValue, "give one of rule, object and context (or none, for every rule)", "domainforge rule report --object Ordering.Order")
 	}
 	switch {
 	case in.Rule != "":
@@ -157,7 +158,7 @@ func reportFilter(p *model.Project, in RuleReportIn) (*model.Rule, func(*model.C
 			return nil, nil, err
 		}
 		if el.rule.Expression == "" {
-			return nil, nil, usage(CodeBadValue, el.label()+" is a rule in prose only: it has no expression to test", "domainforge rule edit "+el.rule.ID+" --expression '…'")
+			return nil, nil, usage(model.CodeBadValue, el.label()+" is a rule in prose only: it has no expression to test", "domainforge rule edit "+el.rule.ID+" --expression '…'")
 		}
 		return el.rule, all, nil
 	case in.Object != "":

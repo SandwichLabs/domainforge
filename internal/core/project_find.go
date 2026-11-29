@@ -13,6 +13,7 @@ import (
 	"github.com/SandwichLabs/domainforge/internal/config"
 	"github.com/SandwichLabs/domainforge/internal/contract"
 	"github.com/SandwichLabs/domainforge/internal/model"
+	"github.com/SandwichLabs/domainforge/internal/textsafe"
 )
 
 // The project search (docs/project-format.md, Finding the project): what
@@ -485,7 +486,7 @@ func notFoundHere(ctx context.Context, d Deps, err error) error {
 	switch {
 	case cmd == "":
 	case len(near) == 1:
-		hint = cmd + " --project " + model.QuoteArg(near[0])
+		hint = cmd + " --project " + textsafe.ShellQuote(near[0])
 	case len(near) > 1:
 		hint = cmd + " --project <dir>"
 	default:
@@ -514,7 +515,7 @@ func commandThatRan(d Deps) string {
 	}
 	words := []string{"domainforge"}
 	for _, a := range args {
-		words = append(words, model.QuoteArg(a))
+		words = append(words, textsafe.ShellQuote(a))
 	}
 	return strings.Join(words, " ")
 }

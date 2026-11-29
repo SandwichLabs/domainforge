@@ -76,7 +76,7 @@ func FlowInstanceAdd() Op[FlowInstanceAddIn, EditOut] {
 			name := strings.TrimSpace(in.Name)
 			agg := strings.TrimSpace(in.Aggregate)
 			if agg == "" {
-				return Result[EditOut]{}, usage(CodeBadValue, "an instance needs the object it is an instance of", "domainforge flow instance add "+quote(in.Flow)+" "+quote(name)+" --aggregate <Object>")
+				return Result[EditOut]{}, usage(model.CodeBadValue, "an instance needs the object it is an instance of", "domainforge flow instance add "+quote(in.Flow)+" "+quote(name)+" --aggregate <Object>")
 			}
 			with, err := parseWith(in.With)
 			if err != nil {
@@ -177,10 +177,10 @@ func instanceEditInput(in FlowInstanceEditIn) ([]withArg, error) {
 		return nil, usage(CodeNothingToChange, "give at least one of new_name, aggregate, start, with, with_clear, shared", "")
 	}
 	if in.NewName != nil && strings.TrimSpace(*in.NewName) == "" {
-		return nil, usage(CodeBadValue, "an instance needs a name", "")
+		return nil, usage(model.CodeBadValue, "an instance needs a name", "")
 	}
 	if in.Aggregate != nil && strings.TrimSpace(*in.Aggregate) == "" {
-		return nil, usage(CodeBadValue, "an instance needs the object it is an instance of", "")
+		return nil, usage(model.CodeBadValue, "an instance needs the object it is an instance of", "")
 	}
 	return parseWith(in.With)
 }
@@ -332,7 +332,7 @@ func FlowInterruptionAdd() Op[FlowInterruptionAddIn, EditOut] {
 		Run: func(ctx context.Context, d Deps, in FlowInterruptionAddIn) (Result[EditOut], error) {
 			when := strings.TrimSpace(in.When)
 			if when == "" {
-				return Result[EditOut]{}, usage(CodeBadValue, "an interruption needs to say what happens", "domainforge flow interruption add "+quote(in.Flow)+" --when '…'")
+				return Result[EditOut]{}, usage(model.CodeBadValue, "an interruption needs to say what happens", "domainforge flow interruption add "+quote(in.Flow)+" --when '…'")
 			}
 			one, several, err := targetArgs(in.Instance, in.Instances, model.CodeFlowBadTarget)
 			if err != nil {

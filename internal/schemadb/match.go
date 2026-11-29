@@ -10,7 +10,7 @@ import (
 
 	"github.com/SandwichLabs/domainforge/internal/contract"
 	"github.com/SandwichLabs/domainforge/internal/core"
-	"github.com/SandwichLabs/domainforge/internal/embed"
+	"github.com/SandwichLabs/domainforge/internal/embedding"
 )
 
 var _ core.PropertyMatcher = (*DB)(nil)
@@ -63,7 +63,7 @@ func (db *DB) MatchProperties(ctx context.Context, q core.PropertyQuery) (core.P
 			return out, ctx.Err()
 		}
 		out.Problems = append(out.Problems, contract.Problem{
-			Code: "search.semantic_disabled", Severity: contract.SeverityWarning,
+			Code: core.CodeSemanticDisabled, Severity: contract.SeverityWarning,
 			Message: "semantic matching is off, scoring by name only: " + problemText(err),
 			Hint:    problemHint(err),
 		})
@@ -110,7 +110,7 @@ func (db *DB) describedProperties(ctx context.Context, typeID string) ([]core.Pr
 func (db *DB) similarities(ctx context.Context, texts []string, props []core.PropertyCandidate) ([][]float64, error) {
 	want := db.Model()
 	if want.Dims == 0 {
-		return nil, contract.Fail(contract.ExitUnavailable, "embed.unavailable",
+		return nil, contract.Fail(contract.ExitUnavailable, CodeEmbedUnavailable,
 			"this database was built without vectors", "domainforge db pull")
 	}
 	emb, err := db.embedder(ctx, want)
@@ -132,7 +132,7 @@ func (db *DB) similarities(ctx context.Context, texts []string, props []core.Pro
 	}
 	queries := make([]string, len(texts))
 	for i, t := range texts {
-		queries[i] = embed.Query(t)
+		queries[i] = embedding.Query(t)
 	}
 	qv, err := emb.Embed(ctx, queries)
 	if err != nil {
@@ -147,11 +147,11 @@ func (db *DB) similarities(ctx context.Context, texts []string, props []core.Pro
 		if len(v) != want.Dims {
 			return nil, fmt.Errorf("embed texts: got a vector of the wrong size")
 		}
-		embed.Normalize(v)
+		embedding.Normalize(v)
 		out[i] = make([]float64, len(props))
 		for j, p := range props {
 			if pv := byID[p.ID]; pv != nil {
-				out[i][j] = float64(embed.Dot(v, pv))
+				out[i][j] = float64(embedding.Dot(v, pv))
 			}
 		}
 	}

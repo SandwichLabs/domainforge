@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/SandwichLabs/domainforge/internal/decimal"
+	"github.com/SandwichLabs/domainforge/internal/textsafe"
 )
 
 // Scope is the model's side of expression checking: an engine's scope
@@ -446,10 +447,7 @@ func mismatch(path string, v any, want string) error {
 func describeValue(v any) string {
 	switch x := v.(type) {
 	case string:
-		if len(x) > 40 {
-			x = x[:40] + "…"
-		}
-		return fmt.Sprintf("the string %q", x)
+		return "the string " + textsafe.Echo(x, 40)
 	case int64, int, float64, decimal.Decimal:
 		return fmt.Sprintf("the number %v", x)
 	case []any:

@@ -48,8 +48,8 @@ import (
 	"github.com/spf13/viper"
 
 	"github.com/SandwichLabs/domainforge/internal/config"
-	"github.com/SandwichLabs/domainforge/internal/embed"
-	"github.com/SandwichLabs/domainforge/internal/embed/openai"
+	"github.com/SandwichLabs/domainforge/internal/embedding"
+	"github.com/SandwichLabs/domainforge/internal/embedding/openai"
 	"github.com/SandwichLabs/domainforge/internal/schemadb"
 	"github.com/SandwichLabs/domainforge/internal/schemaorg"
 )
@@ -126,7 +126,7 @@ func run(ctx context.Context, o options) error {
 	}
 	fmt.Fprintf(os.Stderr, "parsed schema.org %s: %d terms\n", o.version, len(vocab.Terms))
 
-	var emb embed.Embedder
+	var emb embedding.Embedder
 	info := schemadb.BuildInfo{SchemaOrgVersion: o.version, BuiltAt: time.Now()}
 	if !o.keywordOnly {
 		if emb, err = loadModel(ctx, o); err != nil {
@@ -185,7 +185,7 @@ func resolveEmbed(o *options, v *viper.Viper, getenv func(string) string) error 
 	return nil
 }
 
-func loadModel(ctx context.Context, o options) (embed.Embedder, error) {
+func loadModel(ctx context.Context, o options) (embedding.Embedder, error) {
 	got, err := sha256File(o.model)
 	if err != nil {
 		return nil, err
@@ -197,7 +197,7 @@ func loadModel(ctx context.Context, o options) (embed.Embedder, error) {
 	// host, so build the client before the /models check sends that key.
 	emb, err := openai.New(openai.Options{
 		BaseURL: o.embedURL, RequestModel: o.embedModel, APIKey: o.apiKey, Timeout: 5 * time.Minute,
-		Model: embed.Model{ID: o.modelID, SHA256: got, Dims: o.dims},
+		Model: embedding.Model{ID: o.modelID, SHA256: got, Dims: o.dims},
 	})
 	if err != nil {
 		return nil, err

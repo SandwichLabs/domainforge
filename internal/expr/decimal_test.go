@@ -10,7 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/SandwichLabs/domainforge/internal/decimal"
+	"github.com/SandwichLabs/domainforge/internal/decimal/decimaltest"
 	"github.com/SandwichLabs/domainforge/internal/model"
 )
 
@@ -35,13 +35,13 @@ func decScope(t *testing.T) (*model.Scope, []model.ExprVar) {
 
 func decVars() map[string]any {
 	return map[string]any{
-		"d": decimal.MustParse("0.2"), "e": decimal.MustParse("0.1"), "i": int64(3), "x": 0.5, "b": true, "v": decimal.MustParse("0.5"),
-		"ds": []any{decimal.MustParse("0.1"), decimal.MustParse("0.2")}, "xs": []any{0.5, 1.5},
+		"d": decimaltest.MustParse("0.2"), "e": decimaltest.MustParse("0.1"), "i": int64(3), "x": 0.5, "b": true, "v": decimaltest.MustParse("0.5"),
+		"ds": []any{decimaltest.MustParse("0.1"), decimaltest.MustParse("0.2")}, "xs": []any{0.5, 1.5},
 		"lines": []any{
-			map[string]any{"price": map[string]any{"amount": decimal.MustParse("0.10"), "currency": "EUR"}, "quantity": int64(3)},
-			map[string]any{"price": map[string]any{"amount": decimal.MustParse("0.20"), "currency": "EUR"}, "quantity": int64(1)},
+			map[string]any{"price": map[string]any{"amount": decimaltest.MustParse("0.10"), "currency": "EUR"}, "quantity": int64(3)},
+			map[string]any{"price": map[string]any{"amount": decimaltest.MustParse("0.20"), "currency": "EUR"}, "quantity": int64(1)},
 		},
-		"total": map[string]any{"amount": decimal.MustParse("0.5"), "currency": "EUR"},
+		"total": map[string]any{"amount": decimaltest.MustParse("0.5"), "currency": "EUR"},
 	}
 }
 
@@ -140,7 +140,7 @@ func TestDecimal_PayloadScale(t *testing.T) {
 	sc, vars := decScope(t)
 	c, iss := sc.Compile(vars, "total.amount > 0.0")
 	require.Empty(t, iss)
-	for _, amount := range []any{decimal.MustParse("0.5"), "0.50", int64(1), 0.25} {
+	for _, amount := range []any{decimaltest.MustParse("0.5"), "0.50", int64(1), 0.25} {
 		ok, err := c.Eval(context.Background(), map[string]any{"total": map[string]any{"amount": amount, "currency": "EUR"}})
 		require.NoError(t, err, amount)
 		assert.True(t, ok)
@@ -166,15 +166,15 @@ func TestDecimal_EffectTypes(t *testing.T) {
 		want model.ExprType
 		out  any
 	}{
-		{"0.1 + 0.2", ty(model.ExprDecimal), decimal.MustParse("0.3")},
+		{"0.1 + 0.2", ty(model.ExprDecimal), decimaltest.MustParse("0.3")},
 		{"0.1 + 0.2", ty(model.ExprDouble), tenth + 0.2},
-		{"d * 2", ty(model.ExprDecimal), decimal.MustParse("0.4")},
+		{"d * 2", ty(model.ExprDecimal), decimaltest.MustParse("0.4")},
 		{"x * 2.0", ty(model.ExprDouble), 1.0},
-		{"d", ty(model.ExprDouble), decimal.MustParse("0.2")},
+		{"d", ty(model.ExprDouble), decimaltest.MustParse("0.2")},
 	} {
 		e, iss := vc.CompileValue(vars, c.src, c.want)
 		require.Empty(t, iss, c.src)
-		got, err := e.EvalValue(context.Background(), map[string]any{"d": decimal.MustParse("0.2"), "x": 0.5})
+		got, err := e.EvalValue(context.Background(), map[string]any{"d": decimaltest.MustParse("0.2"), "x": 0.5})
 		require.NoError(t, err, c.src)
 		assert.Equal(t, c.out, got, c.src)
 	}
@@ -189,9 +189,9 @@ func TestDecimal_Cost(t *testing.T) {
 	require.Empty(t, iss)
 	ds := make([]any, model.MaxPayloadItems)
 	for i := range ds {
-		ds[i] = decimal.MustParse("12345678901234567890.123456789")
+		ds[i] = decimaltest.MustParse("12345678901234567890.123456789")
 	}
-	ok, err := c.Eval(context.Background(), map[string]any{"ds": ds, "d": decimal.MustParse("0.1")})
+	ok, err := c.Eval(context.Background(), map[string]any{"ds": ds, "d": decimaltest.MustParse("0.1")})
 	require.NoError(t, err)
 	assert.True(t, ok)
 }
@@ -397,14 +397,14 @@ func TestDecimal_CostGrowsWithSize(t *testing.T) {
 	n := model.MaxPayloadItems
 	ds, xs := make([]any, n), make([]any, n)
 	for i := range ds {
-		ds[i], xs[i] = decVal{decimal.MustParse("1.5")}, int64(i)
+		ds[i], xs[i] = decVal{decimaltest.MustParse("1.5")}, int64(i)
 	}
 	cost := func(src string) uint64 {
 		checked, iss := compileSrc(env, src, nil)
 		require.Empty(t, iss, src)
 		prg, err := env.Program(checked, cel.CostTrackerOptions(decimalCostTrackers()...), cel.CostLimit(CostLimit))
 		require.NoError(t, err)
-		_, det, err := prg.Eval(map[string]any{"ds": ds, "d": decVal{decimal.MustParse("2.5")}})
+		_, det, err := prg.Eval(map[string]any{"ds": ds, "d": decVal{decimaltest.MustParse("2.5")}})
 		require.NoError(t, err, src)
 		return *det.ActualCost()
 	}

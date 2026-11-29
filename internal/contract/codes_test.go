@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/SandwichLabs/domainforge/internal/contract"
+	"github.com/SandwichLabs/domainforge/internal/contract/contracttest"
 )
 
 // codePrefix is the literal start of a code built at run time
@@ -102,8 +103,8 @@ func TestCodes_Conventions(t *testing.T) {
 }
 
 func TestCodesOf(t *testing.T) {
-	assert.Equal(t, []string{}, contract.CodesOf(nil))
-	assert.Equal(t, []string{"a.b", "usage"}, contract.CodesOf([]contract.Problem{{Code: "a.b"}, {Code: "usage"}}))
+	assert.Equal(t, []string{}, contracttest.CodesOf(nil))
+	assert.Equal(t, []string{"a.b", "usage"}, contracttest.CodesOf([]contract.Problem{{Code: "a.b"}, {Code: "usage"}}))
 }
 
 var docs = map[string]string{}

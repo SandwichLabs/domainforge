@@ -119,15 +119,6 @@ func digits(s string) bool {
 	return true
 }
 
-// MustParse is Parse for constants; it panics on bad text.
-func MustParse(text string) Decimal {
-	d, err := Parse(text)
-	if err != nil {
-		panic(err)
-	}
-	return d
-}
-
 // FromInt is i exactly.
 func FromInt(i int64) Decimal {
 	d, _ := fromParts(big.NewInt(i), 0)

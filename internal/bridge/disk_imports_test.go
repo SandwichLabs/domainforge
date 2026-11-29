@@ -26,6 +26,7 @@ import (
 	"github.com/SandwichLabs/domainforge/internal/core"
 	"github.com/SandwichLabs/domainforge/internal/filesapi"
 	"github.com/SandwichLabs/domainforge/internal/store"
+	"github.com/SandwichLabs/domainforge/internal/store/storetest"
 )
 
 // Imports over the files API (slice C): a served disk project importing a
@@ -389,7 +390,7 @@ func TestDiskImports_NoRootsAndOPFS(t *testing.T) {
 	assert.Contains(t, res["stdout"], `"import.not_allowed"`)
 
 	// The same project in OPFS: unloaded.
-	mem := store.NewMemBackend()
+	mem := storetest.NewMemBackend()
 	mem.Mkdir("/projects/condo")
 	require.NoError(t, filepath.WalkDir(f.condo, func(p string, e fs.DirEntry, err error) error {
 		if err != nil || e.IsDir() {

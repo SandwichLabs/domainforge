@@ -11,10 +11,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/SandwichLabs/domainforge/internal/embed"
+	"github.com/SandwichLabs/domainforge/internal/embedding"
 )
 
-var model = embed.Model{ID: "test/model", Dims: 2}
+var model = embedding.Model{ID: "test/model", Dims: 2}
 
 // server answers like llama-server, but in reverse index order, which the
 // client must undo.
@@ -64,7 +64,7 @@ func TestEmbedBatchesOrdersAndNormalizes(t *testing.T) {
 	require.Len(t, got, 3)
 	assert.InDelta(t, 0.6, got[1][0], 1e-6, "vector for bbbb is (3,4) normalized")
 	assert.InDelta(t, 0.8, got[1][1], 1e-6)
-	assert.InDelta(t, float32(1), embed.Dot(got[0], got[0]), 1e-6)
+	assert.InDelta(t, float32(1), embedding.Dot(got[0], got[0]), 1e-6)
 }
 
 func TestEmbedSendsKeyAndRequestModel(t *testing.T) {

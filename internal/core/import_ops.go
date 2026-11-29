@@ -157,7 +157,7 @@ func ImportAdd() Op[ImportAddIn, EditOut] {
 		Run: func(ctx context.Context, d Deps, in ImportAddIn) (Result[EditOut], error) {
 			name := strings.TrimSpace(in.Name)
 			if strings.TrimSpace(in.Path) == "" || strings.TrimSpace(in.Namespace) == "" {
-				return Result[EditOut]{}, usage(CodeBadValue, "an import needs a path (its directory, relative to this project) and a namespace (the imported project's)", "")
+				return Result[EditOut]{}, usage(model.CodeBadValue, "an import needs a path (its directory, relative to this project) and a namespace (the imported project's)", "")
 			}
 			e, err := edit(ctx, d, editOpts{dryRun: in.DryRun}, func(p *model.Project) error {
 				if p.ImportNamed(name) != nil {
@@ -337,7 +337,7 @@ func ImportPin() Op[ImportPinIn, EditOut] {
 		Run: func(ctx context.Context, d Deps, in ImportPinIn) (Result[EditOut], error) {
 			name := strings.TrimSpace(in.Name)
 			if (name == "") == !in.All {
-				return Result[EditOut]{}, usage(CodeBadValue, "name one import, or give all (not both)", "domainforge import pin --all")
+				return Result[EditOut]{}, usage(model.CodeBadValue, "name one import, or give all (not both)", "domainforge import pin --all")
 			}
 			label := "import " + name
 			if in.All {

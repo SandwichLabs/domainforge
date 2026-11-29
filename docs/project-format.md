@@ -1778,7 +1778,7 @@ the hints that led newcomers astray.
     'Lending.Loan#lifecycle' Returned`;
   - only states missing from the enum: the hint sets the enum to the
     enum as written plus the missing values, in the states' order
-    (`--enum 'requested,active,returned'`), never a subset;
+    (`--enum requested,active,returned`), never a subset;
   - both: the hint sets the enum to the states' values (today's
     `stateEnum`), which is never empty since there are states.
 - **A guard that reads a field its event lacks.** A guard or effect type

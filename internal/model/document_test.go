@@ -682,15 +682,6 @@ func TestValidate_InvalidTypeIsStructural(t *testing.T) {
 	assert.True(t, BlocksWrite(probs))
 }
 
-func TestQuoteArg(t *testing.T) {
-	for in, want := range map[string]string{
-		"Checkout": "Checkout", "Ordering.Order": "Ordering.Order", "R-001": "R-001",
-		"": "''", "My Shop": "'My Shop'", "it's": `'it'\''s'`, "a#b": "'a#b'",
-	} {
-		assert.Equal(t, want, QuoteArg(in), "%q", in)
-	}
-}
-
 // A hand-written relation with an empty target, left out of a whole
 // document: apply's hint quotes the empty argument, so the command it
 // shows has the argument count it needs.

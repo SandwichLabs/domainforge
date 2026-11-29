@@ -5,10 +5,10 @@ package expr
 import (
 	"slices"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/SandwichLabs/domainforge/internal/exprlex"
 	"github.com/SandwichLabs/domainforge/internal/model"
+	"github.com/SandwichLabs/domainforge/internal/textsafe"
 )
 
 // oneLine is src[lo:hi] on one line, for the why and text output: a run
@@ -107,7 +107,7 @@ func why(nodes []model.TraceNode) []string { //nolint:gocognit // one walk, one 
 		if len(parts) > 0 {
 			c += " (" + strings.Join(parts, ", ") + ")"
 		}
-		out = append(out, clipRunes(c, model.MaxTraceWhyText))
+		out = append(out, textsafe.ClipRunes(c, model.MaxTraceWhyText))
 	}
 	var emit func(i int)
 	emit = func(i int) {
@@ -197,13 +197,4 @@ func cutMiddle(s []rune, n int) (string, bool) {
 	}
 	head, tail := n/2-1, n/2
 	return string(s[:head]) + "…" + string(s[len(s)-tail:]), true
-}
-
-// clipRunes cuts s to n code points, the last one …
-func clipRunes(s string, n int) string {
-	if utf8.RuneCountInString(s) <= n {
-		return s
-	}
-	r := []rune(s)
-	return string(r[:n-1]) + "…"
 }

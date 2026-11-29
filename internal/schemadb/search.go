@@ -13,7 +13,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/SandwichLabs/domainforge/internal/core"
-	"github.com/SandwichLabs/domainforge/internal/embed"
+	"github.com/SandwichLabs/domainforge/internal/embedding"
 	"github.com/SandwichLabs/domainforge/internal/schemaorg"
 )
 
@@ -192,8 +192,8 @@ func closestByEmbedding(ctx context.Context, hits []core.SchemaHit, picks []sent
 	for _, p := range picks {
 		best, bestSim := "", float32(-2)
 		for _, s := range p.sentences {
-			embed.Normalize(vecs[k])
-			if sim := embed.Dot(query.vec, vecs[k]); sim > bestSim {
+			embedding.Normalize(vecs[k])
+			if sim := embedding.Dot(query.vec, vecs[k]); sim > bestSim {
 				best, bestSim = s, sim
 			}
 			k++

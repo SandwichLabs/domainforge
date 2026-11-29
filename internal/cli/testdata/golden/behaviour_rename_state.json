@@ -77,7 +77,7 @@
       "severity": "warning",
       "message": "Order.status holds the state of Order#lifecycle, but they differ (states not in its enum: Submitted; enum values that are not states: placed)",
       "location": "contexts/ordering/objects/order.yaml:<n> (Order#lifecycle)",
-      "hint": "domainforge object field edit Ordering.Order.status --enum 'draft,submitted,paid,shipped,delivered,cancelled,refunded'",
+      "hint": "domainforge object field edit Ordering.Order.status --enum draft,submitted,paid,shipped,delivered,cancelled,refunded",
       "uri": "df://com.example.checkout/ordering/Order/machine:lifecycle#01M7NQ08KRK4STAD212AECZEH0"
     }
   ],

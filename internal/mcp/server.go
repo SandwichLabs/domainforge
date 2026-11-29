@@ -10,6 +10,11 @@
 //
 // Native only: the SDK adds ~14 MB to a wasm build and the browser has no
 // stdio.
+//
+// This package has no tests of its own: it is tested through internal/cli,
+// which runs each case through the CLI and this server over an in-memory
+// transport (parity_test.go: the envelopes must be identical) and caps the
+// tool list (behaviour_test.go, TestMCP_ToolCount).
 package mcp
 
 import (

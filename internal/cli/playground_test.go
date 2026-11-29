@@ -18,8 +18,10 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/SandwichLabs/domainforge/internal/contract"
+	"github.com/SandwichLabs/domainforge/internal/contract/contracttest"
 	"github.com/SandwichLabs/domainforge/internal/core"
 	"github.com/SandwichLabs/domainforge/internal/store"
+	"github.com/SandwichLabs/domainforge/internal/store/storetest"
 )
 
 // The seams the browser playground's bridge uses: WorkDir, ReadFile,
@@ -148,14 +150,14 @@ func TestPlayground_ReadFileServesFileFlags(t *testing.T) {
 		o.ReadFile = func(string) (io.ReadCloser, error) { return nil, fs.ErrNotExist }
 	}, "apply", "-f", "other.yaml", "--json")
 	assert.Equal(t, contract.ExitNotFound, r.code)
-	assert.Equal(t, []string{"file.not_found"}, contract.CodesOf(envelope(t, r).Problems))
+	assert.Equal(t, []string{"file.not_found"}, contracttest.CodesOf(envelope(t, r).Problems))
 	// Oversized content is refused by core, as on the command line.
 	r = p.runOpts(func(o *Options) {
 		o.ReadFile = func(string) (io.ReadCloser, error) {
 			return io.NopCloser(strings.NewReader(strings.Repeat("#", core.MaxDocumentBytes+10))), nil
 		}
 	}, "apply", "-f", "big.yaml", "--json")
-	assert.Equal(t, []string{"apply.too_large"}, contract.CodesOf(envelope(t, r).Problems), r.stdout)
+	assert.Equal(t, []string{"apply.too_large"}, contracttest.CodesOf(envelope(t, r).Problems), r.stdout)
 }
 
 func TestPlayground_RefuseGuardsWrites(t *testing.T) {
@@ -172,7 +174,7 @@ func TestPlayground_RefuseGuardsWrites(t *testing.T) {
 	}
 	r := p.runOpts(refuse, "object", "edit", "Ordering.Order", "--description", "x", "--dry-run", "--json")
 	assert.Equal(t, contract.ExitConflict, r.code)
-	assert.Equal(t, []string{"project.read_only"}, contract.CodesOf(envelope(t, r).Problems))
+	assert.Equal(t, []string{"project.read_only"}, contracttest.CodesOf(envelope(t, r).Problems))
 	r = p.runOpts(refuse, "object", "edit", "Ordering.Order", "--description", "x")
 	assert.Equal(t, contract.ExitConflict, r.code)
 	assert.Contains(t, r.stderr, "error: read-only here")
@@ -216,7 +218,7 @@ func TestPlayground_BrowserFilesBuildTheExample(t *testing.T) {
 	}
 
 	const dir = "/projects/checkout"
-	b := store.NewMemBackend()
+	b := storetest.NewMemBackend()
 	b.Mkdir(dir)
 	ids := seededIDs(7)
 	for i, args := range steps {
@@ -246,7 +248,7 @@ func TestPlayground_BrowserFilesBuildTheExample(t *testing.T) {
 func TestServe_RefusesANonLoopbackAddress(t *testing.T) {
 	r := run(t, knownTerms{}, "serve", "--addr", "0.0.0.0:8765", "--json")
 	assert.Equal(t, contract.ExitUsage, r.code, r.stdout)
-	assert.Equal(t, []string{"serve.not_loopback"}, contract.CodesOf(envelope(t, r).Problems))
+	assert.Equal(t, []string{"serve.not_loopback"}, contracttest.CodesOf(envelope(t, r).Problems))
 	r = run(t, knownTerms{}, "serve", "--addr", ":8765")
 	assert.Equal(t, contract.ExitUsage, r.code)
 	assert.Contains(t, r.stderr, "reachable from other machines")
@@ -332,7 +334,7 @@ func TestServe_ProjectRefusals(t *testing.T) {
 	a, b := t.TempDir(), t.TempDir()
 	r := run(t, knownTerms{}, "serve", "--project", a, "--allow-remote", "--addr", "0.0.0.0:0", "--json")
 	assert.Equal(t, contract.ExitUsage, r.code, r.stdout)
-	assert.Equal(t, []string{"serve.remote_files"}, contract.CodesOf(envelope(t, r).Problems))
+	assert.Equal(t, []string{"serve.remote_files"}, contracttest.CodesOf(envelope(t, r).Problems))
 	for _, dirs := range [][]string{{a, a}, {a, filepath.Join(a)}, {"/"}, {filepath.Join(b, "missing")}} {
 		args := []string{"serve", "--addr", "127.0.0.1:0", "--json"}
 		for _, d := range dirs {
@@ -340,6 +342,6 @@ func TestServe_ProjectRefusals(t *testing.T) {
 		}
 		r := run(t, knownTerms{}, args...)
 		assert.Equal(t, contract.ExitUsage, r.code, r.stdout)
-		assert.Equal(t, []string{"serve.bad_project"}, contract.CodesOf(envelope(t, r).Problems), dirs)
+		assert.Equal(t, []string{"serve.bad_project"}, contracttest.CodesOf(envelope(t, r).Problems), dirs)
 	}
 }

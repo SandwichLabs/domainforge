@@ -12,7 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/SandwichLabs/domainforge/internal/decimal"
+	"github.com/SandwichLabs/domainforge/internal/decimal/decimaltest"
 	"github.com/SandwichLabs/domainforge/internal/gen/evalrt"
 	"github.com/SandwichLabs/domainforge/internal/model"
 )
@@ -92,7 +92,7 @@ func evalHostZoneChild(t *testing.T) {
 			fmt.Printf("RESULT %s %s %s %s\n", at, id, res.Result, msg)
 		}
 		for _, events := range [][]string{{"Stamp"}, {"Zone", "Check"}, {"Stamp", "Shift", "Zone", "Stamp", "Check"}} {
-			st := map[string]any{"bal": decimal.MustParse("1.25"), "rate": decimal.MustParse("2.5"), "at": at, "day": "2024-03-09", "dur": "24h"}
+			st := map[string]any{"bal": decimaltest.MustParse("1.25"), "rate": decimaltest.MustParse("2.5"), "at": at, "day": "2024-03-09", "dur": "24h"}
 			in := evalrt.SimInput{Object: cname + ".Clock", Machine: "clock", State: evalWire(t, st)}
 			for _, e := range events {
 				in.Events = append(in.Events, evalrt.SimEvent{Name: e})

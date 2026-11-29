@@ -62,7 +62,7 @@ func ReqAdd() Op[ReqAddIn, EditOut] {
 		Run: func(ctx context.Context, d Deps, in ReqAddIn) (Result[EditOut], error) {
 			title := strings.TrimSpace(in.Title)
 			if title == "" {
-				return Result[EditOut]{}, usage(CodeBadValue, "a requirement needs a title", `domainforge req add --title "Place an order"`)
+				return Result[EditOut]{}, usage(model.CodeBadValue, "a requirement needs a title", `domainforge req add --title "Place an order"`)
 			}
 			if err := oneOf("status", in.Status, model.RequirementStatuses()); err != nil {
 				return Result[EditOut]{}, err
@@ -187,11 +187,11 @@ func ReqEdit() Op[ReqEditIn, EditOut] {
 				return Result[EditOut]{}, usage(CodeNothingToChange, "give at least one of title, body, status, acceptance, external ID, shard", "")
 			}
 			if in.Title != nil && strings.TrimSpace(*in.Title) == "" {
-				return Result[EditOut]{}, usage(CodeBadValue, "a requirement's title cannot be empty", "")
+				return Result[EditOut]{}, usage(model.CodeBadValue, "a requirement's title cannot be empty", "")
 			}
 			if in.Status != nil {
 				if *in.Status == "" {
-					return Result[EditOut]{}, usage(CodeBadValue, "a requirement's status cannot be empty", "")
+					return Result[EditOut]{}, usage(model.CodeBadValue, "a requirement's status cannot be empty", "")
 				}
 				if err := oneOf("status", *in.Status, model.RequirementStatuses()); err != nil {
 					return Result[EditOut]{}, err

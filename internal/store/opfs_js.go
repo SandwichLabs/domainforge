@@ -6,12 +6,12 @@ import (
 	"fmt"
 	"syscall/js"
 
-	"github.com/SandwichLabs/domainforge/internal/jsbridge"
+	"github.com/SandwichLabs/domainforge/internal/jspromise"
 )
 
 // OPFS is the browser's Backend: the worker's dfOPFS object (web/opfs.js),
 // whose methods return promises. Each call blocks the calling goroutine
-// until the promise settles (jsbridge.Await).
+// until the promise settles (jspromise.Await).
 type OPFS struct{ v js.Value }
 
 var _ Backend = OPFS{}
@@ -23,7 +23,7 @@ func NewOPFS(v js.Value) OPFS { return OPFS{v: v} }
 // {error: {code, message}} with code not_found (the project's directory),
 // too_large (over the caps) or unreadable, so each keeps its own problem.
 func (o OPFS) Load(dir string) (map[string][]byte, []string, error) {
-	res, err := jsbridge.Await(o.v.Call("load", dir))
+	res, err := jspromise.Await(o.v.Call("load", dir))
 	if err != nil {
 		return nil, nil, Unreadable(dir, err.Error())
 	}
@@ -66,18 +66,18 @@ func (o OPFS) Load(dir string) (map[string][]byte, []string, error) {
 func (o OPFS) Write(dir, name string, data []byte) error {
 	buf := js.Global().Get("Uint8Array").New(len(data))
 	js.CopyBytesToJS(buf, data)
-	_, err := jsbridge.Await(o.v.Call("write", dir, name, buf))
+	_, err := jspromise.Await(o.v.Call("write", dir, name, buf))
 	return err
 }
 
 // Rename implements Backend.
 func (o OPFS) Rename(dir, oldname, newname string) error {
-	_, err := jsbridge.Await(o.v.Call("rename", dir, oldname, newname))
+	_, err := jspromise.Await(o.v.Call("rename", dir, oldname, newname))
 	return err
 }
 
 // Remove implements Backend.
 func (o OPFS) Remove(dir, name string) error {
-	_, err := jsbridge.Await(o.v.Call("remove", dir, name))
+	_, err := jspromise.Await(o.v.Call("remove", dir, name))
 	return err
 }

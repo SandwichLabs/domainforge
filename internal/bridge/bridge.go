@@ -1,7 +1,7 @@
 // Package bridge is the playground's Go side of the worker protocol
 // (docs/contract.md, Playground worker protocol; docs/playground.md): the
 // domainforge object web/worker.js calls. It is plain Go and tested
-// natively over store.MemBackend: reading a request (every cap checked
+// natively over storetest.MemBackend: reading a request (every cap checked
 // before a string is copied), building the CLI's options for the open
 // project (its Files, the read-only refusal, the stamp and its guard, file
 // flags, in-process results), running one command at a time with

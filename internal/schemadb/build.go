@@ -16,7 +16,7 @@ import (
 
 	_ "modernc.org/sqlite" // registers the pure-Go "sqlite" driver
 
-	"github.com/SandwichLabs/domainforge/internal/embed"
+	"github.com/SandwichLabs/domainforge/internal/embedding"
 	"github.com/SandwichLabs/domainforge/internal/schemaorg"
 )
 
@@ -80,7 +80,7 @@ const maxEmbedComment = 1200
 
 // Build writes a new database at path from a parsed vocabulary. With a nil
 // Embedder the database is keyword-only (dims 0). path must not exist.
-func Build(ctx context.Context, path string, v *schemaorg.Vocab, emb embed.Embedder, info BuildInfo) error {
+func Build(ctx context.Context, path string, v *schemaorg.Vocab, emb embedding.Embedder, info BuildInfo) error {
 	if _, err := os.Stat(path); err == nil {
 		return fmt.Errorf("build %s: file exists", path)
 	}
@@ -105,8 +105,8 @@ func Build(ctx context.Context, path string, v *schemaorg.Vocab, emb embed.Embed
 	meta := map[string]string{
 		MetaFormat:         strconv.Itoa(FormatVersion),
 		MetaSchemaOrg:      info.SchemaOrgVersion,
-		MetaQueryFormat:    embed.QueryFormat,
-		MetaDocumentFormat: embed.DocumentFormat,
+		MetaQueryFormat:    embedding.QueryFormat,
+		MetaDocumentFormat: embedding.DocumentFormat,
 		MetaBuiltAt:        info.BuiltAt.UTC().Format(time.RFC3339),
 		MetaLicence:        schemaorg.Licence,
 		MetaAttribution:    schemaorg.Attribution,
@@ -163,7 +163,7 @@ func insertTerms(ctx context.Context, tx *sql.Tx, v *schemaorg.Vocab) error {
 	return nil
 }
 
-func embedTerms(ctx context.Context, tx *sql.Tx, v *schemaorg.Vocab, emb embed.Embedder, progress func(int, int)) error {
+func embedTerms(ctx context.Context, tx *sql.Tx, v *schemaorg.Vocab, emb embedding.Embedder, progress func(int, int)) error {
 	dims := emb.Model().Dims
 	for start := 0; start < len(v.Terms); start += embedBatch {
 		batch := v.Terms[start:min(start+embedBatch, len(v.Terms))]
@@ -179,7 +179,7 @@ func embedTerms(ctx context.Context, tx *sql.Tx, v *schemaorg.Vocab, emb embed.E
 			if len(vec) != dims {
 				return fmt.Errorf("embed %s: got %d dimensions, want %d", batch[i].ID, len(vec), dims)
 			}
-			embed.Normalize(vec)
+			embedding.Normalize(vec)
 			if _, err := tx.ExecContext(ctx, `UPDATE terms SET vector = ? WHERE id = ?`, encodeVector(vec), batch[i].ID); err != nil {
 				return fmt.Errorf("store vector %s: %w", batch[i].ID, err)
 			}
@@ -197,7 +197,7 @@ func DocumentText(label, comment string) string {
 	if r := []rune(comment); len(r) > maxEmbedComment {
 		comment = string(r[:maxEmbedComment])
 	}
-	return embed.Document(SplitWords(label), comment)
+	return embedding.Document(SplitWords(label), comment)
 }
 
 var camel = regexp.MustCompile(`([a-z0-9])([A-Z])|([A-Z])([A-Z][a-z])`)

@@ -74,7 +74,7 @@ func ObjectAdd() Op[ObjectAddIn, EditOut] {
 				return Result[EditOut]{}, err
 			}
 			if in.Kind == "" {
-				return Result[EditOut]{}, usage(CodeBadValue, "an object needs a kind: one of "+strings.Join(model.Kinds(), ", "),
+				return Result[EditOut]{}, usage(model.CodeBadValue, "an object needs a kind: one of "+strings.Join(model.Kinds(), ", "),
 					"domainforge object add "+quote(in.Object)+" --kind aggregate")
 			}
 			if err := oneOf("kind", in.Kind, model.Kinds()); err != nil {
@@ -276,7 +276,7 @@ func ObjectEdit() Op[ObjectEditIn, EditOut] {
 			}
 			if in.Kind != nil {
 				if *in.Kind == "" {
-					return Result[EditOut]{}, usage(CodeBadValue, "an object's kind cannot be empty", "")
+					return Result[EditOut]{}, usage(model.CodeBadValue, "an object's kind cannot be empty", "")
 				}
 				if err := oneOf("kind", *in.Kind, model.Kinds()); err != nil {
 					return Result[EditOut]{}, err

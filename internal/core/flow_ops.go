@@ -287,7 +287,7 @@ func FlowFailureAdd() Op[FlowFailureAddIn, EditOut] {
 		Run: func(ctx context.Context, d Deps, in FlowFailureAddIn) (Result[EditOut], error) {
 			when := strings.TrimSpace(in.When)
 			if when == "" {
-				return Result[EditOut]{}, usage(CodeBadValue, "a failure needs to say what goes wrong", "domainforge flow failure add "+quote(in.Step)+" --when '…'")
+				return Result[EditOut]{}, usage(model.CodeBadValue, "a failure needs to say what goes wrong", "domainforge flow failure add "+quote(in.Step)+" --when '…'")
 			}
 			one, several, err := targetArgs(in.Instance, in.Instances, model.CodeFlowBadTarget)
 			if err != nil {
@@ -408,7 +408,7 @@ func targetArgs(instance string, instances []string, code string) (string, []str
 	}
 	for i, n := range several {
 		if slices.Contains(several[:i], n) {
-			return "", nil, usage(code, "the instance "+clip(n)+" is named twice", "")
+			return "", nil, usage(code, "the instance "+echo(n)+" is named twice", "")
 		}
 	}
 	if len(several) > model.MaxTargets {
@@ -430,7 +430,7 @@ func lockArgs(names []string, list string) ([]string, error) {
 			continue
 		}
 		if slices.Contains(out, n) {
-			return nil, usage(model.CodeFlowBadLock, "the instance "+clip(n)+" is named twice in "+list, "")
+			return nil, usage(model.CodeFlowBadLock, "the instance "+echo(n)+" is named twice in "+list, "")
 		}
 		out = append(out, n)
 	}
@@ -527,7 +527,7 @@ func newValueEdit(when, event, instance *string, instances *[]string, comp *stri
 		return valueEdit{}, usage(CodeNothingToChange, "give at least one of when, event, instance, instances, compensation", "")
 	}
 	if when != nil && strings.TrimSpace(*when) == "" {
-		return valueEdit{}, usage(CodeBadValue, empty, "")
+		return valueEdit{}, usage(model.CodeBadValue, empty, "")
 	}
 	tg, err := targetEdit(instance, instances, model.CodeFlowBadTarget)
 	return valueEdit{when: when, event: event, comp: comp, tg: tg}, err

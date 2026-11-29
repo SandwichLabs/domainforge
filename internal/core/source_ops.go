@@ -94,11 +94,11 @@ func parseSources(texts []string) ([]model.Source, error) {
 			return nil, usage(model.CodeTooLarge, what+": "+why, "")
 		}
 		if why := model.SourceFault(s); why != "" {
-			return nil, usage(CodeBadValue, what+": "+why, "")
+			return nil, usage(model.CodeBadValue, what+": "+why, "")
 		}
 		for _, is := range model.CheckSource(s) {
 			if is.Code != model.CodeSourceURLToken {
-				return nil, usage(CodeBadValue, what+": "+is.Message, "")
+				return nil, usage(model.CodeBadValue, what+": "+is.Message, "")
 			}
 		}
 		out = append(out, s)
@@ -131,12 +131,12 @@ func sourcesOf(e element) (*[]model.Source, error) {
 	case KindStep:
 		return &e.step.Sources, nil
 	}
-	return nil, usage(CodeBadValue, "a "+e.kind+" has no sources: cite its machine, context or flow", "")
+	return nil, usage(model.CodeBadValue, "a "+e.kind+" has no sources: cite its machine, context or flow", "")
 }
 
 func sourceEdit(ctx context.Context, d Deps, ref, kind string, texts []string, dryRun, replace, clear, ifNotExists bool) (Result[EditOut], error) {
 	if !clear && len(texts) == 0 {
-		return Result[EditOut]{}, usage(CodeBadValue, "give at least one source (source clear removes them all)", `domainforge source add `+quote(ref)+` --source '{ref: "…"}'`)
+		return Result[EditOut]{}, usage(model.CodeBadValue, "give at least one source (source clear removes them all)", `domainforge source add `+quote(ref)+` --source '{ref: "…"}'`)
 	}
 	srcs, err := parseSources(texts)
 	if err != nil {

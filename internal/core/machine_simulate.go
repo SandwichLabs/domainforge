@@ -11,6 +11,7 @@ import (
 
 	"github.com/SandwichLabs/domainforge/internal/contract"
 	"github.com/SandwichLabs/domainforge/internal/model"
+	"github.com/SandwichLabs/domainforge/internal/textsafe"
 )
 
 // MachineSimulateIn is a simulation to run.
@@ -54,7 +55,7 @@ func MachineSimulate() Op[MachineSimulateIn, model.SimOutput] {
 				return machineSimulateFlow(ctx, d, in)
 			}
 			if len(in.InstanceObject) > 0 || len(in.Payload) > 0 || len(in.Failure) > 0 || len(in.FailurePayload) > 0 || strings.TrimSpace(in.InterruptAt) != "" || in.Expect != nil || in.Check || len(in.Held) > 0 {
-				return Result[model.SimOutput]{}, usage(CodeBadValue, "instance objects, step payloads, failure paths, the interruption's step, held locks, expect and check are a flow run's: give the flow and no machine", "")
+				return Result[model.SimOutput]{}, usage(model.CodeBadValue, "instance objects, step payloads, failure paths, the interruption's step, held locks, expect and check are a flow run's: give the flow and no machine", "")
 			}
 			sim := model.SimInput{From: strings.TrimSpace(in.From)}
 			obj, err := payloadMap(in.Object, "object")
@@ -92,7 +93,7 @@ func MachineSimulate() Op[MachineSimulateIn, model.SimOutput] {
 			case errors.As(err, &limit):
 				return Result[model.SimOutput]{}, usage(model.CodeTooLarge, limit.Msg, "")
 			case err != nil:
-				return Result[model.SimOutput]{}, usage(CodeBadValue, err.Error(), "domainforge machine show "+quote(el.name()))
+				return Result[model.SimOutput]{}, usage(model.CodeBadValue, err.Error(), "domainforge machine show "+quote(el.name()))
 			}
 			probs := unknownKeyWarnings(sc, model.ExprType{Kind: model.ExprObject, Object: el.ctx.Name + "." + el.obj.Name}, sim.Object, "object")
 			probs = append(append(probs, evWarns...), simProblems(el, out)...)
@@ -115,7 +116,7 @@ func simEvents(args []string) ([]model.SimEvent, error) {
 		name, text, _ := strings.Cut(ev, "=")
 		name = strings.TrimSpace(name)
 		if name == "" {
-			return nil, usage(CodeBadValue, fmt.Sprintf("event %d has no name: give Name or Name=PAYLOAD", i+1), "")
+			return nil, usage(model.CodeBadValue, fmt.Sprintf("event %d has no name: give Name or Name=PAYLOAD", i+1), "")
 		}
 		payload, err := payloadMap(text, "event "+name)
 		if err != nil {
@@ -153,10 +154,10 @@ func simPayloadChecks(sc *model.Scope, r *model.Resolution, el element, sim mode
 // flow run (flow simulate), its output in run.
 func machineSimulateFlow(ctx context.Context, d Deps, in MachineSimulateIn) (Result[model.SimOutput], error) {
 	if strings.TrimSpace(in.Flow) == "" {
-		return Result[model.SimOutput]{}, usage(CodeBadValue, "name the machine to simulate, or a flow alone to run its steps", "domainforge machine list")
+		return Result[model.SimOutput]{}, usage(model.CodeBadValue, "name the machine to simulate, or a flow alone to run its steps", "domainforge machine list")
 	}
 	if strings.TrimSpace(in.From) != "" || len(in.Event) > 0 || strings.TrimSpace(in.Object) != "" || strings.TrimSpace(in.Instance) != "" {
-		return Result[model.SimOutput]{}, usage(CodeBadValue, "a flow run follows the flow's steps: from, event, object and instance are a machine's (give instance objects and step payloads instead, or name the machine)", "")
+		return Result[model.SimOutput]{}, usage(model.CodeBadValue, "a flow run follows the flow's steps: from, event, object and instance are a machine's (give instance objects and step payloads instead, or name the machine)", "")
 	}
 	wrap := func(out model.FlowRunOutput) model.SimOutput {
 		return model.SimOutput{Steps: []model.SimStep{}, Run: &out}
@@ -208,7 +209,7 @@ func simProblems(el element, out model.SimOutput) []contract.Problem {
 			}
 		}
 		probs = append(probs, contract.Problem{Code: CodeSimRuleUnchecked, Severity: contract.SeverityInfo,
-			Message: fmt.Sprintf("%d %s not checked (%s): the object leaves out %s; give them in the object's payload", len(ids), plural(len(ids), "rule", "rules"),
+			Message: fmt.Sprintf("%d %s not checked (%s): the object leaves out %s; give them in the object's payload", len(ids), textsafe.Plural(len(ids), "rule", "rules"),
 				strings.Join(ids, ", "), strings.Join(missing, ", ")), Location: at})
 	}
 	return probs
@@ -247,7 +248,7 @@ func simInFlow(p *model.Project, el element, in MachineSimulateIn, sim *model.Si
 	flow := strings.TrimSpace(in.Flow)
 	if flow == "" {
 		if strings.TrimSpace(in.Instance) != "" || strings.TrimSpace(in.Interrupt) != "" || strings.TrimSpace(in.InterruptPayload) != "" {
-			return usage(CodeBadValue, "an instance or an interruption is a flow's: name the flow too", "domainforge flow list")
+			return usage(model.CodeBadValue, "an instance or an interruption is a flow's: name the flow too", "domainforge flow list")
 		}
 		return nil
 	}
@@ -263,7 +264,7 @@ func simInFlow(p *model.Project, el element, in MachineSimulateIn, sim *model.Si
 		}
 		r := model.Resolve(p)
 		if inst.Aggregate == "" || r.FlowObject(f, inst.Aggregate) != el.obj {
-			return usage(CodeBadValue, fmt.Sprintf("%s is an instance of %s, not of %s", instanceLabel(fl, name), inst.Aggregate, objLabel(el.ctx, el.obj)), "domainforge flow show "+quote(flowRef(fl.ctx, f)))
+			return usage(model.CodeBadValue, fmt.Sprintf("%s is an instance of %s, not of %s", instanceLabel(fl, name), inst.Aggregate, objLabel(el.ctx, el.obj)), "domainforge flow show "+quote(flowRef(fl.ctx, f)))
 		}
 		startInstance(el, inst, sim)
 		startWith(inst, sim)
@@ -280,7 +281,7 @@ func simInFlow(p *model.Project, el element, in MachineSimulateIn, sim *model.Si
 		if names := it.Targets(); len(names) > 0 && it.Event != "" && !slices.Contains(names, strings.TrimSpace(in.Instance)) {
 			sim.Interrupt.Note = "its event " + it.Event + " goes to " + strings.Join(names, ", ") + " only, not this instance: nothing moves"
 			if strings.TrimSpace(in.InterruptPayload) != "" {
-				return usage(CodeBadValue, "the interruption's event does not go to this instance, so it takes no payload", "")
+				return usage(model.CodeBadValue, "the interruption's event does not go to this instance, so it takes no payload", "")
 			}
 			return nil
 		}
@@ -297,7 +298,7 @@ func simInFlow(p *model.Project, el element, in MachineSimulateIn, sim *model.Si
 			sim.Interrupt.Event = model.SimEvent{Name: name, Payload: payload}
 		}
 	} else if strings.TrimSpace(in.InterruptPayload) != "" {
-		return usage(CodeBadValue, "an interruption's payload needs the interruption", "")
+		return usage(model.CodeBadValue, "an interruption's payload needs the interruption", "")
 	}
 	return nil
 }

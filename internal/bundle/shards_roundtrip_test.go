@@ -16,6 +16,7 @@ import (
 
 	"github.com/SandwichLabs/domainforge/internal/bundle"
 	"github.com/SandwichLabs/domainforge/internal/store"
+	"github.com/SandwichLabs/domainforge/internal/store/storetest"
 )
 
 // sharded is the checkout example in the dir layout: its glossary in two
@@ -83,7 +84,7 @@ func TestRoundTrip_Sharded(t *testing.T) {
 	assert.Equal(t, e.Data, again.Data)
 
 	// Through the browser store (OPFS's seam).
-	mem := store.NewMemBackend()
+	mem := storetest.NewMemBackend()
 	mem.Mkdir("/p")
 	bf, err := store.OpenBrowser(mem, "/p", nil)
 	require.NoError(t, err)

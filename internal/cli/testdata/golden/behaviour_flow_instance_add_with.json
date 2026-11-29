@@ -35,7 +35,7 @@
       "severity": "error",
       "message": "flow PlaceOrder: the instance second starts with customer: customer: the payload gives the number 7, where a string is declared",
       "location": "contexts/ordering/flows/place-order.yaml:<n> (PlaceOrder)",
-      "hint": "domainforge flow instance edit Ordering.PlaceOrder second --with 'customer='",
+      "hint": "domainforge flow instance edit Ordering.PlaceOrder second --with customer=",
       "uri": "df://com.example.checkout/ordering/flow:PlaceOrder#01M7NQ08VME1X3F75SZ4GY6N3E",
       "field": "instances/2/with/customer"
     }

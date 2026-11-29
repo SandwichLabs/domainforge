@@ -14,7 +14,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/SandwichLabs/domainforge/internal/contract"
+	"github.com/SandwichLabs/domainforge/internal/contract/contracttest"
 	"github.com/SandwichLabs/domainforge/internal/expr"
 	"github.com/SandwichLabs/domainforge/internal/goldentest"
 	"github.com/SandwichLabs/domainforge/internal/model"
@@ -171,7 +171,7 @@ func TestTLA_CondoPilot(t *testing.T) {
 	assert.Contains(t, group.Unchecked, "past the checker's cap")
 	require.NotNil(t, all)
 	assert.Equal(t, []string{"Satisfiable_Group_R008"}, all.Of, "every rule at once is the group's: unchecked too")
-	assert.Contains(t, contract.CodesOf(out.Findings), CodeTLAGroupFallback)
+	assert.Contains(t, contracttest.CodesOf(out.Findings), CodeTLAGroupFallback)
 }
 
 // Narrowing never costs more than a bounded constant: a class whose

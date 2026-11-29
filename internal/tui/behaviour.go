@@ -637,7 +637,7 @@ func (m *Model) ruleState(r *model.DocRule, cur bool) string {
 			return st.on(st.success, cur).Render(g.check + " " + strconv.Itoa(run.passed) + "/" + strconv.Itoa(run.passed+run.failed) + " pass")
 		}
 	}
-	return st.on(st.muted, cur).Render(strconv.Itoa(n) + " case" + plural(n))
+	return st.on(st.muted, cur).Render(strconv.Itoa(n) + " case" + pluralS(n))
 }
 
 // sentenceLines draws a one-line form: each field's label and value side

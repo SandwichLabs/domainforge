@@ -8,6 +8,7 @@ import (
 	"unicode"
 
 	"github.com/SandwichLabs/domainforge/internal/contract"
+	"github.com/SandwichLabs/domainforge/internal/textsafe"
 )
 
 // Flow instances and interruptions (docs/project-behaviour.md, Instances and
@@ -130,7 +131,7 @@ func InterruptionIndex(its []*Interruption, ref string) int {
 // an instance or several, exactly one; and its failure paths' targets.
 func (v *validator) checkStepTarget(c *Context, f *Flow, s *Step, sloc string) {
 	field := func(name string) { v.probs[len(v.probs)-1].Field = name }
-	sref := QuoteArg(c.Name + "." + f.Name + "/" + s.Command)
+	sref := textsafe.ShellQuote(c.Name + "." + f.Name + "/" + s.Command)
 	named := 0
 	for _, set := range []bool{s.Aggregate != "", s.Instance != "", len(s.Instances) > 0} {
 		if set {
@@ -179,7 +180,7 @@ func (v *validator) checkStepTarget(c *Context, f *Flow, s *Step, sloc string) {
 			}
 		}
 		if len(names) > 0 {
-			v.add(CodeFlowBadStep, contract.SeverityWarning, sloc, "domainforge flow step edit "+sref+" --instance "+QuoteArg(names[0]),
+			v.add(CodeFlowBadStep, contract.SeverityWarning, sloc, "domainforge flow step edit "+sref+" --instance "+textsafe.ShellQuote(names[0]),
 				"step %s of %s names the aggregate %s while the flow declares instances of it (%s): the step drives another %s, the flow's implicit one; name the instance instead",
 				s.Command, f.Name, s.Aggregate, strings.Join(names, ", "), o.Name)
 			field("aggregate")
@@ -187,7 +188,7 @@ func (v *validator) checkStepTarget(c *Context, f *Flow, s *Step, sloc string) {
 	}
 	for i, fl := range s.Failures {
 		v.checkCompTargets(c, f, sloc, fmt.Sprintf("step %s of %s: failure %d", s.Command, f.Name, i+1), "failures/"+strconv.Itoa(i)+"/",
-			"domainforge flow failure edit "+sref+" "+QuoteArg(strconv.Itoa(i+1))+" --instance ''", fl.Instance, fl.Instances)
+			"domainforge flow failure edit "+sref+" "+textsafe.ShellQuote(strconv.Itoa(i+1))+" --instance ''", fl.Instance, fl.Instances)
 	}
 }
 
@@ -210,10 +211,10 @@ func (v *validator) checkCompTargets(c *Context, f *Flow, loc, what, at, fix, on
 // field.
 func (v *validator) checkTargets(c *Context, f *Flow, loc, what, at, one string, several []string, dup string) {
 	field := func(name string) { v.probs[len(v.probs)-1].Field = at + name }
-	fref := QuoteArg(c.Name + "." + f.Name)
+	fref := textsafe.ShellQuote(c.Name + "." + f.Name)
 	if one != "" {
 		if InstanceNamed(f, one) == nil {
-			v.add(CodeFlowUnknownInst, contract.SeverityError, loc, "domainforge flow instance add "+fref+" "+QuoteArg(one)+" --aggregate <Object>",
+			v.add(CodeFlowUnknownInst, contract.SeverityError, loc, "domainforge flow instance add "+fref+" "+textsafe.ShellQuote(one)+" --aggregate <Object>",
 				"%s names the instance %s, which the flow does not declare", what, one)
 			field("instance")
 		}
@@ -226,7 +227,7 @@ func (v *validator) checkTargets(c *Context, f *Flow, loc, what, at, one string,
 			v.add(dup, contract.SeverityError, loc, "",
 				"%s names the instance %s twice in its instances; each instance takes an event once", what, name)
 		case InstanceNamed(f, name) == nil:
-			v.add(CodeFlowUnknownInst, contract.SeverityError, loc, "domainforge flow instance add "+fref+" "+QuoteArg(name)+" --aggregate <Object>",
+			v.add(CodeFlowUnknownInst, contract.SeverityError, loc, "domainforge flow instance add "+fref+" "+textsafe.ShellQuote(name)+" --aggregate <Object>",
 				"%s names the instance %s, which the flow does not declare", what, name)
 		default:
 			seen[name] = true
@@ -245,7 +246,7 @@ func (v *validator) checkInstances(c *Context, f *Flow) {
 	for i, in := range f.Instances {
 		at := "instances/" + strconv.Itoa(i)
 		if in.Aggregate == "" {
-			v.add(CodeFlowUnknownObject, contract.SeverityError, floc, "domainforge flow instance edit "+QuoteArg(fref)+" "+QuoteArg(in.Name)+" --aggregate <Object>",
+			v.add(CodeFlowUnknownObject, contract.SeverityError, floc, "domainforge flow instance edit "+textsafe.ShellQuote(fref)+" "+textsafe.ShellQuote(in.Name)+" --aggregate <Object>",
 				"flow %s: the instance %s names no aggregate", f.Name, in.Name)
 			v.probs[len(v.probs)-1].Field = at + "/aggregate"
 			continue
@@ -256,7 +257,7 @@ func (v *validator) checkInstances(c *Context, f *Flow) {
 			if !qualified {
 				home = c.Name
 			}
-			v.add(CodeFlowUnknownObject, contract.SeverityError, floc, "domainforge object add "+QuoteArg(home+"."+obj)+" --kind aggregate",
+			v.add(CodeFlowUnknownObject, contract.SeverityError, floc, "domainforge object add "+textsafe.ShellQuote(home+"."+obj)+" --kind aggregate",
 				"flow %s: the instance %s's aggregate %s is not an object in %s", f.Name, in.Name, in.Aggregate, home)
 			v.probs[len(v.probs)-1].Field = at + "/aggregate"
 			continue
@@ -273,16 +274,16 @@ func (v *validator) checkInstances(c *Context, f *Flow) {
 		m, st := StartState(o, in.Start)
 		switch {
 		case len(o.Machines) == 0:
-			v.add(CodeFlowUnknownState, contract.SeverityError, floc, "domainforge flow instance edit "+QuoteArg(fref)+" "+QuoteArg(in.Name)+" --start ''",
+			v.add(CodeFlowUnknownState, contract.SeverityError, floc, "domainforge flow instance edit "+textsafe.ShellQuote(fref)+" "+textsafe.ShellQuote(in.Name)+" --start ''",
 				"flow %s: the instance %s starts in %s, but %s has no machine", f.Name, in.Name, in.Start, o.Name)
 		case m == nil && !strings.Contains(in.Start, "/"):
-			v.add(CodeFlowUnknownState, contract.SeverityError, floc, "domainforge flow instance edit "+QuoteArg(fref)+" "+QuoteArg(in.Name)+" --start "+QuoteArg(o.Machines[0].Name+"/"+in.Start),
+			v.add(CodeFlowUnknownState, contract.SeverityError, floc, "domainforge flow instance edit "+textsafe.ShellQuote(fref)+" "+textsafe.ShellQuote(in.Name)+" --start "+textsafe.ShellQuote(o.Machines[0].Name+"/"+in.Start),
 				"flow %s: the instance %s starts in %s, but %s has %d machines: write Machine/State", f.Name, in.Name, in.Start, o.Name, len(o.Machines))
 		case m == nil:
-			v.add(CodeFlowUnknownState, contract.SeverityError, floc, "domainforge machine list --object "+QuoteArg(v.r.QualifiedName(c, o)),
+			v.add(CodeFlowUnknownState, contract.SeverityError, floc, "domainforge machine list --object "+textsafe.ShellQuote(v.r.QualifiedName(c, o)),
 				"flow %s: the instance %s starts in %s, but %s has no machine %s", f.Name, in.Name, in.Start, o.Name, strings.SplitN(in.Start, "/", 2)[0])
 		case StateNamed(m, st) == nil:
-			v.add(CodeFlowUnknownState, contract.SeverityError, floc, "domainforge machine show "+QuoteArg(v.r.QualifiedName(c, o)+"#"+m.Name),
+			v.add(CodeFlowUnknownState, contract.SeverityError, floc, "domainforge machine show "+textsafe.ShellQuote(v.r.QualifiedName(c, o)+"#"+m.Name),
 				"flow %s: the instance %s starts in %s, which is not a state of %s", f.Name, in.Name, in.Start, MachineRef(o, m))
 		default:
 			continue
@@ -292,7 +293,7 @@ func (v *validator) checkInstances(c *Context, f *Flow) {
 	for i, it := range f.Interruptions {
 		at := "interruptions/" + strconv.Itoa(i)
 		v.checkCompTargets(c, f, floc, fmt.Sprintf("flow %s: interruption %d", f.Name, i+1), at+"/",
-			"domainforge flow interruption edit "+QuoteArg(fref)+" "+QuoteArg(strconv.Itoa(i+1))+" --instance ''", it.Instance, it.Instances)
+			"domainforge flow interruption edit "+textsafe.ShellQuote(fref)+" "+textsafe.ShellQuote(strconv.Itoa(i+1))+" --instance ''", it.Instance, it.Instances)
 		if it.When != strings.TrimFunc(it.When, unicode.IsSpace) {
 			v.add(CodeFlowFailureSpace, contract.SeverityWarning, floc, "",
 				"flow %s: interruption %d's when %q has white space around it; remove it (in the flow's file) so the interruption can be named", f.Name, i+1, it.When)
@@ -307,7 +308,7 @@ func (v *validator) checkInstances(c *Context, f *Flow) {
 			if !qualified {
 				home = c.Name
 			}
-			v.add(CodeFlowUnknownObject, contract.SeverityError, floc, "domainforge object add "+QuoteArg(home+"."+obj)+" --kind event",
+			v.add(CodeFlowUnknownObject, contract.SeverityError, floc, "domainforge object add "+textsafe.ShellQuote(home+"."+obj)+" --kind event",
 				"flow %s: interruption %d's event %s is not an object in %s", f.Name, i+1, it.Event, home)
 		} else if t.Kind != KindEvent {
 			v.add(CodeFlowWrongKind, contract.SeverityWarning, floc, "",
@@ -691,14 +692,14 @@ func TargetsOn(f *Flow, name string) []string {
 // (flow.lock_not_held); a hold of what it already holds, or a hold and
 // release of one of the step's own targets (flow.lock_redundant).
 func (v *validator) checkLocks(c *Context, f *Flow) {
-	fref := QuoteArg(c.Name + "." + f.Name)
+	fref := textsafe.ShellQuote(c.Name + "." + f.Name)
 	held := map[string]bool{} // what the run holds before the step
 	for _, s := range f.Steps {
 		if len(s.Holds) == 0 && len(s.Releases) == 0 {
 			continue
 		}
 		sloc := stepLoc(c, f, s)
-		sref := QuoteArg(c.Name + "." + f.Name + "/" + s.Command)
+		sref := textsafe.ShellQuote(c.Name + "." + f.Name + "/" + s.Command)
 		what := "step " + Clip(s.Command) + " of " + Clip(f.Name)
 		known := func(list, name string, j int) bool {
 			at := list + "/" + strconv.Itoa(j)
@@ -708,7 +709,7 @@ func (v *validator) checkLocks(c *Context, f *Flow) {
 				v.add(CodeFlowBadLock, contract.SeverityError, sloc, "",
 					"%s names the instance %s twice in its %s", what, Clip(name), list)
 			case InstanceNamed(f, name) == nil:
-				v.add(CodeFlowUnknownInst, contract.SeverityError, sloc, "domainforge flow instance add "+fref+" "+QuoteArg(name)+" --aggregate <Object>",
+				v.add(CodeFlowUnknownInst, contract.SeverityError, sloc, "domainforge flow instance add "+fref+" "+textsafe.ShellQuote(name)+" --aggregate <Object>",
 					"%s %s the instance %s, which the flow does not declare", what, list, Clip(name))
 			default:
 				return true
@@ -750,7 +751,7 @@ func (v *validator) checkHold(f *Flow, s *Step, sloc, sref, fref, what, name str
 	in := InstanceNamed(f, name)
 	switch {
 	case !in.Shared:
-		v.add(CodeFlowLockUnshared, contract.SeverityWarning, sloc, "domainforge flow instance edit "+fref+" "+QuoteArg(name)+" --shared",
+		v.add(CodeFlowLockUnshared, contract.SeverityWarning, sloc, "domainforge flow instance edit "+fref+" "+textsafe.ShellQuote(name)+" --shared",
 			"%s holds the instance %s, which is not shared: each run has its own, so no other run can contend for it and it has no lock", what, Clip(name))
 	case held[name]:
 		v.add(CodeFlowLockRedundant, contract.SeverityWarning, sloc, "domainforge flow step edit "+sref+" --holds ''",

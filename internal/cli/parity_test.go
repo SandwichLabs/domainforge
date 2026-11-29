@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/SandwichLabs/domainforge/internal/contract"
+	"github.com/SandwichLabs/domainforge/internal/contract/contracttest"
 	"github.com/SandwichLabs/domainforge/internal/core"
 	"github.com/SandwichLabs/domainforge/internal/mcp"
 	"github.com/SandwichLabs/domainforge/internal/model"
@@ -451,7 +452,7 @@ func TestPayload_PastTheDecimalTypeIsRefused(t *testing.T) {
 		r := p.run("rule", "test", "R-001", "--payload", payload, "--json")
 		assert.Equal(t, 2, r.code, r.stdout)
 		env := envelope(t, r)
-		assert.Equal(t, []string{"model.bad_payload"}, contract.CodesOf(env.Problems), r.stdout)
+		assert.Equal(t, []string{"model.bad_payload"}, contracttest.CodesOf(env.Problems), r.stdout)
 		dir := copyExample(t)
 		res := callTool(t, core.Deps{Build: testBuild, Log: discard(), Files: func() (core.Files, error) { return store.Open(dir) }},
 			"rule_test", map[string]any{"rule": "R-001", "payload": payload})

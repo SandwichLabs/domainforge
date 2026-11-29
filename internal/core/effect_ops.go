@@ -43,7 +43,7 @@ func parseEffects(args []string) ([]effectArg, error) {
 		f, e, ok := strings.Cut(a, "=")
 		f = strings.TrimSpace(f)
 		if !ok || f == "" {
-			return nil, usage(CodeBadValue, fmt.Sprintf("an effect is FIELD=EXPRESSION (FIELD= removes it), not %q", a), "")
+			return nil, usage(model.CodeBadValue, fmt.Sprintf("an effect is FIELD=EXPRESSION (FIELD= removes it), not %q", a), "")
 		}
 		if err := exprTooLarge("an effect", e); err != nil {
 			return nil, err
@@ -104,7 +104,7 @@ func parseWith(args []string) ([]withArg, error) {
 		f, text, ok := strings.Cut(a, "=")
 		f = strings.TrimSpace(f)
 		if !ok || f == "" {
-			return nil, usage(CodeBadValue, fmt.Sprintf("a with value is FIELD=VALUE (FIELD= removes it), not %q", a), "")
+			return nil, usage(model.CodeBadValue, fmt.Sprintf("a with value is FIELD=VALUE (FIELD= removes it), not %q", a), "")
 		}
 		if strings.TrimSpace(text) == "" {
 			out = append(out, withArg{field: f, drop: true})
@@ -115,7 +115,7 @@ func parseWith(args []string) ([]withArg, error) {
 			return nil, err
 		}
 		if v == nil {
-			return nil, usage(CodeBadValue, "null is no value for "+f+"; give FIELD= to remove it", "")
+			return nil, usage(model.CodeBadValue, "null is no value for "+f+"; give FIELD= to remove it", "")
 		}
 		out = append(out, withArg{field: f, value: v})
 	}
@@ -138,7 +138,7 @@ func applyWith(o *model.Object, in *model.Instance, args []withArg, clear bool) 
 		}
 		switch {
 		case o == nil:
-			return usage(CodeBadValue, "the instance's aggregate does not resolve, so its fields are unknown", "")
+			return usage(model.CodeBadValue, "the instance's aggregate does not resolve, so its fields are unknown", "")
 		case model.FieldNamed(o, a.field) == nil:
 			return refusal(model.CodeWithUnknownField, fmt.Sprintf("%s has no field %s", o.Name, a.field), "with/"+a.field)
 		case slices.ContainsFunc(o.Machines, func(m *model.Machine) bool { return m.Field == a.field }):
