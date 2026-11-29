@@ -47,6 +47,28 @@ func (t *tlaTr) markConjuncts(root ast.Expr) {
 	}
 }
 
+// ruleTop is the top-level fields of o a rule's atoms read, and each of its
+// conjuncts' (by number; empty for a rule with one conjunct).
+func ruleTop(o *model.Object, as []tlaAtom) (top map[string]bool, pieces map[int]map[string]bool) {
+	top, pieces = map[string]bool{}, map[int]map[string]bool{}
+	for _, a := range as {
+		for _, p := range a.reads {
+			if p.o != o {
+				continue
+			}
+			top[p.f] = true
+			if a.conj == 0 {
+				continue
+			}
+			if pieces[a.conj] == nil {
+				pieces[a.conj] = map[string]bool{}
+			}
+			pieces[a.conj][p.f] = true
+		}
+	}
+	return top, pieces
+}
+
 // splitAdvice are the rules which, split into their top-level conjuncts
 // (those that read a top-level field of o), would cut their own part of
 // the final parts (after the over-cap fallback) in more than one: the
@@ -55,59 +77,41 @@ func (t *tlaTr) markConjuncts(root ast.Expr) {
 // its conjuncts' fields are disjoint.
 func splitAdvice(o *model.Object, atoms [][]tlaAtom, ids []string, parts []*rulesPart) []TLASplit {
 	tops := make([]map[string]bool, len(atoms))
+	pieces := make([]map[int]map[string]bool, len(atoms))
 	for i, as := range atoms {
-		tops[i] = map[string]bool{}
-		for _, a := range as {
-			for _, p := range a.reads {
-				if p.o == o {
-					tops[i][p.f] = true
-				}
-			}
-		}
+		tops[i], pieces[i] = ruleTop(o, as)
 	}
 	var out []TLASplit
 	tried := 0
 	for _, part := range parts {
-		if part.none {
-			continue
-		}
 		for _, i := range part.ops {
-			pieces := map[int]map[string]bool{}
-			for _, a := range atoms[i] {
-				if a.conj == 0 {
-					continue
-				}
-				for _, p := range a.reads {
-					if p.o != o {
-						continue
-					}
-					if pieces[a.conj] == nil {
-						pieces[a.conj] = map[string]bool{}
-					}
-					pieces[a.conj][p.f] = true
-				}
-			}
-			if len(pieces) < 2 {
+			if part.none || len(pieces[i]) < 2 {
 				continue
 			}
 			if tried++; tried > tlaSplitTried {
 				return sortSplits(out, ids)
 			}
-			var alt []map[string]bool
-			for _, j := range part.ops {
-				if j != i {
-					alt = append(alt, tops[j])
-				}
-			}
-			for _, k := range slices.Sorted(maps.Keys(pieces)) {
-				alt = append(alt, pieces[k])
-			}
-			if len(groupParts(alt)) > 1 {
-				out = append(out, TLASplit{Rule: ids[i], Conjuncts: len(pieces)})
+			if splitsPart(part, i, tops, pieces[i]) {
+				out = append(out, TLASplit{Rule: ids[i], Conjuncts: len(pieces[i])})
 			}
 		}
 	}
 	return sortSplits(out, ids)
+}
+
+// splitsPart reports whether rule i's pieces, with the part's other rules
+// as they are, are more than one group.
+func splitsPart(part *rulesPart, i int, tops []map[string]bool, pieces map[int]map[string]bool) bool {
+	var alt []map[string]bool
+	for _, j := range part.ops {
+		if j != i {
+			alt = append(alt, tops[j])
+		}
+	}
+	for _, k := range slices.Sorted(maps.Keys(pieces)) {
+		alt = append(alt, pieces[k])
+	}
+	return len(groupParts(alt)) > 1
 }
 
 // sortSplits puts the rules in declaration order (the parts' order is not).
