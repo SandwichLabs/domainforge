@@ -244,7 +244,7 @@ const sDocument: Shape = {
   fields: [
     ["format", () => sInt],
     ["generator", () => sString],
-    ["domainforge", () => sString],
+    ["domainforge", () => sString], // an older bundle's build version: read, ignored
     ["model", () => sString],
     ["fingerprint", () => sString],
     ["imported", () => sStrings],
@@ -338,7 +338,6 @@ export type FlowExample = { flow: string; interrupt?: number; interrupt_at?: str
 export type Loaded = {
   /** parts are the runtime parts the document was loaded with. */
   parts: Parts;
-  version: string;
   model: string;
   fingerprint: string;
   objects: Map<string, Obj>;
@@ -385,7 +384,6 @@ export function loadDocument(data: string, partList: readonly Part[] = []): Load
   const objs = items(doc.get("objects")) as GoStruct[];
   const out: Loaded = {
     parts,
-    version: str(doc, "domainforge"),
     model: str(doc, "model"),
     fingerprint: str(doc, "fingerprint"),
     objects: new Map(),

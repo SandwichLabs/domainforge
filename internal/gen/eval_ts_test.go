@@ -535,7 +535,7 @@ func (c *tsCorpus) loads(t *testing.T) {
 	golden, err := os.ReadFile(filepath.Join("testdata", "eval", "checkout", "bundle.json.golden"))
 	require.NoError(t, err)
 	g := string(golden)
-	head := `{"format":1,"generator":"domainforge","domainforge":"dev","model":"m","fingerprint":"f","objects":[`
+	head := `{"format":1,"generator":"domainforge","model":"m","fingerprint":"f","objects":[`
 	doc := func(objects string) string { return head + objects + "]}" }
 	obj := func(rules string) string {
 		return `{"name":"C.O","kind":"aggregate","fields":[{"name":"s","type":{"kind":"string"}},{"name":"q","type":{"kind":"int"}}],"rules":[` + rules + `]}`
@@ -559,6 +559,9 @@ func (c *tsCorpus) loads(t *testing.T) {
 	docs := []string{
 		doc(obj(zoned("_==_", `{"off":0}`))), doc(obj(zoned("getHours", `{"off":90000}`))), doc(obj(zoned("getHours", `{"off":3600}`))),
 		doc(obj(zoned("getHours", `{"off":0,"err":"bad"}`))), doc(obj(zoned("matches", `{"off":0}`))),
+		// An older bundle's build version is read and ignored; only a string.
+		strings.Replace(g, `"generator":"domainforge"`, `"generator":"domainforge","domainforge":"v1.2.3"`, 1),
+		strings.Replace(g, `"generator":"domainforge"`, `"generator":"domainforge","domainforge":5`, 1),
 		g, g + " ]", g + " }", g + " x", g + " ,", g + "\n\n", " \t" + g, "\ufeff" + g, "", "null", "[]", "{}",
 		strings.Replace(g, `"format":1`, `"format":1.0`, 1), strings.Replace(g, `"format":1`, `"format":1e0`, 1),
 		strings.Replace(g, `"format":1`, `"format":"1"`, 1), strings.Replace(g, `"format":1`, `"format":null`, 1),
