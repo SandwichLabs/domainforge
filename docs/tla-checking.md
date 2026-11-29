@@ -128,10 +128,11 @@ check a project; TLC still works on the same files (*Running TLC*).
   `a == f(x) && b == g(y) && c == h(z)` is one part over all six fields,
   and can pass the states cap where three rules, three small parts, pass.
   When a check of a rules module stops on the size of its state space
-  (distinct states, memory or one set's size: `tla.too_large`) or on the
-  run's time inside it (`tla.timeout`), its `message` (the Check tab shows
-  it) adds the rules worth splitting. A cap on nesting, depth, tokens,
-  definitions or actions gets none: no split changes it.
+  (distinct states, memory or one set's size: `tla.too_large`), its
+  `message` (the Check tab shows it) adds the rules worth splitting. A cap
+  on nesting, depth, tokens, definitions or actions gets none: no split
+  changes it. Nor does a timeout: a module's time is what the whole run
+  has left, so a small module can run out of it too.
 
   A rule is named when its top-level `&&` conjuncts, from the checked AST
   as the target reads them, would cut its own part in more than one as

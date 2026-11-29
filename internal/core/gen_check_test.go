@@ -777,15 +777,16 @@ func TestGenCheck_SplitAdviceEndToEnd(t *testing.T) {
 }
 
 // The advice goes to a check that stopped on the size of its state space
-// or on time inside the module (spaceCap), not to one that hit a cap on
-// nesting, depth, tokens, definitions or actions, nor to a verdict.
+// (spaceCap), not to one that hit a cap on nesting, depth, tokens,
+// definitions or actions, nor to a timeout, an unchecked check or a
+// verdict; so tla.unchecked's summary never quotes it.
 func TestGenCheck_SplitAdviceOnlyForSpace(t *testing.T) {
 	t.Parallel()
 	splits := []gen.TLASplit{{Rule: "R-001", Conjuncts: 3}}
 	runs := []GenCheckRun{
 		{Name: "states", Verdict: "error", Problem: "tla.too_large", Message: "m", spaceCap: true},
 		{Name: "nesting", Verdict: "error", Problem: "tla.too_large", Message: "m"},
-		{Name: "timeout", Verdict: "unchecked", Problem: CodeTLAUnchecked, Message: "m", spaceCap: true},
+		{Name: "timeout", Verdict: "unchecked", Problem: CodeTLAUnchecked, Message: "m", spaceCap: false},
 		{Name: "not reached", Verdict: "unchecked", Problem: CodeTLAUnchecked, Message: "m"},
 		{Name: "holds", Verdict: "holds", Message: "m"},
 	}
@@ -794,5 +795,8 @@ func TestGenCheck_SplitAdviceOnlyForSpace(t *testing.T) {
 	for _, r := range runs {
 		got[r.Name] = strings.Contains(r.Message, "R-001")
 	}
+	pr, ok := uncheckedSummary([]GenCheckModule{{Checks: runs}}, 30)
+	require.True(t, ok)
+	assert.NotContains(t, pr.Message, "R-001")
 	assert.Equal(t, map[string]bool{"states": true, "nesting": false, "timeout": true, "not reached": false, "holds": false}, got)
 }

@@ -146,8 +146,9 @@ type GenCheckRun struct {
 	Derived   bool           `json:"derived,omitempty" jsonschema:"not run: its verdict is derived from the checks of (a rules module's Satisfiable_All over parts with disjoint fields: reached exactly when each of them is)"`
 	Of        []string       `json:"of,omitempty" jsonschema:"the checks a derived check is derived from"`
 	// spaceCap: the check stopped on the size of the state space (its
-	// states, their memory or one set) or on the run's time inside it, so
-	// a smaller module might finish (adviseSplits); not in the result.
+	// states, their memory or one set), so a smaller module might finish
+	// (adviseSplits); not in the result. A timeout is not one: a module's
+	// time is what the whole run has left.
 	spaceCap bool
 }
 
@@ -549,13 +550,14 @@ func splitAdvice(splits []gen.TLASplit) string {
 }
 
 // adviseSplits adds the advice to each check of a rules module that
-// stopped on the size of its state space or its time (spaceCap): not to a
-// cap on nesting, depth, tokens, definitions or actions, which no split
-// changes.
+// stopped on the size of its state space (spaceCap): not to a cap on
+// nesting, depth, tokens, definitions or actions, which no split changes,
+// nor to a timeout or an unchecked check (the module's time is what the
+// run had left, and uncheckedSummary quotes an unchecked row's message).
 func adviseSplits(runs []GenCheckRun, splits []gen.TLASplit) {
 	advice := splitAdvice(splits)
 	for i := range runs {
-		if r := &runs[i]; advice != "" && r.spaceCap && (r.Verdict == "error" || r.Verdict == "unchecked") {
+		if r := &runs[i]; advice != "" && r.spaceCap && r.Verdict == "error" {
 			r.Message += advice
 		}
 	}
@@ -710,11 +712,6 @@ func (ck *checker) group(runs []GenCheckRun, idxs []int, sp *tlacheck.Spec, cfgs
 			// The command's cancel or the run's time budget: not this
 			// check's failure, and nothing after it runs.
 			unchecked(ck.stopReason(tlacheck.CodeOf(err)))
-			if tlacheck.CodeOf(err) == tlacheck.CodeTimeout {
-				for _, i := range pending {
-					runs[i].spaceCap = true // it ran out of time on this module
-				}
-			}
 			return
 		case err != nil && len(pending) == 1:
 			failAll(err)
