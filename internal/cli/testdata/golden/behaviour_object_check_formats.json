@@ -1,0 +1,71 @@
+{
+  "ok": true,
+  "data": {
+    "object": "Ordering.Order",
+    "ok": false,
+    "fields": [
+      {
+        "path": "id",
+        "kind": "format",
+        "message": "id: it is not a valid uuid (8-4-4-4-12 hexadecimal digits, 36 characters)"
+      },
+      {
+        "path": "customer",
+        "kind": "format",
+        "message": "customer: it is not a valid uuid, the format of Customer's identity (8-4-4-4-12 hexadecimal digits, 36 characters)"
+      },
+      {
+        "path": "lines[0].id",
+        "kind": "format",
+        "message": "lines[0].id: it is not a valid uuid (8-4-4-4-12 hexadecimal digits, 36 characters)"
+      }
+    ],
+    "rules": [
+      {
+        "id": "R-001",
+        "severity": "error",
+        "message": "The order total equals the sum of its lines.",
+        "requirements": [
+          "REQ-001"
+        ],
+        "result": "pass"
+      },
+      {
+        "id": "R-002",
+        "severity": "warning",
+        "message": "Every line is priced in the order's currency.",
+        "requirements": [],
+        "result": "pass"
+      }
+    ]
+  },
+  "problems": [
+    {
+      "code": "object.bad_field",
+      "severity": "error",
+      "message": "id: it is not a valid uuid (8-4-4-4-12 hexadecimal digits, 36 characters)",
+      "location": "contexts/ordering/objects/order.yaml:<n> (Order.id)",
+      "uri": "df://com.example.checkout/ordering/Order/id#01M7N59SS6J1AMK2X5K2TRCWZP",
+      "field": "id"
+    },
+    {
+      "code": "object.bad_field",
+      "severity": "error",
+      "message": "customer: it is not a valid uuid, the format of Customer's identity (8-4-4-4-12 hexadecimal digits, 36 characters)",
+      "location": "contexts/ordering/objects/order.yaml:<n> (Order.customer)",
+      "uri": "df://com.example.checkout/ordering/Order/customer#01M7N59SS6T2EQG6Z8637SAW3Z",
+      "field": "customer"
+    },
+    {
+      "code": "object.bad_field",
+      "severity": "error",
+      "message": "lines[0].id: it is not a valid uuid (8-4-4-4-12 hexadecimal digits, 36 characters)",
+      "location": "contexts/ordering/objects/order.yaml:<n> (Order.lines)",
+      "uri": "df://com.example.checkout/ordering/Order/lines#01M7N59SS6JSA9M6KWCBJZNW0W",
+      "field": "lines"
+    }
+  ],
+  "next": [
+    "domainforge object show Ordering.Order"
+  ]
+}

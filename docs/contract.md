@@ -503,7 +503,7 @@ Codes in use (the registry is `contract.Codes` in `internal/contract/codes.go`, 
 ### Objects: object check
 
 - `object check OBJECT --payload P` (CLI only, read-only; [project-behaviour.md, Checking an instance](project-behaviour.md#checking-an-instance)): a gate ([Checks](#checks)); with `--report` it exits 0 whatever it finds (`data.ok` false on a field issue or an error-severity rule that fails or errs)
-- `data.fields` lists each issue (`path`, `kind`: `required`, `null`, `type`, `scale`, `enum`, `min`, `max`, `min_length`, `max_length`, `pattern`, `constraint` (does not type-check) or `constraint_error` (its evaluation erred: not authoritative); at most 1000, then `truncated`)
+- `data.fields` lists each issue (`path`, `kind`: `required`, `null`, `type`, `scale`, `enum`, `min`, `max`, `min_length`, `max_length`, `pattern`, `format` (not a valid `uuid`, `email` or `uri`: [Formats](project-behaviour.md#formats)), `constraint` (does not type-check) or `constraint_error` (its evaluation erred: not authoritative); at most 1000, then `truncated`)
 - `data.rules` each of the object's rules (`pass`, `fail`, `error`, `unchecked` with `missing`, `prose`)
 - `model.unknown_payload_key` (warning), a blank payload `model.bad_value`, one that does not read or is not a mapping (`null` too) `model.bad_payload`, one over the payload limits `model.too_large` (all exit 2), an unknown object `model.not_found` (exit 3)
 - `object check` without `--report` (the gate, [Checks](#checks)): exit 1 when `ok` is false, with `object.bad_field` (error) per field issue, in `fields`' order (the issue's message, which names the payload path, `lines[0].price.amount: …`, prefixed with the path when it does not; `Problem.Field` the top-level field's name, a path in the object's definition as everywhere else, `Location` that field's line in the object's file and `URI` its meta URI), one more `object.bad_field` when the issues were `truncated` ("more than 1000 issues: the rest are left out"), then `object.rule_failed` (error) per rule of severity error whose result is `fail` or `error` ("rule R-001 fails on the state", or "… cannot be evaluated on the state: WHY", located at the rule), then the run's warnings (`model.unknown_payload_key`). A rule that is `unchecked` or `prose`, and a warning's or info's failing rule, are not findings: they leave `ok` true
@@ -606,6 +606,7 @@ Codes in use (the registry is `contract.Codes` in `internal/contract/codes.go`, 
 - `schema.map.too_large` (exit 2: more than 256 `--field` pairs)
 - `schema.not_found` (exit 3)
 - `model.schema_unchecked` (a warning: mapped with no database to check against)
+- `model.format_unchecked` (an info: a field names a JSON Schema format DomainForge does not check, such as `date-time`; one per field, however many values it holds: [Formats](project-behaviour.md#formats))
 - `schema.out_of_domain` (a warning, also from `validate`: a field's property is not defined on its object's type or any supertype)
 
 ### Config

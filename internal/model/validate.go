@@ -22,6 +22,8 @@ const (
 	CodeUnknownContext         = "model.unknown_context"
 	CodeSchemaUnknown          = "model.schema_unknown"
 	CodeSchemaUnchecked        = "model.schema_unchecked"
+	CodeFormatUnchecked        = "model.format_unchecked"
+	CodeMultipleIdentity       = "ddd.multiple_identity"
 	CodeEntityWithoutAggregate = "ddd.entity_without_aggregate"
 	CodeAggregateByValue       = "ddd.aggregate_by_value"
 	CodeValueObjectIdentity    = "ddd.value_object_identity"
@@ -687,6 +689,10 @@ func (v *validator) checkDDD(c *Context, o *Object) {
 				"the entity %s names %s as its aggregate, but %s is a %s", o.Name, o.Aggregate, t.Name, t.Kind)
 		}
 	}
+	if ids := identityFields(o); len(ids) > 1 && o.Kind != KindValueObject {
+		v.add(CodeMultipleIdentity, contract.SeverityWarning, fieldLoc(c, o, ids[1]), "",
+			"%s has %d identity fields (%s); composite identity is not modelled, so a ref to it holds the first, %s", o.Name, len(ids), identityNames(ids), ids[0].Name)
+	}
 	if o.Kind == KindValueObject {
 		for _, f := range o.Fields {
 			if f.Identity {
@@ -903,4 +909,22 @@ func oversizedObject(o *Object) bool {
 // resolve references or run expressions.
 func BlockingProblems(p *Project) []contract.Problem {
 	return AnnotateURIs(p, blockingProblems(p))
+}
+
+func identityFields(o *Object) []*Field {
+	var out []*Field
+	for _, f := range o.Fields {
+		if f.Identity {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+func identityNames(fs []*Field) string {
+	var n []string
+	for _, f := range fs {
+		n = append(n, f.Name)
+	}
+	return strings.Join(n, ", ")
 }

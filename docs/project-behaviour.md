@@ -14,6 +14,7 @@ are there; how the tla target translates what is here is in
 - [Machines](#machines)
   - [Effects](#effects)
 - [Rules](#rules)
+  - [Formats](#formats)
   - [CEL](#cel)
   - [Why a rule failed: traces](#why-a-rule-failed-traces)
 - [Exact decimals](#exact-decimals)
@@ -263,6 +264,7 @@ rules:
   `decimal`; `min_length` and `max_length` bound text (`string`, `text`,
   `uuid`, `uri`, `email`) and lists; `pattern` (RE2 syntax) and `format` (a
   JSON Schema format: `email`, `uri`, `date-time`, `uuid`, …) apply to text.
+  `uuid`, `uri` and `email` values are checked against their [format](#formats).
   A constraint on the wrong type, a `min` above `max`, or a pattern that
   does not compile is `rule.bad_constraint` (error); an unknown format is a
   warning, as is an `enum` value that is not a value of the field's type
@@ -272,6 +274,144 @@ rules:
   `model.invalid` (structural: a write refuses it, before compiling it).
   Constraints cannot be cleared through `apply` (a number has no
   empty value); use `object field edit … --min ''`.
+
+### Formats
+
+A text value is checked against its format at run time, as it is against
+its `pattern`. The check is on by default and has no off switch: a value
+that read as valid before can now be refused ([CHANGELOG.md](../CHANGELOG.md)).
+
+- **Three formats are defined**, of the JSON Schema formats a field may name
+  ([Field constraints](#rules)); each is one RE2 expression over the whole value:
+
+  | Format | A valid value is | Longest |
+  |---|---|---|
+  | `uuid` | 8-4-4-4-12 hexadecimal digits, upper or lower case or mixed, any version and variant, the nil UUID (`00000000-0000-0000-0000-000000000000`) included; no braces, no `urn:uuid:` | 36 (its grammar) |
+  | `email` | the WHATWG HTML standard's "valid email address" (the `input type=email` grammar): an ASCII local part of letters, digits and ``.!#$%&'*+/=?^_`{|}~-``, then `@`, then dot-separated labels of 1 to 63 letters, digits and hyphens, none starting or ending with a hyphen. No quoted local part, no comments, no address literal, no Unicode (`idn-email` is another format) | 254 |
+  | `uri` | an RFC 3986 `URI`: a scheme, `:`, a hierarchical part (`//` authority and path, or a path with no `//`), an optional `?query` and an optional `#fragment`, every character as the grammar allows it (a space, a non-ASCII letter or a bad `%` escape is refused). The scheme is required, so `//a/b` and `/a/b` are `uri-reference`s, not `uri`s | 8192 |
+
+- **The expressions**, exact (the table in `internal/model` holds these
+  strings, and a test holds this document to it). Each is RE2 with no flags,
+  and is also a valid JavaScript `RegExp` with no flags or with `u` (not
+  `v`, which wants `|` and `{` in a class escaped):
+
+  ```text
+  uuid  ^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$
+  email ^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~\-]+@[A-Za-z0-9](?:[A-Za-z0-9\-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9\-]{0,61}[A-Za-z0-9])?)*$
+  ```
+
+  ```text
+  uri   ^[A-Za-z][A-Za-z0-9+.\-]*:(?://(?:(?:[A-Za-z0-9\-._~!$&'()*+,;=:]|%[0-9A-Fa-f]{2})*@)?(?:\[(?:(?:(?:[0-9A-Fa-f]{1,4}:){6}(?:[0-9A-Fa-f]{1,4}:[0-9A-Fa-f]{1,4}|(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9][0-9]|[0-9])(?:\.(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9][0-9]|[0-9])){3})|::(?:[0-9A-Fa-f]{1,4}:){5}(?:[0-9A-Fa-f]{1,4}:[0-9A-Fa-f]{1,4}|(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9][0-9]|[0-9])(?:\.(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9][0-9]|[0-9])){3})|(?:[0-9A-Fa-f]{1,4})?::(?:[0-9A-Fa-f]{1,4}:){4}(?:[0-9A-Fa-f]{1,4}:[0-9A-Fa-f]{1,4}|(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9][0-9]|[0-9])(?:\.(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9][0-9]|[0-9])){3})|(?:(?:[0-9A-Fa-f]{1,4}:){0,1}[0-9A-Fa-f]{1,4})?::(?:[0-9A-Fa-f]{1,4}:){3}(?:[0-9A-Fa-f]{1,4}:[0-9A-Fa-f]{1,4}|(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9][0-9]|[0-9])(?:\.(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9][0-9]|[0-9])){3})|(?:(?:[0-9A-Fa-f]{1,4}:){0,2}[0-9A-Fa-f]{1,4})?::(?:[0-9A-Fa-f]{1,4}:){2}(?:[0-9A-Fa-f]{1,4}:[0-9A-Fa-f]{1,4}|(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9][0-9]|[0-9])(?:\.(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9][0-9]|[0-9])){3})|(?:(?:[0-9A-Fa-f]{1,4}:){0,3}[0-9A-Fa-f]{1,4})?::[0-9A-Fa-f]{1,4}:(?:[0-9A-Fa-f]{1,4}:[0-9A-Fa-f]{1,4}|(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9][0-9]|[0-9])(?:\.(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9][0-9]|[0-9])){3})|(?:(?:[0-9A-Fa-f]{1,4}:){0,4}[0-9A-Fa-f]{1,4})?::(?:[0-9A-Fa-f]{1,4}:[0-9A-Fa-f]{1,4}|(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9][0-9]|[0-9])(?:\.(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9][0-9]|[0-9])){3})|(?:(?:[0-9A-Fa-f]{1,4}:){0,5}[0-9A-Fa-f]{1,4})?::[0-9A-Fa-f]{1,4}|(?:(?:[0-9A-Fa-f]{1,4}:){0,6}[0-9A-Fa-f]{1,4})?::)|[vV][0-9A-Fa-f]+\.[A-Za-z0-9\-._~!$&'()*+,;=:]+)\]|(?:[A-Za-z0-9\-._~!$&'()*+,;=]|%[0-9A-Fa-f]{2})*)(?::[0-9]*)?(?:/(?:[A-Za-z0-9\-._~!$&'()*+,;=:@]|%[0-9A-Fa-f]{2})*)*|(?:/(?:(?:[A-Za-z0-9\-._~!$&'()*+,;=:@]|%[0-9A-Fa-f]{2})+(?:/(?:[A-Za-z0-9\-._~!$&'()*+,;=:@]|%[0-9A-Fa-f]{2})*)*)?|(?:[A-Za-z0-9\-._~!$&'()*+,;=:@]|%[0-9A-Fa-f]{2})+(?:/(?:[A-Za-z0-9\-._~!$&'()*+,;=:@]|%[0-9A-Fa-f]{2})*)*)?)(?:\?(?:[A-Za-z0-9\-._~!$&'()*+,;=:@/?]|%[0-9A-Fa-f]{2})*)?(?:#(?:[A-Za-z0-9\-._~!$&'()*+,;=:@/?]|%[0-9A-Fa-f]{2})*)?$
+  ```
+
+- **Written so the dialect cannot matter.** Classes are explicit ASCII
+  ranges: no `\d`, `\w`, `\s`, `\p{..}` and no `(?i)`, whose Unicode
+  tables and case folding differ between engines (`(?i)k` matches U+212A
+  KELVIN SIGN in Go). The whole value is anchored with `^` and `$` and no `m`
+  flag: `$` is the end of the text, not before a final newline, in Go's
+  `regexp`, the evaluators' Pike VM ([eval.md, Regular
+  expressions](eval.md#regular-expressions)) and a JS `RegExp` alike. So a
+  value with a leading or trailing space, tab or newline fails: nothing is
+  trimmed. The programs are 40 (uuid), 259 (email) and 1092 (uri)
+  instructions, under the evaluators' cap of 4096.
+- **The length cap comes first.** A value of more characters (code points) than
+  its cap (36 for a uuid too, which its grammar already implies) is a `format`
+  issue without running the expression, in core and in both evaluators, written
+  as the check `size(v) <= CAP && v.matches(EXPRESSION)` (so a 60000-character
+  value is that issue, never `constraint_error`, though the same text is "too
+  costly" as a plain pattern). An expression cannot bound the whole (labels are
+  unlimited), and the cap bounds the work: a test pins the Pike VM's worst case
+  at the cap (about 155,000 visits for a uri of 8192 characters) below the
+  evaluators' budget of 1M visits.
+
+  The budget is one evaluation's and each value is its own run (the
+  evaluators start afresh per value, `formatOne`; core checks natively with no
+  budget), so a format check never ends in `constraint_error`, however many
+  worst-case uris a payload holds (seven fit in 64 KiB: no issue, or seven
+  `format` issues; `TestEval_FormatsSevenWorstCaseUrisNeverErr`), as a costly
+  pattern can.
+
+  The cap is not `max_length`: a field's `max_length` may be lower and has its
+  own issue. A value over the cap gets the message of a value that does not
+  match (below), which names the cap.
+- **Which fields.** A field of type `uuid`, `uri` or `email` (so `list uuid`
+  too: each element, at its own path, `ids[2]`), and a text field with `format:
+  uuid`, `uri` or `email` (`format` applies to text, so not to a list: as
+  today). A type and a `format` that disagree (`type: uuid, format: email`)
+  both apply, the type's format first: a value failing both has two `format`
+  issues at the one path, in that order, one failing a single one has one, and
+  `validate` warns (`rule.bad_constraint`: "Customer.id is a uuid, but its format
+  is email: no value is both"). Agreeing ones (`type: uuid, format: uuid`) are
+  one check. A `format` with no definition (`date-time`) beside a `uuid` type
+  is the info below and the type's check. (The JSON Schema target lets
+  `format` replace the type's format, `schema.go`'s `identity`; a disagreement
+  is a model error either way, so the checks do not follow it.)
+- **The issue.** A value that fails is one issue, kind `format`, at the
+  field's path, listed after `pattern` (the order is `min`, `max`,
+  `min_length`, `max_length`, `pattern`, `format`; both a broken `pattern` and
+  a broken `format` are listed). It is checked on a value that converted, as
+  a pattern is, and it never quotes the value (it may be as long as the
+  payload cap allows). The messages, with the path in front as every field issue
+  has it (`id: it is not a valid uuid (...)`):
+  - `it is not a valid uuid (8-4-4-4-12 hexadecimal digits, 36 characters)`
+  - `it is not a valid email (the HTML standard's grammar, at most 254 characters)`
+  - `it is not a valid uri (RFC 3986 with a scheme, at most 8192 characters)`
+  - a `ref`'s value, with the target: `it is not a valid uuid, the format of
+    Customer's identity (8-4-4-4-12 hexadecimal digits, 36 characters)`.
+- **`enum` values** are checked too: an enum value of a field with a defined
+  format that is not valid in it (`not-a-uuid` on a `uuid` field) is the
+  `rule.bad_constraint` warning of an enum value that is not of the field's type
+  (above), not an error: no instance can hold it, as with `high` on an
+  `integer`. The enum is still compared as text exactly.
+- **A `with:` value and a literal effect** are checked by the per-field check
+  ([Checking an instance](#checking-an-instance)), so a format issue is
+  `flow.with_value` (an error) and, in a literal effect, `machine.effect_type`.
+  An effect's CEL is not evaluated, so it is not checked.
+- **Other formats.** A name from JSON Schema's list with no definition here
+  (`date-time`, `hostname`, `ipv4`, `idn-email`, ...) is not checked: `validate`
+  gives one info problem per field, `model.format_unchecked` ("Customer.born: the
+  format date-time is not checked: DomainForge checks uuid, email, uri only, so
+  its values are not tested against it"), however many values it meets. The
+  second tier is [#134](https://github.com/SandwichLabs/domainforge/issues/134).
+  A name that is not on the list is the existing `rule.bad_constraint` warning.
+- **`ref X`.** A ref's value is a string, the identity of an X, and is checked
+  with the format of X's identity field: its type (`uuid`, `uri`, `email`) or its
+  `format`, as for any field. The identity is found as the JSON Schema target
+  finds it, the first field with `identity: true`: with two (composite
+  identity is not modelled: `validate` warns, `ddd.multiple_identity`) the first
+  decides and the second is not used; with none, or an identity of another type (an `integer` id: the
+  value stays a string, as in CEL) or a format that is not defined, nothing is
+  checked. An imported X is resolved through its import, as every ref is
+  (`Billing:Invoicing.Invoice`), and its identity field's format applies;
+  one whose import is not loaded does not resolve, so nothing is checked
+  and `validate` already says so. `list ref X` checks each element.
+- **Where it runs.**
+  - In `CheckInstance`'s per-field check: `object check` and `checkObject` in
+    both evaluators (the playground's `object check` is the same core in the
+    browser), flow `with:` values and literal effects in `validate`. Without
+    an expression engine (a write's structural validation) it is not run, as
+    no constraint is.
+  - The constraint is written into each evaluator's bundle beside the field's
+    pattern (a `format` entry with the expression, its program and its message),
+    from the one table, so Go, TypeScript and DomainForge agree (random
+    strings, Go against TypeScript, are tested).
+  - `rule scaffold` samples a value valid in the format (a fixed UUID,
+    `user@example.com`, `https://example.com/`; a ref's, in its target's
+    identity format).
+  - A field's row in `rule list` (a field with a constraint or a `format:`)
+    shows its format check in the expression, as `size(f) <= CAP &&
+    f.matches("...")` (`f.all(item, ...)` on a list), and `rule test` on that
+    field runs it, as it runs `pattern`; a field with only a type (a bare
+    `uuid`) has no row, and is still checked by `object check`.
+  - A rule case's payload and a simulated object or event payload are
+    converted, not constraint-checked, as for `pattern`, and CEL in rules is
+    unchanged. The tla target is unchanged: a text value is an opaque string
+    there. The JSON Schema and OpenAPI targets already write `format`.
+- **The `ids` setting.** With `ids: ulid` or `opaque` the published schema
+  gives an identity (and a `ref`) a ULID pattern or a plain string, while the
+  checks above use the model's identity field: a uuid identity refuses a ULID
+  that the generated schema accepts. `ids: model` agrees with them (`ids: uuid`
+  too, for a uuid identity); use it to keep the two the same.
 
 ### CEL
 
@@ -736,7 +876,8 @@ interruptions:
   [Checking an instance](#checking-an-instance) on that one key (its type,
   converted as payloads are: `25` is fine for a `decimal`; `scale`; `enum`
   by value, per element on a list; `min`, `max`, `min_length`,
-  `max_length` and `pattern` as their CEL, exactly for an integer or a
+  `max_length` and `pattern` as their CEL, its `format` ([Formats](#formats)),
+  exactly for an integer or a
   decimal; and inside an embedded value or a list element, every level,
   required and identity fields included), or a `with:` over the payload
   limits, is `flow.with_value`, one problem per key naming its first issue
@@ -1680,8 +1821,11 @@ and never stops at the first.
      clipped. A pattern that is not RE2 (also `rule.bad_constraint`)
      compiles as CEL and errs when it runs, since cel-go compiles the
      pattern at each evaluation: one `constraint_error` on each value
-     (`TestEval_PatternsNotRE2OrPastTheCaps`). `format` is not checked:
-     nothing in DomainForge checks it at run time.
+     (`TestEval_PatternsNotRE2OrPastTheCaps`).
+   - **`format`**: a value of a field with a defined [format](#formats)
+     (`uuid`, `uri` or `email`, by type or `format:`, or by the identity a
+     `ref` holds) that is not valid in it is one issue, kind `format`, after
+     `pattern`'s; the rest of the formats are not checked.
    - A flow instance's `with:` values are checked by this section's
      per-field check, key by key, less the top level's `required` (a
      `with:` is a partial start): every other issue is `flow.with_value`,

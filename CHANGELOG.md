@@ -9,6 +9,25 @@ outright, with no aliases ([contract.md, Renamed codes](docs/contract.md#renamed
 
 ### Changed
 
+Field formats are checked, on by default with no off switch, so a value that read as valid before can be refused
+([project-behaviour.md, Formats](docs/project-behaviour.md#formats)):
+
+- A value of a `uuid`, `uri` or `email` field, of a text field with `format: uuid`, `uri` or `email`, of a
+  `list uuid` (each element) and of a `ref X` (X's identity format) must be valid in it: a UUID is 8-4-4-4-12
+  hexadecimal digits, an email is the HTML standard's "valid email address" (at most 254 characters), a URI is an
+  RFC 3986 `URI` with a scheme (at most 8192). Nothing is trimmed.
+- A failure is a new field issue kind, `format` (`object check`, the evaluators, the playground, a flow instance's
+  `with:` as `flow.with_value`, a literal effect as `machine.effect_type`); an `enum` value that is not valid in its
+  field's format is a `rule.bad_constraint` warning.
+- `validate` gives one new info problem, `model.format_unchecked`, per field whose `format` is a JSON Schema format
+  not checked yet (`date-time`, `hostname`, ...).
+- With `ids: ulid` or `opaque`, the generated schemas accept an id that `object check` now refuses on a `uuid`
+  identity; keep `ids: model` for the two to agree.
+- `rule test` on a field runs its format check; `validate` warns (`ddd.multiple_identity`) of an object with
+  two or more `identity` fields (a `ref` uses the first).
+- A model whose payloads, rule cases, `with:` values or fixtures use ids such as `o1` on a `uuid` field must change
+  them.
+
 Problem codes renamed outright, so an agent that branches on an old name must change:
 
 | Old | New | Why |

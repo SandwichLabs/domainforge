@@ -158,7 +158,7 @@ func TestEffects_ValidateWithoutAnEngine(t *testing.T) {
 	FieldNamed(findObject(p, "Ordering", "OrderLine"), "quantity").Min = new(float64)
 	in = p.Contexts[0].Flows[0].Instances[0]
 	line := func(m map[string]any) []any {
-		l := map[string]any{"id": "l1", "sku": "S", "quantity": -1, "price": map[string]any{"amount": 1, "currency": "EUR"}}
+		l := map[string]any{"id": "00000000-0000-4000-8000-0000000000a1", "sku": "S", "quantity": -1, "price": map[string]any{"amount": 1, "currency": "EUR"}}
 		maps.Copy(l, m)
 		maps.DeleteFunc(l, func(_ string, v any) bool { return v == "-" })
 		return []any{l}

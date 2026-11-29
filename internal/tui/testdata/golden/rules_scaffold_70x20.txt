@@ -5,7 +5,7 @@
 │ ~ extension: only x-domainforge aware generators enforce it        │
 │  Editor   Tests   Output   Links   Sources                         │
 │────────────────────────────────────────────────────────────────────│
-│     {"customer":"customer-1","id":"00000000-0000-4000-8000-00000…  │
+│     {"customer":"00000000-0000-4000-8000-000000000001","id":"000…  │
 │                                                                    │
 │ Scaffolded cases of R-001                                          │
 │                                                                    │

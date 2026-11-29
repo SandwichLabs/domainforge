@@ -1,0 +1,10 @@
+Ordering.Order: 3 issues
+Field issues:
+  PATH         KIND    MESSAGE
+  id           format  it is not a valid uuid (8-4-4-4-12 hexadecimal digits, 36 characters)
+  customer     format  it is not a valid uuid, the format of Customer's identity (8-4-4-4-12 hexadecimal digits, 36 characters)
+  lines[0].id  format  it is not a valid uuid (8-4-4-4-12 hexadecimal digits, 36 characters)
+Rules:
+  ID     SEVERITY  RESULT  MESSAGE
+  R-001  error     pass    The order total equals the sum of its lines.
+  R-002  warning   pass    Every line is priced in the order's currency.

@@ -498,6 +498,7 @@ func (v *validator) checkEnumValues(c *Context, o *Object, f *Field, t FieldType
 	if len(f.Enum) == 0 || t.Primitive == "" {
 		return
 	}
+	v.checkEnumFormats(c, o, f)
 	var bad []string
 	n := 0
 	for _, e := range f.Enum {
@@ -597,6 +598,15 @@ func (v *validator) checkFieldConstraints(c *Context, o *Object, f *Field, t Fie
 	case !slices.Contains(Formats(), f.Format):
 		v.add(CodeBadConstraint, contract.SeverityWarning, loc, "", "%s.%s: %q is not a JSON Schema format (%s); validators may ignore it",
 			o.Name, f.Name, f.Format, strings.Join(Formats(), ", "))
+	default:
+		if _, ok := FormatDefOf(f.Format); !ok {
+			v.add(CodeFormatUnchecked, contract.SeverityInfo, loc, "", "%s.%s: the format %s is not checked: DomainForge checks %s only, so its values are not tested against it",
+				o.Name, f.Name, f.Format, formatNames())
+		}
+	}
+	if own := OwnFormats(f); len(own) > 1 {
+		v.add(CodeBadConstraint, contract.SeverityWarning, loc, "", "%s.%s is %s, but its format is %s: no value is both",
+			o.Name, f.Name, aType(f.Type), f.Format)
 	}
 }
 
@@ -1050,5 +1060,31 @@ func (v *validator) checkRuleLinks(c *Context, o *Object) {
 				v.add(CodeReqUnknown, contract.SeverityError, ruleLoc(c, o, r), "", "rule %s links %s, which is not in %s", r.ID, id, RequirementsWhere(v.p))
 			}
 		}
+	}
+}
+
+// checkEnumFormats warns of enum values that are not valid in the field's
+// format (not-a-uuid on a uuid field): no instance can hold one.
+func (v *validator) checkEnumFormats(c *Context, o *Object, f *Field) {
+	for _, d := range OwnFormats(f) {
+		var bad []string
+		n := 0
+		for _, e := range f.Enum {
+			if !d.Valid(e) {
+				if n++; n <= 5 {
+					bad = append(bad, strconv.Quote(Clip(e)))
+				}
+			}
+		}
+		if n == 0 {
+			continue
+		}
+		if n > len(bad) {
+			bad = append(bad, fmt.Sprintf("and %d more", n-len(bad)))
+		}
+		v.add(CodeBadConstraint, contract.SeverityWarning, fieldLoc(c, o, f),
+			"domainforge object field edit "+textsafe.ShellQuote(c.Name+"."+o.Name+"."+f.Name)+" --enum <values>",
+			"%s.%s has the format %s, but its enum has %s, which %s not valid in it",
+			o.Name, f.Name, d.Name, strings.Join(bad, ", "), textsafe.Plural(n, "is", "are"))
 	}
 }

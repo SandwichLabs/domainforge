@@ -7,7 +7,7 @@
     "valid": {
       "name": "valid sample",
       "payload": {
-        "customer": "customer-1",
+        "customer": "00000000-0000-4000-8000-000000000001",
         "id": "00000000-0000-4000-8000-000000000001",
         "lines": [
           {
@@ -33,7 +33,7 @@
     "invalid": {
       "name": "invalid: lines[0].quantity is below its min 1",
       "payload": {
-        "customer": "customer-1",
+        "customer": "00000000-0000-4000-8000-000000000001",
         "id": "00000000-0000-4000-8000-000000000001",
         "lines": [
           {

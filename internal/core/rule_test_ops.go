@@ -239,7 +239,7 @@ func compileRuleTest(p *model.Project, sc *model.Scope, el element, adHoc string
 		src, vars = el.tr.Guard, model.GuardVars(r, el.ctx, el.obj, el.tr)
 	default: // a field's constraints
 		e, issues := model.FieldCheck(p, sc, el.ctx, el.obj, el.fld)
-		return model.ConstraintExpression(el.fld), e, issues, nil
+		return model.ConstraintExpressionIn(model.Resolve(p), el.obj, el.fld), e, issues, nil
 	}
 	e, issues := sc.Compile(vars, src)
 	return src, e, issues, nil

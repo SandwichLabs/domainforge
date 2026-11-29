@@ -601,3 +601,11 @@ requirements:
       - A null, a tilde or a bool enum item is model.bad_value at load, apply and model_apply.
       - Every emitted eval Go file passes format.Source in every generating test.
       - gen check names a splittable rule only for a space cap, and never in the unchecked summary.
+  - id: REQ-067
+    title: Format checks for uuid, uri and email
+    status: done
+    body: A uuid, uri or email field, a text field with format uuid, uri or email, and a ref to an object whose first identity field has one of those formats are checked against one anchored expression per format, the same in core and both evaluators, with a length cap checked first. A failure is a field issue of kind format; other format names are reported as not checked (issue 126; the second tier is issue 134).
+    acceptance:
+      - Core, the Go and the TS evaluators give the same format issues for the same payload.
+      - A format check never ends in constraint_error.
+      - 'A change to a field''s format or a ref target''s identity reaches flow with: values in the same edit.'

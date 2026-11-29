@@ -471,7 +471,7 @@ const withNestedDoc = `contexts:
     flows:
       - name: PlaceOrder
         instances:
-          - {name: second, aggregate: Order, start: Placed, with: {total: {amount: 5}, lines: [{id: l1, sku: S, quantity: 0, price: {amount: 1, currency: EUR}}]}}
+          - {name: second, aggregate: Order, start: Placed, with: {total: {amount: 5}, lines: [{id: 00000000-0000-4000-8000-0000000000a1, sku: S, quantity: 0, price: {amount: 1, currency: EUR}}]}}
 `
 
 // The breaches inside the with: values are written (semantic) and are one

@@ -54,8 +54,8 @@ func issueKinds(fs model.InstanceFields) []string {
 	return out
 }
 
-const validOrder = `{"id": "o1", "customer": "c1", "total": {"amount": 10, "currency": "EUR"},
-  "lines": [{"id": "l1", "sku": "S", "quantity": 1, "price": {"amount": 10, "currency": "EUR"}}]}`
+const validOrder = `{"id": "00000000-0000-4000-8000-000000000001", "customer": "00000000-0000-4000-8000-0000000000c1", "total": {"amount": 10, "currency": "EUR"},
+  "lines": [{"id": "00000000-0000-4000-8000-0000000000a1", "sku": "S", "quantity": 1, "price": {"amount": 10, "currency": "EUR"}}]}`
 
 func TestCheckInstance(t *testing.T) {
 	p, sc, _, o := instanceProject(t)
@@ -69,7 +69,7 @@ func TestCheckInstance(t *testing.T) {
 		{"valid", ``, []string{}, []string{}},
 		{"required and identity, at every level", `"customer": null, "lines": [{"quantity": 1}]`,
 			[]string{"customer:null", "lines[0].id:required", "lines[0].sku:required", "lines[0].price:required"}, []string{}},
-		{"type, scale and null inside", `"lines": [{"id": "l1", "sku": "S", "quantity": 1.5, "price": {"amount": 10.005, "currency": null}}]`,
+		{"type, scale and null inside", `"lines": [{"id": "00000000-0000-4000-8000-0000000000a1", "sku": "S", "quantity": 1.5, "price": {"amount": 10.005, "currency": null}}]`,
 			[]string{"lines[0].quantity:type", "lines[0].price.amount:scale", "lines[0].price.currency:null"}, []string{"lines"}},
 		{"not a list", `"tags": "a"`, []string{"tags:type"}, []string{"tags"}},
 		{"enum per element, by value", `"tags": ["a", "c", null], "ratio": 1.50, "amt": 1.5, "flag": true, "when": "2024-02-29"`,
@@ -307,7 +307,7 @@ func TestCheckInstance_FieldNamedSelf(t *testing.T) {
 func TestCheckInstance_UnconvertedElementHidesListConstraints(t *testing.T) {
 	p, sc, _, o := instanceProject(t)
 	model.FieldNamed(o, "lines").MaxLength = new(1)
-	line := `{"id": "l%d", "sku": "S", "quantity": 1, "price": {"amount": %s, "currency": "EUR"}}`
+	line := `{"id": "00000000-0000-4000-8000-%012d", "sku": "S", "quantity": 1, "price": {"amount": %s, "currency": "EUR"}}`
 	two := func(amount string) map[string]any {
 		m := payload(t, validOrder)
 		m["lines"] = payload(t, `{"l": [`+fmt.Sprintf(line, 0, "10")+`, `+fmt.Sprintf(line, 1, amount)+`]}`)["l"]

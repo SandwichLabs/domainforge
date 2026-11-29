@@ -38,7 +38,7 @@ func TestWith_AgreesWithCheckInstance(t *testing.T) {
 	f64 := func(v float64) *float64 { return &v }
 	i := func(v int) *int { return &v }
 	line := func(extra string) string {
-		return `{"id": "l1", "sku": "S", "price": {"amount": 1, "currency": "EUR"}` + extra + `}`
+		return `{"id": "00000000-0000-4000-8000-0000000000a1", "sku": "S", "price": {"amount": 1, "currency": "EUR"}` + extra + `}`
 	}
 	cases := []struct {
 		row   string
@@ -51,7 +51,10 @@ func TestWith_AgreesWithCheckInstance(t *testing.T) {
 		// constraint and constraint_error issues are left out.
 		bad bool
 	}{
-		{"D0 the other top-level fields are not required", nil, "customer", `"c-1"`, "", "", false},
+		{"F1 a ref to a uuid identity holds a uuid", nil, "customer", `"c-1"`, "format", "customer", false},
+		{"F2 a list of uuids is checked per element", &model.Field{Name: "ids", Type: "list uuid"}, "ids", `["00000000-0000-4000-8000-000000000001", "x"]`, "format", "ids[1]", false},
+		{"F3 a text field with format email", &model.Field{Name: "mail", Type: "string", Format: "email"}, "mail", `"nobody"`, "format", "mail", false},
+		{"D0 the other top-level fields are not required", nil, "customer", `"00000000-0000-4000-8000-0000000000c1"`, "", "", false},
 		{"D1 integer max 2^53, 2^53+1", &model.Field{Name: "big", Type: "integer", Max: f64(9007199254740992)}, "big", `9007199254740993`, "max", "big", false},
 		{"D2 integer min -2^53, -2^53-1", &model.Field{Name: "big", Type: "integer", Min: f64(-9007199254740992)}, "big", `-9007199254740993`, "min", "big", false},
 		{"D3 decimal max 0.1", &model.Field{Name: "d", Type: "decimal", Max: f64(0.1)}, "d", `"0.10000000000000001"`, "max", "d", false},
@@ -70,7 +73,7 @@ func TestWith_AgreesWithCheckInstance(t *testing.T) {
 		{"D16 embedded Money with a null currency", nil, "total", `{"amount": 5, "currency": null}`, "null", "total.currency", false},
 		{"D17 a line's quantity below its min", nil, "lines", `[` + line(`, "quantity": 0`) + `]`, "min", "lines[0].quantity", false},
 		{"D18 a line without its id and sku", nil, "lines", `[{"quantity": 1, "price": {"amount": 1, "currency": "EUR"}}]`, "required", "lines[0].id", false},
-		{"D18 two lines without their sku (and more)", nil, "lines", `[{"id": "a", "quantity": 1, "price": {"amount": 1, "currency": "EUR"}}, {"id": "b", "quantity": 1, "price": {"amount": 1, "currency": "EUR"}}]`, "required", "lines[0].sku", false},
+		{"D18 two lines without their sku (and more)", nil, "lines", `[{"id": "00000000-0000-4000-8000-0000000000a1", "quantity": 1, "price": {"amount": 1, "currency": "EUR"}}, {"id": "b", "quantity": 1, "price": {"amount": 1, "currency": "EUR"}}]`, "required", "lines[0].sku", false},
 		{"D19 list integer min (bad_constraint)", &model.Field{Name: "ns", Type: "list integer", Min: f64(0)}, "ns", `[-1]`, "", "", true},
 		{"D20 string min (bad_constraint)", &model.Field{Name: "s", Type: "string", Min: f64(1)}, "s", `"x"`, "", "", true},
 		{"D21 a pattern that is not RE2 (bad_constraint)", &model.Field{Name: "s", Type: "string", Pattern: "a(?=b)"}, "s", `"ab"`, "", "", true},
@@ -171,8 +174,8 @@ func TestWith_LiteralEffects(t *testing.T) {
 		{"D13 list enum per element", &model.Field{Name: "tags", Type: "list string", Enum: []string{"a", "b"}}, "tags", "['a', 'c']", `Order.tags cannot hold it: tags[1] is the string "c", which is not one of its values ("a", "b")`},
 		{"a map literal without the currency", nil, "total", "{'amount': 1}", "Order.total cannot hold it: total.currency is required and absent"},
 		{"a whole map literal", nil, "total", "{'amount': 1, 'currency': 'EUR'}", ""},
-		{"a list of maps, one line without its sku", nil, "lines", "[{'id': 'l1', 'quantity': 1, 'price': {'amount': 1, 'currency': 'EUR'}}]", "Order.lines cannot hold it: lines[0].sku is required and absent"},
-		{"a list of whole lines", nil, "lines", "[{'id': 'l1', 'sku': 'S', 'quantity': 1, 'price': {'amount': 1, 'currency': 'EUR'}}]", ""},
+		{"a list of maps, one line without its sku", nil, "lines", "[{'id': '00000000-0000-4000-8000-0000000000a1', 'quantity': 1, 'price': {'amount': 1, 'currency': 'EUR'}}]", "Order.lines cannot hold it: lines[0].sku is required and absent"},
+		{"a list of whole lines", nil, "lines", "[{'id': '00000000-0000-4000-8000-0000000000a1', 'sku': 'S', 'quantity': 1, 'price': {'amount': 1, 'currency': 'EUR'}}]", ""},
 		{"decimal()", &model.Field{Name: "d", Type: "decimal", Max: f64(2)}, "d", "decimal('1.5')", ""},
 		{"decimal() past the max", &model.Field{Name: "d", Type: "decimal", Max: f64(2)}, "d", "decimal('2.5')", "Order.d cannot hold it: d: it is above its max 2"},
 		{"timestamp() in the enum", &model.Field{Name: "w", Type: "datetime", Enum: []string{"2024-01-01T00:00:00Z"}}, "w", "timestamp('2024-01-01T00:00:00Z')", ""},
@@ -261,7 +264,7 @@ func TestWith_HostileValuesAreBounded(t *testing.T) {
 				if j == lines-1 {
 					sku = "s" // the last line breaks the pattern
 				}
-				ls[j] = map[string]any{"id": fmt.Sprint(j), "sku": sku, "quantity": 1, "price": map[string]any{"amount": 1, "currency": "EUR"}}
+				ls[j] = map[string]any{"id": fmt.Sprintf("00000000-0000-4000-8000-%012d", j), "sku": sku, "quantity": 1, "price": map[string]any{"amount": 1, "currency": "EUR"}}
 			}
 			fl.Instances = append(fl.Instances, &model.Instance{Name: fmt.Sprintf("bulk%d", n), Aggregate: "Order", With: map[string]any{"lines": ls}})
 		}

@@ -208,6 +208,10 @@ func (s *scaffolder) field(o *model.Object, f *model.Field, depth int, stack []*
 func (s *scaffolder) one(o *model.Object, f *model.Field, t model.FieldType, depth int, stack []*model.Object, constrained bool) (any, bool) {
 	switch {
 	case t.Ref:
+		// A ref to an identity with a checked format holds a value valid in it.
+		if ffs := model.FieldFormats(s.r, o, f); len(ffs) > 0 {
+			return textSample(ffs[0].Name, ffs[0].Name), true
+		}
 		return strings.ToLower(t.Name) + "-1", true
 	case t.Primitive != "":
 		return s.primitive(f, t.Primitive, constrained), true

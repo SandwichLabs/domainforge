@@ -26,6 +26,8 @@ const (
 	// IssueConstraintError is a constraint whose evaluation erred on the
 	// value (too costly): neither held nor broken.
 	IssueConstraintError = "constraint_error"
+	// IssueFormat is a value not valid in its format (uuid, uri, email).
+	IssueFormat = "format"
 	// min, max, min_length, max_length and pattern are the Constraint* kinds.
 )
 
@@ -43,7 +45,7 @@ const (
 // InstanceIssue is one way a state is not a valid instance.
 type InstanceIssue struct {
 	Path    string `json:"path" jsonschema:"where: a field (quantity), a field of an embedded object (total.amount), a list element (lines[0].price)"`
-	Kind    string `json:"kind" jsonschema:"required, null, type, scale, enum, min, max, min_length, max_length, pattern, constraint (a constraint that does not type-check) or constraint_error (its evaluation erred on the value: neither held nor broken)"`
+	Kind    string `json:"kind" jsonschema:"required, null, type, scale, enum, min, max, min_length, max_length, pattern, format (not a valid uuid, uri or email), constraint (a constraint that does not type-check) or constraint_error (its evaluation erred on the value: neither held nor broken)"`
 	Message string `json:"message" jsonschema:"what is wrong, for people"`
 }
 
@@ -164,7 +166,43 @@ func (ic *instanceChecker) field(o *Object, f *Field, x any, path, top string) {
 	}
 	if converted {
 		ic.constraints(o, f, x, path)
+		if !ic.cut {
+			ic.formats(o, f, x, path)
+		}
 	}
+}
+
+// formats checks x, a converted value of field f of o, against the formats
+// of f (OwnFormats, or a ref's target's): one issue per format it is not
+// valid in, the type's first; on a list, each element, at its own path.
+// Natively, not as CEL: the cap and the expression are bounded, so there is
+// nothing to cost.
+func (ic *instanceChecker) formats(o *Object, f *Field, x any, path string) {
+	if !ic.sc.canCompile() {
+		return // constraints are not evaluated without an engine
+	}
+	ffs := FieldFormats(ic.r, o, f)
+	if len(ffs) == 0 {
+		return
+	}
+	check := func(v any, at string) {
+		s, ok := v.(string)
+		if !ok {
+			return
+		}
+		for _, ff := range ffs {
+			if !ff.Valid(s) {
+				ic.add(at, IssueFormat, "%s: %s", at, ff.Message(ff.Of))
+			}
+		}
+	}
+	if xs, ok := x.([]any); ok {
+		for i, e := range xs {
+			check(e, fmt.Sprintf("%s[%d]", path, i))
+		}
+		return
+	}
+	check(x, path)
 }
 
 // value checks one value (a field's, or a list element's) of type t,

@@ -318,7 +318,8 @@ meta:
   schema.org property), `custom: true` (deliberately unmapped), `enum: [..]`,
   `scale` (a decimal's places, [Exact decimals](project-behaviour.md#exact-decimals)), and the
   constraints `min`, `max`, `min_length`, `max_length`, `pattern`
-  and `format` (see [Rules](project-behaviour.md#rules)).
+  and `format` (see [Rules](project-behaviour.md#rules)); `uuid`, `uri` and
+  `email` values are checked against their [format](project-behaviour.md#formats).
 - **Enum items are strings.** An `enum:` item is a YAML string:
   - A bare integer or float is read as its text (`enum: [1, 2.50]` is `"1"`
     and `"2.50"`, written back quoted). `yes`, `no`, `on` and `off` are
@@ -1737,11 +1738,13 @@ fragment whatever its line is now. The checks:
 | `source.duplicate` | warning | | two sources of one element are equal but for `note` |
 | `schema.out_of_domain` | warning | | a field is mapped to a property schema.org does not define on its object's mapped type or any supertype (`totalPaymentDue` on an `Order`); checked only with a database of the pinned release |
 | `model.schema_unchecked` | warning | | the mappings could not be checked (no database installed, or it failed); reported once |
+| `model.format_unchecked` | info | | a field's `format` is a JSON Schema format with no definition in DomainForge yet, so its values are not checked (`uuid`, `uri` and `email` are: [Formats](project-behaviour.md#formats)); one per field |
 | `model.schema_version_mismatch` | warning | | the installed database is not the release `schemaorg_version` pins |
 | `ddd.entity_without_aggregate` | warning | | an entity with no owning aggregate, or whose `aggregate:` names a missing object, an object in another context, or one that is not an aggregate |
 | `model.relation_mismatch` | warning | | both contexts declare their relation, with different kinds, or both on the same side (two upstreams or two downstreams) of a kind with sides; declaring the other side is optional |
 | `ddd.aggregate_by_value` | warning | | an aggregate embeds another aggregate instead of `ref` (other kinds may embed one) |
 | `ddd.value_object_identity` | warning | | a value object has an `identity` field |
+| `ddd.multiple_identity` | warning | | an object has two or more `identity` fields: composite identity is not modelled, and a `ref` to it holds the first ([Formats](project-behaviour.md#formats)) |
 | `glossary.forbidden_synonym` | warning | | an object or field name is a forbidden synonym |
 | `glossary.missing_term` | info | | an aggregate's name is not in the glossary |
 | `meta.stale_name` | warning | | a name in a reference or URI path no longer matches the element its fragment points to (a hand rename); the fix rewrites the name |
@@ -1789,7 +1792,7 @@ fragment whatever its line is now. The checks:
 | `flow.lock_not_held` | warning | | a step `releases` an instance its run does not hold there (no earlier step holds it since the last release, in declared order): nothing is released |
 | `flow.lock_redundant` | warning | | a step `holds` an instance its run already holds there, or holds and releases one of its own targets (it keeps nothing, and naming it as a target already refuses another run's lock); holding and releasing an instance it does not target is how a step says it needs it free, and is not warned of |
 | `flow.with_unknown_field` | error | semantic | an instance's `with:` sets a field its aggregate does not have |
-| `flow.with_value` | error | semantic | an instance's `with:` value is not a valid value of its field (project-behaviour.md, Checking an instance, less top-level required): its type, scale, `enum`, `min`/`max`, lengths or `pattern`, at any level, a required field inside it absent, or null anywhere; a constraint already `rule.bad_constraint` is left to that problem; or its constraints were not checked because the validation's 30-second budget for `with:` values ran out (fail closed) |
+| `flow.with_value` | error | semantic | an instance's `with:` value is not a valid value of its field (project-behaviour.md, Checking an instance, less top-level required): its type, scale, `enum`, `min`/`max`, lengths, `pattern` or `format`, at any level, a required field inside it absent, or null anywhere; a constraint already `rule.bad_constraint` is left to that problem; or its constraints were not checked because the validation's 30-second budget for `with:` values ran out (fail closed) |
 | `flow.with_status` | error | semantic | an instance's `with:` sets the status field of one of its aggregate's machines |
 | `rule.case_space` | warning | | a rule case's name has white space around it (`unicode.IsSpace`): `rule case edit` and `rm` name a case by its name (exact first, then trimmed, then its number) |
 | `flow.failure_space` | warning | | a failure's or interruption's `when` has white space around it (`unicode.IsSpace`, U+0085 included): `flow failure rm` and `flow interruption rm` name one by that text |

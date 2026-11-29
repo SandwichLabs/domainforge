@@ -155,6 +155,11 @@ type evalLit struct {
 type evalConstraint struct {
 	Kind string   `json:"kind"`
 	Expr evalExpr `json:"expr"`
+	// Format and Message are a format constraint's: the format's name and
+	// what an issue says ("it is not a valid uuid (...)"). Its expression
+	// is the check of one value; a list field's is run on each element.
+	Format  string `json:"format,omitempty"`
+	Message string `json:"message,omitempty"`
 }
 
 type evalExpr struct {
@@ -336,6 +341,23 @@ func (b *evalBuild) field(eo *evalObject, o *model.Object, f *model.Field, vars 
 			b.refused(eo.src, fmt.Sprintf("the %s constraint of %s.%s", part.Kind, eo.Name, f.Name), ex.Unsupported)
 		}
 		ef.Constraints = append(ef.Constraints, evalConstraint{Kind: part.Kind, Expr: ex})
+	}
+	// The format checks, after the pattern's: each over one value, so a list
+	// field's variable is typed as its element.
+	if ffs := model.FieldFormats(b.g.r, o, f); len(ffs) > 0 {
+		fv := slices.Clone(vars)
+		for i := range fv {
+			if fv[i].Name == f.Name {
+				fv[i].Type = model.ExprType{Kind: model.ExprString}
+			}
+		}
+		for _, ff := range ffs {
+			ex := b.lower(fv, ff.CEL(f.Name), nil, false, o)
+			if ex.Unsupported != "" {
+				b.refused(eo.src, fmt.Sprintf("the format constraint of %s.%s", eo.Name, f.Name), ex.Unsupported)
+			}
+			ef.Constraints = append(ef.Constraints, evalConstraint{Kind: model.IssueFormat, Expr: ex, Format: ff.Name, Message: ff.Message(ff.Of)})
+		}
 	}
 	return ef
 }

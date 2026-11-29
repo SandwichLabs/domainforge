@@ -48,6 +48,10 @@ The rules every change to the target keeps:
   [project-format.md](project-format.md)), then in the contract here, then
   in both runtimes; the tests compare with DomainForge, never with a
   runtime's own idea of the answer.
+- **A format is one table.** A `format`'s expression and cap live in
+  `internal/model`'s table and are emitted into both bundles, never written
+  in a runtime; a new one needs the random Go-against-TypeScript agreement
+  test and valid and invalid cases in the table's own test.
 - **Both runtimes in one change.** The Go runtime (`internal/gen/evalrt`)
   and the TypeScript one (`internal/gen/evalrt/ts`) read the same document
   and implement the same contract. A change to one is a change to the
@@ -464,6 +468,13 @@ The generator compiles and checks each pattern with `evalrt`'s exports
 for it, which the emitted package carries too: `Regex` (the pattern as
 the bundle holds it), `CheckRegexProg` (load's check of its program) and
 `MaxRegexInsts` and `MaxRegexRanges` (the caps, 4096 and 16384).
+The `format` constraint ([project-behaviour.md, Formats](project-behaviour.md#formats):
+`uuid`, `uri`, `email`) is the same call: the generator writes one `format`
+constraint per field it applies to (the field's type, its `format:`, or the
+identity format of a `ref`'s target, resolved at generation), carrying the
+length cap and the one expression of `internal/model`'s format table with its
+program, so the runtimes never read a JavaScript `RegExp` and agree by the
+Pike VM. A format with no definition writes nothing.
 The final list of what is refused, by name (`TestEval_RefusalListsMatchTheCode`
 holds it, and the one in [project-behaviour.md](project-behaviour.md), to
 the reasons the code gives): a timestamp getter whose zone is not a string
@@ -908,7 +919,7 @@ converted in the model*):
 
    | Declared | Accepts | Refuses |
    |---|---|---|
-   | text (`string`, `text`, `uuid`, `uri`, `email`), `ref X` | a string | anything else (a number is not text) |
+   | text (`string`, `text`, `uuid`, `uri`, `email`), `ref X` | a string (`uuid`, `uri`, `email` and a `ref`'s value then meet their `format`, a field issue after conversion: [Formats](project-behaviour.md#formats)) | anything else (a number is not text) |
    | `boolean` | `true`, `false` | anything else (`"true"` too) |
    | `integer` | an int; a decimal or double that is whole and fits int64 (a double when −2^63 ≤ x < 2^63, checked before converting) | a fraction, a whole number past int64, a string |
    | `number` | an int or a double; a decimal as its nearest double | a string |
@@ -2487,7 +2498,7 @@ eval](generation.md#eval)):
   X` is `false` whatever `X` is). A field constraint the evaluator
   refuses (a `pattern` whose program is past the cap) is a field issue
   of kind `unsupported` at each value it would apply to, never no issue;
-  a constraint issue (`min` … `pattern`, `constraint`, `constraint_error`,
+  a constraint issue (`min` … `pattern`, `format`, `constraint`, `constraint_error`,
   `unsupported`) names its constraint in `constraint`. `unchecked` is
   decided by evaluating the rule ([Rule results](#rule-results)), so a
   rule refused at generation is `unsupported` even where DomainForge says

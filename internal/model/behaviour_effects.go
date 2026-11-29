@@ -465,6 +465,11 @@ func writeFieldSig(w io.Writer, r *Resolution, o *Object, f *Field, seen map[*Ob
 	}
 	_, _ = fmt.Fprintf(w, "f%d:%s|%d:%s|%t|%t|%s|%s|%s|%s|%s|%d:%s|%q|%t;", len(f.Name), f.Name, len(f.Type), f.Type, f.Required, f.Identity,
 		opt(f.Min), opt(f.Max), opt(f.MinLength), opt(f.MaxLength), opt(f.Scale), len(f.Pattern), f.Pattern, f.Enum, r.ImportOf(o) != nil)
+	// The formats its values must be valid in, with the object a ref's
+	// identity gives them (a ref's target can change them, not the field).
+	for _, ff := range FieldFormats(r, o, f) {
+		_, _ = fmt.Fprintf(w, "F%d:%s|%d:%s;", len(ff.Name), ff.Name, len(ff.Of), ff.Of)
+	}
 	ic := &instanceChecker{r: r}
 	if t := ic.embedded(o, f); t != nil {
 		if seen[t] {

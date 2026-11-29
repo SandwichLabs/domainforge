@@ -118,7 +118,7 @@ const sField: Shape = {
     ["identity", () => sBool],
     ["enum", () => sStrings],
     ["enum_values", () => ({ k: "slice", of: () => sLit })],
-    ["constraints", () => ({ k: "slice", of: () => ({ k: "struct", fields: [["kind", () => sString], ["expr", () => sExpr]] }) })],
+    ["constraints", () => ({ k: "slice", of: () => ({ k: "struct", fields: [["kind", () => sString], ["expr", () => sExpr], ["format", () => sString], ["message", () => sString]] }) })],
   ],
 };
 const sCase: Shape = { k: "struct", fields: [["name", () => sString], ["expect", () => sString], ["payload", () => sRaw]] };
@@ -275,7 +275,7 @@ export type Field = {
   identity: boolean;
   enum: string[];
   enumValues: Value[];
-  constraints: { kind: string; ex: Expression }[];
+  constraints: { kind: string; ex: Expression; message: string }[];
 };
 
 export type Expression = { src: string; reads: string[]; deep: boolean; node: ENode | null; unsupported: string; typeError: string };
@@ -752,8 +752,14 @@ function loadField(obj: string, df: GoStruct, parts: Parts): Field {
   for (const l of evs) f.enumValues.push(litValue(str(l, "t"), l.get("v") as Raw, parts));
   for (const dc of cs) {
     const kind = str(dc, "kind");
-    if (!["min", "max", "min_length", "max_length", "pattern"].includes(kind)) fail(`object ${obj} field ${name}: constraint kind ${JSON.stringify(clipText(kind))}`);
-    f.constraints.push({ kind, ex: loadExpr(dc.get("expr") as GoStruct, parts) });
+    const format = str(dc, "format");
+    const message = str(dc, "message");
+    if (["min", "max", "min_length", "max_length", "pattern"].includes(kind)) {
+      if (format !== "" || message !== "") fail(`object ${obj} field ${name}: a ${kind} constraint with a format`);
+    } else if (kind === "format") {
+      if (format === "" || message === "" || utf8Len(format) > MAX_NAME || utf8Len(message) > 1024) fail(`object ${obj} field ${name}: a format constraint without a format or message, or past their size`);
+    } else fail(`object ${obj} field ${name}: constraint kind ${JSON.stringify(clipText(kind))}`);
+    f.constraints.push({ kind, ex: loadExpr(dc.get("expr") as GoStruct, parts), message });
   }
   return f;
 }

@@ -7,9 +7,9 @@
 │  Payments              1 ││──────────────────────────────────────────────────│
 │    ◆ Payment           1 ││ Proposed cases (S: from the field types and cons…│
 ╰──────────────────────────╯│   valid sample                    the rule: pass │
-╭─ [2] Rules · Order…─ 2/5 ╮│     {"customer":"customer-1","id":"00000000-00…  │
+╭─ [2] Rules · Order…─ 2/5 ╮│     {"customer":"00000000-0000-4000-8000-00000…  │
 │  ✓ OrderLine.qua…  error ││   invalid: lines[0].quantity is … the rule: fail │
-│▸ ~ R-001 Order to… error ││     {"customer":"customer-1","id":"00000000-00…  │
+│▸ ~ R-001 Order to… error ││     {"customer":"00000000-0000-4000-8000-00000…  │
 │  ~ R-002 Order … warning ││                                                  │
 │  ~ Draft:OrderPl…  error ││ Scaffolded cases of R-001                        │
 │  ~ Placed:Paymen…  error ││                                                  │
