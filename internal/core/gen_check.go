@@ -484,6 +484,13 @@ func (ck *checker) module(m checkedModule) GenCheckModule {
 			inBounds = r.Verdict == "holds"
 		}
 	}
+	if advice := splitAdvice(info.Splits); advice != "" {
+		for i := range gm.Checks {
+			if r := &gm.Checks[i]; r.Verdict == "error" && r.Problem == tlacheck.CodeTooLarge {
+				r.Message += advice
+			}
+		}
+	}
 	ck.addDerived(&gm, info.Derived)
 	gm.Trust = "trustworthy"
 	if info.Unknowns > 0 || info.Inexact > 0 || !inBounds {
@@ -500,6 +507,28 @@ func (ck *checker) module(m checkedModule) GenCheckModule {
 		}
 	}
 	return gm
+}
+
+// maxSplitNamed caps the rules a too_large message names.
+const maxSplitNamed = 5
+
+// splitAdvice is what a too_large message of a rules module adds: the
+// rules whose top-level && conjuncts, as separate rules, would be more
+// parts of the state space (internal/gen's splitAdvice), named through
+// textsafe.Echo, at most maxSplitNamed of them ("" for none).
+func splitAdvice(splits []gen.TLASplit) string {
+	if len(splits) == 0 {
+		return ""
+	}
+	var names []string
+	for _, s := range splits[:min(len(splits), maxSplitNamed)] {
+		names = append(names, fmt.Sprintf("%s (%d conjuncts)", textsafe.Echo(s.Rule, maxEcho), s.Conjuncts))
+	}
+	list := strings.Join(names, ", ")
+	if more := len(splits) - maxSplitNamed; more > 0 {
+		list += fmt.Sprintf(" and %d more", more)
+	}
+	return "; split a rule whose && conjuncts read separate fields into one rule per conjunct, to check them as separate parts: " + list
 }
 
 // addDerived appends the derived rows, counted in the totals when they

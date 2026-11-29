@@ -269,6 +269,7 @@ type tlaModule struct {
 	// lines written after the domains.
 	keep      map[*model.Object]map[string]bool
 	intsOf    map[tlaPair]string
+	splits    []TLASplit // the rules worth splitting (tla_split.go)
 	narrowDef []string
 	fieldText map[*model.Object]map[string]string
 	postDoms  func() []tlaLine
@@ -425,6 +426,7 @@ func (m *tlaModule) render(name string, src *Source) rendered {
 func (tm tlaMod) info(name, base string, src *Source, witnesses bool) *TLAModule {
 	info := tm.trust
 	info.Module, info.Source, info.Notes = name, src, tm.notes
+	info.Splits = tm.splits
 	info.Checks = tlaChecks(tm.checks, base+".cfg", false)
 	if witnesses && len(tm.wit) > 0 {
 		info.Checks = append(info.Checks, tlaChecks(tm.wit, base+".witness.cfg", true)...)
@@ -623,6 +625,7 @@ type tlaMod struct {
 	skipCode    string   // its code (default gen.tla_state_collision)
 	trust       TLAModule
 	derived     []TLADerived // checks gen check derives from others (a rules module's Satisfiable_All)
+	splits      []TLASplit   // the rules worth splitting (tla_split.go)
 }
 
 // skipFinding is the code and severity of a refused module's finding:
@@ -812,7 +815,7 @@ func (g *generator) tlaRules(b tlaBounds, c *model.Context, o *model.Object, nam
 	if why := m.rangeProblem(osrc); why != "" {
 		return tlaMod{skip: why, skipCode: CodeTLAOutOfRange}
 	}
-	return tlaMod{mod: mod, checks: []tlaLine{{osrc, "INVARIANT TypeOK"}}, wit: rm.wit, notes: m.notes(), trust: m.trust(), derived: rm.derived}
+	return tlaMod{mod: mod, checks: []tlaLine{{osrc, "INVARIANT TypeOK"}}, wit: rm.wit, notes: m.notes(), trust: m.trust(), derived: rm.derived, splits: m.splits}
 }
 
 // citePtr marks a rendered source comment line (its pointer, cleared by

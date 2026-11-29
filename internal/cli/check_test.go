@@ -81,6 +81,24 @@ var (
 		[]string{"machine", "transition", "add", "Payments.Payment#lifecycle", "Stuck", "Captured", "--event", "PaymentUnstuck", "--guard", "false"})
 )
 
+// splitRule is a rules module of one rule whose three conjuncts each read
+// their own two fields (issue #128): its check is past a small state cap.
+func splitRule(t *testing.T) *project {
+	t.Helper()
+	p := example(t)
+	p.stdin = "contexts:\n  - name: Split\n    objects:\n      - name: T\n        kind: aggregate\n        fields:\n" +
+		"          - {name: a, type: integer, required: true}\n          - {name: b, type: integer, required: true}\n" +
+		"          - {name: c, type: integer, required: true}\n          - {name: d, type: integer, required: true}\n" +
+		"          - {name: e, type: integer, required: true}\n          - {name: f, type: integer, required: true}\n" +
+		"        rules:\n          - {id: R-900, expression: \"a == b + 1 && c == d * 2 && e == f - 1\"}\n"
+	for _, args := range [][]string{{"apply", "-f", "-"}, {"gen", "enable", "tla"}} {
+		r := p.run(args...)
+		require.Equal(t, contract.ExitOK, r.code, "%v: %s%s", args, r.stdout, r.stderr)
+	}
+	p.stdin = ""
+	return p
+}
+
 func TestCheck_Golden(t *testing.T) {
 	cases := []struct {
 		name     string
@@ -106,6 +124,7 @@ func TestCheck_Golden(t *testing.T) {
 		{"gen_check_disabled.json", example, []string{"gen", "check", "--json"}, contract.ExitUsage},
 		{"gen_check_violated.json", deadEnd, []string{"gen", "check", "--module", "Payments_Payment_lifecycle", "--json"}, contract.ExitInvalid},
 		{"gen_check_violated.txt", deadEnd, []string{"gen", "check", "--module", "Payments_Payment_lifecycle"}, contract.ExitInvalid},
+		{"gen_check_split.txt", splitRule, []string{"gen", "check", "--module", "Split_T_rules", "--max-states", "1000", "--workers", "1"}, contract.ExitInvalid},
 		{"gen_check_unknown_module.json", tlaOn, []string{"gen", "check", "--module", "Nope", "--json"}, contract.ExitNotFound},
 		// One gate idiom: --check, its report printed in text mode.
 		{"validate_check_errors.txt", badRef, []string{"validate"}, contract.ExitInvalid},

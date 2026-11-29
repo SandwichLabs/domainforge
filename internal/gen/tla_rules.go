@@ -39,6 +39,9 @@ type tlaAtom struct {
 	nums  []int64 // the numerals it writes, in their units
 	arith bool    // it computes: + - * / %, unary minus, scaling, sum()
 	count bool    // a count (size()) meets something but a literal or a count
+	// conj is the rule's top-level && conjunct the atom is in, from 1
+	// (0: the rule has one, so there is nothing to split).
+	conj int
 }
 
 // onRead records a field the text reads in the atom being translated
@@ -169,6 +172,7 @@ func (m *tlaModule) rulesPlan(o *model.Object, atoms [][]tlaAtom, ids []string, 
 		}
 	}
 	parts := groupParts(top)
+	m.splits = splitAdvice(o, atoms, top, ids, len(parts))
 	if len(parts) > 1 {
 		for _, p := range parts {
 			base := "None"
