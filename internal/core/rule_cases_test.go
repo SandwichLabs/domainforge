@@ -147,16 +147,18 @@ func TestRuleUnlink_DanglingLink(t *testing.T) {
 	assert.Equal(t, contract.ExitNotFound, contract.ExitCode(err))
 }
 
-// rule report takes one of rule, object and context.
-func TestRuleReport_OneFilter(t *testing.T) {
+// rule test takes a rule or one of object and context, and no report
+// with a payload.
+func TestRuleTest_OneFilter(t *testing.T) {
 	t.Parallel()
 	d := dirDeps(t, copyTree(t))
-	for _, in := range []RuleReportIn{
+	for _, in := range []RuleTestIn{
 		{Rule: "R-001", Object: "Ordering.Order"},
-		{Rule: "R-001", Context: "Ordering"},
+		{Rule: "R-001", Context: "Ordering", Report: true},
 		{Object: "Ordering.Order", Context: "Ordering"},
+		{Rule: "R-001", Payload: "{}", Report: true},
 	} {
-		_, err := RuleReport().Run(context.Background(), d, in)
+		_, err := RuleTest().Run(context.Background(), d, in)
 		assert.Equal(t, contract.ExitUsage, contract.ExitCode(err), "%+v", in)
 	}
 }

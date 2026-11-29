@@ -122,8 +122,11 @@ func flagError(cmd *cobra.Command, err error) error {
 		}
 		cmd.LocalFlags().VisitAll(visit)
 		cmd.InheritedFlags().VisitAll(visit)
-		if was := renamedFlag(strings.TrimPrefix(cmd.CommandPath(), cmd.Root().Name()+" "), m[1]); was != "" {
+		path := strings.TrimPrefix(cmd.CommandPath(), cmd.Root().Name()+" ")
+		if was := renamedFlag(path, m[1]); was != "" {
 			msg += " (did you mean " + was + "?)"
+		} else if why := droppedFlags()[path][m[1]]; why != "" {
+			msg += " (--" + m[1] + " is gone: " + why + ")"
 		} else if near := nearestFlag(m[1], names); near != "" {
 			msg += " (did you mean --" + near + "?)"
 		}
@@ -138,12 +141,36 @@ func flagError(cmd *cobra.Command, err error) error {
 func renamedFlags() map[string]map[string]string {
 	flowRun := func(f string) string { return "flow simulate --" + f }
 	return map[string]map[string]string{
-		"flow simulate": {"object": "--instance-payload"},
+		"flow simulate":  {"object": "--instance-payload"},
+		"apply":          {"check-unchanged": "--check"},
+		"rule typecheck": {"expr": "--expression"},
 		"machine simulate": {
 			"instance-object": flowRun("instance-payload"), "payload": flowRun("payload"), "failure": flowRun("failure"),
 			"failure-payload": flowRun("failure-payload"), "interrupt-at": flowRun("interrupt-at"),
 			"expect": flowRun("expect"), "held": flowRun("held"), "check": flowRun("check"),
 		},
+	}
+}
+
+// droppedFlags is each command's flags removed with nothing to take their
+// place, and why (docs/contract.md, Checks: the polarity rule).
+func droppedFlags() map[string]map[string]string {
+	gate := "it is a gate by default; --report gives exit 0"
+	return map[string]map[string]string{
+		"validate":     {"check": gate, "strict": gate},
+		"object check": {"check": gate},
+		"gen run":      {"dry-run": "gen run is a dry run unless --write"},
+	}
+}
+
+// renamedCommands is each command renamed without an alias, the old path
+// to the new (CHANGELOG.md): for the usage error's suggestion only.
+func renamedCommands() map[string]string {
+	return map[string]string{
+		"gen diff":        "gen run",
+		"rule report":     "rule test --report",
+		"rule check":      "rule typecheck",
+		"object field mv": "object field reorder",
 	}
 }
 
@@ -158,6 +185,12 @@ func argsError(cmd *cobra.Command, args []string, err error) error {
 	if cmd.HasSubCommands() && len(args) > 0 {
 		msg := fmt.Sprintf("unknown command %q for %q", args[0], cmd.CommandPath())
 		hint := helpHint(cmd)
+		old := strings.TrimSpace(strings.TrimPrefix(cmd.CommandPath(), cmd.Root().Name()) + " " + args[0])
+		if now, ok := renamedCommands()[old]; ok {
+			msg += fmt.Sprintf(" (renamed: %s is %s)", old, now)
+			path, _, _ := strings.Cut(now, " --")
+			return contract.Usage(errors.New(msg), cmd.Root().Name()+" "+path+" --help")
+		}
 		if cmd.SuggestionsMinimumDistance <= 0 {
 			cmd.SuggestionsMinimumDistance = 2 // cobra's default, which only its own Find sets
 		}

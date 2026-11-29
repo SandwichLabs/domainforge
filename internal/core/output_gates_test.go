@@ -26,11 +26,11 @@ func TestObjectCheck_Gate(t *testing.T) {
 	_, d := checkoutDeps(t, nil)
 	bad := `{"total": {"amount": 1, "currency": "EUR"}, "lines": [{"quantity": 0, "price": {"amount": 1, "currency": "EUR"}}]}`
 
-	plain, err := ObjectCheck().Run(ctx, d, ObjectCheckIn{Object: "Ordering.Order", Payload: bad})
-	require.NoError(t, err, "a report without the check")
+	plain, err := ObjectCheck().Run(ctx, d, ObjectCheckIn{Object: "Ordering.Order", Payload: bad, Report: true})
+	require.NoError(t, err, "the report")
 	require.False(t, plain.Data.OK)
 
-	_, err = ObjectCheck().Run(ctx, d, ObjectCheckIn{Object: "Ordering.Order", Payload: bad, Check: true})
+	_, err = ObjectCheck().Run(ctx, d, ObjectCheckIn{Object: "Ordering.Order", Payload: bad})
 	require.Error(t, err)
 	assert.Equal(t, contract.ExitInvalid, contract.ExitCode(err))
 	var cf *CheckFailure
@@ -66,7 +66,7 @@ func TestObjectCheck_Gate(t *testing.T) {
 
 	// A valid state passes, and so does one whose rules are unchecked.
 	good := `{"id": "8a6e0804-2bd0-4672-b79d-d97027f9071a", "customer": "8a6e0804-2bd0-4672-b79d-d97027f9071b", "status": "draft", "total": {"amount": 0.2, "currency": "EUR"}, "lines": [{"id": "8a6e0804-2bd0-4672-b79d-d97027f9071c", "sku": "A", "quantity": 2, "price": {"amount": 0.1, "currency": "EUR"}}]}`
-	res, err := ObjectCheck().Run(ctx, d, ObjectCheckIn{Object: "Ordering.Order", Payload: good, Check: true})
+	res, err := ObjectCheck().Run(ctx, d, ObjectCheckIn{Object: "Ordering.Order", Payload: good})
 	require.NoError(t, err)
 	assert.True(t, res.Data.OK)
 }
@@ -117,7 +117,7 @@ func TestGen_SourcesLeftOut(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	dir, d := checkoutDeps(t, nil)
-	res, err := GenDiff().Run(ctx, d, GenerateIn{})
+	res, err := GenRun().Run(ctx, d, GenerateIn{})
 	require.NoError(t, err)
 	for _, p := range res.Problems {
 		assert.NotEqual(t, CodeSourcesLeftOut, p.Code, "the example's sources have a ref or url")
@@ -127,7 +127,7 @@ func TestGen_SourcesLeftOut(t *testing.T) {
 	require.NoError(t, err)
 	_, err = SourceAdd().Run(ctx, d, SourceAddIn{Ref: "Ordering.Order#lifecycle", Source: []string{`{path: src/machine.go, symbol: OrderMachine}`}})
 	require.NoError(t, err)
-	res, err = GenDiff().Run(ctx, d, GenerateIn{})
+	res, err = GenRun().Run(ctx, d, GenerateIn{})
 	require.NoError(t, err)
 	var left []contract.Problem
 	for _, p := range res.Problems {
@@ -145,7 +145,7 @@ func TestGen_SourcesLeftOut(t *testing.T) {
 	// A source_keys the file sets: the message names the keys.
 	_, err = GenSet().Run(ctx, d, GenSetIn{Target: "openapi", Key: "source_keys", Value: "ref,path"})
 	require.NoError(t, err)
-	res, err = GenDiff().Run(ctx, d, GenerateIn{})
+	res, err = GenRun().Run(ctx, d, GenerateIn{})
 	require.NoError(t, err)
 	last := res.Problems[len(res.Problems)-1]
 	require.Equal(t, CodeSourcesLeftOut, last.Code)
@@ -153,7 +153,7 @@ func TestGen_SourcesLeftOut(t *testing.T) {
 		"openapi now writes the paths; jsonschema still leaves them out")
 	_, err = GenSet().Run(ctx, d, GenSetIn{Target: "jsonschema", Key: "source_keys", Value: "ref"})
 	require.NoError(t, err)
-	res, err = GenDiff().Run(ctx, d, GenerateIn{})
+	res, err = GenRun().Run(ctx, d, GenerateIn{})
 	require.NoError(t, err)
 	last = res.Problems[len(res.Problems)-1]
 	assert.Equal(t, "2 sources are left out of jsonschema: they have none of the keys source_keys chooses (jsonschema: ref)", last.Message)
@@ -224,7 +224,7 @@ func TestPayload_AtIsRefused(t *testing.T) {
 	ctx := context.Background()
 	_, d := checkoutDeps(t, nil)
 	for _, v := range []string{"@order.json", "  @x", "\ufeff@x"} {
-		_, err := ObjectCheck().Run(ctx, d, ObjectCheckIn{Object: "Ordering.Order", Payload: v})
+		_, err := ObjectCheck().Run(ctx, d, ObjectCheckIn{Object: "Ordering.Order", Payload: v, Report: true})
 		require.Error(t, err, v)
 		assert.Equal(t, contract.ExitUsage, contract.ExitCode(err))
 		assert.Equal(t, model.CodePayload, contract.ProblemsOf(err)[0].Code)

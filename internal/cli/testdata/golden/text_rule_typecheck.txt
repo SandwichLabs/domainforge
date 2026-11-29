@@ -1,0 +1,5 @@
+Ordering.Order: 1 issue
+expression  total.amount > nope
+Issues:
+  AT    MESSAGE
+  1:16  undeclared reference to 'nope'

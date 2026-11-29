@@ -1,0 +1,12 @@
+machine Diary.Journal#diary (field status)
+description  A journal from first page to last.
+file         contexts/diary/objects/journal.yaml
+States:
+  STATE  INITIAL  TERMINAL  REACHABLE  DESCRIPTION
+  Open   yes      no        yes        Pages are still being written.
+  Shut   no       yes       yes        The last page is written.
+Transitions:
+  FROM  EVENT   TO    COMMAND  GUARD  EFFECTS                                                                                          ACTIONS     DESCRIPTION
+  Open  Logged  Open  log             days = days + [day]                                                                                          Log the day being written.
+  Open  Jotted  Open  jot             entries = dyn(entries) + [{'on': day, 'note': 'jotted'}]; entry = {'on': day, 'note': 'jotted'}
+  Open  Closed  Shut  close                                                                                                            Archive it  Close the journal for good.

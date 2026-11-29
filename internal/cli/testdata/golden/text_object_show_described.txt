@@ -1,0 +1,18 @@
+aggregate Diary.Journal (aggregate root)
+description  One person's diary.
+machines     Diary.Journal#diary
+file         contexts/diary/objects/journal.yaml
+Fields:
+  NAME     TYPE        REQUIRED  SCHEMA  CONSTRAINTS  DESCRIPTION
+  id       uuid        identity                       The journal's identity.
+  status   string                                     Where the journal is in its life.
+  day      date                                       The day being written.
+  days     list date                                  The days already logged.
+  entry    Dated                                      The latest entry.
+  entries  list Dated
+References:
+  field Diary.Journal.entry → object Diary.Dated (Dated)
+  field Diary.Journal.entries → object Diary.Dated (list Dated)
+  transition Diary.Journal#diary/Open:Logged:Open → object Diary.Logged (event: Logged)
+  transition Diary.Journal#diary/Open:Jotted:Open → object Diary.Jotted (event: Jotted)
+  transition Diary.Journal#diary/Open:Closed:Shut → object Diary.Closed (event: Closed)

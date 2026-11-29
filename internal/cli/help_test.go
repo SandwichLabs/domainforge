@@ -171,6 +171,8 @@ func TestHints_Followed(t *testing.T) {
 		{"a rule that is not there", []string{"rule", "show", "R-099"}, "model.not_found", nil},
 		{"a meta URI that is not there", []string{"rm", "df://com.example.checkout/ordering/Nope#01ZZZZZZZZZZZZZZZZZZZZZZZZ", "--dry-run"}, "model.not_found", nil},
 		{"init where a project is", []string{"init", "Checkout"}, "project.exists", nil},
+		{"rule typecheck with nothing", []string{"rule", "typecheck"}, "model.bad_value", nil},
+		{"rule typecheck with no expression", []string{"rule", "typecheck", "--object", "Ordering.Order"}, "model.bad_value", nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := copyExample(t)

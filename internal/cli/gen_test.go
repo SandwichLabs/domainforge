@@ -49,7 +49,7 @@ func TestGen_Golden(t *testing.T) {
 		args     []string
 		wantCode int
 	}{
-		{"diff.txt", example, []string{"gen", "diff"}, contract.ExitOK},
+		{"diff.txt", example, []string{"gen", "run"}, contract.ExitOK},
 		{"targets.txt", example, []string{"gen", "targets"}, contract.ExitOK},
 		{"targets.json", example, []string{"gen", "targets", "--json"}, contract.ExitOK},
 		{"trace_line.json", example, []string{"gen", "trace", "gen/openapi.yaml:301", "--json"}, contract.ExitOK},
@@ -65,7 +65,7 @@ func TestGen_Golden(t *testing.T) {
 		{"edited_needs_yes.json", edited, []string{"gen", "jsonschema", "--json"}, contract.ExitUsage},
 		{"edited_dry_run.txt", edited, []string{"gen", "jsonschema", "--dry-run"}, contract.ExitOK},
 		{"bad_setting.json", example, []string{"gen", "openapi", "--set", "pagination=pages", "--json"}, contract.ExitUsage},
-		{"unknown_target.json", example, []string{"gen", "diff", "--target", "asyncapi", "--json"}, contract.ExitUsage},
+		{"unknown_target.json", example, []string{"gen", "run", "--target", "asyncapi", "--json"}, contract.ExitUsage},
 		{"set.json", example, []string{"gen", "set", "openapi", "pagination", "offset", "--json"}, contract.ExitOK},
 		{"set_dry_run.txt", example, []string{"gen", "set", "openapi", "strict_responses", "true", "--dry-run"}, contract.ExitOK},
 		{"set_bad_value.json", example, []string{"gen", "set", "openapi", "pagination", "pages", "--json"}, contract.ExitUsage},
@@ -106,7 +106,7 @@ func TestGen_RemovesWhatTheModelNoLongerMakes(t *testing.T) {
 	require.NoError(t, os.WriteFile(mine, []byte("{}\n"), 0o644))
 	require.Equal(t, contract.ExitOK, p.run("object", "rename", "Ordering.OrderShipped", "OrderDispatched").code)
 
-	r := p.run("gen", "diff", "--json")
+	r := p.run("gen", "run", "--json")
 	require.Equal(t, contract.ExitOK, r.code, r.stdout)
 	status := map[string]string{}
 	for _, f := range genOut(t, r).Files {
@@ -183,7 +183,7 @@ func TestGen_ConfiguredInTheProjectFile(t *testing.T) {
 
 	// A bad entry is located in the file.
 	require.NoError(t, os.WriteFile(pf, []byte(string(orig)+"gen:\n  openapi:\n    settings:\n      pagination: pages\n"), 0o644))
-	r = p.run("gen", "diff", "--json")
+	r = p.run("gen", "run", "--json")
 	assert.Equal(t, contract.ExitUsage, r.code)
 	ps := envelope(t, r).Problems
 	require.Len(t, ps, 1)
@@ -204,9 +204,9 @@ func TestParity_GenTools(t *testing.T) {
 		tool    string
 		toolIn  map[string]any
 	}{
-		{"generate dry run", []string{"gen", "diff"}, "generate", map[string]any{}},
-		{"generate one target", []string{"gen", "diff", "--target", "jsonschema"}, "generate", map[string]any{"targets": []string{"jsonschema"}}},
-		{"generate unknown", []string{"gen", "diff", "--target", "nope"}, "generate", map[string]any{"targets": []string{"nope"}}},
+		{"generate dry run", []string{"gen", "run"}, "generate", map[string]any{}},
+		{"generate one target", []string{"gen", "run", "--target", "jsonschema"}, "generate", map[string]any{"targets": []string{"jsonschema"}}},
+		{"generate unknown", []string{"gen", "run", "--target", "nope"}, "generate", map[string]any{"targets": []string{"nope"}}},
 		{"trace", []string{"gen", "trace", "gen/openapi.yaml:120"}, "trace", map[string]any{"location": "gen/openapi.yaml:120"}},
 		{"trace file", []string{"gen", "trace", "gen/schemas/Money.json"}, "trace", map[string]any{"location": "gen/schemas/Money.json"}},
 		{"trace not found", []string{"gen", "trace", "nope.yaml"}, "trace", map[string]any{"location": "nope.yaml"}},
@@ -222,24 +222,24 @@ func TestParity_GenTools(t *testing.T) {
 			assert.JSONEq(t, cli.stdout, string(got))
 		})
 	}
-	// generate with dry_run false writes.
+	// generate with write writes.
 	p := example(t)
 	require.Equal(t, contract.ExitOK, p.run("object", "field", "add", "Ordering.Order", "note", "text").code)
 	deps := core.Deps{Build: testBuild, Log: discard(), Files: func() (core.Files, error) { return store.Open(p.dir) }}
 	res := callTool(t, deps, "generate", map[string]any{})
 	assert.False(t, res.IsError)
-	assert.Equal(t, contract.ExitOK, p.run("gen", "diff", "--json").code)
-	assert.NotZero(t, genOut(t, p.run("gen", "diff", "--json")).Totals.Changed, "the tool's default is a dry run")
-	res = callTool(t, deps, "generate", map[string]any{"dry_run": false})
+	assert.Equal(t, contract.ExitOK, p.run("gen", "run", "--json").code)
+	assert.NotZero(t, genOut(t, p.run("gen", "run", "--json")).Totals.Changed, "the tool's default is a dry run")
+	res = callTool(t, deps, "generate", map[string]any{"write": true})
 	assert.False(t, res.IsError)
-	assert.Zero(t, genOut(t, p.run("gen", "diff", "--json")).Totals.Changed)
+	assert.Zero(t, genOut(t, p.run("gen", "run", "--json")).Totals.Changed)
 }
 
 // A dry run of a model with errors still generates and reports: ok, the
 // diffs, and gen.blocked as a warning beside the findings.
 func TestGen_DryRunOfABrokenModel(t *testing.T) {
 	p := with([]string{"object", "field", "add", "Ordering.Order", "coupon", "ref Coupon"})(t)
-	r := p.run("gen", "diff", "--json")
+	r := p.run("gen", "run", "--json")
 	require.Equal(t, contract.ExitOK, r.code, r.stdout)
 	env := envelope(t, r)
 	assert.True(t, env.OK)
@@ -320,7 +320,7 @@ func TestGen_DiffsAreBounded(t *testing.T) {
 		}
 	}
 	assert.True(t, truncated, "renaming Order rewrites most of openapi.yaml")
-	text := p.run("gen", "diff")
+	text := p.run("gen", "run")
 	require.Equal(t, contract.ExitOK, text.code)
 	assert.Contains(t, text.stdout, "+++ b/gen/schemas/Money.json", "text shows new files' diffs")
 	assert.Greater(t, strings.Count(text.stdout, "\n"), 400)

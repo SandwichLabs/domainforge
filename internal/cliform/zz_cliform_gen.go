@@ -289,12 +289,12 @@ func Args(op string, in any) ([]string, error) {
 			return nil, fmt.Errorf("operation %s takes core.FieldRenameIn, not %T", op, in)
 		}
 		return argsObjectFieldRename(v), nil
-	case "object.field.mv":
-		v, ok := in.(core.FieldMvIn)
+	case "object.field.reorder":
+		v, ok := in.(core.FieldReorderIn)
 		if !ok {
-			return nil, fmt.Errorf("operation %s takes core.FieldMvIn, not %T", op, in)
+			return nil, fmt.Errorf("operation %s takes core.FieldReorderIn, not %T", op, in)
 		}
-		return argsObjectFieldMv(v), nil
+		return argsObjectFieldReorder(v), nil
 	case "object.field.rm":
 		v, ok := in.(core.FieldRmIn)
 		if !ok {
@@ -658,18 +658,12 @@ func Args(op string, in any) ([]string, error) {
 			return nil, fmt.Errorf("operation %s takes core.RuleTestIn, not %T", op, in)
 		}
 		return argsRuleTest(v), nil
-	case "rule.check":
+	case "rule.typecheck":
 		v, ok := in.(core.RuleCheckIn)
 		if !ok {
 			return nil, fmt.Errorf("operation %s takes core.RuleCheckIn, not %T", op, in)
 		}
-		return argsRuleCheck(v), nil
-	case "rule.report":
-		v, ok := in.(core.RuleReportIn)
-		if !ok {
-			return nil, fmt.Errorf("operation %s takes core.RuleReportIn, not %T", op, in)
-		}
-		return argsRuleReport(v), nil
+		return argsRuleTypecheck(v), nil
 	case "rule.scaffold":
 		v, ok := in.(core.RuleScaffoldIn)
 		if !ok {
@@ -724,12 +718,12 @@ func Args(op string, in any) ([]string, error) {
 			return nil, fmt.Errorf("operation %s takes core.GenAllIn, not %T", op, in)
 		}
 		return argsGenAll(v), nil
-	case "gen.diff":
+	case "gen.run":
 		v, ok := in.(core.GenerateIn)
 		if !ok {
 			return nil, fmt.Errorf("operation %s takes core.GenerateIn, not %T", op, in)
 		}
-		return argsGenDiff(v), nil
+		return argsGenRun(v), nil
 	case "gen.trace":
 		v, ok := in.(core.TraceIn)
 		if !ok {
@@ -911,8 +905,7 @@ func argsInit(in core.InitIn) []string {
 // argsValidate renders a validate input.
 func argsValidate(in core.ValidateIn) []string {
 	b := builder{path: []string{"validate"}}
-	b.boolean("check", in.Check)
-	b.boolean("strict", in.Strict)
+	b.boolean("report", in.Report)
 	return b.done()
 }
 
@@ -929,7 +922,6 @@ func argsApply(in core.ApplyIn) []string {
 	b.file("file", in.Document)
 	b.boolean("dry-run", in.DryRun)
 	b.boolean("check", in.Check)
-	b.boolean("check-unchanged", in.CheckUnchanged)
 	return b.done()
 }
 
@@ -1179,7 +1171,7 @@ func argsObjectCheck(in core.ObjectCheckIn) []string {
 	b := builder{path: []string{"object", "check"}}
 	b.arg(in.Object)
 	b.str("payload", in.Payload)
-	b.boolean("check", in.Check)
+	b.boolean("report", in.Report)
 	return b.done()
 }
 
@@ -1313,9 +1305,9 @@ func argsObjectFieldRename(in core.FieldRenameIn) []string {
 	return b.done()
 }
 
-// argsObjectFieldMv renders a object.field.mv input.
-func argsObjectFieldMv(in core.FieldMvIn) []string {
-	b := builder{path: []string{"object", "field", "mv"}}
+// argsObjectFieldReorder renders a object.field.reorder input.
+func argsObjectFieldReorder(in core.FieldReorderIn) []string {
+	b := builder{path: []string{"object", "field", "reorder"}}
 	b.arg(in.Field)
 	b.str("before", in.Before)
 	b.str("after", in.After)
@@ -2077,29 +2069,21 @@ func argsRuleTest(in core.RuleTestIn) []string {
 	b.str("expect", in.Expect)
 	b.str("expression", in.Expression)
 	b.boolean("trace", in.Trace)
-	return b.done()
-}
-
-// argsRuleCheck renders a rule.check input.
-func argsRuleCheck(in core.RuleCheckIn) []string {
-	b := builder{path: []string{"rule", "check"}}
-	b.str("object", in.Object)
-	b.str("expression", in.Expression)
-	b.str("expr", in.Expr)
-	b.str("event", in.Event)
-	b.str("field", in.Field)
-	b.boolean("new-event", in.NewEvent)
-	return b.done()
-}
-
-// argsRuleReport renders a rule.report input.
-func argsRuleReport(in core.RuleReportIn) []string {
-	b := builder{path: []string{"rule", "report"}}
-	b.str("rule", in.Rule)
 	b.str("object", in.Object)
 	b.str("context", in.Context)
+	b.boolean("report", in.Report)
+	return b.done()
+}
+
+// argsRuleTypecheck renders a rule.typecheck input.
+func argsRuleTypecheck(in core.RuleCheckIn) []string {
+	b := builder{path: []string{"rule", "typecheck"}}
+	b.str("object", in.Object)
+	b.str("expression", in.Expression)
+	b.str("event", in.Event)
+	b.str("field", in.Field)
 	b.boolean("check", in.Check)
-	b.boolean("trace", in.Trace)
+	b.boolean("new-event", in.NewEvent)
 	return b.done()
 }
 
@@ -2186,13 +2170,11 @@ func argsGenAll(in core.GenAllIn) []string {
 	return b.done()
 }
 
-// argsGenDiff renders a gen.diff input.
-func argsGenDiff(in core.GenerateIn) []string {
-	b := builder{path: []string{"gen", "diff"}}
+// argsGenRun renders a gen.run input.
+func argsGenRun(in core.GenerateIn) []string {
+	b := builder{path: []string{"gen", "run"}}
 	b.list("target", in.Targets, true)
-	if in.DryRun != nil {
-		b.setBool("dry-run", *in.DryRun)
-	}
+	b.boolean("write", in.Write)
 	b.boolean("yes", in.Yes)
 	b.boolean("check", in.Check)
 	b.boolean("stat", in.Stat)

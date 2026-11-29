@@ -326,3 +326,29 @@ func TestImports_TermsOverflowTheLanguagePanel(t *testing.T) {
 	assert.Contains(t, h.frame(), names[n-2])
 	_ = h.frame() // exactly w×h, checked by frame
 }
+
+// The snapshot counts validate's report, not its gate: a stale pin is a
+// warning in the header, as validate --report has it, never an error
+// (the gate's), and nothing else moves.
+func TestSnapshot_StalePinIsAWarning(t *testing.T) {
+	h := importsHarness(t, 120, 36, withImportRoot)
+	ctx, d := context.Background(), h.m.o.Deps
+	_, err := core.ImportPin().Run(ctx, d, core.ImportPinIn{Name: "RLTO"})
+	require.NoError(t, err)
+	before := loadSnapshot(ctx, d, 1)
+	require.Equal(t, stateReady, before.state)
+	rlto := filepath.Join(filepath.Dir(h.dir), "rlto", "contexts", "leasing", "objects", "money.yaml")
+	require.NoError(t, os.WriteFile(rlto, []byte("name: Money\nkind: value_object\nfields:\n  - name: amount\n    type: integer\n  - name: note\n    type: string\n"), 0o644))
+	after := loadSnapshot(ctx, d, 2)
+	require.Equal(t, stateReady, after.state)
+	stale := 0
+	for _, p := range after.problems {
+		if p.Code == model.CodeImportChanged {
+			stale++
+			assert.Equal(t, contract.SeverityWarning, p.Severity)
+		}
+	}
+	assert.Equal(t, 1, stale, "%v", after.problems)
+	assert.Equal(t, before.errors, after.errors, "a stale pin is no error in the header")
+	assert.Equal(t, before.warnings+1, after.warnings)
+}

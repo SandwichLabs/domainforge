@@ -27,7 +27,7 @@ func TestGen_DroppedLanguageRemovesEmptyDirInTheBrowser(t *testing.T) {
 			res := run(append(w, "--json")...)
 			require.Equal(t, 0, res["exit"], w, res["stdout"], res["stderr"])
 		}
-		dry := run("gen", "diff", "--json")
+		dry := run("gen", "run", "--json")
 		require.Equal(t, 0, dry["exit"], dry["stdout"])
 		assert.Contains(t, dry["stdout"], `"dirs": [
       {
@@ -90,7 +90,7 @@ func TestGen_PruneRefusedInTheBrowserIsAWarning(t *testing.T) {
 		}
 		assert.Equal(t, 1, n, res["stdout"])
 		assert.Contains(t, res["stdout"], `"dirs": []`)
-		diff := run("gen", "diff", "--json")
+		diff := run("gen", "run", "--json")
 		assert.Contains(t, diff["stdout"], `"up_to_date": true`, "the manifest was written")
 	}
 

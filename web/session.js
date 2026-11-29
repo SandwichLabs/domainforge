@@ -351,7 +351,7 @@ export function createSession(ctx) {
     // carries it as a guard; test runs and proposals are kept per stamp).
     const project = page.project;
     const gen = S.gen;
-    const runs = [["export", "--json"], ["validate", "--json"], ["term", "list", "--usage", "--json"]]
+    const runs = [["export", "--json"], ["validate", "--report", "--json"], ["term", "list", "--usage", "--json"]]
       .map((argv, i) => bridge.send("run", { argv, files: {}, stamp: i === 0 }));
     const [ex, va, tl] = await Promise.all(runs);
     // The project closed or changed under the load (the worker's wait()

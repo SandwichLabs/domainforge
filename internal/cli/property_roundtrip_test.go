@@ -317,7 +317,7 @@ func randomEdit(t *testing.T, rng *rand.Rand, dir string, step int) (string, map
 			if f == g || f[:i] != g[:j] {
 				continue
 			}
-			return "object.field.mv", map[string]any{"field": f, "after": g[j+1:]}
+			return "object.field.reorder", map[string]any{"field": f, "after": g[j+1:]}
 		case 18:
 			if len(ctxs) < 3 {
 				continue

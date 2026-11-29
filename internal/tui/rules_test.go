@@ -255,7 +255,7 @@ func TestRules_CasesAndRuns(t *testing.T) {
 	// t: each case's result; the CEL error of the one without a total is
 	// shown under it.
 	h.press("t")
-	assert.Equal(t, "domainforge rule report --rule R-002", h.lastLog())
+	assert.Equal(t, "domainforge rule test R-002 --report", h.lastLog())
 	run, ok := h.m.runShown("R-002")
 	require.True(t, ok)
 	require.Len(t, run.results, 3)
@@ -292,7 +292,7 @@ func TestRules_CasesAndRuns(t *testing.T) {
 
 	// T runs every rule's cases.
 	h.press("T")
-	assert.Equal(t, "domainforge rule report", h.lastLog())
+	assert.Equal(t, "domainforge rule test --report", h.lastLog())
 	for _, id := range []string{"R-001", "R-002"} {
 		run, ok := h.m.runShown(id)
 		require.True(t, ok, id)
@@ -555,7 +555,7 @@ func TestRules_ProblemsJumpAndQuickFix(t *testing.T) {
 	assert.Equal(t, "Edit rule R-003 of Ordering.Money", h.m.form.title)
 	h.press("esc", "3", "j", ".")
 	assert.Equal(t, rtTests, h.m.rw.tab)
-	assert.Equal(t, "domainforge rule report --rule R-002", h.lastLog())
+	assert.Equal(t, "domainforge rule test R-002 --report", h.lastLog())
 	run, ok := h.m.runShown("R-002")
 	require.True(t, ok)
 	assert.Equal(t, 1, run.failed)
@@ -624,7 +624,7 @@ func TestRules_BurstDuringWrite(t *testing.T) {
 	h.press("t", "j", "k")
 	require.Equal(t, 1, h.m.busy)
 	h.release()
-	assert.Equal(t, "domainforge rule report --rule R-002", h.lastLog())
+	assert.Equal(t, "domainforge rule test R-002 --report", h.lastLog())
 	run, ok := h.m.runShown("R-002")
 	require.True(t, ok, "t ran after the write, on its result")
 	assert.Equal(t, 3, run.passed)
@@ -661,9 +661,9 @@ func TestRules_PaletteVerbsNameTheTarget(t *testing.T) {
 	require.True(t, ok, "%v", byLabel)
 	assert.Equal(t, "d", rm.key)
 	assert.Equal(t, "domainforge rule case rm R-002 'mixed currencies' --yes", rm.cli)
-	assert.Equal(t, "domainforge rule report --rule R-002", byLabel["Run R-002's tests"].cli)
+	assert.Equal(t, "domainforge rule test R-002 --report", byLabel["Run R-002's tests"].cli)
 	assert.Equal(t, "domainforge rule scaffold R-002", byLabel["Scaffold test cases for R-002"].cli)
-	assert.Equal(t, "domainforge rule report", byLabel["Run every rule's tests"].cli)
+	assert.Equal(t, "domainforge rule test --report", byLabel["Run every rule's tests"].cli)
 	_, ok = byLabel["Delete rule R-002"]
 	assert.False(t, ok, "d in the Tests tab removes the case, not the rule")
 
@@ -899,7 +899,7 @@ func TestRules_DomainTestToastAndFailures(t *testing.T) {
 	h.press("<", "j")
 	require.Equal(t, "r:R-002", h.m.ruleCur.key)
 	h.press("t")
-	assert.Equal(t, "domainforge rule report --rule R-002", h.lastLog())
+	assert.Equal(t, "domainforge rule test R-002 --report", h.lastLog())
 	assert.Contains(t, h.m.toast, "Ran R-002: 1 passed, 1 failed (o opens it in Rules)")
 	assert.NotContains(t, h.m.toast, "Tests tab")
 	require.True(t, h.m.opFailed, "the failure reaches the problem strip")
@@ -917,7 +917,7 @@ func TestRules_DomainTestToastAndFailures(t *testing.T) {
 // A run whose budget ran out says how many cases did not run, without ✓.
 func TestRules_UncheckedRunHasNoCheck(t *testing.T) {
 	m := newHarness(t, "", 80, 24).m
-	got := m.runSummary("R-001", ruleRun{passed: 3, unchecked: 2}, true)
+	got := m.runSummary("R-001", ruleRun{passed: 3, notRun: 2}, true)
 	assert.Equal(t, "Ran R-001: 3 passed, 0 failed, 2 not run (time ran out)", got)
 	assert.NotContains(t, got, "✓")
 	assert.Equal(t, "✓ R-001: 3 passed, 0 failed", m.runSummary("R-001", ruleRun{passed: 3}, true))
@@ -930,7 +930,7 @@ func TestRules_TestAllStoresEachRun(t *testing.T) {
 	h.press("g", "r")
 	rulesBroken(h)
 	h.press("T")
-	assert.Equal(t, "domainforge rule report", h.lastLog())
+	assert.Equal(t, "domainforge rule test --report", h.lastLog())
 	run, ok := h.m.runShown("R-002")
 	require.True(t, ok)
 	assert.Equal(t, 1, run.failed)

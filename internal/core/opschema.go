@@ -7,15 +7,13 @@ package core
 import (
 	"fmt"
 	"reflect"
-	"slices"
 	"strings"
 
 	"github.com/google/jsonschema-go/jsonschema"
 )
 
 // InputSchema is the JSON Schema MCP serves for the input type in: the one
-// the SDK would infer, with each property's description rendered for MCP
-// and the deprecated fields (old flag names) left out.
+// the SDK would infer, with each property's description rendered for MCP.
 func InputSchema(in reflect.Type) (*jsonschema.Schema, error) {
 	s, err := jsonschema.ForType(in, &jsonschema.ForOptions{})
 	if err != nil {
@@ -29,11 +27,6 @@ func InputSchema(in reflect.Type) (*jsonschema.Schema, error) {
 		}
 		if name == "" {
 			name = f.Name
-		}
-		if f.Tag.Get("deprecated") != "" {
-			delete(s.Properties, name)
-			s.Required = slices.DeleteFunc(s.Required, func(r string) bool { return r == name })
-			continue
 		}
 		p := s.Properties[name]
 		if p == nil {
@@ -92,10 +85,13 @@ func CutEnvelopeSchema(env *jsonschema.Schema) *jsonschema.Schema {
 }
 
 // NoOutputSchema lists the tools that advertise no output schema: an agent
-// reads their data and does not branch on its fields.
+// reads their data and does not branch on its fields (model_rm,
+// model_rename, schema_map and schema_unmap share one 5.5 KB edit result
+// an agent reads for its diffs and problems, never a field).
 func NoOutputSchema(tool string) bool {
 	switch tool {
-	case "version", "db_status", "db_pull", "embed_status", "embed_pull", "model_fmt":
+	case "version", "db_status", "db_pull", "embed_status", "embed_pull", "model_fmt",
+		"model_rm", "model_rename", "schema_map", "schema_unmap":
 		return true
 	}
 	return false

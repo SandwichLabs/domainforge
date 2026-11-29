@@ -1,13 +1,69 @@
 {
-  "ok": false,
-  "data": null,
-  "problems": [
-    {
-      "code": "rule.test_failed",
-      "severity": "error",
-      "message": "Ordering.Order: the payload: it could not be evaluated: evaluating it failed: CEL: index out of bounds: 0: lines[0] could not be evaluated: CEL: index out of bounds: 0",
-      "uri": "df://com.example.checkout/ordering/Order#01M7N59SS6PXABNAHN5PTK0NJ3"
-    }
-  ],
-  "next": []
+  "ok": true,
+  "data": {
+    "rule": "Ordering.Order",
+    "expression": "lines[0].quantity > 0",
+    "results": [
+      {
+        "result": "error",
+        "ok": false,
+        "error": "evaluating it failed: CEL: index out of bounds: 0",
+        "trace": {
+          "source": "lines[0].quantity > 0",
+          "nodes": [
+            {
+              "id": 1,
+              "parent": 0,
+              "depth": 0,
+              "start": 0,
+              "end": 21,
+              "text": "lines[0].quantity > 0",
+              "op": ">",
+              "state": "error",
+              "error": "CEL: index out of bounds: 0",
+              "decided": true
+            },
+            {
+              "id": 2,
+              "parent": 1,
+              "depth": 1,
+              "start": 0,
+              "end": 17,
+              "text": "lines[0].quantity",
+              "state": "error",
+              "error": "CEL: index out of bounds: 0",
+              "decided": true
+            },
+            {
+              "id": 3,
+              "parent": 2,
+              "depth": 2,
+              "start": 0,
+              "end": 8,
+              "text": "lines[0]",
+              "op": "[]",
+              "state": "error",
+              "error": "CEL: index out of bounds: 0",
+              "decided": true
+            }
+          ],
+          "why": [
+            "lines[0] could not be evaluated: CEL: index out of bounds: 0"
+          ]
+        }
+      }
+    ],
+    "passed": 0,
+    "failed": 0,
+    "evaluated": 1,
+    "not_run": 0,
+    "broken": 0,
+    "issues": [],
+    "rules": []
+  },
+  "problems": [],
+  "next": [
+    "domainforge object show Ordering.Order",
+    "domainforge rule show Ordering.Order"
+  ]
 }

@@ -37,6 +37,7 @@ const (
 	CodeNumberEquality     = "rule.number_equality"
 	CodeRuleTestFailed     = "rule.test_failed"
 	CodeRuleUnchecked      = "rule.unchecked"
+	CodeRuleNotRun         = "rule.not_run"
 	CodeRuleDuplicateID    = "rule.duplicate_id"
 	CodeExists             = "model.exists" // an element (a rule ID) that is already there
 	CodeBadConstraint      = "rule.bad_constraint"

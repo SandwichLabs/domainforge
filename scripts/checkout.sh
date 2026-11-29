@@ -64,7 +64,7 @@ df schema map Ordering.Order.lines schema:orderedItem
 df object field add Ordering.Order total Money --required --custom
 df object field add Ordering.Order placedAt datetime --schema schema:orderDate
 df object field add Ordering.Order status string --enum draft,placed,paid,shipped,cancelled --schema schema:orderStatus
-df object field mv Ordering.Order.status --before placedAt
+df object field reorder Ordering.Order.status --before placedAt
 df object add Ordering.OrderLine --kind entity --aggregate Order --schema schema:OrderItem
 df object field add Ordering.OrderLine id uuid --identity
 df object field add Ordering.OrderLine sku string --required --custom

@@ -15,14 +15,14 @@
       "severity": "error",
       "message": "gen/schemas/Order.json is out of date: generating would replace it (+3 -0)",
       "location": "gen/schemas/Order.json",
-      "hint": "domainforge gen diff --target jsonschema --dry-run=false"
+      "hint": "domainforge gen run --target jsonschema --write"
     },
     {
       "code": "gen.out_of_date",
       "severity": "error",
       "message": "gen/.manifest is out of date: generating would replace it (+1 -1)",
       "location": "gen/.manifest",
-      "hint": "domainforge gen diff --target jsonschema --dry-run=false"
+      "hint": "domainforge gen run --target jsonschema --write"
     },
     {
       "code": "gen.unresolved_type",

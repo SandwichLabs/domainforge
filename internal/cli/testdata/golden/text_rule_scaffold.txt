@@ -1,0 +1,49 @@
+R-002 on Ordering.Order
+expression  lines.all(l, l.price.currency == total.currency)
+Valid sample (valid sample):
+  result: pass
+  {
+    "customer": "customer-1",
+    "id": "00000000-0000-4000-8000-000000000001",
+    "lines": [
+      {
+        "id": "00000000-0000-4000-8000-000000000001",
+        "price": {
+          "amount": 1,
+          "currency": "sample"
+        },
+        "quantity": 1,
+        "sku": "sample"
+      }
+    ],
+    "placedAt": "2026-01-01T00:00:00Z",
+    "status": "draft",
+    "total": {
+      "amount": 1,
+      "currency": "sample"
+    }
+  }
+Invalid sample (invalid: lines[0].id is not a UUID):
+  result: pass
+  violates: lines[0].id is not a UUID
+  {
+    "customer": "customer-1",
+    "id": "00000000-0000-4000-8000-000000000001",
+    "lines": [
+      {
+        "id": "not-a-uuid",
+        "price": {
+          "amount": 1,
+          "currency": "sample"
+        },
+        "quantity": 1,
+        "sku": "sample"
+      }
+    ],
+    "placedAt": "2026-01-01T00:00:00Z",
+    "status": "draft",
+    "total": {
+      "amount": 1,
+      "currency": "sample"
+    }
+  }

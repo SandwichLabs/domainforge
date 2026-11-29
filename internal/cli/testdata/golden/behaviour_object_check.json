@@ -82,6 +82,86 @@
   },
   "problems": [
     {
+      "code": "object.bad_field",
+      "severity": "error",
+      "message": "id is an identity field and absent",
+      "location": "contexts/ordering/objects/order.yaml:<n> (Order.id)",
+      "uri": "df://com.example.checkout/ordering/Order/id#01M7N59SS6J1AMK2X5K2TRCWZP",
+      "field": "id"
+    },
+    {
+      "code": "object.bad_field",
+      "severity": "error",
+      "message": "customer is null: null is no value; leave the field out",
+      "location": "contexts/ordering/objects/order.yaml:<n> (Order.customer)",
+      "uri": "df://com.example.checkout/ordering/Order/customer#01M7N59SS6T2EQG6Z8637SAW3Z",
+      "field": "customer"
+    },
+    {
+      "code": "object.bad_field",
+      "severity": "error",
+      "message": "lines[0].quantity: it is below its min 1",
+      "location": "contexts/ordering/objects/order.yaml:<n> (Order.lines)",
+      "uri": "df://com.example.checkout/ordering/Order/lines#01M7N59SS6JSA9M6KWCBJZNW0W",
+      "field": "lines"
+    },
+    {
+      "code": "object.bad_field",
+      "severity": "error",
+      "message": "lines[0].price.amount: 10.005 has 3 decimal places; the field's scale is 2 (round it: decimals.round(x, 2))",
+      "location": "contexts/ordering/objects/order.yaml:<n> (Order.lines)",
+      "uri": "df://com.example.checkout/ordering/Order/lines#01M7N59SS6JSA9M6KWCBJZNW0W",
+      "field": "lines"
+    },
+    {
+      "code": "object.bad_field",
+      "severity": "error",
+      "message": "lines[1].id is an identity field and absent",
+      "location": "contexts/ordering/objects/order.yaml:<n> (Order.lines)",
+      "uri": "df://com.example.checkout/ordering/Order/lines#01M7N59SS6JSA9M6KWCBJZNW0W",
+      "field": "lines"
+    },
+    {
+      "code": "object.bad_field",
+      "severity": "error",
+      "message": "lines[1].sku is required and absent",
+      "location": "contexts/ordering/objects/order.yaml:<n> (Order.lines)",
+      "uri": "df://com.example.checkout/ordering/Order/lines#01M7N59SS6JSA9M6KWCBJZNW0W",
+      "field": "lines"
+    },
+    {
+      "code": "object.bad_field",
+      "severity": "error",
+      "message": "lines[1].quantity: 1.5 is not a whole number",
+      "location": "contexts/ordering/objects/order.yaml:<n> (Order.lines)",
+      "uri": "df://com.example.checkout/ordering/Order/lines#01M7N59SS6JSA9M6KWCBJZNW0W",
+      "field": "lines"
+    },
+    {
+      "code": "object.bad_field",
+      "severity": "error",
+      "message": "lines[1].price is required and absent",
+      "location": "contexts/ordering/objects/order.yaml:<n> (Order.lines)",
+      "uri": "df://com.example.checkout/ordering/Order/lines#01M7N59SS6JSA9M6KWCBJZNW0W",
+      "field": "lines"
+    },
+    {
+      "code": "object.bad_field",
+      "severity": "error",
+      "message": "lines[2] is null: null is no value; leave the field out",
+      "location": "contexts/ordering/objects/order.yaml:<n> (Order.lines)",
+      "uri": "df://com.example.checkout/ordering/Order/lines#01M7N59SS6JSA9M6KWCBJZNW0W",
+      "field": "lines"
+    },
+    {
+      "code": "object.bad_field",
+      "severity": "error",
+      "message": "status is the string \"Placed\", which is not one of its values (\"draft\", \"placed\", \"paid\", \"shipped\", \"delivered\", and 2 more)",
+      "location": "contexts/ordering/objects/order.yaml:<n> (Order.status)",
+      "uri": "df://com.example.checkout/ordering/Order/status#01M7N59SS6YW2V24FZQH87XW7F",
+      "field": "status"
+    },
+    {
       "code": "model.unknown_payload_key",
       "severity": "warning",
       "message": "the payload sets payload.extra, which the model does not declare (a typo?); expressions cannot read them"

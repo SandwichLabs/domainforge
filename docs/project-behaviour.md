@@ -315,8 +315,8 @@ are decimals unless they meet a double: [Exact decimals](#exact-decimals).
     either is an error ("too costly", "took too long"), never a hang;
   - a whole validation's rule cases have 30 seconds. Once that budget is
     spent the cases not yet run are not run (nor the one it cut short), and
-    `validate` warns once: `rule.unchecked`, "N rule cases not run: the
-    validation time budget ran out". They are not failures, so which
+    `validate` warns once: `rule.not_run`, "N rule cases not run: the
+    validation time budget ran out", its count also `data.not_run`. They are not failures, so which
     cases a slow machine reached never shows as a problem. Each distinct
     case (payload with its value types, so `2` is not `2.0`; expression;
     the types it sees) runs once per validation, and an edit's "before"
@@ -366,13 +366,15 @@ are decimals unless they meet a double: [Exact decimals](#exact-decimals).
   summary is the count, as before: `1 passed, 0 failed.`
 - The checker sits behind `model.Options.Expressions` (`core.Deps.Expressions`,
   default `internal/expr`), so a front end can swap it. Without one,
-  `validate` warns once (`rule.unchecked`), as it does when the time
-  budget runs out.
+  `validate` warns once (`rule.unchecked`: no expression was checked).
+  `rule.unchecked` means only that; cases a budget did not reach are
+  `rule.not_run`, and a rule whose evaluation needed an absent field is the
+  result `unchecked` ([A rule on an object](#a-rule-on-an-object-evalrule)).
 
 ### Why a rule failed: traces
 
 `rule test RULE --payload P --trace`, `rule test RULE --trace` (its cases), `rule test --trace` (every rule)
-and `rule report --trace` (`rule_test` with `trace: true`; there is no other tool) add a trace to each result:
+and `rule test --report --trace` (`rule_test` with `trace: true`; there is no other tool) add a trace to each result:
 the expression's sub-expressions, each with the value it had, as a flat list in source order (`id` from 1 in
 pre-order, `parent` 0 for the root, `depth` 0 at the root; MCP output schemas cannot nest). Without the flag the
 output is byte for byte what it was.
@@ -394,8 +396,8 @@ output is byte for byte what it was.
   two seconds, plus recording each value), run after every verdict. A trace whose root gives another class of
   result (pass, fail, error) than the verdict is left out (`omitted`: "the trace's run disagreed with the
   result"): a comprehension over a map can depend on the map's order. The traces have a time budget of their
-  own, the rule budget again (30 seconds), so `--trace` can at worst double `rule report`'s wall time (60
-  seconds), and never leaves a case unchecked or changes `unchecked`, `--check` or an exit code.
+  own, the rule budget again (30 seconds), so `--trace` can at worst double `rule test`'s wall time (60
+  seconds), and never leaves a case not run or changes `not_run`, `--report` or an exit code.
 - **Each node** gives its span (`start` and `end`, half-open, in code points of `source`, the unit `rule
   check`'s columns use; built from CEL's token anchors and a CEL token scanner, so strings, comments and
   brackets are read as CEL reads them), its `text` (at most 120 code points: a longer one keeps its first 59
@@ -429,7 +431,8 @@ output is byte for byte what it was.
   outside string literals only; inside one nothing is collapsed and a line break reads `\n`, so strings that
   differ only in their spaces never read alike (values are JSON, quoted as written).
 - **Values** are written as payloads write them (a decimal or a timestamp as text, a duration as `1h30m0s`,
-  map keys sorted). One over 256 bytes of JSON is cut, as text ending `… (truncated: over 256 bytes)`, with
+  map keys sorted), a timestamp by its node's type ([Dates](#dates)): a node that reads a `date` field is
+  `2026-03-02`, any other timestamp RFC 3339. One over 256 bytes of JSON is cut, as text ending `… (truncated: over 256 bytes)`, with
   `truncated: true`; the writer stops at that budget, so a large value is never written whole. A double that
   is not a number is the text `NaN`, `+Inf` or `-Inf`; a value with no payload form (bytes, a type) is
   `<bytes>` or `<type>` with `opaque: true`. A CEL `null` is `"value": null`.
@@ -447,7 +450,7 @@ output is byte for byte what it was.
   `rule.test_failed` message with the why: "R-001: case 1 (small order) expects pass but the rule does not
   hold: order.total >= 10.0 is false (order.total = 7.5)". For MCP, which gets no data then, that why is the
   trace; for an error it names the sub-expression that erred. In text mode the CLI also prints the traces on
-  stdout, as a check failure's report. `rule report --trace` (exit 0) gives every trace as data.
+  stdout, as a check failure's report. `rule test --report --trace` (exit 0) gives every trace as data.
 
 In text mode each result is followed by its why and its nodes, indented by depth, literals left out (their
 text is their value), `*` for a decided node, `-` for a skipped one, `!` for an error, values in one column,
@@ -595,6 +598,28 @@ A `date` field holds a UTC midnight only (`2024-02-29`): a
 payload value with a time of day is refused, and an effect that would set
 one errs. `datetime` is any instant; both are CEL timestamps, as before.
 
+**Written as a day.** Wherever DomainForge writes a `date` field's value
+(a simulation's object and changes, a flow run's objects, a trace node
+that reads the field, text and JSON alike, over the CLI and MCP, and the
+`eval` target's runtimes), it is `YYYY-MM-DD`, the UTC calendar day:
+`2026-03-02`, never `2026-03-02T00:00:00Z`. A `datetime` stays UTC RFC
+3339 with nanoseconds as needed. The writer goes by the declared type at
+the value's path, so a `list date`'s elements and an embedded object's
+`date` fields are days too; a timestamp with no declared type (an
+undeclared key, a `dyn` field, an intermediate value such as
+`borrowedOn + duration('504h')`) is written as a `datetime`. CEL is not
+changed: both are timestamps in an expression, and a rule compares them
+as before.
+
+**Read as before.** A `date` payload value may still be written in any
+of the three shapes a timestamp payload takes, when it is a UTC midnight,
+so every value DomainForge writes reads back as the same value. What
+measures a value's text measures the written form (the 256-byte cut of a
+change, the payload limits on the object after the effects), in core and
+both runtimes alike ([contract.md, Dates and other
+values](contract.md#dates-and-other-values)).
+
+
 ## Rule kinds
 
 `rule list` reports every rule with a kind, computed, not
@@ -732,7 +757,7 @@ interruptions:
   rule cases' `ValidateTimeout`, on its own clock, started at the first
   `with:` value). It fails closed: a value whose check the budget did not
   finish is a `flow.with_value` error, "its constraints were not checked:
-  the validation time budget ran out", so `validate --check` and `gen`
+  the validation time budget ran out", so `validate` and `gen`
   stop on it as on a value that does not fit. A value checked to the end
   is remembered with the rule cases' outcomes (an edit's before and after
   validations check it once and agree), and the unchecked error of one
@@ -1158,7 +1183,7 @@ Checks](contract.md#checks)): exit 1 when the machine has an error
 finding (those above, and a guard that does not type-check), the errors
 first, then the warnings; warnings alone pass, since a lifecycle under
 construction has them. The errors are the ones `validate` reports for
-the machine, so a project's `validate --check` fails on them too: the
+the machine, so a project's `validate` fails on them too: the
 machine's gate is for a job or an agent that checks one machine.
 
 `machine simulate` steps a machine through events: from `--from` (default
@@ -1205,7 +1230,7 @@ values), and the step lists what its effects changed, in `changes`: each
 value that differs, by path, with its value before and after
 (`total.amount: 10 → 15` for an embedded object's field; a list or a
 scalar is one change), in field order. Values are written as payloads are
-(an RFC 3339 timestamp, a `1h30m` duration), so the final object can be
+(a `date` as `2026-03-02`, any other timestamp RFC 3339, a `1h30m` duration: [Dates](#dates)), so the final object can be
 given back as `--object`. A value whose JSON is over 256 bytes is cut and
 shown as text ending `… (truncated: N bytes)`, marked `truncated`; once a
 run's changes pass 64 KiB no more are listed and the output says so
@@ -1687,10 +1712,11 @@ state leaves out (missing that one field). A
 null field stays in, as it does in a simulation. Only the object's own
 rules run, not those of embedded objects. `ok` is true when there is no
 issue and no rule of severity `error` is `fail` or `error`; `unchecked`,
-`prose` and a warning's or info's failure leave it true. A check reports:
-`object check` exits 0 whatever it finds, unless it is made a gate.
+`prose` and a warning's or info's failure leave it true. `object check
+--report` reports: it exits 0 whatever it finds, with the gate's findings
+(below) as its problems.
 
-`object check --check` is the gate ([contract.md,
+`object check` is a gate by its name ([contract.md,
 Checks](contract.md#checks)): it fails, exit 1, exactly when `ok` is
 false, so a fixture can gate CI. Its findings are the report's, as
 problems, in the report's order: an `object.bad_field` error per field
@@ -1705,5 +1731,5 @@ cases its budget did not reach). In text mode the report prints too, as
 without the check. The state can come from a file (`--payload
 @fixture.json`, or `-` for stdin: [contract.md, Payloads from a
 file](contract.md#payloads-from-a-file)), so `object check Support.Ticket
---payload @fixtures/ticket-1042.json --check` replaces `--payload "$(cat
+--payload @fixtures/ticket-1042.json` replaces `--payload "$(cat
 …)"`.

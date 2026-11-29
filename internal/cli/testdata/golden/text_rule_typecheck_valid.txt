@@ -1,0 +1,3 @@
+Ordering.Order: valid
+expression  total.amount > 0.0
+reads       total

@@ -1,0 +1,5 @@
+Ordering.Order: valid
+Rules:
+  ID     SEVERITY  RESULT  MESSAGE
+  R-001  error     pass    The order total equals the sum of its lines.
+  R-002  warning   pass    Every line is priced in the order's currency.

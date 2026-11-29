@@ -372,7 +372,7 @@ func (fr *flowRun) finish(out *FlowRunOutput) {
 		if inst.sim != nil {
 			out.Limited = out.Limited || inst.sim.limits > 0
 			inst.sim.setStatus(inst.obj)
-			fo.Machines, fo.Object, fo.Unchecked = inst.states(), PayloadValue(inst.obj), inst.sim.uncheckedRules()
+			fo.Machines, fo.Object, fo.Unchecked = inst.states(), shapedValue(inst.obj, inst.sim.shape), inst.sim.uncheckedRules()
 			n := jsonLen(fo.Object)
 			if cut || shown+n > MaxRunFinal {
 				cut = true

@@ -40,7 +40,7 @@ is simpler.
   anything is built.
 - **Keeping the API, the docs and the code agreeing.** The OpenAPI, the
   JSON Schemas, the docs and the evaluator all come from the same model.
-  `gen diff --check` fails CI when the committed output is stale, and
+  `gen run --check` fails CI when the committed output is stale, and
   `gen trace` maps any generated line back to the model element it came
   from.
 - **Writing business rules once.** Rules and guards are

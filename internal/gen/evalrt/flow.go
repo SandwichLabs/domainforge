@@ -978,7 +978,7 @@ func (r *flowRun) run() FlowRun {
 		for m, st := range s.states {
 			ff.States[m.name] = st
 		}
-		ff.State, _ = wire(s.obj).(map[string]any)
+		ff.State, _ = wire(s.e.dated(s.obj, s.objType(), 0)).(map[string]any)
 		for _, rl := range s.o.rules {
 			if missing, ok := s.unchecked[rl]; ok {
 				ff.Unchecked = append(ff.Unchecked, Unchecked{ID: rl.id, Missing: slices.Clone(missing)})

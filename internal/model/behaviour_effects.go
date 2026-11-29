@@ -512,7 +512,8 @@ func (vc *valueCheck) dropped(o *Object, f *Field) bool {
 
 // PayloadValue writes a bound value as a payload writes it: a timestamp
 // as RFC 3339, a duration as 1h30m; lists and mappings element by
-// element. A simulation's output can then be given back as a payload.
+// element. A value of a declared field goes through shapedValue
+// (PayloadValueOf), which writes a date as its day. A simulation's output can then be given back as a payload.
 func PayloadValue(v any) any {
 	switch x := v.(type) {
 	case time.Time:
@@ -551,7 +552,7 @@ type SimChange struct {
 // changes lists what differs between two bound values at path, in field
 // order for objects (o's fields, then other keys sorted): mappings key by
 // key, anything else (a list, a scalar) as one change.
-func changes(path string, before, after any) []SimChange {
+func changes(path string, before, after any, sh *valueShape) []SimChange {
 	bm, bok := before.(map[string]any)
 	am, aok := after.(map[string]any)
 	if bok && aok {
@@ -569,14 +570,14 @@ func changes(path string, before, after any) []SimChange {
 		slices.Sort(names)
 		var out []SimChange
 		for _, k := range names {
-			out = append(out, changes(path+"."+k, bm[k], am[k])...)
+			out = append(out, changes(path+"."+k, bm[k], am[k], sh.field(k))...)
 		}
 		return out
 	}
 	if sameValueJSON(PayloadValue(before), PayloadValue(after)) {
 		return nil
 	}
-	return []SimChange{{Path: path, Before: PayloadValue(before), After: PayloadValue(after)}}
+	return []SimChange{{Path: path, Before: shapedValue(before, sh), After: shapedValue(after, sh)}}
 }
 
 func sameValueJSON(a, b any) bool {

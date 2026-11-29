@@ -254,7 +254,7 @@ func TestGenTLA_OffUnlessEnabled(t *testing.T) {
 	_, err = GenTla().Run(ctx, d, GenTargetIn{DryRun: true})
 	require.Error(t, err)
 	assert.Contains(t, contract.ProblemsOf(err)[0].Message, "overlap")
-	_, err = GenDiff().Run(ctx, d, GenerateIn{Targets: []string{"tla"}})
+	_, err = GenRun().Run(ctx, d, GenerateIn{Targets: []string{"tla"}})
 	require.Error(t, err, "gen diff --target tla names it too")
 	assert.Contains(t, contract.ProblemsOf(err)[0].Message, "overlap")
 	_, err = GenEnable().Run(ctx, d, GenToggleIn{Target: "tla"})
@@ -416,7 +416,7 @@ func TestGenDocs_EnableRoundTrip(t *testing.T) {
 	orig, err := os.ReadFile(path)
 	require.NoError(t, err)
 
-	chk, err := GenDiff().Run(ctx, d, GenerateIn{Check: true})
+	chk, err := GenRun().Run(ctx, d, GenerateIn{Check: true})
 	require.NoError(t, err, "the committed example is current with docs off")
 	assert.True(t, chk.Data.UpToDate)
 	loc, err := GenLocate().Run(ctx, d, GenLocateIn{Element: "Ordering.Order"})
@@ -429,7 +429,7 @@ func TestGenDocs_EnableRoundTrip(t *testing.T) {
 	res, err := GenEnable().Run(ctx, d, GenToggleIn{Target: gen.TargetDocs})
 	require.NoError(t, err)
 	assert.Equal(t, ActionUpdated, res.Data.Action)
-	_, err = GenDiff().Run(ctx, d, GenerateIn{Check: true})
+	_, err = GenRun().Run(ctx, d, GenerateIn{Check: true})
 	require.Error(t, err, "stale until generated")
 	assert.Equal(t, CodeGenOutOfDate, contract.ProblemsOf(err)[0].Code)
 
@@ -439,7 +439,7 @@ func TestGenDocs_EnableRoundTrip(t *testing.T) {
 	again, err := GenAll().Run(ctx, d, GenAllIn{})
 	require.NoError(t, err)
 	assert.Zero(t, again.Data.Totals.New+again.Data.Totals.Changed+again.Data.Totals.Removed, "a second run changes nothing")
-	chk, err = GenDiff().Run(ctx, d, GenerateIn{Check: true})
+	chk, err = GenRun().Run(ctx, d, GenerateIn{Check: true})
 	require.NoError(t, err)
 	assert.True(t, chk.Data.UpToDate)
 
@@ -471,7 +471,7 @@ func TestGenDocs_EnableRoundTrip(t *testing.T) {
 	got, err := os.ReadFile(path)
 	require.NoError(t, err)
 	assert.Equal(t, string(orig), string(got), "disabled is the default: the entry it left goes, nothing else changed")
-	chk, err = GenDiff().Run(ctx, d, GenerateIn{Check: true})
+	chk, err = GenRun().Run(ctx, d, GenerateIn{Check: true})
 	require.NoError(t, err, "a disabled target's pages are not stale")
 	assert.True(t, chk.Data.UpToDate)
 }

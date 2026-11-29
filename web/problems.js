@@ -373,7 +373,7 @@ export function problemsOf(D) {
       }
       const id = b.rule.r.id;
       if (p.code === QF.typeError) return { kind: "rules", rule: b.rule, mode: "edit", hint: "press . to edit " + id + " in Rules (the live check)", cli: cliOf(["rule", "edit", id, "--expression", "EXPR"]) };
-      return { kind: "rules", rule: b.rule, mode: "test", hint: "press . to run " + id + "'s tests in Rules (its Tests tab)", cli: cliOf(["rule", "report", "--rule", id]) };
+      return { kind: "rules", rule: b.rule, mode: "test", hint: "press . to run " + id + "'s tests in Rules (its Tests tab)", cli: cliOf(["rule", "test", id, "--report"]) };
     }
     // locate falls back to the location's name when no element has the
     // fragment (Generate's jumps want that); a fix never does: an element

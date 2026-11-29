@@ -1,0 +1,9 @@
+REQ-001 Place an order (accepted)
+Body:
+  When a customer checks out, the system shall create an order with one line per product.
+Acceptance:
+  The order total equals the sum of its lines.
+Linked by:
+  object Ordering.Order → requirement REQ-001 (REQ-001)
+  rule R-001 → requirement REQ-001 (REQ-001)
+  flow Ordering.PlaceOrder → requirement REQ-001 (REQ-001)

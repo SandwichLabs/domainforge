@@ -188,6 +188,10 @@ func TestBrowser_DiskImports(t *testing.T) {
 	b.pTab("Imports")
 	poll[bool](b, `(() => { const i = dfPage.projectsWS.state.imports; return !!i && i.list.length === 1 && i.list[0].status === "changed" && dfPage.busy === 0 })()`, wait)
 	assert.Contains(t, b.pBody(), "changed (pin drift)")
+	// The header counts validate's report: the stale pin is a warning
+	// there, never the gate's error.
+	assert.True(t, eval[bool](b, `dfPage.session.S.snap.problems.some((p) => p.code === "import.changed" && p.severity === "warning")`), "the snapshot holds the stale pin as a warning")
+	assert.False(t, eval[bool](b, `dfPage.session.S.snap.problems.some((p) => p.code === "import.changed" && p.severity === "error")`))
 	warn := b.run("validate --json").Stdout
 	assert.Contains(t, warn, "import.changed")
 }

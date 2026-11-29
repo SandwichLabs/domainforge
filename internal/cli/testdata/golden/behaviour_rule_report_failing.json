@@ -1,42 +1,35 @@
 {
   "ok": true,
   "data": {
-    "rules": [
+    "rule": "R-001",
+    "expression": "total.amount == lines.map(l, l.price.amount * double(l.quantity)).sum()",
+    "results": [
       {
-        "rule": "R-001",
-        "object": "Ordering.Order",
-        "uri": "df://com.example.checkout/ordering/Order/rule:R-001#01M7NQ08S4RNXJPKS0VYP8EZSA",
-        "expression": "total.amount == lines.map(l, l.price.amount * double(l.quantity)).sum()",
-        "results": [
-          {
-            "name": "lines add up",
-            "expect": "pass",
-            "result": "pass",
-            "ok": true
-          },
-          {
-            "name": "total too low",
-            "expect": "fail",
-            "result": "fail",
-            "ok": true
-          },
-          {
-            "name": "wrong",
-            "expect": "fail",
-            "result": "pass",
-            "ok": false
-          }
-        ],
-        "passed": 2,
-        "failed": 1,
-        "unchecked": 0,
-        "issues": []
+        "name": "lines add up",
+        "expect": "pass",
+        "result": "pass",
+        "ok": true
+      },
+      {
+        "name": "total too low",
+        "expect": "fail",
+        "result": "fail",
+        "ok": true
+      },
+      {
+        "name": "wrong",
+        "expect": "fail",
+        "result": "pass",
+        "ok": false
       }
     ],
     "passed": 2,
     "failed": 1,
-    "unchecked": 0,
-    "broken": 0
+    "evaluated": 0,
+    "not_run": 0,
+    "broken": 0,
+    "issues": [],
+    "rules": []
   },
   "problems": [
     {
@@ -47,6 +40,6 @@
     }
   ],
   "next": [
-    "domainforge rule test <rule-id>"
+    "domainforge rule show R-001"
   ]
 }

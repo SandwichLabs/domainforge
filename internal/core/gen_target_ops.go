@@ -296,7 +296,7 @@ func genWrite(ctx context.Context, d Deps, t *gen.Target, key string, v *string,
 	// that only normalised other files (a pending move) changed them.
 	e.changed = changed || len(e.files) > 0
 	el := ElementRef{Kind: "setting", Label: "setting " + t.Name + "." + key, URI: "", Paths: []string{model.ProjectFile}}
-	return e.result(dryRun, ActionUpdated, el, nil, []string{"domainforge gen targets", "domainforge gen diff"}), nil
+	return e.result(dryRun, ActionUpdated, el, nil, []string{"domainforge gen targets", "domainforge gen run"}), nil
 }
 
 func hasKey(m map[string]string, k string) bool { _, ok := m[k]; return ok }

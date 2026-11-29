@@ -3,7 +3,7 @@
 package tui
 
 // The live type-check of an expression field (a guard): each pause in
-// typing (150 ms, through Tick) runs rule check, a read, against the
+// typing (150 ms, through Tick) runs rule typecheck, a read, against the
 // object's scope and the event's payload, and the field shows its first
 // problem (✖ and the message) or that it type-checks. Typing fast runs
 // one check: every edit bumps the field's sequence, and only the tick of
@@ -32,10 +32,10 @@ type exprCheck struct {
 	objectOf func(f *form) string
 	// newEvent: the form adds a transition, which creates an event that
 	// names nothing yet (with no fields): the check reads it so
-	// (rule check --new-event), as validate will after the add.
+	// (rule typecheck --new-event), as validate will after the add.
 	newEvent bool
 	// field, when set, reads the field an effect sets from the form: the
-	// expression is checked as a value of that field (rule check --field).
+	// expression is checked as a value of that field (rule typecheck --field).
 	field func(f *form) string
 	// fixed: what the check reads does not depend on the form's other
 	// fields, so changing them does not run it again.
@@ -78,7 +78,7 @@ func (m *Model) onExprTick(msg exprTickMsg) tea.Cmd {
 	return m.startExprCheck(msg.f, msg.fl)
 }
 
-// startExprCheck runs rule check on what fl holds now.
+// startExprCheck runs rule typecheck on what fl holds now.
 func (m *Model) startExprCheck(f *form, fl *formField) tea.Cmd {
 	c := fl.check
 	if c.cancel != nil {
@@ -112,7 +112,7 @@ func (m *Model) startExprCheck(f *form, fl *formField) tea.Cmd {
 		}
 	}
 	run := c.runs
-	return readOp(m, ctx, core.RuleCheck(), in, func(m *Model, res core.Result[core.RuleCheckOut], err error, _ string) tea.Cmd {
+	return readOp(m, ctx, core.RuleTypecheck(), in, func(m *Model, res core.Result[core.RuleCheckOut], err error, _ string) tea.Cmd {
 		cancel()
 		if c.runs == run {
 			c.busy, c.cancel = false, nil // the latest check is done

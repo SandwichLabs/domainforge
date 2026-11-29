@@ -176,7 +176,7 @@ var importScript = []struct {
 	{[]string{"import", "list", "--json"}, 0},
 	{[]string{"import", "list"}, 0},
 	{[]string{"validate", "--json"}, 0},
-	{[]string{"validate", "--check", "--json"}, 0},
+	{[]string{"validate", "--report", "--json"}, 0},
 	{[]string{"object", "show", "Units.Unit", "--json"}, 0},
 	{[]string{"object", "show", "RLTO:Leasing.Money", "--json"}, 0},
 	{[]string{"term", "show", "RLTO:Tenant", "--json"}, 0},
@@ -186,7 +186,7 @@ var importScript = []struct {
 	{[]string{"export", "--json"}, 0},
 	{[]string{"gen", "all", "--dry-run", "--json"}, 0},
 	{[]string{"gen", "openapi", "--dry-run"}, 0},
-	{[]string{"gen", "diff", "--json"}, 0},
+	{[]string{"gen", "run", "--json"}, 0},
 }
 
 func (f *fedDisk) parity(t *testing.T, b *Bridge, script []struct {
@@ -220,20 +220,21 @@ func TestDiskImports_Parity(t *testing.T) {
 	assert.Positive(t, importCalls)
 
 	// Pin drift: an outside edit to the import is import.changed, a
-	// warning, and an error under --check; gen refuses (gen.blocked).
+	// warning under --report, and an error in the gate; gen refuses
+	// (gen.blocked).
 	mustNative(t, f.roots, f.rlto, "term", "add", "Landlord", "--definition", "One who lets.")
 	f.parity(t, b, []struct {
 		words []string
 		exit  int
 	}{
 		{[]string{"import", "list", "--json"}, 0},
-		{[]string{"validate", "--json"}, 0},
-		{[]string{"validate", "--check", "--json"}, 1},
+		{[]string{"validate", "--report", "--json"}, 0},
+		{[]string{"validate", "--json"}, 1},
 		{[]string{"gen", "all", "--dry-run", "--json"}, 0},
 		{[]string{"gen", "check", "--json"}, 2},
 		{[]string{"term", "show", "RLTO:Landlord", "--json"}, 0},
 	})
-	_, p := f.both(t, b, f.req("validate", "--json"))
+	_, p := f.both(t, b, f.req("validate", "--report", "--json"))
 	assert.Contains(t, p[1], `"import.changed"`)
 }
 

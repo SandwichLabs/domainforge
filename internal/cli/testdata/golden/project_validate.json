@@ -4,7 +4,8 @@
     "files": 18,
     "errors": 0,
     "warnings": 1,
-    "info": 0
+    "info": 0,
+    "not_run": 0
   },
   "problems": [
     {

@@ -252,7 +252,7 @@
   },
   "problems": [],
   "next": [
-    "domainforge gen diff",
+    "domainforge gen run",
     "domainforge gen all"
   ]
 }

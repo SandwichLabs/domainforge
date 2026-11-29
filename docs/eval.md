@@ -151,7 +151,7 @@ gen:
 | `go_package` | `domaineval` | the Go package's name, an ASCII Go identifier, not a keyword |
 | `tests` | `true` | write `go/eval_test.go` and `ts/eval.test.ts` |
 | `json_schema` | `false` | write `ts/schemas.json`, each object's JSON Schema as the jsonschema target writes it (below, [Standard Schema](#standard-schema)); only with `ts` among the `languages` |
-| `strict` | `false` | a gate: an expression the evaluator refuses is an error (`gen.eval_unsupported`, one each), the target writes nothing and removes the files it wrote, and the run fails: `gen eval`, `gen all` and `gen diff --dry-run=false` exit 1 (the other targets written first), `gen diff --check` fails (exit 1) even with nothing left to remove, a dry run reports `up_to_date: false` with the errors (exit 0, as a dry run of a model with errors does), and `gen targets` shows the target `failing` |
+| `strict` | `false` | a gate: an expression the evaluator refuses is an error (`gen.eval_unsupported`, one each), the target writes nothing and removes the files it wrote, and the run fails: `gen eval`, `gen all` and `gen run --write` exit 1 (the other targets written first), `gen run --check` fails (exit 1) even with nothing left to remove, a dry run reports `up_to_date: false` with the errors (exit 0, as a dry run of a model with errors does), and `gen targets` shows the target `failing` |
 
 ## The Go API
 
@@ -1378,6 +1378,14 @@ Timestamps and durations (cel-go v0.33.2's
 - **Dates.** A `date` field holds a UTC midnight instant, in any
   offset (`2024-01-01T05:30:00+05:30` is one); a payload's or an
   effect's other value is refused ([Dates](project-behaviour.md#dates)).
+  Read in any of the three payload shapes, it is written as its UTC day
+  (`2024-01-01`) wherever a result holds it ([The wire form](#the-wire-form)),
+  and so in the `PayloadValue` form that a change's comparison, its
+  256-byte cut and the payload limits on the object after an event
+  measure. Each runtime reads the declared type from the document's
+  objects, as its payload conversion does.
+  In an expression it is a timestamp like any other: `string(d)` is
+  still `2024-01-01T00:00:00Z`.
 
 #### Strings
 
@@ -1702,7 +1710,8 @@ event. Its value then goes through `Effect.Eval`'s tail, in this order:
 4. **The object after the event**: every fired transition's values are set
    at once, then each moved machine's status field (`StateValue`: the
    enum value naming the state, else its name), and the result (in its
-   `PayloadValue` form: timestamps in UTC RFC 3339 with nanoseconds as
+   `PayloadValue` form: a `date` field's value its UTC day
+   (`time.DateOnly`), any other timestamp UTC RFC 3339 with nanoseconds as
    needed, `time.RFC3339Nano`; durations Go's `Duration.String`,
    `1h30m0s`; decimals their text) is checked against the payload limits;
    over them, the event is blocked.
@@ -2413,8 +2422,13 @@ returns can be given to any of them again, in either language. That
 holds for the value itself, not its JSON: after a JSON round trip it is
 a plain string, which an int field refuses (read the digits with
 `BigInt(x.text)` or `String(x)` in TypeScript, `string(x)` in Go, or
-give it back as a `JsonNumber`). A timestamp is UTC
-RFC 3339 (`time.RFC3339Nano`), a duration Go's `Duration.String`
+give it back as a `JsonNumber`). A timestamp is written by the type its
+field declares, as DomainForge writes it ([contract.md, Dates and other
+values](contract.md#dates-and-other-values)): a `date` field's value (an
+element of a `list date`, an embedded object's `date` field) its UTC day,
+`2026-03-02` (`time.DateOnly`); any other timestamp (a `datetime`, a
+`dyn` field's, an undeclared key never converted keeps its text) UTC RFC
+3339 (`time.RFC3339Nano`); a duration Go's `Duration.String`
 (`1h30m0s`). (Core's `PayloadValue` writes decimals, timestamps and
 durations so; it writes large ints as JSON numbers, which Go reads
 exactly. The text form of a large int is the evaluator's, so

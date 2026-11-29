@@ -1,0 +1,45 @@
+openapi (enabled): OpenAPI 3.1: schemas, and paths for every aggregate root
+  output            gen/openapi.yaml              path
+  version           3.1.0                         enum
+  api_version       0.1.0                         string
+  server            https://checkout.example.com  url
+  path_style        kebab                         enum
+  errors            problem                       enum
+  pagination        cursor                        enum
+  transitions       actions                       enum
+  strict_responses  false                         bool
+  ids               model                         enum
+  decimal           string                        enum
+  source_keys       ref,url                       string
+
+jsonschema (enabled): JSON Schema 2020-12: one file per object
+  output       gen/schemas                            path
+  base_uri     https://checkout.example.com/schemas/  url
+  ids          model                                  enum
+  decimal      string                                 enum
+  source_keys  ref,url                                string
+
+tla (disabled): TLA+: a module and TLC config per machine and flow, and per object with rules (bounded model checking; off unless enabled)
+  output         gen/tla  path
+  int_min        -2       string
+  int_max        3        string
+  string_values  2        string
+  list_max       2        string
+  decimal_scale  off      string
+  time_ticks     off      enum
+  flows          true     bool
+  witnesses      true     bool
+  liveness       true     bool
+  runs           1        string
+
+docs (disabled): Markdown docs: an index, a page per context, the glossary and the requirements, with Mermaid diagrams (off unless enabled)
+  output       gen/docs  path
+  source_keys  ref,url   string
+
+eval (disabled): Evaluator: the rules and field constraints as one expression document and a TypeScript and a Go runtime that check a state as DomainForge does (off unless enabled)
+  output       gen/eval    path
+  languages    ts,go       string
+  go_package   domaineval  string
+  tests        true        bool
+  json_schema  false       bool
+  strict       false       bool

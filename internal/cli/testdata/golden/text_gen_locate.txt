@@ -1,0 +1,11 @@
+field Ordering.Order.total
+files  contexts/ordering/objects/order.yaml
+Locations:
+  AT                            TARGET      LABEL
+  gen/openapi.yaml:<n>-923      openapi     field Ordering.Order.total
+  gen/openapi.yaml:<n>          openapi     field Ordering.Order.total
+  gen/openapi.yaml:<n>-1150    openapi     field Ordering.Order.total
+  gen/openapi.yaml:<n>         openapi     field Ordering.Order.total
+  gen/openapi.yaml:<n>-1176    openapi     field Ordering.Order.total
+  gen/schemas/Order.json:<n>-29  jsonschema  field Ordering.Order.total
+  gen/schemas/Order.json:<n>     jsonschema  field Ordering.Order.total

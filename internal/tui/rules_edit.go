@@ -9,7 +9,7 @@ package tui
 // write made, so both places run the same forms and core operations and
 // log the same command lines.
 //
-// Test runs are rule report (a read that reports every case's result as
+// Test runs are rule test --report (a read that reports every case's result as
 // data), stored per rule with the snapshot stamp they ran on (ruleRuns):
 // shown only while that stamp is current.
 
@@ -36,7 +36,7 @@ type ruleRun struct {
 	stamp          string
 	running        bool
 	passed, failed int
-	unchecked      int
+	notRun         int
 	// errored: the run could not evaluate the rule (a type error, a
 	// missing field): neither a pass nor a count of failures.
 	errored bool
@@ -53,7 +53,7 @@ func (m *Model) ruleScope(c *model.DocContext, o *model.DocObject) exprScope {
 
 // exprField is the Expression field of a rule form: highlighted,
 // completed from the object's field paths and type-checked as it is
-// typed (rule check).
+// typed (rule typecheck).
 func (m *Model) exprField(label, val string, scope func(f *form) (exprScope, bool), object string, objectOf func(*form) string) *formField {
 	fl := &formField{label: label, in: newInput(val), tokens: true, check: &exprCheck{object: object, objectOf: objectOf}}
 	fl.complete = func(text string) []string {
@@ -336,7 +336,7 @@ func stampGuarded[In, Out any](op core.Op[In, Out], stamp string) core.Op[In, Ou
 	return op
 }
 
-// testRule runs a rule's test cases (rule report --rule): the result is
+// testRule runs a rule's test cases (rule test R-nnn --report): the result is
 // the rule's, for the project as it was when the run started: it never
 // lands on another rule, and a change since makes it stale (not shown).
 func (m *Model) testRule(r *model.DocRule) tea.Cmd {
@@ -360,7 +360,7 @@ func (m *Model) testRule(r *model.DocRule) tea.Cmd {
 	}
 	m.ruleRuns[id] = ruleRun{stamp: stamp, running: true}
 	m.dropTrace() // a run's results replace what x explained
-	return readOp(m, m.ctx, core.RuleReport(), core.RuleReportIn{Rule: id}, func(m *Model, res core.Result[core.RuleReportOut], err error, line string) tea.Cmd {
+	return readOp(m, m.ctx, core.RuleTest(), core.RuleTestIn{Rule: id, Report: true}, func(m *Model, res core.Result[core.RuleTestOut], err error, line string) tea.Cmd {
 		if err != nil {
 			ps := contract.ProblemsOf(err)
 			msg := err.Error()
@@ -374,12 +374,8 @@ func (m *Model) testRule(r *model.DocRule) tea.Cmd {
 			}
 			return nil
 		}
-		var run ruleRun
-		for _, rr := range res.Data.Rules {
-			if rr.Rule == id {
-				run = runOf(stamp, rr)
-			}
-		}
+		d := res.Data
+		run := runOf(stamp, core.RuleRun{Rule: d.Rule, Expression: d.Expression, Results: d.Results, Passed: d.Passed, Failed: d.Failed, NotRun: d.NotRun, Issues: d.Issues})
 		m.ruleRuns[id] = run
 		failed := run.failed > 0 || len(run.issues) > 0
 		m.logLine(line, failed && !inRules, "")
@@ -396,9 +392,9 @@ func (m *Model) testRule(r *model.DocRule) tea.Cmd {
 	})
 }
 
-// runOf is a rule report entry as a ruleRun.
+// runOf is a rule's run (rule test --report) as a ruleRun.
 func runOf(stamp string, rr core.RuleRun) ruleRun {
-	return ruleRun{stamp: stamp, passed: rr.Passed, failed: rr.Failed, unchecked: rr.Unchecked,
+	return ruleRun{stamp: stamp, passed: rr.Passed, failed: rr.Failed, notRun: rr.NotRun,
 		errored: len(rr.Issues) > 0, results: rr.Results, issues: rr.Issues}
 }
 
@@ -411,8 +407,8 @@ func (m *Model) runSummary(id string, run ruleRun, inRules bool) string {
 		where = " (o opens it in Rules)"
 	}
 	counts := strconv.Itoa(run.passed) + " passed, " + strconv.Itoa(run.failed) + " failed"
-	if run.unchecked > 0 {
-		counts += ", " + strconv.Itoa(run.unchecked) + " not run (time ran out)"
+	if run.notRun > 0 {
+		counts += ", " + strconv.Itoa(run.notRun) + " not run (time ran out)"
 	}
 	switch {
 	case len(run.issues) > 0:
@@ -422,13 +418,13 @@ func (m *Model) runSummary(id string, run ruleRun, inRules bool) string {
 		return id + " does not type-check: no case ran (o opens it in Rules)"
 	case run.failed > 0:
 		return "Ran " + id + ": " + counts + where
-	case run.unchecked > 0:
+	case run.notRun > 0:
 		return "Ran " + id + ": " + counts
 	}
 	return m.g.check + " " + id + ": " + counts
 }
 
-// testAll runs every rule's test cases (rule report): each rule's result
+// testAll runs every rule's test cases (rule test --report): each rule's result
 // is stored as t stores it, for the snapshot it ran on.
 func (m *Model) testAll() tea.Cmd {
 	stamp := m.snap.stamp
@@ -450,7 +446,7 @@ func (m *Model) testAll() tea.Cmd {
 		return m.say("No rule has test cases yet: n on a rule's Tests tab adds one, S scaffolds two")
 	}
 	m.dropTrace()
-	return readOp(m, m.ctx, core.RuleReport(), core.RuleReportIn{}, func(m *Model, res core.Result[core.RuleReportOut], err error, line string) tea.Cmd {
+	return readOp(m, m.ctx, core.RuleTest(), core.RuleTestIn{Report: true}, func(m *Model, res core.Result[core.RuleTestOut], err error, line string) tea.Cmd {
 		for id, run := range m.ruleRuns {
 			if run.stamp == stamp && run.running {
 				delete(m.ruleRuns, id) // replaced below, or not run
@@ -470,11 +466,11 @@ func (m *Model) testAll() tea.Cmd {
 		switch {
 		case d.Failed > 0 || d.Broken > 0:
 			msg = fmt.Sprintf("Ran %d rules: %d cases passed, %d failed, %d rules do not type-check (marked in [1] and [2])", len(d.Rules), d.Passed, d.Failed, d.Broken)
-		case d.Unchecked > 0:
+		case d.NotRun > 0:
 			msg = fmt.Sprintf("Ran %d rules: %d cases passed, %d failed", len(d.Rules), d.Passed, d.Failed) // no ✓: some did not run
 		}
-		if d.Unchecked > 0 {
-			msg += fmt.Sprintf(", %d not run (time ran out)", d.Unchecked)
+		if d.NotRun > 0 {
+			msg += fmt.Sprintf(", %d not run (time ran out)", d.NotRun)
 		}
 		return m.say(msg)
 	})

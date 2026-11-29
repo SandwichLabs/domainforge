@@ -177,11 +177,15 @@ func TestRuleTest_TraceGate(t *testing.T) {
 	require.Len(t, out.Results, 3)
 	assert.NotNil(t, out.Results[2].Trace)
 
-	_, err = RuleTest().Run(ctx, dirDeps(t, copyTree(t)), RuleTestIn{Rule: "Ordering.Order", Expression: "lines[0].quantity > 0", Payload: badIndex, Trace: true})
-	ps = contract.ProblemsOf(err)
-	require.Len(t, ps, 1)
-	assert.Contains(t, ps[0].Message, ": lines[0] could not be evaluated: CEL: index out of bounds: 0")
-	assert.NotContains(t, ps[0].Message, "--trace", "core never names a flag")
+	// A payload with no expectation is an evaluation, never a gate: an
+	// error is its result (exit 0), and the trace's why names it.
+	res, err := RuleTest().Run(ctx, dirDeps(t, copyTree(t)), RuleTestIn{Rule: "Ordering.Order", Expression: "lines[0].quantity > 0", Payload: badIndex, Trace: true})
+	require.NoError(t, err)
+	require.Len(t, res.Data.Results, 1)
+	assert.Equal(t, model.ResultError, res.Data.Results[0].Result)
+	assert.Equal(t, 1, res.Data.Evaluated)
+	require.NotNil(t, res.Data.Results[0].Trace)
+	assert.Contains(t, res.Data.Results[0].Trace.WhyClause(), "lines[0] could not be evaluated: CEL: index out of bounds: 0")
 }
 
 // rule report traces every result, and its failed cases' problems carry
@@ -190,9 +194,9 @@ func TestRuleReport_Trace(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	d := dirDeps(t, failingCaseDir(t))
-	plain, err := RuleReport().Run(ctx, d, RuleReportIn{})
+	plain, err := RuleTest().Run(ctx, d, RuleTestIn{Report: true})
 	require.NoError(t, err)
-	traced, err := RuleReport().Run(ctx, d, RuleReportIn{Trace: true})
+	traced, err := RuleTest().Run(ctx, d, RuleTestIn{Trace: true, Report: true})
 	require.NoError(t, err)
 	assert.Equal(t, untraced(t, plain.Data), untraced(t, traced.Data))
 	assert.NotContains(t, toJSON(t, plain.Data), `"trace"`)
@@ -208,14 +212,14 @@ func TestRuleReport_Trace(t *testing.T) {
 	require.Len(t, traced.Problems, 1)
 	assert.Contains(t, traced.Problems[0].Message, "the rule holds: ")
 
-	one, err := RuleReport().Run(ctx, d, RuleReportIn{Rule: "R-002", Trace: true})
+	one, err := RuleTest().Run(ctx, d, RuleTestIn{Rule: "R-002", Trace: true, Report: true})
 	require.NoError(t, err)
-	require.Len(t, one.Data.Rules, 1)
-	assert.NotNil(t, one.Data.Rules[0].Results[0].Trace)
+	require.Empty(t, one.Data.Rules, "a rule named has one shape, report or gate")
+	assert.NotNil(t, one.Data.Results[0].Trace)
 
 	// --check: the same exit and problems' codes with and without.
-	_, perr := RuleReport().Run(ctx, d, RuleReportIn{Check: true})
-	_, terr := RuleReport().Run(ctx, d, RuleReportIn{Check: true, Trace: true})
+	_, perr := RuleTest().Run(ctx, d, RuleTestIn{})
+	_, terr := RuleTest().Run(ctx, d, RuleTestIn{Trace: true})
 	assert.Equal(t, contract.ExitCode(perr), contract.ExitCode(terr))
 	assert.Equal(t, contract.ExitInvalid, contract.ExitCode(terr))
 }
@@ -235,7 +239,7 @@ func TestRuleReport_TraceOutputBudget(t *testing.T) {
 	}
 	b.WriteString("  - id: R-092\n    expression: size(text) > 5\n    tests:\n      - {name: short, expect: pass, payload: {text: 'ab'}}\n")
 	writeObject(t, dir, "note.yaml", b.String())
-	res, err := RuleReport().Run(context.Background(), dirDeps(t, dir), RuleReportIn{Object: "Ordering.Note", Trace: true})
+	res, err := RuleTest().Run(context.Background(), dirDeps(t, dir), RuleTestIn{Object: "Ordering.Note", Trace: true, Report: true})
 	require.NoError(t, err)
 	require.Len(t, res.Data.Rules, 2)
 	failing := res.Data.Rules[1].Results[0]
@@ -296,20 +300,20 @@ func TestRuleReport_TraceBudgetIsNoVerdict(t *testing.T) {
 	d.Expressions = slowTraces{expr.New()}
 	d.traceBudget = time.Nanosecond // spent before the first trace; the verdicts keep theirs
 	ctx := context.Background()
-	plain, err := RuleReport().Run(ctx, d, RuleReportIn{})
+	plain, err := RuleTest().Run(ctx, d, RuleTestIn{Report: true})
 	require.NoError(t, err)
-	traced, err := RuleReport().Run(ctx, d, RuleReportIn{Trace: true})
+	traced, err := RuleTest().Run(ctx, d, RuleTestIn{Trace: true, Report: true})
 	require.NoError(t, err)
 	assert.Equal(t, untraced(t, plain.Data), untraced(t, traced.Data))
-	assert.Equal(t, plain.Data.Unchecked, traced.Data.Unchecked)
+	assert.Equal(t, plain.Data.NotRun, traced.Data.NotRun)
 	for _, run := range traced.Data.Rules {
 		for _, r := range run.Results {
 			require.NotNil(t, r.Trace)
 			assert.Equal(t, model.TraceOmittedTime, r.Trace.Omitted)
 		}
 	}
-	_, perr := RuleReport().Run(ctx, d, RuleReportIn{Check: true})
-	_, terr := RuleReport().Run(ctx, d, RuleReportIn{Check: true, Trace: true})
+	_, perr := RuleTest().Run(ctx, d, RuleTestIn{})
+	_, terr := RuleTest().Run(ctx, d, RuleTestIn{Trace: true})
 	assert.Equal(t, contract.ExitCode(perr), contract.ExitCode(terr))
 	_, perr = RuleTest().Run(ctx, d, RuleTestIn{})
 	_, terr = RuleTest().Run(ctx, d, RuleTestIn{Trace: true})
@@ -329,13 +333,14 @@ func TestRuleReport_TraceOutputBudgetThousands(t *testing.T) {
 		fmt.Fprintf(&b, "      - {name: c%d, expect: pass, payload: {text: '%s'}}\n", i, strings.Repeat("y", 1+i%200))
 	}
 	writeObject(t, dir, "note.yaml", b.String())
-	res, err := RuleReport().Run(context.Background(), dirDeps(t, dir), RuleReportIn{Rule: "R-091", Trace: true})
+	res, err := RuleTest().Run(context.Background(), dirDeps(t, dir), RuleTestIn{Rule: "R-091", Trace: true, Report: true})
 	require.NoError(t, err)
-	require.Len(t, res.Data.Rules[0].Results, n)
+	require.Len(t, res.Data.Results, n, "a rule named: its results, not rules[]")
+	require.Empty(t, res.Data.Rules)
 	require.Len(t, res.Problems, n)
 	stub := toJSON(t, &model.Trace{Omitted: model.TraceOmittedOutput})
 	traced, stubs, whys := 0, 0, 0
-	for i, r := range res.Data.Rules[0].Results {
+	for i, r := range res.Data.Results {
 		require.NotNil(t, r.Trace)
 		if r.Trace.Omitted == model.TraceOmittedOutput {
 			assert.Equal(t, stub, toJSON(t, r.Trace))
@@ -351,9 +356,9 @@ func TestRuleReport_TraceOutputBudgetThousands(t *testing.T) {
 	assert.LessOrEqual(t, len(toJSON(t, res.Data))-len(toJSON(t, untracedReport(t, res.Data))), model.MaxTraceOutput+n*(len(stub)+len(`,"trace":`)))
 }
 
-func untracedReport(t *testing.T, out RuleReportOut) RuleReportOut {
+func untracedReport(t *testing.T, out RuleTestOut) RuleTestOut {
 	t.Helper()
-	var v RuleReportOut
+	var v RuleTestOut
 	require.NoError(t, json.Unmarshal([]byte(untraced(t, out)), &v))
 	return v
 }
@@ -363,10 +368,10 @@ func TestRuleTest_TraceIsDeterministic(t *testing.T) {
 	t.Parallel()
 	d := dirDeps(t, failingCaseDir(t))
 	ctx := context.Background()
-	first, err := RuleReport().Run(ctx, d, RuleReportIn{Trace: true})
+	first, err := RuleTest().Run(ctx, d, RuleTestIn{Trace: true, Report: true})
 	require.NoError(t, err)
 	for range 5 {
-		again, err := RuleReport().Run(ctx, d, RuleReportIn{Trace: true})
+		again, err := RuleTest().Run(ctx, d, RuleTestIn{Trace: true, Report: true})
 		require.NoError(t, err)
 		assert.Equal(t, toJSON(t, first.Data), toJSON(t, again.Data))
 	}

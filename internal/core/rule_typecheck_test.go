@@ -47,7 +47,7 @@ func TestRuleCheck_AgreesWithValidate(t *testing.T) {
 			require.NoError(t, os.WriteFile(path, []byte(y), 0o644))
 			d := dirDeps(t, dir)
 
-			res, err := RuleCheck().Run(ctx, d, RuleCheckIn{Object: "Ordering.Order", Event: "PaymentReceived", Expr: guard})
+			res, err := RuleTypecheck().Run(ctx, d, RuleCheckIn{Object: "Ordering.Order", Event: "PaymentReceived", Expression: guard})
 			require.NoError(t, err)
 			var typeErrs []contract.Problem
 			val, err := Validate().Run(ctx, d, ValidateIn{})
@@ -82,16 +82,16 @@ func TestRuleCheck_Limits(t *testing.T) {
 	t.Parallel()
 	d := dirDeps(t, copyTree(t))
 	ctx := context.Background()
-	_, err := RuleCheck().Run(ctx, d, RuleCheckIn{Object: "Ordering.Order", Expr: strings.Repeat("(", MaxCheckExpr+1)})
+	_, err := RuleTypecheck().Run(ctx, d, RuleCheckIn{Object: "Ordering.Order", Expression: strings.Repeat("(", MaxCheckExpr+1)})
 	require.Error(t, err)
 	assert.Equal(t, model.CodeTooLarge, contract.ProblemsOf(err)[0].Code)
 	assert.Equal(t, contract.ExitUsage, contract.ExitCode(err))
 	// A deeply nested expression at the cap fails in the engine, not by
 	// exhausting the stack.
-	res, err := RuleCheck().Run(ctx, d, RuleCheckIn{Object: "Ordering.Order", Expr: strings.Repeat("(", MaxCheckExpr/2) + "true" + strings.Repeat(")", MaxCheckExpr/2-4)})
+	res, err := RuleTypecheck().Run(ctx, d, RuleCheckIn{Object: "Ordering.Order", Expression: strings.Repeat("(", MaxCheckExpr/2) + "true" + strings.Repeat(")", MaxCheckExpr/2-4)})
 	require.NoError(t, err)
 	assert.False(t, res.Data.Valid)
-	_, err = RuleCheck().Run(ctx, d, RuleCheckIn{Object: "Ordering.Order", Expr: "  "})
+	_, err = RuleTypecheck().Run(ctx, d, RuleCheckIn{Object: "Ordering.Order", Expression: "  "})
 	assert.Equal(t, contract.ExitUsage, contract.ExitCode(err))
 }
 
@@ -112,16 +112,16 @@ func TestRuleCheck_NewEventAgreesWithValidateAfterTheAdd(t *testing.T) {
 		t.Run(tc.guard, func(t *testing.T) {
 			dir := copyTree(t)
 			d := storeDeps(t, dir)
-			in := RuleCheckIn{Object: "Ordering.Order", Event: "OrderHeld", Expr: tc.guard}
-			loose, err := RuleCheck().Run(ctx, d, in)
+			in := RuleCheckIn{Object: "Ordering.Order", Event: "OrderHeld", Expression: tc.guard}
+			loose, err := RuleTypecheck().Run(ctx, d, in)
 			require.NoError(t, err)
 			assert.True(t, loose.Data.Valid, "an unknown event reads as dyn")
 			in.NewEvent = true
-			res, err := RuleCheck().Run(ctx, d, in)
+			res, err := RuleTypecheck().Run(ctx, d, in)
 			require.NoError(t, err)
 			assert.Equal(t, tc.valid, res.Data.Valid, "%v", res.Data.Issues)
 			in.NewEvent = false
-			loose, err = RuleCheck().Run(ctx, d, in)
+			loose, err = RuleTypecheck().Run(ctx, d, in)
 			require.NoError(t, err)
 			assert.True(t, loose.Data.Valid, "the check wrote no event")
 			in.NewEvent = true
@@ -143,7 +143,7 @@ func TestRuleCheck_NewEventAgreesWithValidateAfterTheAdd(t *testing.T) {
 
 			// The check wrote nothing; an event that exists now reads as
 			// itself with or without the flag.
-			again, err := RuleCheck().Run(ctx, d, in)
+			again, err := RuleTypecheck().Run(ctx, d, in)
 			require.NoError(t, err)
 			assert.Equal(t, res.Data.Valid, again.Data.Valid)
 		})

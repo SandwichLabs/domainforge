@@ -149,7 +149,7 @@ func TestPayloadFile_BrowserOpener(t *testing.T) {
 	assert.Equal(t, contract.ExitNotFound, contract.ExitCode(r.value("payload", &v)))
 }
 
-// End to end: object check --payload @FILE --check is the same envelope
+// End to end: object check --payload @FILE (a gate) is the same envelope
 // as the payload inline, and the gate fails with its findings.
 func TestPayloadFile_ObjectCheckFromAFile(t *testing.T) {
 	dir := copyExample(t)
@@ -157,8 +157,8 @@ func TestPayloadFile_ObjectCheckFromAFile(t *testing.T) {
 	fixture := filepath.Join(t.TempDir(), "order.json")
 	require.NoError(t, os.WriteFile(fixture, []byte(state), 0o644))
 	p := newProject(t, dir)
-	inline := p.run("object", "check", "Ordering.Order", "--payload", state, "--check", "--json")
-	fromFile := p.run("object", "check", "Ordering.Order", "--payload", "@"+fixture, "--check", "--json")
+	inline := p.run("object", "check", "Ordering.Order", "--payload", state, "--json")
+	fromFile := p.run("object", "check", "Ordering.Order", "--payload", "@"+fixture, "--json")
 	assert.Equal(t, contract.ExitInvalid, inline.code)
 	assert.Equal(t, inline.code, fromFile.code)
 	assert.JSONEq(t, inline.stdout, fromFile.stdout)

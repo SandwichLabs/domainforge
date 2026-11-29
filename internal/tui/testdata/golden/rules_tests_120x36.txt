@@ -30,7 +30,7 @@
 │  ✖ R-002 rule R-002: test 2 (mixed cur…││ ✖ rule R-002: │ Ran R-002: 1 passed, 1 failed (its Tests tab shows which) ││
 ╰────────────────────────────────────────╯╰───────────────╰───────────────────────────────────────────────────────────╯╯
 ╭─ Command log ────────────────────────────────────────────────────────────────────────────────────────────────────────╮
-│ $ domainforge rule report --rule R-002                                                                               │
+│ $ domainforge rule test R-002 --report                                                                               │
 │                                                                                                                      │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
   NORMAL   n add case  e edit case  d delete case  t run  x why  S scaffold  [ ] tabs  esc back                  ? help 

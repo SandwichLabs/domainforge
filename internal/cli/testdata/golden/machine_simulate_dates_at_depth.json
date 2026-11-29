@@ -1,0 +1,125 @@
+{
+  "ok": true,
+  "data": {
+    "machine": "Diary.Journal#diary",
+    "start": "Open",
+    "steps": [
+      {
+        "event": "Logged",
+        "from": "Open",
+        "to": "Open",
+        "outcome": "fired",
+        "fired": "Open:Logged:Open",
+        "candidates": [
+          {
+            "transition": "Open:Logged:Open",
+            "to": "Open",
+            "guard": "",
+            "result": "pass"
+          }
+        ],
+        "changes": [
+          {
+            "path": "days",
+            "before": [
+              "2024-02-28"
+            ],
+            "after": [
+              "2024-02-28",
+              "2024-02-29"
+            ]
+          }
+        ]
+      },
+      {
+        "event": "Jotted",
+        "from": "Open",
+        "to": "Open",
+        "outcome": "fired",
+        "fired": "Open:Jotted:Open",
+        "candidates": [
+          {
+            "transition": "Open:Jotted:Open",
+            "to": "Open",
+            "guard": "",
+            "result": "pass"
+          }
+        ],
+        "changes": [
+          {
+            "path": "entry",
+            "before": null,
+            "after": {
+              "note": "jotted",
+              "on": "2024-02-29"
+            }
+          },
+          {
+            "path": "entries",
+            "before": [
+              {
+                "at": "2024-02-27T09:30:00Z",
+                "on": "2024-02-27"
+              }
+            ],
+            "after": [
+              {
+                "at": "2024-02-27T09:30:00Z",
+                "on": "2024-02-27"
+              },
+              {
+                "note": "jotted",
+                "on": "2024-02-29"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "event": "Closed",
+        "from": "Open",
+        "to": "Shut",
+        "outcome": "fired",
+        "fired": "Open:Closed:Shut",
+        "candidates": [
+          {
+            "transition": "Open:Closed:Shut",
+            "to": "Shut",
+            "guard": "",
+            "result": "pass"
+          }
+        ],
+        "note": "Shut is terminal"
+      }
+    ],
+    "final": "Shut",
+    "object": {
+      "day": "2024-02-29",
+      "days": [
+        "2024-02-28",
+        "2024-02-29"
+      ],
+      "entries": [
+        {
+          "at": "2024-02-27T09:30:00Z",
+          "on": "2024-02-27"
+        },
+        {
+          "note": "jotted",
+          "on": "2024-02-29"
+        }
+      ],
+      "entry": {
+        "note": "jotted",
+        "on": "2024-02-29"
+      },
+      "status": "Shut"
+    },
+    "terminal": true,
+    "completed": true
+  },
+  "problems": [],
+  "next": [
+    "domainforge machine show 'Diary.Journal#diary'"
+  ]
+}

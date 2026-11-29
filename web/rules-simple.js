@@ -3,7 +3,7 @@
 // entries as a drill-down on a phone (beside the rule from 744 px), the
 // rule's other rules of its object as a switcher, the expression with its
 // type check and the test cases (✓/✖ after a run) on one screen, and the
-// board's buttons: Run tests (t: rule report --rule R-nnn, a read), + Add
+// board's buttons: Run tests (t: rule test R-nnn --report, a read), + Add
 // case (c), Edit rule (e), Suggest cases (S). Each is the verb itself under
 // its gate, whatever tab or panel has the focus. Nothing here runs in Advanced.
 import { h, $, oneLine, put, fill } from "./dom.js";
@@ -74,7 +74,7 @@ export function rulesSimpleOf(host) {
       return b;
     };
     if (e.kind === "rule") {
-      out.push(h("div", { class: "mono small runs", id: "rs-runs" }, "Runs: " + cliOf(cmd(["rule", "report"], [], [["--rule", e.id]]))));
+      out.push(h("div", { class: "mono small runs", id: "rs-runs" }, "Runs: " + cliOf(cmd(["rule", "test"], [e.id], [["--report"]]))));
       out.push(h("div", { class: "sfoot", id: "rs-foot" }, btn("rs-add", "+ Add case", "case"), btn("rs-edit", "Edit rule", "edit"), btn("rs-suggest", "Suggest cases", "scaffold"), btn("rs-test", "Run tests", "test", "btn primary grow")));
     } else if (e.kind === "guard") out.push(h("div", { class: "sfoot", id: "rs-foot" }, btn("rs-edit", "Edit guard", "edit", "btn primary grow")));
     return out;

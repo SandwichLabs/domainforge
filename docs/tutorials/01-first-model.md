@@ -264,11 +264,11 @@ domainforge object list
 ```text
 OK: 10 files checked, 0 warnings, 0 info.
 OBJECT               KIND          FIELDS  SCHEMA
-Catalogue.Book       aggregate     5       
-Catalogue.Copy       entity        3       
-Catalogue.ShelfMark  value_object  2       
-Lending.Loan         aggregate     6       
-Lending.Member       aggregate     3       
+Catalogue.Book       aggregate     5
+Catalogue.Copy       entity        3
+Catalogue.ShelfMark  value_object  2
+Lending.Loan         aggregate     6
+Lending.Member       aggregate     3
 ```
 
 `validate` exits 1 when there are errors, so it works as a check in CI.
@@ -326,57 +326,22 @@ domainforge object show Lending.Member
 ```
 
 ```text
-aggregate: ""
-context: Lending
-description: A person registered to borrow.
-fields:
-  - custom: false
-    description: ""
-    enum: []
-    identity: true
-    name: id
-    required: false
-    schema: ""
-    type: uuid
-    uri: df://org.example.library/lending/Member/id#01M8H7CWA18VX680XKMHS9DDPN
-  - custom: false
-    description: ""
-    enum: []
-    identity: false
-    name: name
-    required: true
-    schema: ""
-    type: string
-    uri: df://org.example.library/lending/Member/name#01M8H7CWA8Q2N0S29S26CN45YW
-  - custom: false
-    description: ""
-    enum: []
-    identity: false
-    name: email
-    required: true
-    schema: ""
-    type: email
-    uri: df://org.example.library/lending/Member/email#01M8H7CWAE8MFMKXYKWPG2S2M2
-file: contexts/lending/objects/member.yaml
-kind: aggregate
-machines: []
-name: Member
-referenced_by:
-  - from: field Lending.Loan.member
-    text: ref Member
-    to: object Lending.Member
-    uri: df://org.example.library/lending/Loan/member#01M8H7CWBBFZE9SX011HBHRTJP
-references: []
-requirements: []
-rules: []
-schema: ""
-uri: df://org.example.library/lending/Member#01M8H7CW9TMZQ3P83ZBAX375HG
+aggregate Lending.Member (aggregate root)
+description  A person registered to borrow.
+file         contexts/lending/objects/member.yaml
+Fields:
+  NAME   TYPE    REQUIRED  SCHEMA  CONSTRAINTS
+  id     uuid    identity
+  name   string  required
+  email  email   required
+Referenced by:
+  field Lending.Loan.member → object Lending.Member (ref Member)
 ```
 
 ## 7. Identities
 
 Every element has a *meta URI*, which you have seen in the `meta:`
-sections and in `object show`. Loan's `dueOn` field is
+sections, and that `object show --verbose` prints. Loan's `dueOn` field is
 `df://org.example.library/lending/Loan/dueOn#01M8H7CWBT4ZVE01RYVY4E77ZG`:
 the namespace, the context's directory, the object, the field, and after
 `#` a [ULID](https://github.com/ulid/spec).

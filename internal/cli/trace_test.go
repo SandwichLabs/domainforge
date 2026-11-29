@@ -11,8 +11,9 @@ import (
 )
 
 // A failing gate with --trace in text mode: the why on stderr, in the
-// problem, and the traces on stdout; without --trace stdout stays empty,
-// as it always was.
+// problem, and the traces on stdout; without --trace stdout has the
+// report untraced, as every failed check prints its report
+// (docs/contract.md, Checks).
 func TestRuleTest_TraceGateText(t *testing.T) {
 	const usdLine = `{"total": {"amount": 5, "currency": "EUR"}, "lines": [{"quantity": 1, "price": {"amount": 5, "currency": "USD"}}]}`
 	p := example(t)
@@ -24,7 +25,8 @@ func TestRuleTest_TraceGateText(t *testing.T) {
 
 	r = p.run("rule", "test", "R-002", "--payload", usdLine, "--expect", "pass")
 	assert.Equal(t, contract.ExitInvalid, r.code)
-	assert.Empty(t, r.stdout)
+	assert.Contains(t, r.stdout, "1: fail (expected pass)")
+	assert.NotContains(t, r.stdout, "why:")
 	assert.NotContains(t, r.stderr, "is false (")
 }
 

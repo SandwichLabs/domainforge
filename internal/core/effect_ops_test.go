@@ -80,10 +80,10 @@ func TestEffects_Ops(t *testing.T) {
 	assert.Equal(t, map[string]string{"total": "{'amount': 0.0, 'currency': total.currency}"}, model.TransitionKeyed(o.Machines[0], "Shipped:OrderRefunded:Refunded").Effects)
 
 	// rule check --field checks a value of the field's type.
-	out, err := RuleCheck().Run(ctx, d, RuleCheckIn{Object: "Ordering.Order", Event: "PaymentReceived", Field: "total", Expr: "event.amount"})
+	out, err := RuleTypecheck().Run(ctx, d, RuleCheckIn{Object: "Ordering.Order", Event: "PaymentReceived", Field: "total", Expression: "event.amount"})
 	require.NoError(t, err)
 	assert.True(t, out.Data.Valid)
-	out, err = RuleCheck().Run(ctx, d, RuleCheckIn{Object: "Ordering.Order", Field: "total", Expr: "1"})
+	out, err = RuleTypecheck().Run(ctx, d, RuleCheckIn{Object: "Ordering.Order", Field: "total", Expression: "1"})
 	require.NoError(t, err)
 	assert.False(t, out.Data.Valid)
 	assert.Equal(t, model.CodeEffectType, out.Problems[0].Code)

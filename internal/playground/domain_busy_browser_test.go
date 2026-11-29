@@ -79,7 +79,7 @@ func TestBrowser_DomainBusyMatrix(t *testing.T) {
 		one.idle()
 		st = one.state()
 		assert.Equal(t, before+c.writes, one.actions(), "no write from the busy input")
-		assert.NotContains(t, one.lastLine(), "field mv")
+		assert.NotContains(t, one.lastLine(), "field reorder")
 		assert.Equal(t, "Ordering.Order.customer", st.Ref, "the selection did not move")
 		assert.Equal(t, "main", st.Focus)
 		assert.Equal(t, "domain", eval[string](one, `dfPage.workspace`))

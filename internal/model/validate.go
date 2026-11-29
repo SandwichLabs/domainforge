@@ -138,8 +138,11 @@ type Options struct {
 	Expressions Expressions
 	// RuleBudget bounds running every rule case in one validation; zero
 	// is ValidateTimeout. Cases the budget does not reach are not run and
-	// are counted in one rule.unchecked warning.
+	// are counted in one rule.not_run warning.
 	RuleBudget time.Duration
+	// NotRun, when set, gets the count of rule cases the budget did not
+	// reach (validate's data.not_run).
+	NotRun *int
 	// WithBudget bounds evaluating the constraints of the flow instances'
 	// with: values, from the first one: zero (every front end) is
 	// RuleBudget's budget on its own clock; tests set it, negative for one

@@ -654,7 +654,7 @@ func (m *Model) rulesCommands() []palCmd {
 		id := rows[m.ruleCur.row].ID
 		out = append(out,
 			palCmd{"Add a test case to " + id, "c", wsDomain, cli("rule.case.add", core.RuleCaseAddIn{Rule: id, Payload: "{…}", Expect: "pass"})},
-			palCmd{"Run " + id + "'s tests", "t", wsDomain, cli("rule.report", core.RuleReportIn{Rule: id})},
+			palCmd{"Run " + id + "'s tests", "t", wsDomain, cli("rule.test", core.RuleTestIn{Rule: id, Report: true})},
 			palCmd{"Open " + id + " in the Rules workspace", "o", wsDomain, ""},
 			palCmd{"Delete rule " + id, "d", wsDomain, cli("rm", core.RmIn{Ref: id, Kind: "rule", Yes: true})},
 			palCmd{"Copy " + id, "y", wsDomain, ""})
@@ -831,9 +831,9 @@ func (m *Model) rulesWSCommands() []palCmd {
 		// its cursor, never on the rule.
 		out = append(out, m.sourcesCommands(m.rulesSources(*r), wsRules)...)
 		if r.kind == rkRule {
-			add("Run "+r.rule.ID+"'s tests", "t", cli("rule.report", core.RuleReportIn{Rule: r.rule.ID}))
+			add("Run "+r.rule.ID+"'s tests", "t", cli("rule.test", core.RuleTestIn{Rule: r.rule.ID, Report: true}))
 		}
-		add("Run every rule's tests", "T", cli("rule.report", core.RuleReportIn{}))
+		add("Run every rule's tests", "T", cli("rule.test", core.RuleTestIn{Report: true}))
 		return out
 	}
 	switch {
@@ -856,7 +856,7 @@ func (m *Model) rulesWSCommands() []palCmd {
 		// a works wherever the proposal is shown, whatever the focus.
 		add("Add the scaffolded cases to "+r.rule.ID, "a", cli("rule.case.add", core.RuleCaseAddIn{Rule: r.rule.ID, Case: []string{"{…}"}}))
 	}
-	add("Run every rule's tests", "T", cli("rule.report", core.RuleReportIn{}))
+	add("Run every rule's tests", "T", cli("rule.test", core.RuleTestIn{Report: true}))
 	if rw.focus == rProblems {
 		if ps := m.rwProblems(); rw.cur[rProblems].row < len(ps) {
 			add("Go to the rule of the problem", "enter", "")
@@ -871,7 +871,7 @@ func (m *Model) rulesWSCommands() []palCmd {
 	case rkRule:
 		id := r.rule.ID
 		add("Edit rule "+id, "e", cli("rule.edit", core.RuleEditIn{Rule: id, Expression: strPtr("<CEL>")}))
-		add("Run "+id+"'s tests", "t", cli("rule.report", core.RuleReportIn{Rule: id}))
+		add("Run "+id+"'s tests", "t", cli("rule.test", core.RuleTestIn{Rule: id, Report: true}))
 		add("Scaffold test cases for "+id, "S", cli("rule.scaffold", core.RuleScaffoldIn{Rule: id}))
 		if !inTab(rtLinks) {
 			add("Link "+id+" to a requirement", "L", cli("rule.link", core.RuleLinkIn{Rule: id, ID: "REQ-nnn"}))

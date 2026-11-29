@@ -68,9 +68,18 @@ func addTool[In, Out any](s *mcp.Server, d core.Deps, op core.Op[In, Out]) {
 	if err != nil {
 		panic("mcp: input schema of " + op.Tool + ": " + err.Error())
 	}
+	// The inputs the tool no longer takes are in its schema only to be
+	// refused with an envelope naming their replacement (docs/contract.md,
+	// Gone inputs).
+	core.AddGoneInputs(inSchema, op.Tool)
 	tool := &mcp.Tool{Name: op.Tool, Description: core.MustRenderText(op.Summary, inType, core.FrontMCP),
 		InputSchema: inSchema, Annotations: ann}
-	handler := func(ctx context.Context, _ *mcp.CallToolRequest, in In) (*mcp.CallToolResult, contract.Envelope[Out], error) {
+	handler := func(ctx context.Context, req *mcp.CallToolRequest, in In) (*mcp.CallToolResult, contract.Envelope[Out], error) {
+		if req != nil && req.Params != nil {
+			if err := core.GoneInputError(op.Tool, req.Params.Arguments); err != nil {
+				return &mcp.CallToolResult{IsError: true}, contract.Failure[Out](err), nil
+			}
+		}
 		env, err := op.Envelope(ctx, d, in)
 		if err != nil {
 			return &mcp.CallToolResult{IsError: true}, env, nil

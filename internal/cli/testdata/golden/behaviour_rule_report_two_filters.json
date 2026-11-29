@@ -5,8 +5,8 @@
     {
       "code": "model.bad_value",
       "severity": "error",
-      "message": "give one of rule, object and context (or none, for every rule)",
-      "hint": "domainforge rule report --object Ordering.Order"
+      "message": "object and context narrow the run of every rule's cases: leave the rule out",
+      "hint": "domainforge rule test --object Ordering.Order"
     }
   ],
   "next": []

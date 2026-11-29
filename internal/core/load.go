@@ -71,12 +71,22 @@ func validateProject(ctx context.Context, d Deps, p *model.Project) []contract.P
 	return validateWith(ctx, d, p, nil)
 }
 
+// validateCounting is validateProject that also counts the rule cases
+// its budget did not reach (validate's not_run).
+func validateCounting(ctx context.Context, d Deps, p *model.Project, notRun *int) []contract.Problem {
+	return validateOpts(ctx, d, p, nil, notRun)
+}
+
 // validateWith is validateProject sharing rule case outcomes through
 // cases (edit's before and after: each unchanged case runs once).
 func validateWith(ctx context.Context, d Deps, p *model.Project, cases *model.CaseMemo) []contract.Problem {
+	return validateOpts(ctx, d, p, cases, nil)
+}
+
+func validateOpts(ctx context.Context, d Deps, p *model.Project, cases *model.CaseMemo, notRun *int) []contract.Problem {
 	lookup, set, hint := schemaLookup(ctx, d, p)
 	version := set.Version
-	probs := model.Validate(ctx, p, model.Options{Schema: lookup, SchemaHint: hint, Expressions: expressions(d), RuleBudget: d.ruleBudget, Cases: cases})
+	probs := model.Validate(ctx, p, model.Options{Schema: lookup, SchemaHint: hint, Expressions: expressions(d), RuleBudget: d.ruleBudget, Cases: cases, NotRun: notRun})
 	if lookup == nil || version == "" || p.SchemaorgVersion == "" || version == p.SchemaorgVersion {
 		return append(probs, outOfDomain(p, set)...)
 	}

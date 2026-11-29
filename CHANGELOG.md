@@ -74,3 +74,57 @@ MCP tool list, slimmed for small models (the tool count stays 22):
   `strict` and `check_unchanged` are not in the input schemas.
 - Every output schema is cut below two levels under `data` (a cut part is `{"description": …}`),
   and a test caps the tool list's bytes.
+
+Commands, MCP inputs and output fields renamed outright (cleanup 4, S6), with no aliases: a script
+or an agent that uses an old name must change.
+
+| Old | New | Where | Why |
+|---|---|---|---|
+| `gen diff` (operation `gen.diff`) | `gen run` (`gen.run`); the MCP tool stays `generate` | CLI | a "diff" that wrote; the command and the tool now read as one thing |
+| `gen diff --dry-run=false`, `generate`'s `dry_run: false` | `gen run --write`, `generate`'s `write: true` | CLI, MCP | a dry run by default, said as a positive flag; `dry_run` is gone from `generate` |
+| `object field mv` (`object.field.mv`) | `object field reorder` (`object.field.reorder`) | CLI | it reorders within an object; `object mv` (to another context) is a move and stays |
+| `rule check` (`rule.check`) | `rule typecheck` (`rule.typecheck`), without `--expr` | CLI | `check` names gates ([contract.md, Checks](docs/contract.md#checks)); this one type-checks |
+| `rule report [--rule R] [--object O] [--context C] [--check]` | `rule test [R] [--object O] [--context C] --report`; without `--report`, the gate | CLI, MCP (`rule_test` gains `report`, `object`, `context`) | one command runs cases; the flag picks the polarity |
+| `rule.unchecked` for rule cases a budget did not reach | `rule.not_run` | problem code | `unchecked` keeps one meaning per place: the result (an absent field), `machine.rule_unchecked`, and `rule.unchecked` for expressions that could not be checked at all |
+| `unchecked` (`rule report`'s, its rules', `rule test`'s) | `not_run`; `validate`'s data gains `not_run` | output field | the same |
+| `rule.unchecked` (exit 70) when the expression checker does not build in a rule command | `internal` (exit 70) | problem code | a bug, not a finding |
+
+Exit codes follow one polarity rule ([contract.md, Checks](docs/contract.md#checks)): a command whose last word is
+`test`, `check` or `validate` is a gate (exit 1 when what it checks fails; `--report` for exit 0),
+and every other command that reports a verdict exits 0 unless `--check`. No old name is kept.
+
+- `validate` fails on a stale import pin too (it was a warning unless `--check`); `validate
+  --report` exits 0 with `data.errors` and the problems. `--check` and `--strict` are gone.
+- `apply --check-unchanged` is gone: `apply --check`.
+- `object check` is a gate: exit 1 when the state is not a valid instance. `--report` gives the old
+  exit 0; `object check --check` is gone.
+- `rule typecheck --check` is new: exit 1 when the expression does not type-check.
+- `rule test RULE --payload P` without `--expect` is an evaluation: exit 0 with its result, `error`
+  included (it was exit 1 when the payload could not be evaluated).
+- A failed `validate` prints its report (`Failed: N files checked, …`) on stdout, as every failed
+  gate does, and so does a failed `rule test RULE` (its cases' results, traced or not).
+- `object check --report`'s problems are its findings (`object.bad_field`, `object.rule_failed`),
+  as the gate's are; they were `[]` beside `data.ok: false`.
+- Over MCP, `generate` with `dry_run` and `validate` with `check` (any value) fail with an envelope,
+  `model.bad_value` naming `write` and `report`, instead of the SDK's "unexpected additional
+  properties" ([contract.md, Gone inputs](docs/contract.md#gone-inputs)); they never act.
+- `model_rm`, `model_rename`, `schema_map` and `schema_unmap` advertise no output schema (their
+  structured content is unchanged).
+- The TUI's and the playground's header count `validate --report`'s problems: a stale import pin
+  is a warning there, not the gate's error.
+
+Output:
+
+- A `date` field's value is written `YYYY-MM-DD` (`2026-03-02`), not `2026-03-02T00:00:00Z`, in
+  text and JSON: `machine simulate`'s and `flow simulate`'s objects and changes, traces, and the
+  `eval` target's Go and TypeScript runtimes (`simulate`, `step`, `runFlow`). A `datetime` stays
+  RFC 3339. Input is unchanged: a date is still read in any of the three payload shapes
+  ([contract.md, Dates and other values](docs/contract.md#dates-and-other-values)).
+- Text mode prints a layout for every command; the YAML dump of `data` is gone from `context show`,
+  `object show`, `term show`, `req show`, `machine show`, `flow show`, `rule show`, `object check`,
+  `machine analyze`, `rule typecheck`, `rule scaffold`, `rule test --report`, `source list`, `import
+  list`, `gen locate`, `gen settings`, `db status`, `db pull`, `embed status` and `embed pull`
+  ([contract.md, Text output](docs/contract.md#text-output)). `--json` and `-o yaml` are unchanged.
+  With `--verbose` the text drops nothing: descriptions (fields, states, transitions), a
+  transition's command and actions, a flow step's instances, holds, releases, policy and failures,
+  an import's namespace and fingerprint, a database's path; a test holds every field to it.

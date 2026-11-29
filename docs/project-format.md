@@ -1195,7 +1195,7 @@ search](model-internals.md#the-project-search).
 | CLI | MCP tool | What it does |
 |---|---|---|
 | `init <name>` | `project_init` | Create a project in the project directory (`--project`, default the current one: init never [searches](#finding-the-project)) |
-| `validate` | `validate` | Check the model; exit 1 on errors (`--check`, the gate: a stale import pin too) |
+| `validate` | `validate` | Check the model: a gate, exit 1 on errors, a stale import pin among them; `--report` (`report: true`) the same at exit 0, a stale pin a warning |
 | `export` | `model_get` | The whole model as one document (`--import NAME`: an import's project, read-only) |
 | `apply -f FILE` | `model_apply` | Merge a document into the model; `--check`: exit 1 if it would change anything |
 | `fmt` | `model_fmt` | Rewrite stale names, give elements without an identity one, and write every file in canonical form |
@@ -1203,15 +1203,15 @@ search](model-internals.md#the-project-search).
 | `rename <ref> <new>` | `model_rename` | Rename any element, or move an object (`Context.Name`) |
 | `schema map <target> <term>`, `schema unmap <target>` | `schema_map`, `schema_unmap` | Map an object to a type (`--field F=P`: and fields of it, one write) or a field to a property; unmap |
 | `schema suggest <object>`, `schema suggest --all \| --context C` | `schema_suggest` | Rank mappings for an object and its fields; a batch: every unmapped object and field |
-| `rule test [rule]` | `rule_test` | Run a rule's cases, or evaluate a rule, field constraint, guard or ad-hoc expression on a payload; with no rule, every rule's cases; exit 1 on a failing case; `--trace` (`trace: true`) adds why each result is what it is ([Why a rule failed: traces](project-behaviour.md#why-a-rule-failed-traces)) |
-| `object check <object> --payload P` | (CLI only) | Check a state against an object: required fields, types, enums, constraints and its rules ([Checking an instance](project-behaviour.md#checking-an-instance)) |
+| `rule test [rule]` | `rule_test` | Run a rule's cases, or evaluate a rule, field constraint, guard or ad-hoc expression on a payload; with no rule, every rule's cases (`--object`, `--context` narrow them); a gate, exit 1 on a failing case, and `--report` (`report: true`) the same run as data at exit 0; `--trace` (`trace: true`) adds why each result is what it is ([Why a rule failed: traces](project-behaviour.md#why-a-rule-failed-traces)) |
+| `object check <object> --payload P` | (CLI only) | Check a state against an object: required fields, types, enums, constraints and its rules ([Checking an instance](project-behaviour.md#checking-an-instance)); a gate, exit 1 when it is not a valid instance, `--report` the same at exit 0 |
 | `machine simulate <machine>` | `machine_simulate` | Step a lifecycle through events with sample payloads (`--flow`: in a flow, starting where it starts the machine); a flow run is `flow simulate` ([contract.md, MCP-only inputs](contract.md#mcp-only-inputs)) |
 | `flow simulate <flow>` | `machine_simulate` with `flow` and no `machine` | Run a flow's steps end to end ([Running a flow](project-behaviour.md#analysis-and-simulation)); `--expect END[@STEP]`: exit 1 on another end |
 | `machine`, `flow`, `rule` … | (CLI only) | Add, list, show, edit, remove, analyze; see [Edit commands](#edit-commands) |
 | `context`, `object`, `object field`, `term`, `req` … | (CLI only) | Add, list, show, edit, rename, move and remove one element at a time |
 | `source add\|set\|clear REF`, `source list [--path P] [--url U] [--ref T] [--within REF]` | (CLI only) | Change an element's sources; list every element's sources, filtered: which elements cite a file, a URL or a citation ([Sources](#sources-citations-and-code-locations)) |
 | `import list\|add\|rm\|pin` | (CLI only: `model_apply` sets `imports:`, `model_get` with `import` reads an import's project) | Import other projects read-only ([Federation](#federation-imports)) |
-| `gen diff`, `gen trace` | `generate`, `trace` | Generate every enabled target (a dry run by default over MCP), and trace output to the model; `gen openapi\|jsonschema\|tla\|docs\|eval\|all`, `gen check`, `gen targets`, `gen settings` and `gen set\|unset\|enable\|disable` are CLI only ([Generation](#generation)) |
+| `gen run`, `gen trace` | `generate`, `trace` | Generate every enabled target, or `--target`'s (a dry run unless `--write`), and trace output to the model; `gen openapi\|jsonschema\|tla\|docs\|eval\|all`, `gen check`, `gen targets`, `gen settings` and `gen set\|unset\|enable\|disable` are CLI only ([Generation](#generation)) |
 
 **init** writes `domainforge.yaml` (name, namespace, `schemaorg_version`,
 the project's `meta:`), `glossary.yaml` (`terms: []`) and
@@ -1304,7 +1304,7 @@ problems that are the ones the change introduces).
 |---|---|
 | `context` | `add NAME [--description]`, `list`, `show NAME`, `rename OLD NEW`, `rm NAME`, `relate FROM TO --kind K [--role] [--note]`, `unrelate FROM TO` |
 | `object` | `add Ctx.Name --kind K [--aggregate] [--description] [--schema]`, `list [--context] [--kind]`, `show REF`, `edit REF [--kind] [--aggregate] [--description] [--schema]`, `rename REF NEW`, `mv REF CONTEXT`, `rm REF` |
-| `object field` | `add OBJ NAME TYPE [--required] [--identity] [--description] [--schema] [--custom] [--enum a,b]`, `edit REF …`, `rename REF NEW`, `mv REF --before\|--after FIELD`, `rm REF` |
+| `object field` | `add OBJ NAME TYPE [--required] [--identity] [--description] [--schema] [--custom] [--enum a,b]`, `edit REF …`, `rename REF NEW`, `reorder REF --before\|--after FIELD`, `rm REF` |
 | `term` | `add NAME [--definition] [--synonym …] [--forbidden …] [--shard S]`, `list`, `show NAME`, `edit NAME …`, `rename OLD NEW`, `rm NAME` |
 | `req` | `add --title T [--body] [--status] [--acceptance …] [--external-id X] [--shard S]`, `list [--status]`, `show ID`, `edit ID …`, `link ID OBJ`, `unlink ID OBJ`, `rm ID` |
 | `schema` | `map TARGET TERM`, `unmap TARGET [--custom]`, `suggest OBJ [--type T] [-n N]`, `suggest --all\|--context C [-n N]` |
@@ -1315,7 +1315,7 @@ problems that are the ones the change introduces).
 | `flow step`, `flow failure` | `step add FLOW COMMAND [--actor] [--aggregate \| --instance \| --instances A,B] [--event] [--policy]`, `step edit FLOW/COMMAND [--actor] [--aggregate] [--instance] [--instances A,B] [--event] [--policy]`, `step rm FLOW/COMMAND` (setting one of `--aggregate`, `--instance` and `--instances` to a value clears the others; `--instances` with one name writes `instance:`), `failure add FLOW/COMMAND --when T [--event] [--instance \| --instances A,B] [--compensation]`, `failure edit FLOW/COMMAND WHEN [--when] [--event] [--instance] [--instances A,B] [--compensation]` (an empty value clears; setting `--instance` or `--instances` clears the other), `failure rm FLOW/COMMAND WHEN` (its text or number) |
 | `flow instance` | `add FLOW NAME --aggregate OBJ [--start STATE] [--with FIELD=VALUE …] [--shared]`, `edit FLOW NAME [--name NEW] [--aggregate] [--start] [--with FIELD=VALUE …] [--with-clear] [--shared=true\|false]` (`--name` renames it: every step's, failure path's and interruption's `instance:`/`instances:` that names it follows, listed as rewritten) (`--start ''` clears; `--with` repeats, splits at the first `=`, reads VALUE as a YAML or JSON value, `FIELD=` removes it; `--with-clear` removes them all first), `rm FLOW NAME` (lists the steps, failure paths and interruptions that name it, which become `flow.unknown_instance`) |
 | `flow interruption` | `add FLOW --when T [--event] [--instance \| --instances A,B] [--compensation]`, `edit FLOW WHEN [--when] [--event] [--instance] [--instances A,B] [--compensation]` (as `failure edit`), `rm FLOW WHEN` (its text or number) |
-| `rule` | `add OBJ [--expression CEL] [--message] [--severity] [--requirement …] [--id]`, `list [--context] [--object] [--kind] [--enforcement]`, `show R`, `edit R …`, `rm R`, `test R [--payload] [--expect] [--expression]` |
+| `rule` | `add OBJ [--expression CEL] [--message] [--severity] [--requirement …] [--id]`, `list [--context] [--object] [--kind] [--enforcement]`, `show R`, `edit R …`, `rm R`, `test [R] [--payload] [--expect] [--expression] [--object O\|--context C] [--report] [--trace]`, `typecheck --object OBJ --expression CEL [--event E] [--new-event] [--field F] [--check]`, `scaffold R` |
 | `rule case` | `add R [--payload P] --expect pass\|fail [--name]` (no payload: `{}`), `edit R CASE [--payload] [--expect] [--name]`, `rm R CASE` (CASE: its name or number) |
 | `object field` (constraints) | `add`/`edit … [--min N] [--max N] [--min-length N] [--max-length N] [--pattern RE] [--format F]` (on edit, `''` clears) |
 | (root) | `rm REF [--kind K]`, `rename REF NEW [--kind K]` |
@@ -1329,7 +1329,7 @@ transitions, rules, flows and steps as in
 element can also be named by its meta URI (the `uri` problems carry): the
 fragment finds it, and the URI must carry the project's namespace and the
 path shape of its kind. A term whose name holds `->` is read as a relation
-unless `--kind term` says otherwise. `object field mv`'s `--before` and
+unless `--kind term` says otherwise. `object field reorder`'s `--before` and
 `--after` take a bare field name or a qualified one of the same object. `rm` and `rename` take any kind, and `--kind` narrows a
 name that is, say, both a term and an object (`Order`).
 
@@ -1443,20 +1443,21 @@ Spellings and short flags, as they were and as they are:
 | Was | Is |
 |---|---|
 | `machine analyze`, summarised "Analyse a state machine", and "analyse" in the `machine` group's summary | "Analyze" in both: a word that names a command is spelled as the command. Other prose keeps the docs' British spelling (behaviour, `cancelled`) |
-| `-y` on the `rm` family's `--yes` only, not on `gen all`, `gen diff` (`gen run` after S6), `gen <target>`, `project delete` or `project restore` | `-y` on every `--yes` |
+| `-y` on the `rm` family's `--yes` only, not on `gen all`, `gen diff` (now `gen run`), `gen <target>`, `project delete` or `project restore` | `-y` on every `--yes` |
 | `short:` tags chosen field by field (`-n` on `--limit`, `-d` on `--depth`, `-f` on `-f FILE`) | a closed table in opgen, by flag name: `-y` `--yes`, `-n` `--limit` (as `head -n`), `-d` `--depth`, `-f` `--file`; every flag of that name has it and no other flag has one, beside the global `-o`, `-q`, `-v` and `-h`. There is no `short` tag |
 | `(repeat the flag)` and `comma-separated` in the tags' text, so on MCP too | appended by opgen to the CLI's usage only ([contract.md, Help and usage errors](contract.md#help-and-usage-errors)) |
 | field names in summaries and descriptions (`unless dry_run is false`, `the step interrupt_at names`) | `{{dry_run}}`, rendered `--dry-run` on the CLI and `dry_run` on MCP ([contract.md, Tool descriptions](contract.md#tool-descriptions)) |
-| `--object` as a filter (`Context.Object` on `machine list`, `rule list`, `rule report`, `rule check`), a payload (`machine simulate`) and an `INSTANCE=PAYLOAD` list (`flow simulate`, and `machine_simulate`'s `instance_object` over MCP) | the filter and the payload stay; the list is `flow simulate --instance-payload` and `machine_simulate`'s `instance_payload`, beside `payload`, `failure_payload` and `interrupt_payload` (`instances` already means a list of instance names on `flow step`, `flow failure` and `flow interruption`) |
+| `--object` as a filter (`Context.Object` on `machine list`, `rule list`, `rule report`, `rule check`, now `rule test --report` and `rule typecheck`), a payload (`machine simulate`) and an `INSTANCE=PAYLOAD` list (`flow simulate`, and `machine_simulate`'s `instance_object` over MCP) | the filter and the payload stay; the list is `flow simulate --instance-payload` and `machine_simulate`'s `instance_payload`, beside `payload`, `failure_payload` and `interrupt_payload` (`instances` already means a list of instance names on `flow step`, `flow failure` and `flow interruption`) |
 | `--event`: an event object (one, on the edit commands and `rule check`) or the events to apply (repeatable, `machine simulate`) | kept: both name events, and the type shows in help |
 | `--field`: the state field (`machine add`, `machine edit`), the field an effect sets (`rule check`), and `FIELD=PROPERTY` pairs (`schema map`, repeatable) | kept: each names fields of the object the command is about |
 | `--name`: a new name (`project edit`, `rule case edit`, and `flow instance edit`, whose input field is `new_name`) or a name to give (`project duplicate`, `rule case add`) | kept: each sets the name of the thing the command is about |
 | `--payload`: the object's fields (`object check`, `rule test`, `rule case`) or `STEP=PAYLOAD` pairs (`flow simulate`, repeatable) | kept: the type shows in help, and `machine simulate` no longer has the second |
 | `--source`: a boolean (`object show`: also return the file) or sources to add (`source add`, `source set`, repeatable) | kept: `object show --source` reads as "with its source" |
-| `--strict`, `--check-unchanged`, `rule check --expr` (hidden old names) | not on MCP (the tool's input schema leaves a `deprecated:` field out); removed from the CLI by S6 |
+| `--strict`, `--check-unchanged`, `rule check --expr` (hidden old names) | gone, with the `deprecated` tag (S6): `validate` is a gate by default, `apply --check`, `rule typecheck --expression`; a usage error names what replaced each |
 
-`object field mv` (which reorders), `gen diff`, `rule check` and `rule report` change names in
-the same pass; their entries are in [CHANGELOG.md](../CHANGELOG.md).
+`object field mv` (which reorders), `gen diff`, `rule check` and `rule report` changed names in
+S6: `object field reorder`, `gen run`, `rule typecheck` and `rule test --report`; their entries are
+in [CHANGELOG.md](../CHANGELOG.md), and a usage error names the new command.
 
 ### Edits
 
@@ -1670,8 +1671,11 @@ embedding server, and a labelled set should retune them.
 
 ## validate
 
-`validate` returns problems in the usual envelope. Errors make it exit 1;
-warnings do not. Each problem's location is `file:line (Element.field)`
+`validate` returns problems in the usual envelope. It is a gate
+([contract.md, Checks](contract.md#checks)): errors, a stale import pin
+(`import.changed`) among them, make it exit 1; warnings do not. With
+`--report` it exits 0 whatever it finds (a stale pin is then a warning). A project that does not load at
+all fails as any command on it does: there is no report to make. Each problem's location is `file:line (Element.field)`
 (`contexts/ordering/objects/order.yaml:10 (Order.customer)`); elements not
 yet written have no line. A problem about an element that has an identity
 also carries its meta URI in `uri`, so a front end can find the element by
@@ -1741,7 +1745,8 @@ fragment whatever its line is now. The checks:
 | `rule.duplicate_id` | error | semantic | two objects have a rule with one ID (a copied file) |
 | `rule.bad_constraint` | error (warning for an unknown format, or an enum value not of the field's type) | semantic | a field constraint does not suit the field's type, or min > max, or a pattern does not compile |
 | `rule.number_equality` | info | | a rule or guard compares a `number` (a binary double) with `==` or `!=`: `0.1 + 0.2` is not `0.3` in doubles; a `decimal` field compares exactly ([Exact decimals](project-behaviour.md#exact-decimals)) |
-| `rule.unchecked` | warning | | expressions were not checked (no checker: library callers), or N rule cases were not run because the validation's 30-second budget ran out (or it was cancelled); reported once, and an edit reports the count only when the budget ran out after the change and not before. A flow instance's `with:` value the budget did not finish is not this warning but a `flow.with_value` error ("its constraints were not checked"): it fails closed |
+| `rule.unchecked` | warning | | expressions were not checked: no checker (library callers), or it could not be built; reported once |
+| `rule.not_run` | warning | | N rule cases were not run because the validation's 30-second budget ran out (or it was cancelled), the count also `data.not_run`; reported once, and an edit reports it only when the budget ran out after the change and not before (compared by the code, never the message). A flow instance's `with:` value the budget did not finish is not this warning but a `flow.with_value` error ("its constraints were not checked"): it fails closed |
 | `flow.unknown_object` | error | semantic | a step's or an instance's aggregate, a step's event, or a failure's or interruption's event, is not an object |
 | `flow.wrong_kind` | warning | | a step's or instance's aggregate is not an aggregate or entity, or an event not an `event` |
 | `flow.unknown_instance` | error | semantic | a step's, failure path's or interruption's `instance:` or `instances:` (or a step's `holds` or `releases`) names no instance of its flow |
@@ -1838,7 +1843,7 @@ the hints that led newcomers astray.
   project without the field `F`, hints `domainforge object field add
   Ctx.Event F <type>` instead of editing the guard. The field comes from
   CEL's parsed AST (the `event.F` select at the error's offset), never
-  from the message text, the same reading `rule check --new-event` makes.
+  from the message text, the same reading `rule typecheck --new-event` makes.
   `machine transition add` that creates the event also says so in its
   result, `also object Lending.HandOut (created, no fields)`, and its
   problems carry that hint: the guard fails to type-check until the
@@ -1846,7 +1851,7 @@ the hints that led newcomers astray.
   carries only a message and a position today, so the Expressions seam
   gains the select's field name (`ExprIssue.EventField`, filled by
   `internal/expr` from the checked AST when the undefined field is a
-  select on `event`); `rule check --new-event` reports the same type
+  select on `event`); `rule typecheck --new-event` reports the same type
   error before the add, and gets the same hint.
 - **No schema database.** The hint of every "the database is not
   installed" problem (`db.unavailable`, `model.schema_unchecked`, `schema

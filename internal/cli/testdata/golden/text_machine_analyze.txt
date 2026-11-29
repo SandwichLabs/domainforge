@@ -1,0 +1,10 @@
+Ordering.Order#lifecycle: 0 errors, 0 warnings
+States:
+  STATE      REACHABLE  DEAD END
+  Draft      yes        no
+  Placed     yes        no
+  Paid       yes        no
+  Shipped    yes        no
+  Delivered  yes        no
+  Cancelled  yes        no
+  Refunded   yes        no

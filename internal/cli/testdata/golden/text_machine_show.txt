@@ -1,0 +1,22 @@
+machine Ordering.Order#lifecycle (field status)
+description  An order from checkout to delivery.
+file         contexts/ordering/objects/order.yaml
+States:
+  STATE      INITIAL  TERMINAL  REACHABLE  DESCRIPTION
+  Draft      yes      no        yes        Being filled in; not yet placed.
+  Placed     no       no        yes
+  Paid       no       no        yes
+  Shipped    no       no        yes
+  Delivered  no       yes       yes
+  Cancelled  no       yes       yes
+  Refunded   no       yes       yes
+Transitions:
+  FROM     EVENT                     TO         COMMAND  GUARD                  EFFECTS  ACTIONS             DESCRIPTION
+  Draft    OrderPlaced               Placed     place    size(lines) > 0                 Request payment
+  Placed   PaymentReceived           Paid       pay      event.amount == total
+  Paid     OrderShipped              Shipped    ship
+  Shipped  OrderDelivered            Delivered  deliver
+  Draft    OrderCancelled            Cancelled  cancel
+  Placed   OrderCancelled            Cancelled  cancel
+  Paid     OrderRefunded             Refunded   refund                                   Refund the payment
+  Placed   Payments.PaymentDeclined  Cancelled                                                               A payment declined for it cancels the order.

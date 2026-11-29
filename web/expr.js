@@ -14,7 +14,7 @@
 //     replace the path before the cursor (past the list, the word as
 //     typed), as the TUI's; a click picks one. A listbox with
 //     aria-activedescendant on the input.
-//   - Live check: rule check (read-only) on each pause in typing (150 ms);
+//   - Live check: rule typecheck (read-only) on each pause in typing (150 ms);
 //     a newer edit cancels the read in flight (latest wins), and a result
 //     applies only to the field and the edit it started from. A write
 //     starting cancels the checks of the open forms (cancelChecks), and a
@@ -328,7 +328,7 @@ export function exprField({ bridge, page, value = "", scope, check, checkNow = f
     if (ev) flags.push(["--event", ev]);
     if (field) flags.push(["--field", field]);
     if (check.newEvent && ev) flags.push(["--new-event"]);
-    const argv = ["--json", ...cmd(["rule", "check"], [], flags)];
+    const argv = ["--json", ...cmd(["rule", "typecheck"], [], flags)];
     const { id: rid, done } = bridge.start("run", { argv, files: {} });
     const run = { id: rid };
     C.run = run;

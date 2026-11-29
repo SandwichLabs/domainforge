@@ -62,12 +62,15 @@ func (v *validator) checkExpressions(ctx context.Context, opts Options) {
 			}
 		}
 	}
+	if opts.NotRun != nil {
+		*opts.NotRun = rc.unrun
+	}
 	if rc.unrun > 0 {
 		why := BudgetRanOut
 		if parent.Err() != nil {
 			why = "the validation was cancelled" // by its caller, not the budget
 		}
-		v.add(CodeRuleUnchecked, contract.SeverityWarning, "", "domainforge rule test <rule-id>",
+		v.add(CodeRuleNotRun, contract.SeverityWarning, "", "domainforge rule test <rule-id>",
 			"%d rule %s not run: %s", rc.unrun, textsafe.Plural(rc.unrun, "case", "cases"), why)
 	}
 }
@@ -85,7 +88,7 @@ func budgetOf(opts Options) time.Duration {
 	return ValidateTimeout
 }
 
-// BudgetRanOut ends the rule.unchecked warning that counts the rule cases
+// BudgetRanOut ends the rule.not_run warning that counts the rule cases
 // a validation did not run.
 const BudgetRanOut = "the validation time budget ran out"
 

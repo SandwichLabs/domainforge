@@ -98,7 +98,7 @@ References: `Context`, `Context.Object`, `Context.Object.field`, a glossary term
 ### Generated output
 
 - `gen/` is generated and read-only: `domainforge gen all` writes `gen/openapi.yaml` and `gen/schemas/<Object>.json`; never edit them, change the model and generate again.
-- `domainforge gen diff --json` shows what generating would change (MCP: `generate`, a dry run unless `dry_run` is false). A model with validation errors is not generated (`gen.blocked`, exit 1); a file edited by hand is replaced only with `--yes`.
+- `domainforge gen run --json` shows what generating would change (MCP: `generate`, a dry run unless `write` is true). A model with validation errors is not generated (`gen.blocked`, exit 1); a file edited by hand is replaced only with `--yes`.
 - Problems `gen.rule_extension` and `gen.rule_docs` name rules the schemas cannot enforce: write a rule as a field constraint to make it a JSON Schema keyword.
 - `domainforge gen trace gen/openapi.yaml:<n> --json` names the model element a generated line comes from, with its file and line (MCP: `trace`).
 
@@ -111,7 +111,7 @@ References: `Context`, `Context.Object`, `Context.Object.field`, a glossary term
 | Code | Meaning |
 |---|---|
 | 0 | success |
-| 1 | the model has validation errors, or a check did not pass (--check): a rule case, gen diff --check, apply --check, validate --check, flow simulate --check |
+| 1 | a gate did not pass: the model has errors (validate), a rule case (rule test), an invalid state (object check), a TLA+ check (gen check), or with --check gen run, apply, rule typecheck, machine analyze, flow simulate |
 | 2 | usage error: unknown command, bad flag or argument, invalid config value, removal without --yes |
 | 3 | not found: project, element or schema term |
 | 4 | unavailable: the schema database, the embedding server, or storage |
@@ -123,7 +123,7 @@ References: `Context`, `Context.Object`, `Context.Object.field`, a glossary term
 - Pass `--json` and branch on `ok`, problem `code`s and the exit code, never on message text.
 - Pass `--no-input`: nothing prompts (it is the default without a terminal).
 - Removals need `--yes`; without it nothing is removed and the error lists what would break.
-- Every write except the downloads (`db pull`, `embed pull`) takes `--dry-run`, which returns the same result (with unified diffs for model files) and writes nothing.
+- Every write except the downloads (`db pull`, `embed pull`) takes `--dry-run`, which returns the same result (with unified diffs for model files) and writes nothing; `gen run` is a dry run unless `--write`.
 - Adds take `--if-not-exists`, so retries are safe.
 - Over MCP (`domainforge mcp`) the model operations are tools: `model_get`, `model_apply`, `validate`, `schema_search`, `schema_suggest`, `schema_map`, `schema_unmap`, `model_rm`, `model_rename`, `rule_test`, `machine_simulate`, `generate`, `trace` and more.
 <!-- domainforge:end -->

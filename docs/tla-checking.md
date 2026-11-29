@@ -58,11 +58,11 @@ check a project; TLC still works on the same files (*Running TLC*).
   command is `run.cancelled` (exit 4), as any other: no result for what it
   did not finish (`tla.cancelled` is the checker's own code, seen from
   `tools/tlacheck`). A model with no machine, flow or
-  rule checks nothing (`tla.nothing`, info) and passes.
+  rule typechecks nothing (`tla.nothing`, info) and passes.
 - **Gate or report.** It is a gate (docs/contract.md, Checks): exit 1 and
   data null when any finding is an error, the findings first; text output
   prints the result too. `--report` returns the result as data at exit 0
-  whatever it found (`passed` says it), as `rule report` is to `rule test`:
+  whatever it found (`passed` says it), as `rule test --report` is to `rule test`:
   the way to read the traces as JSON.
 - **The text says properties and witnesses apart.** The JSON keeps TLC's
   words (`expect` and `verdict` `holds` or `violated`, and `totals`

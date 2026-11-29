@@ -7,7 +7,7 @@ package tui
 // machines' guards; validate's problems mark them), edited through the same
 // core operations as the CLI and the shared rule editor (rules_edit.go) and
 // guard editor (lifecycle_edit.go). Its reads are explicit: t and T run
-// tests (rule report), S scaffolds samples (rule scaffold), the Output tab
+// tests (rule test --report), S scaffolds samples (rule scaffold), the Output tab
 // locates the rule in the generated files (gen locate); none runs on a
 // snapshot.
 //

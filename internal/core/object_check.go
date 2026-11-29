@@ -17,7 +17,7 @@ import (
 type ObjectCheckIn struct {
 	Object  string `json:"object" arg:"object" jsonschema:"the object: Context.Object"`
 	Payload string `json:"payload" flag:"payload" payload:"value" jsonschema:"the state to check, as JSON or YAML: the object's fields ({} for none)"`
-	Check   bool   `json:"check,omitempty" flag:"check" jsonschema:"a gate (docs/contract.md, Checks): fail (exit 1, object.bad_field per field issue, object.rule_failed per failing error-severity rule) unless ok; the report is printed in text mode"`
+	Report  bool   `json:"report,omitempty" flag:"report" jsonschema:"report what it finds as data at exit 0 instead of failing (exit 1, object.bad_field per field issue, object.rule_failed per failing error-severity rule) unless ok"`
 }
 
 // Codes of object check --check's findings.
@@ -39,7 +39,7 @@ type ObjectCheckOut struct {
 func ObjectCheck() Op[ObjectCheckIn, ObjectCheckOut] {
 	return Op[ObjectCheckIn, ObjectCheckOut]{
 		Meta: Meta{Name: "object.check", Path: []string{"object", "check"}, ReadOnly: true,
-			Summary: "Check a state against an object: required fields, types, enums, constraints and its rules"},
+			Summary: "Check a state against an object: required fields, types, enums, constraints and its rules; a gate unless {{report}}"},
 		Run: runObjectCheck,
 	}
 }
@@ -86,10 +86,13 @@ func runObjectCheck(ctx context.Context, d Deps, in ObjectCheckIn) (Result[Objec
 		}
 	}
 	probs := unknownKeyWarnings(sc, model.ExprType{Kind: model.ExprObject, Object: c.Name + "." + o.Name}, payload, "payload")
-	if in.Check && !out.OK {
-		return Result[ObjectCheckOut]{}, checkFailed(out, objectFindings(p, c, o, out), probs)
+	findings := objectFindings(p, c, o, out)
+	if !in.Report && !out.OK {
+		return Result[ObjectCheckOut]{}, checkFailed(out, findings, probs)
 	}
-	return Result[ObjectCheckOut]{Data: out, Problems: probs, Next: []string{"domainforge object show " + quote(objRef(c, o))}}, nil
+	// A report's problems are its findings, errors included, then the
+	// warnings (docs/contract.md, Checks).
+	return Result[ObjectCheckOut]{Data: out, Problems: append(findings, probs...), Next: []string{"domainforge object show " + quote(objRef(c, o))}}, nil
 }
 
 func checkErr(ctx context.Context, err error) error {
@@ -103,7 +106,7 @@ func checkErr(ctx context.Context, err error) error {
 	return contract.Fail(contract.ExitUsage, model.CodeBadValue, err.Error(), "")
 }
 
-// objectFindings are object check --check's findings: one error per field
+// objectFindings are object check's findings: one error per field
 // issue (at the top-level field its path starts in), one for a truncated
 // list, then one per error-severity rule that fails or errs.
 func objectFindings(p *model.Project, c *model.Context, o *model.Object, out ObjectCheckOut) []contract.Problem {

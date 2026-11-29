@@ -347,10 +347,10 @@ renamed away), the imported one when only it does, and is ambiguous
   is not `bundle.Fingerprint` (which hashes every file, `gen/`
   included). Written `sha256:<64 hex>`.
 - **Stale pins.** When `pin` is given and the fingerprint differs,
-  `validate` and the edits warn `import.changed` with both fingerprints
+  the edits and `validate --report` warn `import.changed` with both fingerprints
   (hint `domainforge import pin NAME`) and go on with the files as they
-  are; `validate --check` makes it an error (exit 1), and a real `gen`
-  run, `gen diff --check` and `gen check` refuse with `gen.blocked`
+  are; `validate` makes it an error (exit 1), and a real `gen`
+  run, `gen run --check` and `gen check` refuse with `gen.blocked`
   (below). Without `pin` the import follows its files.
 
 ## Validate and generation
@@ -371,7 +371,7 @@ The codes; a load problem is at the import's entry in `domainforge.yaml`
 | `import.not_importable` | error | semantic | a qualified name where it may not stand, or an embedded imported object that is not a value object |
 | `import.broken` | error | semantic | an imported object this project inlines has a field whose type does not parse or resolve in its project |
 | `import.transitive` | error / warning | semantic | an object this project inlines names one of its project's own imports (error); an import whose project has imports of its own, none needed here (warning) |
-| `import.changed` | warning | | the import's fingerprint is not its `pin` (an error under `validate --check`) |
+| `import.changed` | warning | | the import's fingerprint is not its `pin` (an error under `validate`, a warning under `validate --report`) |
 | `import.unavailable` | warning | | imports cannot be read here (no `Deps.Imports`: the browser) |
 | `import.read_only` | (command) | | exit 2: a command would change an imported element |
 
@@ -389,7 +389,7 @@ object is the imported identity field's own type (never this project's
 `ids` format) with `x-domainforge-ref: RLTO:Leasing.RentalAgreement`.
 TLA+ reads an embedded imported object's fields like a local one's
 (`D_RLTO_Leasing_Money`); the docs target names imported elements as text.
-Nothing of the imported project is regenerated. A real run, `gen diff
+Nothing of the imported project is regenerated. A real run, `gen run
 --check` and `gen check` refuse with `gen.blocked` while an import named
 here does not load (`import.unavailable` included) or is not its pin
 (`import.changed`); when any error blocking it is an `import.*` one, the check reports

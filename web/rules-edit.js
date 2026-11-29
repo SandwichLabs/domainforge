@@ -8,7 +8,7 @@
 // ambiguous is refused with a notice and nothing sent), and a select
 // callback that puts the caller's cursor on what the write made.
 //
-// Test runs are rule report (a read that reports every case's result as
+// Test runs are rule test --report (a read that reports every case's result as
 // data, exit 0), stored per rule with the stamp of the snapshot they ran
 // on (host.runs): shown only while that stamp is the snapshot's.
 //
@@ -154,9 +154,10 @@ function resolveRule(P, t) {
   return { r: { ...x, ref: x.r.id }, missed: "" };
 }
 
-// runOf is a rule report entry as a stored run.
+// runOf is a rule's run (rule test --report: the data of a rule named, or
+// an entry of rules) as a stored run; unchecked counts its cases not run.
 export function runOf(stamp, rr) {
-  return { stamp, running: false, passed: rr.passed || 0, failed: rr.failed || 0, unchecked: rr.unchecked || 0,
+  return { stamp, running: false, passed: rr.passed || 0, failed: rr.failed || 0, unchecked: rr.not_run || 0,
     errored: (rr.issues || []).length > 0, results: rr.results || [], issues: rr.issues || [], failure: "" };
 }
 
@@ -486,7 +487,7 @@ export function ruleEditor(host) {
     return null;
   }
 
-  // ---- test runs (rule report: reads, latest wins) --------------------------
+  // ---- test runs (rule test --report: reads, latest wins) --------------------------
 
   let testRead = null; // {id, token}
   let token = 0;
@@ -499,15 +500,16 @@ export function ruleEditor(host) {
     testRead = null;
   }
 
-  // report runs rule report (argv's flags) and stores each rule's result
-  // for the stamp it ran on; ids are the rules it marks as running.
-  function report(flags, ids, summarise) {
+  // report runs rule test --report (of rule, or every rule when it is "")
+  // and stores each rule's result for the stamp it ran on; ids are the
+  // rules it marks as running.
+  function report(rule, ids, summarise) {
     cancelTest();
     const st = stamp();
     const tk = ++token;
     for (const id of ids) host.runs.set(id, { stamp: st, running: true, token: tk });
     // stamp: results are kept with the stamp of the files the run loaded.
-    const { id, done: reply } = bridge.start("run", { argv: ["--json", ...cmd(["rule", "report"], [], flags)], files: {}, stamp: true });
+    const { id, done: reply } = bridge.start("run", { argv: ["--json", ...cmd(["rule", "test"], rule ? [rule] : [], [["--report"]])], files: {}, stamp: true });
     testRead = { id, token: tk };
     page.busy++;
     host.render();
@@ -519,16 +521,18 @@ export function ruleEditor(host) {
       if (cancelled(env)) return;
       const shown = String(res.line || "").replace(/^domainforge --json /, "domainforge ");
       if (!env || !env.ok) {
-        const msg = problemText((env && env.problems) || [{ severity: "error", message: res.error || res.stderr || "rule report failed" }]);
+        const msg = problemText((env && env.problems) || [{ severity: "error", message: res.error || res.stderr || "rule test failed" }]);
         for (const rid of ids) host.runs.set(rid, { stamp: st, running: false, errored: true, failure: msg, results: [], issues: [], passed: 0, failed: 0, unchecked: 0 });
         host.logRead("rules:report", { shown, exit: res.exit || 1, summary: msg });
         host.toast("Can't run the tests: " + oneLine(msg));
         return;
       }
       const ran = (typeof res.stamp === "string" && res.stamp) || st;
-      for (const rr of env.data.rules || []) host.runs.set(rr.rule, runOf(ran, rr));
       const d = env.data;
-      host.logRead("rules:report", { shown, exit: 0, summary: plural((d.rules || []).length, "rule") + ": " + d.passed + " passed, " + d.failed + " failed" + (d.broken ? ", " + d.broken + " do not type-check" : "") + (d.unchecked ? ", " + d.unchecked + " not run" : "") });
+      if (rule) host.runs.set(rule, runOf(ran, d));
+      else for (const rr of d.rules || []) host.runs.set(rr.rule, runOf(ran, rr));
+      const n = rule ? 1 : (d.rules || []).length;
+      host.logRead("rules:report", { shown, exit: 0, summary: plural(n, "rule") + ": " + d.passed + " passed, " + d.failed + " failed" + (d.broken ? ", " + d.broken + " do not type-check" : "") + (d.not_run ? ", " + d.not_run + " not run" : "") });
       host.toast(summarise(d));
     }).finally(() => {
       page.busy--;
@@ -536,7 +540,7 @@ export function ruleEditor(host) {
     });
   }
 
-  // testRule is t: rule report --rule R-nnn; the result is the rule's, for
+  // testRule is t: rule test R-nnn --report; the result is the rule's, for
   // the snapshot it ran on (a change since makes it stale, not shown).
   function testRule(t) {
     const r = resolve(t);
@@ -544,20 +548,20 @@ export function ruleEditor(host) {
     const id = r.r.id;
     if (!(r.r.expression || "")) return host.toast(id + " is a rule in prose only: there is nothing to test");
     if (!(r.r.tests || []).length) return host.toast(id + " has no test cases yet: c adds one, S scaffolds two");
-    report([["--rule", id]], [id], () => runSummary(id, host.runs.get(id)));
+    report(id, [id], () => runSummary(id, host.runs.get(id)));
     return null;
   }
 
-  // testAll is T: rule report over every rule, each result stored as t
+  // testAll is T: rule test --report over every rule, each result stored as t
   // stores it.
   function testAll() {
     const ids = allRules(host.doc()).filter((x) => (x.r.expression || "") && (x.r.tests || []).length).map((x) => x.r.id);
     if (!ids.length) return host.toast("No rule has test cases yet: c on a rule's Tests tab adds one, S scaffolds two");
-    report([], ids, (d) => {
+    report("", ids, (d) => {
       let msg = "✓ " + plural((d.rules || []).length, "rule") + ": " + d.passed + " cases passed, " + d.failed + " failed";
       if (d.failed > 0 || d.broken > 0) msg = "Ran " + plural((d.rules || []).length, "rule") + ": " + d.passed + " cases passed, " + d.failed + " failed, " + d.broken + " do not type-check (marked in [2])";
-      else if (d.unchecked > 0) msg = "Ran " + plural((d.rules || []).length, "rule") + ": " + d.passed + " cases passed, " + d.failed + " failed";
-      if (d.unchecked > 0) msg += ", " + d.unchecked + " not run (time ran out)";
+      else if (d.not_run > 0) msg = "Ran " + plural((d.rules || []).length, "rule") + ": " + d.passed + " cases passed, " + d.failed + " failed";
+      if (d.not_run > 0) msg += ", " + d.not_run + " not run (time ran out)";
       return msg;
     });
     return null;

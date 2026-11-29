@@ -274,7 +274,7 @@ func TestBrowser_DomainBig(t *testing.T) {
 	one.idle()
 	assert.Equal(t, 1, one.state().Undo, "one move")
 	assert.Equal(t, "f0001", one.state().Field, "the cursor stays on the field it moved")
-	assert.Equal(t, "domainforge object field mv Wide.Record.f0001 --after f0002", one.lastLine())
+	assert.Equal(t, "domainforge object field reorder Wide.Record.f0001 --after f0002", one.lastLine())
 	assert.Equal(t, []string{"f0002", "f0001", "f0003"}, eval[[]string](one, `[...document.querySelectorAll("#d-body tr[data-field]")].slice(0, 3).map(e => e.dataset.field)`))
 }
 

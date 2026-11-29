@@ -1,0 +1,61 @@
+machine Ordering.Order#lifecycle
+files  contexts/ordering/objects/order.yaml
+Locations:
+  AT                              TARGET      LABEL
+  gen/openapi.yaml:<n>-291        openapi     machine Ordering.Order#lifecycle
+  gen/openapi.yaml:<n>-326        openapi     machine Ordering.Order#lifecycle
+  gen/openapi.yaml:<n>-333        openapi     transition Ordering.Order#lifecycle/Draft:OrderPlaced:Placed (inside)
+  gen/openapi.yaml:<n>-335        openapi     machine Ordering.Order#lifecycle
+  gen/openapi.yaml:<n>-370        openapi     machine Ordering.Order#lifecycle
+  gen/openapi.yaml:<n>-377        openapi     transition Ordering.Order#lifecycle/Placed:PaymentReceived:Paid (inside)
+  gen/openapi.yaml:<n>-379        openapi     machine Ordering.Order#lifecycle
+  gen/openapi.yaml:<n>-414        openapi     machine Ordering.Order#lifecycle
+  gen/openapi.yaml:<n>-420        openapi     transition Ordering.Order#lifecycle/Paid:OrderShipped:Shipped (inside)
+  gen/openapi.yaml:<n>-422        openapi     machine Ordering.Order#lifecycle
+  gen/openapi.yaml:<n>-457        openapi     machine Ordering.Order#lifecycle
+  gen/openapi.yaml:<n>-463        openapi     transition Ordering.Order#lifecycle/Shipped:OrderDelivered:Delivered (inside)
+  gen/openapi.yaml:<n>-465        openapi     machine Ordering.Order#lifecycle
+  gen/openapi.yaml:<n>-500        openapi     machine Ordering.Order#lifecycle
+  gen/openapi.yaml:<n>-506        openapi     transition Ordering.Order#lifecycle/Draft:OrderCancelled:Cancelled (inside)
+  gen/openapi.yaml:<n>-512        openapi     transition Ordering.Order#lifecycle/Placed:OrderCancelled:Cancelled (inside)
+  gen/openapi.yaml:<n>-514        openapi     machine Ordering.Order#lifecycle
+  gen/openapi.yaml:<n>-549        openapi     machine Ordering.Order#lifecycle
+  gen/openapi.yaml:<n>-555        openapi     transition Ordering.Order#lifecycle/Paid:OrderRefunded:Refunded (inside)
+  gen/openapi.yaml:<n>-557        openapi     machine Ordering.Order#lifecycle
+  gen/openapi.yaml:<n>-592        openapi     machine Ordering.Order#lifecycle
+  gen/openapi.yaml:<n>-597        openapi     transition Ordering.Order#lifecycle/Placed:Payments.PaymentDeclined:Cancelled (inside)
+  gen/openapi.yaml:<n>-960        openapi     machine Ordering.Order#lifecycle
+  gen/openapi.yaml:<n>-963        openapi     state Ordering.Order#lifecycle/Draft (inside)
+  gen/openapi.yaml:<n>-965        openapi     state Ordering.Order#lifecycle/Placed (inside)
+  gen/openapi.yaml:<n>-967        openapi     state Ordering.Order#lifecycle/Paid (inside)
+  gen/openapi.yaml:<n>-969        openapi     state Ordering.Order#lifecycle/Shipped (inside)
+  gen/openapi.yaml:<n>-972        openapi     state Ordering.Order#lifecycle/Delivered (inside)
+  gen/openapi.yaml:<n>-975        openapi     state Ordering.Order#lifecycle/Cancelled (inside)
+  gen/openapi.yaml:<n>-978        openapi     state Ordering.Order#lifecycle/Refunded (inside)
+  gen/openapi.yaml:<n>            openapi     machine Ordering.Order#lifecycle
+  gen/openapi.yaml:<n>-983        openapi     transition Ordering.Order#lifecycle/Draft:OrderPlaced:Placed (inside)
+  gen/openapi.yaml:<n>-987        openapi     transition Ordering.Order#lifecycle/Placed:PaymentReceived:Paid (inside)
+  gen/openapi.yaml:<n>-990        openapi     transition Ordering.Order#lifecycle/Paid:OrderShipped:Shipped (inside)
+  gen/openapi.yaml:<n>-993        openapi     transition Ordering.Order#lifecycle/Shipped:OrderDelivered:Delivered (inside)
+  gen/openapi.yaml:<n>-996        openapi     transition Ordering.Order#lifecycle/Draft:OrderCancelled:Cancelled (inside)
+  gen/openapi.yaml:<n>-999        openapi     transition Ordering.Order#lifecycle/Placed:OrderCancelled:Cancelled (inside)
+  gen/openapi.yaml:<n>-1002      openapi     transition Ordering.Order#lifecycle/Paid:OrderRefunded:Refunded (inside)
+  gen/openapi.yaml:<n>-1005      openapi     transition Ordering.Order#lifecycle/Placed:Payments.PaymentDeclined:Cancelled (inside)
+  gen/schemas/Order.json:<n>-79    jsonschema  machine Ordering.Order#lifecycle
+  gen/schemas/Order.json:<n>-84    jsonschema  state Ordering.Order#lifecycle/Draft (inside)
+  gen/schemas/Order.json:<n>-88    jsonschema  state Ordering.Order#lifecycle/Placed (inside)
+  gen/schemas/Order.json:<n>-92    jsonschema  state Ordering.Order#lifecycle/Paid (inside)
+  gen/schemas/Order.json:<n>-96    jsonschema  state Ordering.Order#lifecycle/Shipped (inside)
+  gen/schemas/Order.json:<n>-101   jsonschema  state Ordering.Order#lifecycle/Delivered (inside)
+  gen/schemas/Order.json:<n>-106  jsonschema  state Ordering.Order#lifecycle/Cancelled (inside)
+  gen/schemas/Order.json:<n>-111  jsonschema  state Ordering.Order#lifecycle/Refunded (inside)
+  gen/schemas/Order.json:<n>-113  jsonschema  machine Ordering.Order#lifecycle
+  gen/schemas/Order.json:<n>-119  jsonschema  transition Ordering.Order#lifecycle/Draft:OrderPlaced:Placed (inside)
+  gen/schemas/Order.json:<n>-125  jsonschema  transition Ordering.Order#lifecycle/Placed:PaymentReceived:Paid (inside)
+  gen/schemas/Order.json:<n>-130  jsonschema  transition Ordering.Order#lifecycle/Paid:OrderShipped:Shipped (inside)
+  gen/schemas/Order.json:<n>-135  jsonschema  transition Ordering.Order#lifecycle/Shipped:OrderDelivered:Delivered (inside)
+  gen/schemas/Order.json:<n>-140  jsonschema  transition Ordering.Order#lifecycle/Draft:OrderCancelled:Cancelled (inside)
+  gen/schemas/Order.json:<n>-145  jsonschema  transition Ordering.Order#lifecycle/Placed:OrderCancelled:Cancelled (inside)
+  gen/schemas/Order.json:<n>-150  jsonschema  transition Ordering.Order#lifecycle/Paid:OrderRefunded:Refunded (inside)
+  gen/schemas/Order.json:<n>-155  jsonschema  transition Ordering.Order#lifecycle/Placed:Payments.PaymentDeclined:Cancelled (inside)
+  gen/schemas/Order.json:<n>-157  jsonschema  machine Ordering.Order#lifecycle

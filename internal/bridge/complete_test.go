@@ -56,14 +56,15 @@ func TestComplete(t *testing.T) {
 	assert.Contains(t, got, "--json")
 	assert.NotContains(t, got, "--kind", "given already")
 	assert.Equal(t, []string{"--description"}, texts(c("object add Shop.Invoice --desc")))
-	// An old name kept as an alias is not offered (hidden, as in help),
-	// but still read as a flag: its value is not a positional.
-	assert.Equal(t, []string{"--check"}, texts(c("validate --ch")))
+	// No old name is kept: validate is a gate (--report, no --check or
+	// --strict), and rule typecheck has --expression only.
+	assert.Equal(t, []string{"--report"}, texts(c("validate --rep")))
 	assert.Equal(t, []string{"--check"}, texts(c("apply -f m.yaml --check")))
 	assert.NotContains(t, texts(c("validate --")), "--strict")
-	assert.NotContains(t, texts(c("rule check --object Ordering.Order --ex")), "--expr")
-	assert.Contains(t, texts(c("rule check --object Ordering.Order --ex")), "--expression")
-	assert.Empty(t, texts(c("rule check --expr ")), "--expr waits for its value")
+	assert.NotContains(t, texts(c("validate --")), "--check")
+	assert.NotContains(t, texts(c("rule typecheck --object Ordering.Order --ex")), "--expr")
+	assert.Equal(t, []string{"--expression"}, texts(c("rule typecheck --object Ordering.Order --ex")))
+	assert.Empty(t, texts(c("rule typecheck --expression ")), "--expression waits for its value")
 	// A flag waiting for its value gets nothing.
 	assert.Empty(t, texts(c("object add Shop.Invoice --kind ")))
 	// A word with a quote, or inside an open quote: nothing.
@@ -93,6 +94,11 @@ func TestComplete(t *testing.T) {
 	assert.NotContains(t, c("object edit Shop.Order --description"), "preview")
 	assert.NotContains(t, c("object edit 'Shop"), "preview")
 	assert.NotContains(t, c("version"), "preview")
+	// gen run: a dry run by default, so its preview is the line without
+	// --write (and none for a check).
+	assert.Equal(t, argv("gen", "run", "--json", "--target", "openapi"), c("gen run --target openapi --write")["preview"])
+	assert.Equal(t, true, c("gen run ")["dry_run"])
+	assert.NotContains(t, c("gen run --check"), "preview")
 	// The line's own output flags never reach the preview: it is JSON and
 	// a dry run whatever was typed (and --dry-run=false gives none).
 	for _, line := range []string{"object edit Shop.Order --output yaml", "object edit Shop.Order -o yaml", "object edit Shop.Order -oyaml", "object edit Shop.Order --output=yaml", "object edit Shop.Order --json=false", "--json=false object edit Shop.Order"} {

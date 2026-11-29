@@ -198,42 +198,13 @@ warning: Loan#lifecycle/Active has no way out but is not terminal: mark it termi
 warning: Loan#lifecycle/Overdue has no way out but is not terminal: mark it terminal, or add a transition from it
   at:  contexts/lending/objects/loan.yaml:34 (Loan#lifecycle/Overdue)
   fix: domainforge machine state edit 'Lending.Loan#lifecycle/Overdue' --terminal, or domainforge machine transition add 'Lending.Loan#lifecycle' Overdue <To> --event <Event>
-dead_ends:
-  - Requested
-  - Active
-  - Overdue
-errors: 0
-machine: Lending.Loan#lifecycle
-states:
-  - description: Asked for at the desk; the copy is not yet handed out.
-    initial: true
-    name: Requested
-    reachable: true
-    terminal: false
-    uri: df://org.example.library/lending/Loan/machine:lifecycle/Requested#01M8H8PK9WYM309K0VYCC5AJ5V
-  - description: ""
-    initial: false
-    name: Active
-    reachable: false
-    terminal: false
-    uri: df://org.example.library/lending/Loan/machine:lifecycle/Active#01M8H8PKA4S2X87XCXBR953ZF4
-  - description: ""
-    initial: false
-    name: Overdue
-    reachable: false
-    terminal: false
-    uri: df://org.example.library/lending/Loan/machine:lifecycle/Overdue#01M8H8PKAEE63B4971GMN3FQJG
-  - description: ""
-    initial: false
-    name: Returned
-    reachable: false
-    terminal: true
-    uri: df://org.example.library/lending/Loan/machine:lifecycle/Returned#01M8H8PKAN95BVHATGB035WK5E
-unreachable:
-  - Active
-  - Overdue
-  - Returned
-warnings: 6
+Lending.Loan#lifecycle: 0 errors, 6 warnings
+States:
+  STATE      REACHABLE  DEAD END
+  Requested  yes        yes
+  Active     no         yes
+  Overdue    no         yes
+  Returned   no         no
 ```
 
 The field has no `enum`, so the states define its values. Machines are
@@ -322,7 +293,7 @@ Lending.Loan#lifecycle from Requested:
   DueDatePassed: Active -> Overdue
       guard of Active:DueDatePassed:Overdue: event.today > dueOn: pass
   CopyReturned: Overdue -> Returned (Returned is terminal)
-      set returnedOn: (absent) → "2026-03-25T00:00:00Z"
+      set returnedOn: (absent) → "2026-03-25"
 Ended in Returned (terminal); not every event fired a transition.
 ```
 
@@ -398,6 +369,7 @@ domainforge validate   # exit 1
 error: rule R-002: test 2 (back before borrowed) expects pass but the rule does not hold
   at:  contexts/lending/objects/loan.yaml:77 (R-002)
   fix: domainforge rule test R-002
+Failed: 13 files checked, 1 error, 0 warnings, 0 info.
 ```
 
 `validate` runs every rule's cases, so a broken case fails it (exit 1).
@@ -409,7 +381,7 @@ domainforge rule test R-002 --trace   # exit 1
 ```
 
 ```text
-error: R-002: case 2 (back before borrowed) expects pass but the rule does not hold: !has(self.returnedOn) is false (has(self.returnedOn) = true); returnedOn >= borrowedOn is false (returnedOn = 2026-03-01T00:00:00Z, borrowedOn = 2026-03-02T00:00:00Z)
+error: R-002: case 2 (back before borrowed) expects pass but the rule does not hold: !has(self.returnedOn) is false (has(self.returnedOn) = true); returnedOn >= borrowedOn is false (returnedOn = 2026-03-01, borrowedOn = 2026-03-02)
 R-002: !has(self.returnedOn) || returnedOn >= borrowedOn
   1 not back yet: pass (expected pass)
     why: !has(self.returnedOn) is true (has(self.returnedOn) = false)
@@ -419,13 +391,13 @@ R-002: !has(self.returnedOn) || returnedOn >= borrowedOn
     -   returnedOn >= borrowedOn                          not evaluated
   2 back before borrowed: fail (expected pass)
     why: !has(self.returnedOn) is false (has(self.returnedOn) = true)
-    why: returnedOn >= borrowedOn is false (returnedOn = 2026-03-01T00:00:00Z, borrowedOn = 2026-03-02T00:00:00Z)
+    why: returnedOn >= borrowedOn is false (returnedOn = 2026-03-01, borrowedOn = 2026-03-02)
     * !has(self.returnedOn) || returnedOn >= borrowedOn   false
     *   !has(self.returnedOn)                             false
     *     has(self.returnedOn)                            true
     *   returnedOn >= borrowedOn                          false
-    *     returnedOn                                      2026-03-01T00:00:00Z
-    *     borrowedOn                                      2026-03-02T00:00:00Z
+    *     returnedOn                                      2026-03-01
+    *     borrowedOn                                      2026-03-02
 1 passed, 1 failed.
 ```
 
@@ -474,27 +446,29 @@ fields, types, constraints and rules, at every level of nesting. This book
 has a short ISBN and a copy with no identity on shelf position 0:
 
 ```sh
-domainforge object check Catalogue.Book --payload '{"id": "0b9d2c1e-8f4a-4c3b-9e2d-1a2b3c4d5e6f", "isbn": "978030640615", "title": "A Pattern Language", "copies": [{"barcode": "C-0001", "shelf": {"section": "720", "position": 0}}]}'
+domainforge object check Catalogue.Book --report --payload '{"id": "0b9d2c1e-8f4a-4c3b-9e2d-1a2b3c4d5e6f", "isbn": "978030640615", "title": "A Pattern Language", "copies": [{"barcode": "C-0001", "shelf": {"section": "720", "position": 0}}]}'
 ```
 
 ```text
-fields:
-  - kind: pattern
-    message: 'isbn: it does not match its pattern "^(97[89])?[0-9]{9}[0-9X]$"'
-    path: isbn
-  - kind: required
-    message: copies[0].id is an identity field and absent
-    path: copies[0].id
-  - kind: min
-    message: 'copies[0].shelf.position: it is below its min 1'
-    path: copies[0].shelf.position
-object: Catalogue.Book
-ok: false
-rules: []
+error: isbn: it does not match its pattern "^(97[89])?[0-9]{9}[0-9X]$"
+  at:  contexts/catalogue/objects/book.yaml:8 (Book.isbn)
+error: copies[0].id is an identity field and absent
+  at:  contexts/catalogue/objects/book.yaml:17 (Book.copies)
+error: copies[0].shelf.position: it is below its min 1
+  at:  contexts/catalogue/objects/book.yaml:17 (Book.copies)
+Catalogue.Book: 3 issues
+Field issues:
+  PATH                      KIND      MESSAGE
+  isbn                      pattern   it does not match its pattern "^(97[89])?[0-9]{9}[0-9X]$"
+  copies[0].id              required  copies[0].id is an identity field and absent
+  copies[0].shelf.position  min       it is below its min 1
 ```
 
-`object check` reports and exits 0 (`ok: false` is the verdict); add
-`--check` to make it a gate that exits 1 when `ok` is false. See
+Each issue is also a problem (the `error:` lines, on stderr), as a
+report's findings are. `object check` is a gate, as every command named
+`check` or `test` is: without `--report` it exits 1 when the state is not
+a valid instance, so a fixture can gate CI; `--report` prints the same and
+exits 0. See
 [project-behaviour.md, Checking an
 instance](../project-behaviour.md#checking-an-instance).
 
@@ -577,9 +551,9 @@ Lending.BorrowCopy:
   2 ReturnCopy: CopyReturned to Lending.Loan: fired (lifecycle: Returned is terminal)
       lifecycle: Active -> Returned
           guard of Active:CopyReturned:Returned: event.returnedOn >= borrowedOn: pass
-      set returnedOn: (absent) → "2026-03-20T00:00:00Z"
+      set returnedOn: (absent) → "2026-03-20"
 Ended done.
-  Lending.Loan: lifecycle Returned (terminal) {"borrowedOn":"2026-03-02T00:00:00Z","dueOn":"2026-03-23T00:00:00Z","returnedOn":"2026-03-20T00:00:00Z","status":"Returned"}
+  Lending.Loan: lifecycle Returned (terminal) {"borrowedOn":"2026-03-02","dueOn":"2026-03-23","returnedOn":"2026-03-20","status":"Returned"}
 ```
 
 The run ended `done`, and the effect set `returnedOn`. R-002 held all
@@ -605,7 +579,7 @@ Lending.BorrowCopy:
           guard of Requested:CopyHandedOut:Active: event.handedOutOn == borrowedOn: fail
       failure path 1: The copy is handed out on another day than the loan says (Correct the loan's borrow date and hand the copy out again)
 Ended failed at step 1 (HandOut).
-  Lending.Loan: lifecycle Requested {"borrowedOn":"2026-03-02T00:00:00Z","dueOn":"2026-03-23T00:00:00Z","status":"Requested"}
+  Lending.Loan: lifecycle Requested {"borrowedOn":"2026-03-02","dueOn":"2026-03-23","status":"Requested"}
 ```
 
 What if a return is dated before the loan began? The guard on
@@ -630,7 +604,7 @@ Lending.BorrowCopy:
       lifecycle: blocked in Active
           guard of Active:CopyReturned:Returned: event.returnedOn >= borrowedOn: fail
 Ended stuck at step 2 (ReturnCopy).
-  Lending.Loan: lifecycle Active {"borrowedOn":"2026-03-02T00:00:00Z","dueOn":"2026-03-23T00:00:00Z","status":"Active"}
+  Lending.Loan: lifecycle Active {"borrowedOn":"2026-03-02","dueOn":"2026-03-23","status":"Active"}
 ```
 
 A `stuck` flow is a dead end a real run can reach: the system would leave
@@ -658,7 +632,7 @@ Lending.BorrowCopy:
           guard of Active:CopyReturned:Returned: event.returnedOn >= borrowedOn: fail
       failure path 1: The return is dated before the loan began (Check the date stamp and record the return again)
 Ended failed at step 2 (ReturnCopy).
-  Lending.Loan: lifecycle Active {"borrowedOn":"2026-03-02T00:00:00Z","dueOn":"2026-03-23T00:00:00Z","status":"Active"}
+  Lending.Loan: lifecycle Active {"borrowedOn":"2026-03-02","dueOn":"2026-03-23","status":"Active"}
 ```
 
 One simulated run shows one path. Tutorial 3's `gen check` explores every

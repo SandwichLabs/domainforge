@@ -674,7 +674,7 @@ func (s *sim) run() SimResult {
 			out.Unchecked = append(out.Unchecked, Unchecked{ID: rl.id, Missing: slices.Clone(missing)})
 		}
 	}
-	out.State, _ = wire(s.obj).(map[string]any)
+	out.State, _ = wire(s.e.dated(s.obj, s.objType(), 0)).(map[string]any)
 	out.States = map[string]string{}
 	for m, st := range s.states {
 		out.States[m.name] = st
@@ -1030,7 +1030,7 @@ func (s *sim) prepare(parts []part) *prepared {
 		}
 	}
 	next = sortedMap(next)
-	if err := checkPayload(payloadValue(next)); err != nil {
+	if err := checkPayload(payloadValue(s.e.dated(next, s.objType(), 0))); err != nil {
 		block(parts, ReasonTooLarge, "")
 		return nil
 	}
@@ -1055,7 +1055,7 @@ func (s *sim) commit(pre *prepared, out *StepResult) {
 		}
 		before, _ := s.obj.Get(f.name)
 		after, _ := next.Get(f.name)
-		out.Changes = append(out.Changes, changes(f.name, before, after)...)
+		out.Changes = append(out.Changes, changes(f.name, s.e.dated(before, f.typ, 0), s.e.dated(after, f.typ, 0))...)
 	}
 	s.obj = next
 	for m, to := range pre.moved {
@@ -1139,6 +1139,49 @@ func clipText(text string) (string, bool) {
 		cut = cut[:len(cut)-1]
 	}
 	return fmt.Sprintf("%s… (truncated: %d bytes)", cut, len(text)), true
+}
+
+// objType is the type of the simulated object.
+func (s *sim) objType() *docType { return &docType{Kind: "object", Object: s.o.name} }
+
+// dated is v with each value its declared type t makes a date (a date
+// field's, a list date's elements, an embedded object's date fields)
+// written as its UTC day, 2026-03-02: DomainForge's PayloadValue form of
+// a declared field (docs/contract.md, Dates and other values). Any other
+// timestamp stays one, written RFC 3339.
+func (e *Evaluator) dated(v Value, t *docType, depth int) Value {
+	if t == nil || depth > maxPayloadDepth {
+		return v
+	}
+	switch x := v.(type) {
+	case time.Time:
+		if t.Date {
+			return x.UTC().Format(time.DateOnly)
+		}
+	case []Value:
+		if t.Kind == "list" && t.Elem != nil {
+			out := make([]Value, len(x))
+			for i, el := range x {
+				out[i] = e.dated(el, t.Elem, depth+1)
+			}
+			return out
+		}
+	case *Map:
+		o := e.objects[t.Object]
+		if t.Kind != "object" || o == nil {
+			return v
+		}
+		out := newMap(x.Len())
+		for i, k := range x.keys {
+			var ft *docType
+			if ks, ok := k.(string); ok && o.byName[ks] != nil {
+				ft = o.byName[ks].typ
+			}
+			out.set(k, e.dated(x.vals[i], ft, depth+1))
+		}
+		return out
+	}
+	return v
 }
 
 // payloadValue is a value in DomainForge's PayloadValue form, as plain

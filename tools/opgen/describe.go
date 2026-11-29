@@ -63,10 +63,6 @@ type field struct {
 	// omitempty: the command takes it or not ([name] in usage). Optional
 	// arguments come after every required one.
 	Optional bool
-	// Deprecated is set for a flag:"old" field tagged deprecated:"new":
-	// an old name kept as an alias of the flag new (docs/contract.md,
-	// Checks). The CLI hides it from help; core treats both alike.
-	Deprecated string
 	// MCPOptional is set for an arg tagged mcp:"optional": optional on MCP
 	// (json omitempty), required on the CLI.
 	MCPOptional bool
@@ -249,11 +245,6 @@ func describeOne(d core.Descriptor, pkg string) (op, error) {
 	if err := checkExamples(d); err != nil {
 		return o, err
 	}
-	for _, f := range o.Flags {
-		if f.Deprecated != "" && !slices.ContainsFunc(o.Flags, func(g field) bool { return g.Name == f.Deprecated && g.Deprecated == "" }) {
-			return o, fmt.Errorf("flag --%s is deprecated for --%s, which the operation does not have", f.Name, f.Deprecated)
-		}
-	}
 	return o, nil
 }
 
@@ -393,8 +384,8 @@ func describeField(f reflect.StructField) (field, bool, error) {
 	switch {
 	case bound > 1:
 		return fl, false, fmt.Errorf("has more than one of the arg, flag and file tags")
-	case f.Tag.Get("deprecated") != "" && flagName == "":
-		return fl, false, fmt.Errorf("only a flag can be deprecated")
+	case f.Tag.Get("deprecated") != "":
+		return fl, false, fmt.Errorf("the deprecated tag is gone: a renamed flag keeps no old name (docs/contract.md, Checks)")
 	case fl.Ptr && arg != "":
 		return fl, false, fmt.Errorf("positional arguments cannot be pointers")
 	case file != "":
@@ -407,7 +398,7 @@ func describeField(f reflect.StructField) (field, bool, error) {
 		fl.Name = arg
 		return fl, true, argField(&fl, f)
 	case flagName != "":
-		fl.Name, fl.Deprecated, fl.Short = flagName, f.Tag.Get("deprecated"), shorts[flagName]
+		fl.Name, fl.Short = flagName, shorts[flagName]
 		return fl, false, flagPayload(&fl, f)
 	default:
 		// Every input field must be reachable from the CLI, or the CLI and
@@ -461,9 +452,9 @@ func mcpTag(f reflect.StructField) (bool, error) {
 	case "":
 		return false, nil
 	case "only":
-		for _, t := range []string{"arg", "flag", "file", "payload", "deprecated"} {
+		for _, t := range []string{"arg", "flag", "file", "payload"} {
 			if f.Tag.Get(t) != "" {
-				return false, fmt.Errorf("an mcp:\"only\" input has no arg, flag, file, payload or deprecated tag")
+				return false, fmt.Errorf("an mcp:\"only\" input has no arg, flag, file or payload tag")
 			}
 		}
 		return true, nil
