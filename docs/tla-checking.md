@@ -122,6 +122,24 @@ check a project; TLC still works on the same files (*Running TLC*).
   million states, a minute, and also a million elements in one set or
   function and evaluation nested 20,000 deep, which are the platform's only); a value given over a cap is clamped, with a
   `tla.clamped` info. A canceled command stops the checker (`tla.cancelled`).
+- **A rule to split** (issue #128, the advice only: the target and every
+  verdict are unchanged). A rules module's parts are groups of rules over
+  common top-level fields (docs/tla.md, *Rules modules*), so one rule
+  `a == f(x) && b == g(y) && c == h(z)` is one part over all six fields,
+  and can pass the states cap (`tla.too_large`) where three rules, three
+  small parts, pass. When a check of a rules module stops with
+  `tla.too_large`, its `message` (the Check tab shows it) adds the rules
+  worth splitting: those whose top-level `&&` conjuncts, taken from the
+  checked AST as the target reads them, would be more parts as separate
+  rules (rules over common fields stay one part, so a rule that another
+  rule bridges is not named). Only conjuncts that read a top-level field
+  count; each rule is tried alone against the others as they are; the
+  first 100 rules with two or more such conjuncts are tried. The message
+  names at most 5 rules (`R-001 (3 conjuncts)`) and counts the rest, rule
+  IDs through `textsafe.Echo`. The `hint` stays the command line with the
+  caps. Splitting is the modeller's: a rule is one verdict and one trace
+  today, and checking its conjuncts as parts needs the differential proof
+  (docs/tla.md, *Rules for changing the target*).
 
 ## Running TLC
 
