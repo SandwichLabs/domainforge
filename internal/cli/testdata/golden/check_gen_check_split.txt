@@ -4,14 +4,14 @@ MODULE         CHECK             EXPECT   VERDICT   STATES  DEPTH  TRUST
 Split_T_rules  TypeOK            holds    error  !  0       -      unknown
 Split_T_rules  Satisfiable_R900  reached  error  !  0       -      unknown
 
-TypeOK of Split_T_rules was not checked to the end: tla.too_large: more than 1000 distinct states (the cap); split a rule whose && conjuncts read separate fields into one rule per conjunct, to check them as separate parts: "R-900" (3 conjuncts)
+TypeOK of Split_T_rules was not checked to the end: tla.too_large: more than 1000 distinct states (the cap); split a rule whose && conjuncts read separate fields into a rule per conjunct: "R-900" (3 conjuncts)
 
-Satisfiable_R900 of Split_T_rules was not checked to the end: tla.too_large: more than 1000 distinct states (the cap); split a rule whose && conjuncts read separate fields into one rule per conjunct, to check them as separate parts: "R-900" (3 conjuncts)
+Satisfiable_R900 of Split_T_rules was not checked to the end: tla.too_large: more than 1000 distinct states (the cap); split a rule whose && conjuncts read separate fields into a rule per conjunct: "R-900" (3 conjuncts)
 --- stderr
-error: TypeOK of Split_T_rules was not checked to the end: tla.too_large: more than 1000 distinct states (the cap); split a rule whose && conjuncts read separate fields into one rule per conjunct, to check them as separate parts: "R-900" (3 conjuncts)
+error: TypeOK of Split_T_rules was not checked to the end: tla.too_large: more than 1000 distinct states (the cap); split a rule whose && conjuncts read separate fields into a rule per conjunct: "R-900" (3 conjuncts)
   at:  gen/tla/Split_T_rules.cfg
   fix: domainforge gen check --module Split_T_rules --max-states N --max-memory-mb N --timeout S
-error: Satisfiable_R900 of Split_T_rules was not checked to the end: tla.too_large: more than 1000 distinct states (the cap); split a rule whose && conjuncts read separate fields into one rule per conjunct, to check them as separate parts: "R-900" (3 conjuncts)
+error: Satisfiable_R900 of Split_T_rules was not checked to the end: tla.too_large: more than 1000 distinct states (the cap); split a rule whose && conjuncts read separate fields into a rule per conjunct: "R-900" (3 conjuncts)
   at:  gen/tla/Split_T_rules.witness.cfg
   fix: domainforge gen check --module Split_T_rules --max-states N --max-memory-mb N --timeout S
 warning: gen/tla is not what the model generates now: what it generates was checked

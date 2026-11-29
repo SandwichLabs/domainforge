@@ -172,7 +172,6 @@ func (m *tlaModule) rulesPlan(o *model.Object, atoms [][]tlaAtom, ids []string, 
 		}
 	}
 	parts := groupParts(top)
-	m.splits = splitAdvice(o, atoms, top, ids, len(parts))
 	if len(parts) > 1 {
 		for _, p := range parts {
 			base := "None"
@@ -735,6 +734,23 @@ type rulesModule struct {
 	unchecked   []TLADerived // the groups past the record cap (fallback)
 }
 
+// atoms and ids are the rules' atoms and IDs, in order.
+func (rm *rulesModule) atoms() [][]tlaAtom {
+	var out [][]tlaAtom
+	for _, op := range rm.ops {
+		out = append(out, op.atoms)
+	}
+	return out
+}
+
+func (rm *rulesModule) ids() []string {
+	var out []string
+	for _, op := range rm.ops {
+		out = append(out, op.r.ID)
+	}
+	return out
+}
+
 func (rm *rulesModule) multi() bool { return len(rm.parts) > 1 }
 
 // plan computes the parts and narrowed classes (none with the plain
@@ -753,6 +769,9 @@ func (rm *rulesModule) plan() {
 	}
 	if !rm.g.rules.plain {
 		rm.fallback()
+		// After the fallback: a group it split is a part per rule, whose
+		// conjuncts the advice may still separate.
+		rm.m.splits = splitAdvice(rm.o, rm.atoms(), rm.ids(), rm.parts)
 	}
 	rm.partOf = map[int]*rulesPart{}
 	for _, p := range rm.parts {

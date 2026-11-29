@@ -48,44 +48,74 @@ func (t *tlaTr) markConjuncts(root ast.Expr) {
 }
 
 // splitAdvice are the rules which, split into their top-level conjuncts
-// (those that read a top-level field of o), give more parts than the
-// module's nParts: each rule alone is regrouped with the others as they
-// are, so a rule another bridges is not named. top[i] is rule i's
-// top-level fields.
-func splitAdvice(o *model.Object, atoms [][]tlaAtom, top []map[string]bool, ids []string, nParts int) []TLASplit {
-	var out []TLASplit
-	tried := 0
+// (those that read a top-level field of o), would cut their own part of
+// the final parts (after the over-cap fallback) in more than one: the
+// part's other rules stay as they are, so a rule another bridges is not
+// named. A part of one rule (a fallback's, or a lone rule's) splits when
+// its conjuncts' fields are disjoint.
+func splitAdvice(o *model.Object, atoms [][]tlaAtom, ids []string, parts []*rulesPart) []TLASplit {
+	tops := make([]map[string]bool, len(atoms))
 	for i, as := range atoms {
-		pieces := map[int]map[string]bool{}
+		tops[i] = map[string]bool{}
 		for _, a := range as {
-			if a.conj == 0 {
-				continue
-			}
 			for _, p := range a.reads {
-				if p.o != o {
-					continue
+				if p.o == o {
+					tops[i][p.f] = true
 				}
-				if pieces[a.conj] == nil {
-					pieces[a.conj] = map[string]bool{}
-				}
-				pieces[a.conj][p.f] = true
 			}
-		}
-		if len(pieces) < 2 {
-			continue
-		}
-		if tried++; tried > tlaSplitTried {
-			break
-		}
-		alt := make([]map[string]bool, 0, len(top)+len(pieces))
-		alt = append(alt, top[:i]...)
-		for _, k := range slices.Sorted(maps.Keys(pieces)) {
-			alt = append(alt, pieces[k])
-		}
-		alt = append(alt, top[i+1:]...)
-		if len(groupParts(alt)) > nParts {
-			out = append(out, TLASplit{Rule: ids[i], Conjuncts: len(pieces)})
 		}
 	}
+	var out []TLASplit
+	tried := 0
+	for _, part := range parts {
+		if part.none {
+			continue
+		}
+		for _, i := range part.ops {
+			pieces := map[int]map[string]bool{}
+			for _, a := range atoms[i] {
+				if a.conj == 0 {
+					continue
+				}
+				for _, p := range a.reads {
+					if p.o != o {
+						continue
+					}
+					if pieces[a.conj] == nil {
+						pieces[a.conj] = map[string]bool{}
+					}
+					pieces[a.conj][p.f] = true
+				}
+			}
+			if len(pieces) < 2 {
+				continue
+			}
+			if tried++; tried > tlaSplitTried {
+				return sortSplits(out, ids)
+			}
+			var alt []map[string]bool
+			for _, j := range part.ops {
+				if j != i {
+					alt = append(alt, tops[j])
+				}
+			}
+			for _, k := range slices.Sorted(maps.Keys(pieces)) {
+				alt = append(alt, pieces[k])
+			}
+			if len(groupParts(alt)) > 1 {
+				out = append(out, TLASplit{Rule: ids[i], Conjuncts: len(pieces)})
+			}
+		}
+	}
+	return sortSplits(out, ids)
+}
+
+// sortSplits puts the rules in declaration order (the parts' order is not).
+func sortSplits(out []TLASplit, ids []string) []TLASplit {
+	pos := map[string]int{}
+	for i, id := range ids {
+		pos[id] = i
+	}
+	slices.SortFunc(out, func(a, b TLASplit) int { return pos[a.Rule] - pos[b.Rule] })
 	return out
 }

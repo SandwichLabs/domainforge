@@ -382,11 +382,11 @@ func (w *worker) successor(c *chunk, s int32, curEnc []byte, via int16) (stop bo
 func (w *worker) keep(c *chunk, cd *candidate, b []byte) {
 	if rb := c.budget; rb.used.Add(int64(candidateBytes+len(b))) > rb.left {
 		rb.full.Store(true)
-		panic(bail{errf(CodeTooLarge, "the new successors of the %d states from state %d take more than the %d bytes the memory cap of %d bytes leaves beside the %d states found",
+		panic(bail{errSpace("the new successors of the %d states from state %d take more than the %d bytes the memory cap of %d bytes leaves beside the %d states found",
 			rb.n, rb.lo, rb.left, w.r.lim.MaxMemory, w.r.st.len())})
 	}
 	if len(c.buf)+len(b) > 1<<31-1 { // a candidate's offset is int32
-		panic(bail{errf(CodeTooLarge, "the new successors of %d states take more than 2 GiB", c.hi-c.lo)})
+		panic(bail{errSpace("the new successors of %d states take more than 2 GiB", c.hi-c.lo)})
 	}
 	cd.gen = c.gen
 	cd.off, cd.n = int32(len(c.buf)), int32(len(b))
@@ -444,7 +444,7 @@ func (r *run) merge(chunks []chunk) (done bool, err error) {
 // (extra is memory the round's buffers take beside the store).
 func (r *run) addState(fp uint64, b []byte, parent int32, via int16, extra int64) int32 {
 	if int64(r.st.len()) >= r.lim.MaxStates {
-		panic(bail{errf(CodeTooLarge, "more than %d distinct states (the cap)", r.lim.MaxStates)})
+		panic(bail{errSpace("more than %d distinct states (the cap)", r.lim.MaxStates)})
 	}
 	id := r.st.add(fp, b, parent, via)
 	if r.wantLiv {
@@ -455,7 +455,7 @@ func (r *run) addState(fp uint64, b []byte, parent int32, via int16, extra int64
 		mem := r.memory() + extra
 		r.peak = max(r.peak, mem)
 		if mem > r.lim.MaxMemory {
-			panic(bail{errf(CodeTooLarge, "the states found take more than %d bytes (the cap), at %d states", r.lim.MaxMemory, r.st.len())})
+			panic(bail{errSpace("the states found take more than %d bytes (the cap), at %d states", r.lim.MaxMemory, r.st.len())})
 		}
 	}
 	return id
@@ -466,7 +466,7 @@ func (r *run) spend(n int64) {
 	r.liveMem += n
 	if mem := r.memory(); mem > r.lim.MaxMemory {
 		r.peak = max(r.peak, mem)
-		panic(bail{errf(CodeTooLarge, "the states found and the liveness check's bookkeeping take more than %d bytes (the cap), at %d states", r.lim.MaxMemory, r.st.len())})
+		panic(bail{errSpace("the states found and the liveness check's bookkeeping take more than %d bytes (the cap), at %d states", r.lim.MaxMemory, r.st.len())})
 	}
 	r.peak = max(r.peak, r.memory())
 }

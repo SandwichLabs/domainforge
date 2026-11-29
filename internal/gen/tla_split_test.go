@@ -90,15 +90,34 @@ func TestTLA_SplitAdviceIsCapped(t *testing.T) {
 	t.Parallel()
 	o := &model.Object{Name: "T"}
 	var atoms [][]tlaAtom
-	var top []map[string]bool
+	var parts []*rulesPart
 	var ids []string
 	for i := range tlaSplitTried + 20 {
 		x, y := "x"+strconv.Itoa(i), "y"+strconv.Itoa(i)
 		atoms = append(atoms, []tlaAtom{{reads: []tlaPair{{o, x}}, conj: 1}, {reads: []tlaPair{{o, y}}, conj: 2}})
-		top = append(top, map[string]bool{x: true, y: true})
+		parts = append(parts, &rulesPart{ops: []int{i}})
 		ids = append(ids, "R-"+strconv.Itoa(i))
 	}
-	got := splitAdvice(o, atoms, top, ids, len(top))
+	got := splitAdvice(o, atoms, ids, parts)
 	assert.Len(t, got, tlaSplitTried)
 	assert.Equal(t, TLASplit{"R-0", 2}, got[0])
+}
+
+// The advice reads the parts as they are after the over-cap fallback: a
+// group whose rules bridge each other's fields (R-1's conjuncts a and b,
+// R-2 over both) is no advice as one part, and the rule is named once the
+// fallback made a part of it alone (splitting it cuts that part).
+func TestTLA_SplitAdviceAfterTheFallback(t *testing.T) {
+	t.Parallel()
+	o := &model.Object{Name: "T"}
+	read := func(f string) []tlaPair { return []tlaPair{{o, f}} }
+	atoms := [][]tlaAtom{
+		{{reads: read("a"), conj: 1}, {reads: read("b"), conj: 2}}, // R-1: a > 0 && b > 0
+		{{reads: []tlaPair{{o, "a"}, {o, "b"}}}},                   // R-2: a > b
+	}
+	ids := []string{"R-1", "R-2"}
+	group := []*rulesPart{{ops: []int{0, 1}}}
+	assert.Empty(t, splitAdvice(o, atoms, ids, group), "R-2 joins a and b")
+	alone := []*rulesPart{{ops: []int{0}}, {ops: []int{1}}}
+	assert.Equal(t, []TLASplit{{"R-1", 2}}, splitAdvice(o, atoms, ids, alone), "alone, its part is cut in two")
 }

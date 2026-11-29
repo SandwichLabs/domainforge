@@ -145,6 +145,10 @@ type GenCheckRun struct {
 	Truncated bool           `json:"truncated" jsonschema:"the trace is cut: past MaxTraceSteps states only the first and last are kept (index says which), and a value past MaxTraceValue bytes ends in ..."`
 	Derived   bool           `json:"derived,omitempty" jsonschema:"not run: its verdict is derived from the checks of (a rules module's Satisfiable_All over parts with disjoint fields: reached exactly when each of them is)"`
 	Of        []string       `json:"of,omitempty" jsonschema:"the checks a derived check is derived from"`
+	// spaceCap: the check stopped on the size of the state space (its
+	// states, their memory or one set) or on the run's time inside it, so
+	// a smaller module might finish (adviseSplits); not in the result.
+	spaceCap bool
 }
 
 // The caps on a trace in a result (the envelope, the CLI's text, the
@@ -503,34 +507,55 @@ func (ck *checker) module(m checkedModule) GenCheckModule {
 	return gm
 }
 
-// maxSplitNamed caps the rules a too_large message names.
-const maxSplitNamed = 5
+// The advice's caps: the rules named, the bytes of their names and counts
+// (with "and N more"), so it and the checker's message stay under the
+// playground's 600-character cut of a check's message.
+const (
+	maxSplitNamed = 5
+	maxSplitBytes = 200
+	splitPrefix   = "; split a rule whose && conjuncts read separate fields into a rule per conjunct: "
+)
 
-// splitAdvice is what a too_large message of a rules module adds: the
-// rules whose top-level && conjuncts, as separate rules, would be more
-// parts of the state space (internal/gen's splitAdvice), named through
-// textsafe.Echo, at most maxSplitNamed of them ("" for none).
+// splitAdvice is what a too_large or timed out message of a rules module
+// adds: the rules whose top-level && conjuncts, as separate rules, would
+// cut their part of the state space (internal/gen's splitAdvice), named
+// through textsafe.Echo within the caps ("" for none). A check's row does
+// not say which part hit the cap (the states are the module's, summed),
+// so every such rule is named.
 func splitAdvice(splits []gen.TLASplit) string {
 	if len(splits) == 0 {
 		return ""
 	}
-	var names []string
-	for _, s := range splits[:min(len(splits), maxSplitNamed)] {
-		names = append(names, fmt.Sprintf("%s (%d conjuncts)", textsafe.Echo(s.Rule, maxEcho), s.Conjuncts))
+	var list string
+	named := 0
+	for _, s := range splits {
+		entry := fmt.Sprintf("%s (%d conjuncts)", textsafe.Echo(s.Rule, 24), s.Conjuncts)
+		if named >= maxSplitNamed || len(list)+len(entry)+2 > maxSplitBytes-len(", and 99999 more") {
+			break
+		}
+		if named > 0 {
+			list += ", "
+		}
+		list += entry
+		named++
 	}
-	list := strings.Join(names, ", ")
-	if more := len(splits) - maxSplitNamed; more > 0 {
-		list += fmt.Sprintf(" and %d more", more)
+	if more := len(splits) - named; more > 0 {
+		if named > 0 {
+			list += ", "
+		}
+		list += fmt.Sprintf("and %d more", more)
 	}
-	return "; split a rule whose && conjuncts read separate fields into one rule per conjunct, to check them as separate parts: " + list
+	return splitPrefix + list
 }
 
 // adviseSplits adds the advice to each check of a rules module that
-// stopped at the checker's caps.
+// stopped on the size of its state space or its time (spaceCap): not to a
+// cap on nesting, depth, tokens, definitions or actions, which no split
+// changes.
 func adviseSplits(runs []GenCheckRun, splits []gen.TLASplit) {
 	advice := splitAdvice(splits)
 	for i := range runs {
-		if r := &runs[i]; advice != "" && r.Verdict == "error" && r.Problem == tlacheck.CodeTooLarge {
+		if r := &runs[i]; advice != "" && r.spaceCap && (r.Verdict == "error" || r.Verdict == "unchecked") {
 			r.Message += advice
 		}
 	}
@@ -685,6 +710,11 @@ func (ck *checker) group(runs []GenCheckRun, idxs []int, sp *tlacheck.Spec, cfgs
 			// The command's cancel or the run's time budget: not this
 			// check's failure, and nothing after it runs.
 			unchecked(ck.stopReason(tlacheck.CodeOf(err)))
+			if tlacheck.CodeOf(err) == tlacheck.CodeTimeout {
+				for _, i := range pending {
+					runs[i].spaceCap = true // it ran out of time on this module
+				}
+			}
 			return
 		case err != nil && len(pending) == 1:
 			failAll(err)
@@ -770,6 +800,7 @@ func (ck *checker) tally(r GenCheckRun) {
 
 func (ck *checker) fail(run *GenCheckRun, err error) {
 	run.Verdict, run.Problem, run.Message = "error", tlacheck.CodeOf(err), err.Error()
+	run.spaceCap = tlacheck.IsSpaceCap(err)
 	if run.Problem == "" {
 		run.Problem = "internal"
 	}

@@ -92,7 +92,7 @@ func newMachine(sp *Spec, lim Limits, clock func() time.Time) *machine {
 
 func (m *machine) checkSize(n int64, what string) {
 	if n > m.lim.MaxSetSize {
-		throw(CodeTooLarge, "%s has %d elements, over the cap of %d", what, n, m.lim.MaxSetSize)
+		panic(evalPanic{errSpace("%s has %d elements, over the cap of %d", what, n, m.lim.MaxSetSize)})
 	}
 }
 
