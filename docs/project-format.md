@@ -319,6 +319,30 @@ meta:
   `scale` (a decimal's places, [Exact decimals](project-behaviour.md#exact-decimals)), and the
   constraints `min`, `max`, `min_length`, `max_length`, `pattern`
   and `format` (see [Rules](project-behaviour.md#rules)).
+- **Enum items are strings.** An `enum:` item is a YAML string:
+  - A bare integer or float is read as its text (`enum: [1, 2.50]` is `"1"`
+    and `"2.50"`, written back quoted). `yes`, `no`, `on` and `off` are
+    strings already.
+  - `null` (or `~`), a bool (`true`, `false`) and a list or mapping are
+    refused at load, in an `apply` document and in an MCP `model_apply`, as
+    `model.bad_value` naming the file, the line, the field and the item's
+    place in the list, with a hint to quote it (`"null"`).
+  - An empty value (`""`) and a duplicate are `model.invalid` (structural):
+    the project still loads, so it can be repaired, `validate` reports each,
+    and every write refuses them (`apply`, `object field add|edit --enum`,
+    MCP `model_apply`). `--enum ''` still clears the list: that is the flag,
+    not a value.
+  - A duplicate is compared by the value the field's type reads it as, not
+    its text: `1.0` and `1.00` on a `decimal`, `7` and `07` on an `integer`,
+    one instant written two ways on a `datetime`. A value that does not read
+    as the type (its own `rule.bad_constraint` warning) is compared as text.
+  - The null rule holds for every other list of strings the files read:
+    `synonyms`, `forbidden`, `acceptance`, `requirements`, a transition's
+    `actions`, a flow's `instances`, `holds` and `releases`, and the same
+    lists in a document. A null item is `model.bad_value` there too, since a
+    blank name or reference is never meant. Only an enum also refuses a bool,
+    because only its items are values a payload is compared with; elsewhere
+    `true` is the text `true`.
 - **Unmapped fields are fine.** `validate` never flags them.
 
 References are written as names and resolved through `meta.refs` (see
@@ -1687,7 +1711,7 @@ fragment whatever its line is now. The checks:
 | `model.duplicate_relation` | error | structural | a context has two relations to the same context |
 | `model.bad_name` | error | structural | a context, object, field, machine, state, flow, step (command) or flow instance name is empty or not an identifier, or a rule has no ID; any name, ID, glossary term or part of a name reference is over 128 bytes A warning (not structural) for a rule test case named by a number |
 | `model.reserved_name` | error | structural | a context is named `glossary` or `requirements`, or an object is named after a primitive, `ref` or `list` |
-| `model.invalid` | error | structural | more than 64 effects on one transition, or an effect key that is not an identifier; a value outside its vocabulary: object kind, relation kind or role, requirement ID or status, rule ID (`R-nnn`), severity or test expectation; a missing project name; a namespace that is not reverse-DNS style (two or more dot-separated labels of letters, digits and hyphens: `com.example.checkout`); text that is not UTF-8 (a field's pattern and format included); a pattern over 4 KiB or a format over 128 bytes. More than 64 sources on an element, a source field over its limit or holding a hidden rune or line break ([Sources](#sources-citations-and-code-locations)); an `external_id` over 128 bytes, not one line, with space at an end, starting with `-`, or shaped like `REQ-nnn`, `R-nnn`, `Name:REQ-nnn` or `df:`; a shard or shard directory that is a symbolic link; a `sources.base` that is not `..` segments then a clean path |
+| `model.invalid` | error | structural | more than 64 effects on one transition, or an effect key that is not an identifier; a value outside its vocabulary: object kind, relation kind or role, requirement ID or status, rule ID (`R-nnn`), severity or test expectation; a missing project name; a namespace that is not reverse-DNS style (two or more dot-separated labels of letters, digits and hyphens: `com.example.checkout`); text that is not UTF-8 (a field's pattern and format included); a pattern over 4 KiB or a format over 128 bytes; an empty enum value or a duplicate one ([Objects](#objects), Enum items). More than 64 sources on an element, a source field over its limit or holding a hidden rune or line break ([Sources](#sources-citations-and-code-locations)); an `external_id` over 128 bytes, not one line, with space at an end, starting with `-`, or shaped like `REQ-nnn`, `R-nnn`, `Name:REQ-nnn` or `df:`; a shard or shard directory that is a symbolic link; a `sources.base` that is not `..` segments then a clean path |
 | `model.bad_type` | error | structural | a field type does not parse (`list<`, `ref uuid`, `ref list X`) |
 | `model.unknown_type` | error | semantic | a field type is neither a primitive nor a known object |
 | `model.unknown_context` | error | semantic | a relation or a qualified reference names a missing context |
