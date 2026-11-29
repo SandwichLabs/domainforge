@@ -62,8 +62,8 @@ func TestEval_CheckoutGolden(t *testing.T) {
 	m := 0
 	for _, rf := range evalTSRuntimeFiles() {
 		data := files["gen/eval/ts/runtime/"+rf.name]
-		if slices.Contains([]string{"strconv.ts", "strings.ts", "math.ts", "lists.ts", "regex.ts"}, rf.name) {
-			assert.Nil(t, data, "checkout converts no string to a double and calls no extension or matches: no such part (%s)", rf.name)
+		if slices.Contains([]string{"strconv.ts", "strings.ts", "math.ts", "lists.ts"}, rf.name) {
+			assert.Nil(t, data, "checkout converts no string to a double and calls no extension: no such part (%s)", rf.name)
 			continue
 		}
 		require.NotNil(t, data, rf.name)
@@ -73,7 +73,7 @@ func TestEval_CheckoutGolden(t *testing.T) {
 		assert.Equal(t, rf.src, body, rf.name)
 		m++
 	}
-	assert.Equal(t, 15, m, "brand, decimal, document, expr, json, object, parts, payload, standard, text, value; the parts time, decimal (decfield), machine and flow")
+	assert.Equal(t, 16, m, "regex (the formats use matches), brand, decimal, document, expr, json, object, parts, payload, standard, text, value; the parts time, decimal (decfield), machine and flow")
 	assert.Equal(t, string(files["gen/eval/bundle.json"]), evalTSBundleText(t, files["gen/eval/ts/bundle.ts"]), "bundle.ts exports bundle.json's text")
 	assert.Len(t, files, 3+n+1+3+m, "bundle.json, go/bundle.json, the Go runtime, bundle.go, eval_test.go, bundle.ts, index.ts, the TS runtime, eval.test.ts")
 	for _, f := range out.Files {

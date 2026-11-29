@@ -80,8 +80,8 @@ const (
 	ConstraintPattern   = "pattern"
 )
 
-// ConstraintParts writes each of a field's constraints as CEL (format,
-// which CEL cannot check, is left out), in a fixed order: min, max,
+// ConstraintParts writes each of a field's constraints as CEL (its format
+// checks are FormatConstraintCEL's: they need the project), in a fixed order: min, max,
 // min_length, max_length, pattern.
 func ConstraintParts(f *Field) []ConstraintPart {
 	var parts []ConstraintPart
@@ -120,6 +120,18 @@ func ConstraintExpression(f *Field) string {
 	return strings.Join(exprs, " && ")
 }
 
+// ConstraintExpressionIn is ConstraintExpression with the field's format
+// checks (docs/project-behaviour.md, Formats), after its pattern: r
+// resolves a ref's target (nil: a ref has none).
+func ConstraintExpressionIn(r *Resolution, o *Object, f *Field) string {
+	parts := []string{}
+	if e := ConstraintExpression(f); e != "" {
+		parts = append(parts, e)
+	}
+	parts = append(parts, FormatConstraintCEL(r, o, f)...)
+	return strings.Join(parts, " && ")
+}
+
 // ConstraintCheck is a constraint's expression as rule test evaluates it:
 // holding when the field is absent (required is a separate matter).
 func ConstraintCheck(f *Field, expr string) string {
@@ -128,8 +140,8 @@ func ConstraintCheck(f *Field, expr string) string {
 
 // constraintCheck is what rule test evaluates for a field: its constraints,
 // holding when the field is absent (required is a separate matter).
-func constraintCheck(f *Field) string {
-	e := ConstraintExpression(f)
+func constraintCheck(r *Resolution, o *Object, f *Field) string {
+	e := ConstraintExpressionIn(r, o, f)
 	if e == "" {
 		return ""
 	}
@@ -177,7 +189,7 @@ func Rules(p *Project, sc *Scope) []RuleInfo {
 				out = append(out, RuleInfo{
 					ID: c.Name + "." + o.Name + "." + f.Name, Kind: RuleKindField, Enforcement: EnforceNative,
 					Target: "field " + c.Name + "." + o.Name + "." + f.Name, Severity: "error",
-					Expression: ConstraintExpression(f), Message: constraintMessage(f), Requirements: []string{},
+					Expression: ConstraintExpressionIn(r, o, f), Message: constraintMessage(f), Requirements: []string{},
 					URI: FieldURI(p, c, o, f), File: file,
 				})
 			}
@@ -246,9 +258,10 @@ func ruleInfo(p *Project, r *Resolution, sc *Scope, c *Context, o *Object, rl *R
 
 // FieldCheck compiles the check rule test runs for a field's constraints.
 func FieldCheck(p *Project, sc *Scope, c *Context, o *Object, f *Field) (*Check, []ExprIssue) {
-	src := constraintCheck(f)
+	r := Resolve(p)
+	src := constraintCheck(r, o, f)
 	if src == "" {
-		return nil, []ExprIssue{{Message: fmt.Sprintf("%s.%s has no constraint rule test can check (min, max, min_length, max_length, pattern)", o.Name, f.Name)}}
+		return nil, []ExprIssue{{Message: fmt.Sprintf("%s.%s has no constraint rule test can check (min, max, min_length, max_length, pattern, a uuid, uri or email format)", o.Name, f.Name)}}
 	}
-	return sc.Compile(RuleVars(Resolve(p), c, o), src)
+	return sc.Compile(RuleVars(r, c, o), src)
 }

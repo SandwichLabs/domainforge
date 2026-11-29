@@ -30,7 +30,7 @@ func TestText_ShowGolden(t *testing.T) {
 		{"rule_show", []string{"rule", "show", "R-001"}, contract.ExitOK},
 		{"machine_analyze", []string{"machine", "analyze", "Ordering.Order#lifecycle"}, contract.ExitOK},
 		{"object_check_valid", []string{"object", "check", "Ordering.Order", "--payload",
-			`{"id": "o1", "customer": "c1", "lines": [{"id": "l1", "sku": "S", "quantity": 1, "price": {"amount": 10, "currency": "EUR"}}], "total": {"amount": 10, "currency": "EUR"}}`}, contract.ExitOK},
+			`{"id": "00000000-0000-4000-8000-000000000001", "customer": "00000000-0000-4000-8000-0000000000c1", "lines": [{"id": "00000000-0000-4000-8000-0000000000a1", "sku": "S", "quantity": 1, "price": {"amount": 10, "currency": "EUR"}}], "total": {"amount": 10, "currency": "EUR"}}`}, contract.ExitOK},
 		{"rule_typecheck", []string{"rule", "typecheck", "--object", "Ordering.Order", "--expression", "total.amount > nope"}, contract.ExitOK},
 		{"rule_typecheck_valid", []string{"rule", "typecheck", "--object", "Ordering.Order", "--expression", "total.amount > 0.0"}, contract.ExitOK},
 		{"rule_scaffold", []string{"rule", "scaffold", "R-002"}, contract.ExitOK},

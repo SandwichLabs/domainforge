@@ -13,6 +13,7 @@ import { timePart } from "./runtime/time.ts";
 import { decimalPart } from "./runtime/decfield.ts";
 import { machinePart } from "./runtime/machine.ts";
 import { flowPart } from "./runtime/flow.ts";
+import { regexPart } from "./runtime/regex.ts";
 
 export { Evaluator, EvaluationError, type Case, type ErrorInfo, type FieldIssue, type ObjectCheck, type RuleResult } from "./runtime/object.ts";
 export { Decimal, decimal } from "./runtime/decimal.ts";
@@ -22,7 +23,7 @@ export { bundle } from "./bundle.ts";
 export type { Checked, ObjectSchema, ObjectSchemaProps, SchemaIssue, SchemaResult, StandardSchemaV1, StandardTypedV1 } from "./runtime/standard.ts";
 
 /** parts are the runtime's optional parts this module was generated with (the ones its bundle uses). */
-const parts: readonly Part[] = [timePart, decimalPart, machinePart, flowPart];
+const parts: readonly Part[] = [timePart, decimalPart, machinePart, flowPart, regexPart];
 
 /** load reads and checks a bundle document with this module's runtime; it throws when the document is refused (one that needs a part this module lacks included). */
 export function load(data: string): Evaluator {

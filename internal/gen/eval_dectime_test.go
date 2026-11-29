@@ -760,7 +760,7 @@ func TestEval_CheckoutLowersWhole(t *testing.T) {
 			// The case's order, with the identities and references it
 			// leaves out filled in.
 			state := model.ClonePayload(c.Payload).(map[string]any) //nolint:errcheck // a case's payload is a mapping
-			state["id"], state["customer"] = "0b6c9a4e-6c1e-4f6f-9b8e-2f4d4b7d1a01", "C-1"
+			state["id"], state["customer"] = "0b6c9a4e-6c1e-4f6f-9b8e-2f4d4b7d1a01", "0b6c9a4e-6c1e-4f6f-9b8e-2f4d4b7d1a02"
 			for i, l := range state["lines"].([]any) { //nolint:errcheck // the case has lines
 				line := l.(map[string]any) //nolint:errcheck // a line is a mapping
 				line["id"], line["sku"] = fmt.Sprintf("0b6c9a4e-6c1e-4f6f-9b8e-2f4d4b7d1a1%d", i), "SKU-1"

@@ -638,24 +638,25 @@ info: rule R-001 is a CEL expression: the schemas carry it as x-domainforge-rule
   … and 1 more gen.rule_extension (--verbose lists them)
 info: 4 sources are left out of openapi by default (published documents carry ref and url only)
   at:  domainforge.yaml
-Generated: 16 new, 1 changed, 7 unchanged, 0 removed.
+Generated: 17 new, 1 changed, 7 unchanged, 0 removed.
   + gen/eval/bundle.json             +8 -0
   + gen/eval/ts/bundle.ts            +13 -0
   + gen/eval/ts/eval.test.ts         +92 -0
-  + gen/eval/ts/index.ts             +165 -0
+  + gen/eval/ts/index.ts             +166 -0
   + gen/eval/ts/runtime/brand.ts     +71 -0
   + gen/eval/ts/runtime/decimal.ts   +178 -0
-  + gen/eval/ts/runtime/document.ts  +1094 -0
+  + gen/eval/ts/runtime/document.ts  +1100 -0
   + gen/eval/ts/runtime/expr.ts      +635 -0
   + gen/eval/ts/runtime/json.ts      +458 -0
   + gen/eval/ts/runtime/machine.ts   +783 -0
-  + gen/eval/ts/runtime/object.ts    +425 -0
+  + gen/eval/ts/runtime/object.ts    +442 -0
   + gen/eval/ts/runtime/parts.ts     +71 -0
   + gen/eval/ts/runtime/payload.ts   +423 -0
+  + gen/eval/ts/runtime/regex.ts     +228 -0
   + gen/eval/ts/runtime/standard.ts  +188 -0
   + gen/eval/ts/runtime/text.ts      +181 -0
   + gen/eval/ts/runtime/value.ts     +366 -0
-  ~ gen/.manifest                    +80 -0
+  ~ gen/.manifest                    +85 -0
 ```
 
 `gen/eval/ts/index.ts` exports `checkObject` (what `object check` does),
@@ -769,7 +770,7 @@ info: rule R-001 is a CEL expression: the schemas carry it as x-domainforge-rule
   … and 1 more gen.rule_extension (--verbose lists them)
 info: 4 sources are left out of openapi by default (published documents carry ref and url only)
   at:  domainforge.yaml
-Would generate: 0 new, 0 changed, 24 unchanged, 0 removed.
+Would generate: 0 new, 0 changed, 25 unchanged, 0 removed.
 ```
 
 The fourth passes on `model.yaml`, with an info line for each event object

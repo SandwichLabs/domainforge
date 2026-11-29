@@ -30,7 +30,7 @@ const (
 type ObjectCheckOut struct {
 	Object    string                `json:"object" jsonschema:"the object checked: Context.Object"`
 	OK        bool                  `json:"ok" jsonschema:"true when no field has an issue and no rule of severity error fails or errs"`
-	Fields    []model.InstanceIssue `json:"fields" jsonschema:"each issue with the state's fields, in field order: required, null, type, scale, enum, min, max, min_length, max_length, pattern, constraint or constraint_error"`
+	Fields    []model.InstanceIssue `json:"fields" jsonschema:"each issue with the state's fields, in field order: required, null, type, scale, enum, min, max, min_length, max_length, pattern, format, constraint or constraint_error"`
 	Truncated bool                  `json:"truncated,omitempty" jsonschema:"more than 1000 issues: the rest are left out"`
 	Rules     []model.InstanceRule  `json:"rules" jsonschema:"each of the object's rules on the state, in order, as machine simulate's baseline evaluates them"`
 }

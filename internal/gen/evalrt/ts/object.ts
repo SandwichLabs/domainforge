@@ -21,7 +21,7 @@ export type ErrorInfo = { kind: string; message: string };
 /** FieldIssue is one way a state is not a valid instance. */
 export type FieldIssue = {
   path: string;
-  /** required, null, type, scale, enum, min, max, min_length, max_length, pattern, constraint, constraint_error or unsupported */
+  /** required, null, type, scale, enum, min, max, min_length, max_length, pattern, format, constraint, constraint_error or unsupported */
   kind: string;
   /** the constraint a constraint, constraint_error or unsupported issue is about */
   constraint?: string;
@@ -378,21 +378,38 @@ class InstanceCheck {
         this.add(path, at, "unsupported", `${path}: its ${c.kind} constraint is not supported by this evaluator: ${c.ex.unsupported}`, c.kind);
         continue;
       }
+      if (c.kind === "format") {
+        if (Array.isArray(x)) x.forEach((el, i) => this.formatOne(f, c, el, `${path}[${i}]`, { up: at, key: i }));
+        else this.formatOne(f, c, x, path, at);
+        continue;
+      }
       let v: Value;
       const cv = coerce(this.scope, f.typ, x, f.name, 0);
       if (cv instanceof EvalErr) v = cv;
       else v = new Run(new Map([[f.name, cv]])).evaluate(c.ex.node as NonNullable<Expression["node"]>);
-      if (typeof v === "boolean") {
-        if (!v) this.add(path, at, c.kind, `${path}: it breaks its ${c.kind} constraint`, c.kind);
-      } else if (v instanceof EvalErr) {
-        if (v.kind === KindUnsupported) {
-          this.add(path, at, "unsupported", `${path}: its ${c.kind} constraint is not supported by this evaluator: ${v.message}`, c.kind);
-        } else {
-          this.add(path, at, "constraint_error", `${path}: its ${c.kind} constraint could not be evaluated, so it is neither held nor broken: ${v.message}`, c.kind);
-        }
+      this.verdict(c, v, path, at);
+    }
+  }
+
+  /** formatOne runs a format constraint on one value, a string once converted. */
+  formatOne(f: Field, c: Field["constraints"][number], x: P, path: string, at: Seg): void {
+    if (typeof x !== "string") return;
+    const v = new Run(new Map([[f.name, x]])).evaluate(c.ex.node as NonNullable<Expression["node"]>);
+    if (v === false) this.add(path, at, "format", `${path}: ${c.message}`, "format");
+    else this.verdict(c, v, path, at);
+  }
+
+  verdict(c: Field["constraints"][number], v: Value, path: string, at: Seg): void {
+    if (typeof v === "boolean") {
+      if (!v) this.add(path, at, c.kind, `${path}: it breaks its ${c.kind} constraint`, c.kind);
+    } else if (v instanceof EvalErr) {
+      if (v.kind === KindUnsupported) {
+        this.add(path, at, "unsupported", `${path}: its ${c.kind} constraint is not supported by this evaluator: ${v.message}`, c.kind);
       } else {
-        this.add(path, at, "constraint_error", `${path}: its ${c.kind} constraint could not be evaluated`, c.kind);
+        this.add(path, at, "constraint_error", `${path}: its ${c.kind} constraint could not be evaluated, so it is neither held nor broken: ${v.message}`, c.kind);
       }
+    } else {
+      this.add(path, at, "constraint_error", `${path}: its ${c.kind} constraint could not be evaluated`, c.kind);
     }
   }
 }

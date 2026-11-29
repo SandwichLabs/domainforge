@@ -503,7 +503,7 @@ cat > check-loan.ts <<'EOF'
 import { checkObject, testRule, schemas, runFlow } from "./gen/eval/ts/index.ts";
 
 // A loan due on the day it was borrowed breaks R-001.
-const loan = { id: "5f0c3a52-8a8e-4f7a-9d4e-2b1f6c0e9a11", copy: "c1", member: "m1",
+const loan = { id: "5f0c3a52-8a8e-4f7a-9d4e-2b1f6c0e9a11", copy: "7d2f6b34-1c9e-4a58-8e3b-5a6f0c1d2e07", member: "c4a1e9f2-3b7d-4d86-9f10-2e8b5a6c7d33",
   borrowedOn: "2026-03-02", dueOn: "2026-03-02", status: "Active" };
 
 const check = checkObject("Lending.Loan", loan);
@@ -563,7 +563,7 @@ func main() {
 		log.Fatal(err)
 	}
 	check, err := ev.CheckObject(domaineval.ObjectLendingLoan, map[string]any{
-		"id": "5f0c3a52-8a8e-4f7a-9d4e-2b1f6c0e9a11", "copy": "c1", "member": "m1",
+		"id": "5f0c3a52-8a8e-4f7a-9d4e-2b1f6c0e9a11", "copy": "7d2f6b34-1c9e-4a58-8e3b-5a6f0c1d2e07", "member": "c4a1e9f2-3b7d-4d86-9f10-2e8b5a6c7d33",
 		"borrowedOn": "2026-03-02", "dueOn": "2026-03-02", "status": "Active",
 	})
 	if err != nil {

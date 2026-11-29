@@ -82,6 +82,7 @@ func TestEvalTS_RuntimeAgreesWithGo(t *testing.T) {
 	c.flowLoads(t)
 	c.prims()
 	c.regexes(t)
+	c.formats(t)
 	c.deepest(t)
 	c.sorts()
 	c.steps(t)
@@ -634,6 +635,12 @@ func (c *tsCorpus) loads(t *testing.T) {
 		doc(`{"name":"C.O","kind":"x","fields":[{"name":"a","type":{"kind":"duration"},"enum_values":[{"t":"duration","v":"1h"}]}],"rules":[]}`),
 		doc(`{"name":"C.O","kind":"x","fields":[{"name":"a","type":{"kind":"int"},"constraints":[{"kind":"min","expr":{"src":"x","type_error":"t"}}]}],"rules":[]}`),
 		doc(`{"name":"C.O","kind":"x","fields":[{"name":"a","type":{"kind":"int"},"constraints":[{"kind":"other","expr":{"src":"x","type_error":"t"}}]}],"rules":[]}`),
+		// A format constraint carries its format and message; no other does.
+		doc(`{"name":"C.O","kind":"x","fields":[{"name":"a","type":{"kind":"string"},"constraints":[{"kind":"format","format":"uuid","message":"m","expr":{"src":"x","type_error":"t"}}]}],"rules":[]}`),
+		doc(`{"name":"C.O","kind":"x","fields":[{"name":"a","type":{"kind":"string"},"constraints":[{"kind":"format","format":"uuid","expr":{"src":"x","type_error":"t"}}]}],"rules":[]}`),
+		doc(`{"name":"C.O","kind":"x","fields":[{"name":"a","type":{"kind":"string"},"constraints":[{"kind":"format","message":"m","expr":{"src":"x","type_error":"t"}}]}],"rules":[]}`),
+		doc(`{"name":"C.O","kind":"x","fields":[{"name":"a","type":{"kind":"string"},"constraints":[{"kind":"format","format":"uuid","message":"` + strings.Repeat("m", 1025) + `","expr":{"src":"x","type_error":"t"}}]}],"rules":[]}`),
+		doc(`{"name":"C.O","kind":"x","fields":[{"name":"a","type":{"kind":"string"},"constraints":[{"kind":"pattern","format":"uuid","message":"m","expr":{"src":"x","type_error":"t"}}]}],"rules":[]}`),
 		doc(`{"name":"` + strings.Repeat("é", 512) + `","kind":"x","fields":[],"rules":[]}`), doc(`{"name":"` + strings.Repeat("é", 513) + `","kind":"x","fields":[],"rules":[]}`),
 		head + strings.Repeat(" ", evalrt.MaxDocument) + "]}",
 	}
