@@ -92,32 +92,7 @@ func notFoundHint(p *model.Project, ref, kind string) (hint, near string) {
 		}
 		return "domainforge context list", ""
 	case KindMachine, KindState, KindTransition:
-		objPart, rest, hasHash := strings.Cut(ref, "#")
-		if !hasHash {
-			return machineFormHint(p, ref, k)
-		}
-		mach, sub, hasSub := strings.Cut(rest, "/")
-		c, o, err := findObject(p, objPart)
-		if err != nil {
-			return objectHint(p, objPart, KindObject)
-		}
-		m := model.MachineNamed(o, mach)
-		if m == nil {
-			names := make([]string, 0, len(o.Machines))
-			for _, x := range o.Machines {
-				names = append(names, objRef(c, o)+"#"+x.Name)
-			}
-			return "domainforge machine list --object " + quote(objRef(c, o)), nearIn(objRef(c, o)+"#"+mach, names)
-		}
-		mref := machineRef(c, o, m)
-		if hasSub && !strings.Contains(sub, ":") {
-			names := make([]string, 0, len(m.States))
-			for _, s := range m.States {
-				names = append(names, mref+"/"+s.Name)
-			}
-			return "domainforge machine show " + quote(mref), nearIn(mref+"/"+sub, names)
-		}
-		return "domainforge machine show " + quote(mref), ""
+		return machineHint(p, ref, k)
 	case KindStep:
 		flowPart, cmd, _ := strings.Cut(ref, "/")
 		el, err := resolve(p, flowPart, KindFlow)
@@ -162,6 +137,37 @@ func notFoundHint(p *model.Project, ref, kind string) (hint, near string) {
 	}
 	names = append(names, glossaryNames(p)...)
 	return "domainforge context list", model.Nearest(ref, names)
+}
+
+// machineHint is the hint for a machine, state or transition reference
+// (kind k) that names nothing.
+func machineHint(p *model.Project, ref, k string) (string, string) {
+	objPart, rest, hasHash := strings.Cut(ref, "#")
+	if !hasHash {
+		return machineFormHint(p, ref, k)
+	}
+	mach, sub, hasSub := strings.Cut(rest, "/")
+	c, o, err := findObject(p, objPart)
+	if err != nil {
+		return objectHint(p, objPart, KindObject)
+	}
+	m := model.MachineNamed(o, mach)
+	if m == nil {
+		names := make([]string, 0, len(o.Machines))
+		for _, x := range o.Machines {
+			names = append(names, objRef(c, o)+"#"+x.Name)
+		}
+		return "domainforge machine list --object " + quote(objRef(c, o)), nearIn(objRef(c, o)+"#"+mach, names)
+	}
+	mref := machineRef(c, o, m)
+	if hasSub && !strings.Contains(sub, ":") {
+		names := make([]string, 0, len(m.States))
+		for _, s := range m.States {
+			names = append(names, mref+"/"+s.Name)
+		}
+		return "domainforge machine show " + quote(mref), nearIn(mref+"/"+sub, names)
+	}
+	return "domainforge machine show " + quote(mref), ""
 }
 
 // objectHint is the hint for Context.Object (or a bare Object) that names
