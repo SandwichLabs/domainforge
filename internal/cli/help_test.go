@@ -1,3 +1,5 @@
+//go:build !js
+
 package cli
 
 import (
@@ -126,10 +128,10 @@ func TestExamples_Run(t *testing.T) {
 // Each case runs in a fresh copy; a <Placeholder> is the case's value.
 func TestHints_Followed(t *testing.T) {
 	for _, tc := range []struct {
-		name  string
-		args  []string
-		code  string
-		fill  map[string]string
+		name string
+		args []string
+		code string
+		fill map[string]string
 	}{
 		{"object add into a missing context", []string{"object", "add", "Sales.Order", "--description", "An order."}, "model.not_found", nil},
 		{"object add with no kind", []string{"object", "add", "Ordering.Coupon", "--description", "A discount."}, "model.bad_value", nil},

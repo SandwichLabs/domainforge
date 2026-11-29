@@ -594,7 +594,8 @@ help, never the root's:
 | too few or too many arguments (`object show`) | `object show takes <object>: got none` | `domainforge object show --help` |
 
 - The verb suggestion is cobra's (`SuggestionsFor`: distance 2, or a prefix), the first one; the
-  flag suggestion is `model.Nearest` over the command's flags, local and global, by long name
+  flag suggestion is the one flag the typed name begins (`--exp` for `--expect`), else
+  `model.Nearest` over the command's flags, local and global, by long name
   ([project-format.md, Hints](project-format.md#hints) has its distances). The suggestion goes in
   the message, in the `(did you mean X?)` form other hints use, and the hint stays a command that
   runs: `--help` of the suggested command, which needs no arguments.
@@ -882,14 +883,14 @@ KB), and even `version`'s was 1.8 KB, mostly the envelope and its problem defini
   `model_fmt`: an agent reads their data and does not branch on its fields. Their structured
   content is unchanged (the same envelope): their handler's output type is `any` (where the
   others' is `contract.Envelope[Out]`), so the SDK neither advertises nor checks a schema.
-- **Every other output schema is cut below two levels under `data`**: `data`'s properties and
-  their own properties (or their items' properties) keep their schemas; anything deeper is
-  `{"description": "…"}`, its description kept. The SDK checks a tool's output against the schema
+- **Every other output schema is cut below two levels under `data`**: `data`'s properties keep
+  their schemas, but their own properties (or their items' properties) are only
+  `{"description": "…"}`, the description kept (`core.CutSchema`). The SDK checks a tool's output against the schema
   it advertises, and a cut part accepts any value, `null` (a nil pointer or slice) included, so
   the check can never fail on it. The envelope's `ok`, `problems` and `next` are kept whole.
 - **The budget**: `TestMCP_ToolListBytes`, beside `TestMCP_ToolCount`, measures the compact JSON
   of the `tools/list` result plus the server instructions, and fails above its cap. The cap is
-  set when it lands, at the measured size rounded up to the next KiB (about 87 KB is expected),
+  set when it lands, at the measured size rounded up to the next KiB: 85 KiB, for 86,010 bytes,
   and raising it needs a reason, as a new tool does.
 - `agent describe` keeps the full schemas. The catalog test compares each tool's input schema with
   the catalog's as it is (a `deprecated:` field left out), and its output schema with the

@@ -1878,6 +1878,7 @@ the hints that led newcomers astray.
     keeps `domainforge export`, the only command that prints every URI.
   - The name meant: `model.Nearest` (the distances above) over the names of that kind under the
     same parent (a bare name: contexts, then objects, then terms, so a tie goes to the context).
+    A rule's or a requirement's ID gets none: `R-009` is not a typo of `R-001`.
     The message ends `(did you mean Lending.Loan?)`, as for types; the hint stays the list, which
     runs whatever was meant. `rename Lending.User Address` in a project whose `Lending` holds
     `Loan` and `Copy` is `Lending.User is not in this project`, hint `domainforge context show
@@ -1892,10 +1893,10 @@ the hints that led newcomers astray.
   - A hint that repeats the command with a fix (`--kind aggregate` added, `--yes` added) is
     rendered from the whole input, so it keeps every flag given (`--description` too). Core
     cannot import `internal/cliform` (which imports core), so the front end hands core the
-    renderer: a new Deps seam, CommandLine (cliform's `Args`). Every front end wires the same
-    one (the CLI, `mcp`, the bridge, the TUI and the parity harness), so a hint is the same text
-    over the CLI and MCP. With none, or when cliform refuses the input (one with an MCP-only
-    input set), core writes the short form it writes today.
+    renderer, `Deps.CommandLine` (cliform's `Args`, the seam the project-not-found hint uses),
+    wired where the CLI builds its Deps, which `mcp`, the bridge and the TUI share. With none, or
+    when cliform refuses the input (one with an MCP-only input set), core writes the short form
+    it writes today.
   - A placeholder in a hint is `<Name>` in the reference's own casing (`<State>`,
     `<Context.Object.field>`), and stands only for a value only the user knows. A hint about one
     field names it when core knows it: `rule.number_equality` names the compared field from

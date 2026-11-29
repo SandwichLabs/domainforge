@@ -167,9 +167,11 @@ TermAdd's closure goes to `edit`, which loads the project, runs it, `model.Plan`
   `core.GroupSummaries()`, beside the table: opgen emits it and fails on a group without one.
 - `Meta.Destructive` marks removals; an input with a `Yes` field must set it (opgen checks). MCP tools carry
   it as `destructiveHint`.
-- Input struct tags drive both front ends (`json`, `jsonschema`, `arg`, `flag`, `short`, `file`, `split`,
-  `deprecated`; pointers mean "set only if given"): every field needs `arg`, `flag` or `file`, so the CLI and
-  MCP surfaces cannot drift apart. The rules: [model-internals.md, Input struct
+- Input struct tags drive both front ends (`json`, `jsonschema`, `arg`, `flag`, `file`, `split`, `payload`,
+  `mcp`, `deprecated`; pointers mean "set only if given"): every field needs `arg`, `flag` or `file`, or
+  `mcp:"only"` with `Meta.MCPOnlyVia` naming the CLI command that takes it, so the CLI and MCP surfaces cannot
+  drift apart. Short flags come from opgen's table by name, and tag text is written for neither front end
+  (`{{field}}` names another input). The rules: [model-internals.md, Input struct
   tags](docs/model-internals.md#input-struct-tags).
 - Defaults and validation live in core, not in tags, so the CLI and MCP agree. Zero means unset; a field whose
   zero value is meaningful must be a pointer.
@@ -181,7 +183,7 @@ TermAdd's closure goes to `edit`, which loads the project, runs it, `model.Plan`
   TUI and the playground check a create row with it before sending.
 - Command-line references resolve in `refs.go` ([forms](docs/model-internals.md#where-the-operations-live)):
   not found is exit 3, ambiguous exit 2 listing candidates.
-- **MCP tool policy**: keep the tool list small (22 today; `TestMCP_ToolCount` caps it). The fine-grained edit
+- **MCP tool policy**: keep the tool list small (22 today; `TestMCP_ToolCount` caps it, and `TestMCP_ToolListBytes` its bytes with the server instructions). The fine-grained edit
   commands have `Tool: ""` (CLI only); agents use `model_apply` to add and change, and `model_rm`,
   `model_rename`, `schema_map`, `schema_unmap`, `schema_suggest`, `rule_test`, `machine_simulate`. A new op is
   CLI only unless an agent cannot do the job with those.

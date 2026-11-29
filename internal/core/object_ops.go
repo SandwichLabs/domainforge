@@ -64,6 +64,23 @@ type ObjectAddIn struct {
 	DryRun      bool   `json:"dry_run,omitempty" flag:"dry-run" jsonschema:"show the changes without writing"`
 }
 
+// objectNeedsKind is object add with no kind: its hint is the command as
+// given, every flag kept, with --kind aggregate added.
+func objectNeedsKind(d Deps, in ObjectAddIn) error {
+	fixed := in
+	fixed.Kind = model.KindAggregate
+	return usage(model.CodeBadValue, "an object needs a kind: one of "+strings.Join(model.Kinds(), ", "),
+		commandFor(d, "object.add", fixed, "domainforge object add "+quote(in.Object)+" --kind aggregate"))
+}
+
+// kindIfGiven checks a kind given; none is checked after the context.
+func kindIfGiven(kind string) error {
+	if kind == "" {
+		return nil
+	}
+	return oneOf("kind", kind, model.Kinds())
+}
+
 // ObjectAdd adds an object to a context.
 func ObjectAdd() Op[ObjectAddIn, EditOut] {
 	return Op[ObjectAddIn, EditOut]{
@@ -73,10 +90,8 @@ func ObjectAdd() Op[ObjectAddIn, EditOut] {
 			if err != nil {
 				return Result[EditOut]{}, err
 			}
-			if in.Kind != "" {
-				if err := oneOf("kind", in.Kind, model.Kinds()); err != nil {
-					return Result[EditOut]{}, err
-				}
+			if err := kindIfGiven(in.Kind); err != nil {
+				return Result[EditOut]{}, err
 			}
 			var c *model.Context
 			var o *model.Object
@@ -93,10 +108,7 @@ func ObjectAdd() Op[ObjectAddIn, EditOut] {
 					return err
 				}
 				if in.Kind == "" {
-					fixed := in
-					fixed.Kind = model.KindAggregate
-					return usage(model.CodeBadValue, "an object needs a kind: one of "+strings.Join(model.Kinds(), ", "),
-						commandFor(d, "object.add", fixed, "domainforge object add "+quote(in.Object)+" --kind aggregate"))
+					return objectNeedsKind(d, in)
 				}
 				if o = objectLike(c, name); o != nil {
 					if in.IfNotExists {

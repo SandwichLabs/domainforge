@@ -242,61 +242,12 @@ func describeOne(d core.Descriptor, pkg string) (op, error) {
 			o.Flags = append(o.Flags, fl)
 		}
 	}
-	// The text, rendered for the CLI (docs/contract.md, Tool descriptions).
-	var err error
-	if o.Short, err = core.RenderText(d.Summary, d.In, core.FrontCLI); err != nil {
-		return o, fmt.Errorf("summary: %w", err)
+	if err := renderText(&o, d); err != nil {
+		return o, err
 	}
-	if _, err := core.RenderText(d.Summary, d.In, core.FrontMCP); err != nil {
-		return o, fmt.Errorf("summary: %w", err)
-	}
-	for _, list := range [][]field{o.Args, o.Flags} {
-		for i := range list {
-			f := &list[i]
-			if _, err := core.RenderText(f.Usage, d.In, core.FrontMCP); err != nil {
-				return o, fmt.Errorf("field %s: %w", f.GoName, err)
-			}
-			if f.Usage, err = core.RenderText(f.Usage, d.In, core.FrontCLI); err != nil {
-				return o, fmt.Errorf("field %s: %w", f.GoName, err)
-			}
-			switch {
-			case f.File:
-				f.Usage = "read " + f.Usage + " from this file (- for stdin)"
-			case f.Kind == "strings" && f.Split:
-				f.Usage += commaUsage
-			case f.Kind == "strings":
-				f.Usage += repeatUsage
-			}
-			if f.Payload != "" {
-				f.Usage += payloadUsage
-			}
-		}
-	}
-	for _, f := range o.MCPOnly {
-		if _, err := core.RenderText(f.Usage, d.In, core.FrontMCP); err != nil {
-			return o, fmt.Errorf("field %s: %w", f.GoName, err)
-		}
-	}
-	o.Long = o.Short
-	if len(o.Args) > 0 {
-		w := 0
-		for _, a := range o.Args {
-			w = max(w, len(argUsage(a)))
-		}
-		var b strings.Builder
-		b.WriteString(o.Short + "\n\nArguments:")
-		for _, a := range o.Args {
-			fmt.Fprintf(&b, "\n  %-*s  %s", w, argUsage(a), a.Usage)
-		}
-		o.Long = b.String()
-	}
-	for _, e := range d.Examples {
-		if strings.TrimSpace(e.Args) == "" || strings.TrimSpace(e.Comment) == "" || strings.ContainsAny(e.Comment, "\n") {
-			return o, fmt.Errorf("an example needs a command line and a one-line comment")
-		}
-		if !strings.HasPrefix(e.Args, strings.Join(d.Path, " ")) {
-			return o, fmt.Errorf("example %q does not run %s", e.Args, strings.Join(d.Path, " "))
-		}
+	o.Long = longHelp(o)
+	if err := checkExamples(d); err != nil {
+		return o, err
 	}
 	for _, f := range o.Flags {
 		if f.Deprecated != "" && !slices.ContainsFunc(o.Flags, func(g field) bool { return g.Name == f.Deprecated && g.Deprecated == "" }) {
@@ -304,6 +255,88 @@ func describeOne(d core.Descriptor, pkg string) (op, error) {
 		}
 	}
 	return o, nil
+}
+
+// renderText renders the summary and each input's text for the CLI, with
+// the usage suffixes the CLI alone shows, and checks that both front ends
+// can render them (docs/contract.md, Tool descriptions).
+func renderText(o *op, d core.Descriptor) error {
+	var err error
+	if o.Short, err = core.RenderText(d.Summary, d.In, core.FrontCLI); err != nil {
+		return fmt.Errorf("summary: %w", err)
+	}
+	if _, err := core.RenderText(d.Summary, d.In, core.FrontMCP); err != nil {
+		return fmt.Errorf("summary: %w", err)
+	}
+	for _, list := range [][]field{o.Args, o.Flags} {
+		for i := range list {
+			if err := cliUsage(&list[i], d.In); err != nil {
+				return err
+			}
+		}
+	}
+	for _, f := range o.MCPOnly {
+		if _, err := core.RenderText(f.Usage, d.In, core.FrontMCP); err != nil {
+			return fmt.Errorf("field %s: %w", f.GoName, err)
+		}
+	}
+	return nil
+}
+
+// cliUsage renders f's usage for the CLI and adds what the CLI alone says:
+// a file flag's path, a list's repetition, a payload's @FILE.
+func cliUsage(f *field, in reflect.Type) error {
+	if _, err := core.RenderText(f.Usage, in, core.FrontMCP); err != nil {
+		return fmt.Errorf("field %s: %w", f.GoName, err)
+	}
+	usage, err := core.RenderText(f.Usage, in, core.FrontCLI)
+	if err != nil {
+		return fmt.Errorf("field %s: %w", f.GoName, err)
+	}
+	switch {
+	case f.File:
+		usage = "read " + usage + " from this file (- for stdin)"
+	case f.Kind == "strings" && f.Split:
+		usage += commaUsage
+	case f.Kind == "strings":
+		usage += repeatUsage
+	}
+	if f.Payload != "" {
+		usage += payloadUsage
+	}
+	f.Usage = usage
+	return nil
+}
+
+// longHelp is the command's help: the summary, then the Arguments block.
+func longHelp(o op) string {
+	if len(o.Args) == 0 {
+		return o.Short
+	}
+	w := 0
+	for _, a := range o.Args {
+		w = max(w, len(argUsage(a)))
+	}
+	var b strings.Builder
+	b.WriteString(o.Short + "\n\nArguments:")
+	for _, a := range o.Args {
+		fmt.Fprintf(&b, "\n  %-*s  %s", w, argUsage(a), a.Usage)
+	}
+	return b.String()
+}
+
+// checkExamples checks that each example runs the operation's own command
+// and has a one-line comment.
+func checkExamples(d core.Descriptor) error {
+	for _, e := range d.Examples {
+		if strings.TrimSpace(e.Args) == "" || strings.TrimSpace(e.Comment) == "" || strings.ContainsAny(e.Comment, "\n") {
+			return fmt.Errorf("an example needs a command line and a one-line comment")
+		}
+		if !strings.HasPrefix(e.Args, strings.Join(d.Path, " ")) {
+			return fmt.Errorf("example %q does not run %s", e.Args, strings.Join(d.Path, " "))
+		}
+	}
+	return nil
 }
 
 func describeField(f reflect.StructField) (field, bool, error) {
@@ -317,11 +350,6 @@ func describeField(f reflect.StructField) (field, bool, error) {
 	}
 	if f.Tag.Get("short") != "" {
 		return fl, false, fmt.Errorf("short flags are not tagged: opgen gives them by flag name (shorts)")
-	}
-	switch m := f.Tag.Get("mcp"); m {
-	case "", "only", "optional":
-	default:
-		return fl, false, fmt.Errorf("mcp must be \"only\" or \"optional\"")
 	}
 	typ := f.Type
 	if typ.Kind() == reflect.Pointer {
@@ -352,15 +380,9 @@ func describeField(f reflect.StructField) (field, bool, error) {
 		return fl, false, fmt.Errorf("only a flag can take a payload")
 	}
 	arg, flagName, file := f.Tag.Get("arg"), f.Tag.Get("flag"), f.Tag.Get("file")
-	if f.Tag.Get("mcp") == "only" {
-		if arg != "" || flagName != "" || file != "" || f.Tag.Get("payload") != "" || f.Tag.Get("deprecated") != "" {
-			return fl, false, fmt.Errorf("an mcp:\"only\" input has no arg, flag, file, payload or deprecated tag")
-		}
-		fl.MCPOnly = true
-		return fl, false, nil
-	}
-	if f.Tag.Get("mcp") == "optional" && arg == "" {
-		return fl, false, fmt.Errorf("only an arg can be mcp:\"optional\"")
+	if only, err := mcpTag(f); only || err != nil {
+		fl.MCPOnly = only
+		return fl, false, err
 	}
 	bound := 0
 	for _, t := range []string{arg, flagName, file} {
@@ -382,40 +404,76 @@ func describeField(f reflect.StructField) (field, bool, error) {
 		fl.Name, fl.File, fl.Short = file, true, shorts[file]
 		return fl, false, nil
 	case arg != "":
-		if kind != "string" {
-			return fl, false, fmt.Errorf("positional arguments must be strings")
-		}
 		fl.Name = arg
-		_, opts, _ := strings.Cut(f.Tag.Get("json"), ",")
-		fl.Optional = strings.Contains(opts, "omitempty")
-		if f.Tag.Get("mcp") == "optional" {
-			if !fl.Optional {
-				return fl, false, fmt.Errorf("an mcp:\"optional\" arg must be json omitempty (optional on MCP)")
-			}
-			fl.Optional, fl.MCPOptional = false, true
-		}
-		return fl, true, nil
+		return fl, true, argField(&fl, f)
 	case flagName != "":
 		fl.Name, fl.Deprecated, fl.Short = flagName, f.Tag.Get("deprecated"), shorts[flagName]
-		switch pl := f.Tag.Get("payload"); {
-		case pl == "":
-		case pl != "value" && pl != "keyed":
-			return fl, false, fmt.Errorf("payload must be \"value\" or \"keyed\"")
-		case kind != "string" && kind != "strings":
-			return fl, false, fmt.Errorf("payload fields must be strings")
-		case pl == "keyed" && kind != "strings":
-			return fl, false, fmt.Errorf("a keyed payload field must be a []string (NAME=PAYLOAD, repeated)")
-		case fl.Split:
-			return fl, false, fmt.Errorf("a payload field cannot be split")
-		default:
-			fl.Payload = pl
-		}
-		return fl, false, nil
+		return fl, false, flagPayload(&fl, f)
 	default:
 		// Every input field must be reachable from the CLI, or the CLI and
 		// MCP surfaces drift apart.
 		return fl, false, fmt.Errorf("needs an arg, flag or file tag (or json:\"-\")")
 	}
+}
+
+// argField checks a positional argument: a string, optional with json
+// omitempty, and required on the CLI when tagged mcp:"optional".
+func argField(fl *field, f reflect.StructField) error {
+	if fl.Kind != "string" {
+		return fmt.Errorf("positional arguments must be strings")
+	}
+	_, opts, _ := strings.Cut(f.Tag.Get("json"), ",")
+	fl.Optional = strings.Contains(opts, "omitempty")
+	if f.Tag.Get("mcp") == "optional" {
+		if !fl.Optional {
+			return fmt.Errorf("an mcp:\"optional\" arg must be json omitempty (optional on MCP)")
+		}
+		fl.Optional, fl.MCPOptional = false, true
+	}
+	return nil
+}
+
+// flagPayload checks a flag's payload tag (docs/contract.md, Payloads from
+// a file) and sets it.
+func flagPayload(fl *field, f reflect.StructField) error {
+	switch pl := f.Tag.Get("payload"); {
+	case pl == "":
+	case pl != "value" && pl != "keyed":
+		return fmt.Errorf("payload must be \"value\" or \"keyed\"")
+	case fl.Kind != "string" && fl.Kind != "strings":
+		return fmt.Errorf("payload fields must be strings")
+	case pl == "keyed" && fl.Kind != "strings":
+		return fmt.Errorf("a keyed payload field must be a []string (NAME=PAYLOAD, repeated)")
+	case fl.Split:
+		return fmt.Errorf("a payload field cannot be split")
+	default:
+		fl.Payload = pl
+	}
+	return nil
+}
+
+// mcpTag checks f's mcp tag: only (an MCP-only input, bound to nothing
+// else) or optional (an arg optional on MCP alone). It reports whether f
+// is MCP-only.
+func mcpTag(f reflect.StructField) (bool, error) {
+	arg := f.Tag.Get("arg")
+	switch f.Tag.Get("mcp") {
+	case "":
+		return false, nil
+	case "only":
+		for _, t := range []string{"arg", "flag", "file", "payload", "deprecated"} {
+			if f.Tag.Get(t) != "" {
+				return false, fmt.Errorf("an mcp:\"only\" input has no arg, flag, file, payload or deprecated tag")
+			}
+		}
+		return true, nil
+	case "optional":
+		if arg == "" {
+			return false, fmt.Errorf("only an arg can be mcp:\"optional\"")
+		}
+		return false, nil
+	}
+	return false, fmt.Errorf("mcp must be \"only\" or \"optional\"")
 }
 
 func kindOf(t reflect.Type) (string, error) {

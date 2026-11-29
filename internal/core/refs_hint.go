@@ -240,5 +240,3 @@ func glossaryNames(p *model.Project) []string {
 	}
 	return out
 }
-
-

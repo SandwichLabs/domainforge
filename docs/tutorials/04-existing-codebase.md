@@ -984,7 +984,7 @@ domainforge apply [flags]
   MCP tool: model_apply
 
 Flags:
-  -f, --file         string  read the YAML or JSON document to apply from this file (- for stdin)
+  -f, --file         string  read the YAML or JSON document to apply: the shape export returns (contexts[].objects[].fields[], glossary, requirements), holding only what changes; elements match by meta: identity, else by name; e.g. {contexts: [{name: Ordering, objects: [{name: Order, fields: [{name: notes, type: text}]}]}]} from this file (- for stdin)
   --dry-run          bool    report the changes and problems without writing
   --check            bool    a gate: fail (exit 1, apply.would_change per element and file) if applying the document would change anything; always a dry run
   --check-unchanged  bool    the old name of check (deprecated)

@@ -350,7 +350,7 @@ type compiled struct {
 	// doubleField is the object field a double comparison reads, when it
 	// is one by name (self.x too): validate's hint names it.
 	doubleField string
-	trace    *traceProg // built on the first Trace
+	trace       *traceProg // built on the first Trace
 	// roots are the read chains' root fields by node ID (absentRoots).
 	roots map[int64][]absentRoot
 	state *stateProgram // the program tracking state, for a fused conditional's branch
