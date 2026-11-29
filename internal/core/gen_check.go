@@ -145,6 +145,11 @@ type GenCheckRun struct {
 	Truncated bool           `json:"truncated" jsonschema:"the trace is cut: past MaxTraceSteps states only the first and last are kept (index says which), and a value past MaxTraceValue bytes ends in ..."`
 	Derived   bool           `json:"derived,omitempty" jsonschema:"not run: its verdict is derived from the checks of (a rules module's Satisfiable_All over parts with disjoint fields: reached exactly when each of them is)"`
 	Of        []string       `json:"of,omitempty" jsonschema:"the checks a derived check is derived from"`
+	// spaceCap: the check stopped on the size of the state space (its
+	// states, their memory or one set), so a smaller module might finish
+	// (adviseSplits); not in the result. A timeout is not one: a module's
+	// time is what the whole run has left.
+	spaceCap bool
 }
 
 // The caps on a trace in a result (the envelope, the CLI's text, the
@@ -484,6 +489,7 @@ func (ck *checker) module(m checkedModule) GenCheckModule {
 			inBounds = r.Verdict == "holds"
 		}
 	}
+	adviseSplits(gm.Checks, info.Splits)
 	ck.addDerived(&gm, info.Derived)
 	gm.Trust = "trustworthy"
 	if info.Unknowns > 0 || info.Inexact > 0 || !inBounds {
@@ -500,6 +506,61 @@ func (ck *checker) module(m checkedModule) GenCheckModule {
 		}
 	}
 	return gm
+}
+
+// The advice's caps: the rules named, the bytes of their names and counts
+// (with "and N more"), so it and the checker's message stay under the
+// playground's 600-character cut of a check's message.
+const (
+	maxSplitNamed = 5
+	maxSplitBytes = 200
+	splitPrefix   = "; split a rule whose && conjuncts read separate fields into a rule per conjunct: "
+)
+
+// splitAdvice is what a too_large or timed out message of a rules module
+// adds: the rules whose top-level && conjuncts, as separate rules, would
+// cut their part of the state space (internal/gen's splitAdvice), named
+// through textsafe.Echo within the caps ("" for none). A check's row does
+// not say which part hit the cap (the states are the module's, summed),
+// so every such rule is named.
+func splitAdvice(splits []gen.TLASplit) string {
+	if len(splits) == 0 {
+		return ""
+	}
+	var list string
+	named := 0
+	for _, s := range splits {
+		entry := fmt.Sprintf("%s (%d conjuncts)", textsafe.Echo(s.Rule, 24), s.Conjuncts)
+		if named >= maxSplitNamed || len(list)+len(entry)+2 > maxSplitBytes-len(", and 99999 more") {
+			break
+		}
+		if named > 0 {
+			list += ", "
+		}
+		list += entry
+		named++
+	}
+	if more := len(splits) - named; more > 0 {
+		if named > 0 {
+			list += ", "
+		}
+		list += fmt.Sprintf("and %d more", more)
+	}
+	return splitPrefix + list
+}
+
+// adviseSplits adds the advice to each check of a rules module that
+// stopped on the size of its state space (spaceCap): not to a cap on
+// nesting, depth, tokens, definitions or actions, which no split changes,
+// nor to a timeout or an unchecked check (the module's time is what the
+// run had left, and uncheckedSummary quotes an unchecked row's message).
+func adviseSplits(runs []GenCheckRun, splits []gen.TLASplit) {
+	advice := splitAdvice(splits)
+	for i := range runs {
+		if r := &runs[i]; advice != "" && r.spaceCap && r.Verdict == "error" {
+			r.Message += advice
+		}
+	}
 }
 
 // addDerived appends the derived rows, counted in the totals when they
@@ -736,6 +797,7 @@ func (ck *checker) tally(r GenCheckRun) {
 
 func (ck *checker) fail(run *GenCheckRun, err error) {
 	run.Verdict, run.Problem, run.Message = "error", tlacheck.CodeOf(err), err.Error()
+	run.spaceCap = tlacheck.IsSpaceCap(err)
 	if run.Problem == "" {
 		run.Problem = "internal"
 	}

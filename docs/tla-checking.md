@@ -122,6 +122,38 @@ check a project; TLC still works on the same files (*Running TLC*).
   million states, a minute, and also a million elements in one set or
   function and evaluation nested 20,000 deep, which are the platform's only); a value given over a cap is clamped, with a
   `tla.clamped` info. A canceled command stops the checker (`tla.cancelled`).
+- **A rule to split** (issue #128, the advice only: the target and every
+  verdict are unchanged). A rules module's parts are groups of rules over
+  common top-level fields (docs/tla.md, *Rules modules*), so one rule
+  `a == f(x) && b == g(y) && c == h(z)` is one part over all six fields,
+  and can pass the states cap where three rules, three small parts, pass.
+  When a check of a rules module stops on the size of its state space
+  (distinct states, memory or one set's size: `tla.too_large`), its
+  `message` (the Check tab shows it) adds the rules worth splitting. A cap
+  on nesting, depth, tokens, definitions or actions gets none: no split
+  changes it. Nor does a timeout: a module's time is what the whole run
+  has left, so a small module can run out of it too.
+
+  A rule is named when its top-level `&&` conjuncts, from the checked AST
+  as the target reads them, would cut its own part in more than one as
+  separate rules. The parts are the final ones, after the over-cap
+  fallback (`Part_*_Alone`): the part's other rules stay as they are, so a
+  rule another rule bridges is not named, and a rule alone in its part is
+  named when its conjuncts' fields are disjoint. Only conjuncts that read
+  a top-level field count, and the first 100 rules with two or more of
+  them are tried.
+
+  A check's row does not say which part hit the cap (a
+  check runs over every part's states, summed), so every such rule is
+  named, in declaration order: `split a rule whose && conjuncts read
+  separate fields into a rule per conjunct: "R-001" (3 conjuncts), "R-004"
+  (2 conjuncts)`. At most 5 rules and 200 bytes of names are listed, then
+  `and N more` (IDs through `textsafe.Echo`), so the advice and the
+  checker's message stay under the playground's 600-character cut. The
+  `hint` stays the command line with the caps. Splitting is the
+  modeller's: a rule is one verdict and one trace today, and checking its
+  conjuncts as parts needs the differential proof (docs/tla.md, *Rules for
+  changing the target*).
 
 ## Running TLC
 

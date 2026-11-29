@@ -48,6 +48,17 @@ type TLAModule struct {
 	// Derived are checks no .cfg names, whose verdict gen check derives
 	// from others (a rules module's Satisfiable_All over several parts).
 	Derived []TLADerived
+	// Splits are a rules module's rules worth splitting when a check of
+	// it is past the checker's caps (tla_split.go).
+	Splits []TLASplit
+}
+
+// TLASplit is a rule whose top-level && conjuncts read fields no other
+// conjunct or rule reads together: as separate rules they would be more
+// parts of the state space (docs/tla-checking.md, A rule to split).
+type TLASplit struct {
+	Rule      string // the rule's ID
+	Conjuncts int    // its top-level conjuncts that read a top-level field
 }
 
 // TLADerived is a witness reached exactly when every check it is Of is

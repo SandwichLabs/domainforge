@@ -51,6 +51,11 @@ type Error struct {
 	Module  string
 	Line    int
 	Col     int
+	// Space marks a CodeTooLarge whose cause is the size of the state
+	// space: its distinct states, their memory or one set's size (not an
+	// input's size, nesting, tokens, definitions or actions). A model that
+	// is smaller reaches fewer of them.
+	Space bool
 }
 
 func (e *Error) Error() string {
@@ -70,6 +75,20 @@ func CodeOf(err error) string {
 
 func errf(code string, format string, args ...any) *Error {
 	return &Error{Code: code, Message: fmt.Sprintf(format, args...)}
+}
+
+// errSpace is a CodeTooLarge from the size of the state space (Space).
+func errSpace(format string, args ...any) *Error {
+	e := errf(CodeTooLarge, format, args...)
+	e.Space = true
+	return e
+}
+
+// IsSpaceCap reports whether err is a cap on the size of the state space
+// (distinct states, memory, one set's size).
+func IsSpaceCap(err error) bool {
+	e, ok := errors.AsType[*Error](err)
+	return ok && e.Space
 }
 
 func errAt(code string, p Pos, format string, args ...any) *Error {

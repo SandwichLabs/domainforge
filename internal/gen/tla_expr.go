@@ -133,6 +133,10 @@ type tlaTr struct {
 	atoms   []tlaAtom
 	cur     *tlaAtom
 	countOK map[int64]bool
+	// conjOf maps each node of a rule's top-level && conjuncts (two or
+	// more) to the conjunct's number, from 1 (env.atoms; the advice of
+	// tla_split.go).
+	conjOf map[int64]int
 	// nums are the numeric literals translated so far, in the units of
 	// the domains they meet; committed to the module with the result.
 	nums []int64
@@ -160,6 +164,7 @@ func (m *tlaModule) translate(vars []model.ExprVar, src string, env tlaEnv) tlaR
 	ast.PreOrderVisit(a.Expr(), ast.NewExprVisitor(func(e ast.Expr) { t.byID[e.ID()] = e }))
 	t.markLoose()
 	if env.atoms {
+		t.markConjuncts(a.Expr())
 		m.readHook = t.onRead
 		defer func() { m.readHook = nil }()
 	}
@@ -308,7 +313,7 @@ func paren(s string) string {
 // already inside an atom is one (tla_rules.go).
 func (t *tlaTr) tr(e ast.Expr) (string, string) {
 	if t.env.atoms && t.cur == nil && !t.connective(e) {
-		a := &tlaAtom{}
+		a := &tlaAtom{conj: t.conjOf[e.ID()]}
 		t.cur = a
 		s, why := t.trNode(e)
 		t.cur = nil

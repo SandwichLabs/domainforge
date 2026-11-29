@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -692,4 +693,110 @@ func TestGenCheck_GroupUncheckedIsCounted(t *testing.T) {
 	ck.addDerived(&gm, []gen.TLADerived{{Name: "Satisfiable_Group_R001", Unchecked: "past the record cap"},
 		{Name: "Satisfiable_All", Unchecked: "past the record cap"}})
 	assert.Equal(t, GenCheckTotals{Checks: 3, Reached: 1, Unchecked: 2}, ck.totals)
+}
+
+// A too_large check of a rules module names the rules whose top-level &&
+// conjuncts would be more parts as separate rules (issue #128), through
+// textsafe.Echo and capped; no rule to split, no advice.
+func TestGenCheck_SplitAdvice(t *testing.T) {
+	t.Parallel()
+	assert.Empty(t, splitAdvice(nil))
+	one := splitAdvice([]gen.TLASplit{{Rule: "R-1", Conjuncts: 3}})
+	assert.Contains(t, one, `"R-1" (3 conjuncts)`)
+	assert.NotContains(t, one, "more")
+
+	var many []gen.TLASplit
+	for i := range maxSplitNamed + 7 {
+		many = append(many, gen.TLASplit{Rule: fmt.Sprintf("R-%d", i), Conjuncts: 2})
+	}
+	msg := splitAdvice(many)
+	assert.Equal(t, maxSplitNamed, strings.Count(msg, "conjuncts)"))
+	assert.Contains(t, msg, " and 7 more")
+
+	// The bytes are capped too: long names stop the list early, and the
+	// whole stays well under the playground's 600-character cut with the
+	// checker's own message (about 250 bytes at the longest).
+	var long []gen.TLASplit
+	for i := range 4 {
+		long = append(long, gen.TLASplit{Rule: strings.Repeat("\x1b", 40) + strconv.Itoa(i), Conjuncts: 99})
+	}
+	capped := splitAdvice(long)
+	assert.LessOrEqual(t, len(capped), len(splitPrefix)+maxSplitBytes)
+	assert.Contains(t, capped, " more", "what did not fit is counted")
+	assert.True(t, strings.HasSuffix(capped, " more"))
+
+	hostile := splitAdvice([]gen.TLASplit{{Rule: "R\n\x1b[31m\"x" + strings.Repeat("é", 200), Conjuncts: 2}})
+	assert.NotContains(t, hostile, "\n")
+	assert.NotContains(t, hostile, "\x1b")
+	assert.Less(t, len(hostile), 400)
+}
+
+// Through gen check: the issue's rule is named on every too_large row of
+// its module (the playground's Check tab shows a row's message), the
+// hint stays the command line, and a bridged rule is not named.
+func TestGenCheck_SplitAdviceEndToEnd(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	run := func(rules string) GenCheckOut {
+		dir := t.TempDir()
+		d := storeDeps(t, dir)
+		_, err := Init().Run(ctx, d, InitIn{Name: "Fx"})
+		require.NoError(t, err)
+		doc := "contexts:\n  - name: C\n    objects:\n      - name: T\n        kind: aggregate\n        fields:\n"
+		for _, f := range []string{"a", "b", "c", "d", "e", "f"} {
+			doc += "          - {name: " + f + ", type: integer, required: true}\n"
+		}
+		_, err = Apply().Run(ctx, d, ApplyIn{Document: doc + "        rules:\n" + rules})
+		require.NoError(t, err)
+		_, err = GenEnable().Run(ctx, d, GenToggleIn{Target: "tla"})
+		require.NoError(t, err)
+		res, err := GenCheck().Run(ctx, d, GenCheckIn{Modules: []string{"C_T_rules"}, MaxStates: 1000, Report: true})
+		require.NoError(t, err)
+		for _, p := range res.Problems {
+			if p.Code == CodeTLACheckFail {
+				assert.Equal(t, "domainforge gen check --module C_T_rules --max-states N --max-memory-mb N --timeout S", p.Hint)
+			}
+		}
+		return res.Data
+	}
+	issue := `          - {id: R-001, expression: "a == b + 1 && c == d * 2 && e == f - 1"}` + "\n"
+	got := run(issue)
+	n := 0
+	for _, c := range got.Modules[0].Checks {
+		if c.Problem == "tla.too_large" {
+			n++
+			assert.Contains(t, c.Message, `"R-001" (3 conjuncts)`)
+		}
+	}
+	assert.Positive(t, n)
+
+	bridged := run(issue + `          - {id: R-002, expression: "a == c && c == e"}` + "\n")
+	for _, c := range bridged.Modules[0].Checks {
+		assert.NotContains(t, c.Message, "conjuncts")
+	}
+}
+
+// The advice goes to a check that stopped on the size of its state space
+// (spaceCap), not to one that hit a cap on nesting, depth, tokens,
+// definitions or actions, nor to a timeout, an unchecked check or a
+// verdict; so tla.unchecked's summary never quotes it.
+func TestGenCheck_SplitAdviceOnlyForSpace(t *testing.T) {
+	t.Parallel()
+	splits := []gen.TLASplit{{Rule: "R-001", Conjuncts: 3}}
+	runs := []GenCheckRun{
+		{Name: "states", Verdict: "error", Problem: "tla.too_large", Message: "m", spaceCap: true},
+		{Name: "nesting", Verdict: "error", Problem: "tla.too_large", Message: "m"},
+		{Name: "timeout", Verdict: "unchecked", Problem: CodeTLAUnchecked, Message: "m", spaceCap: false},
+		{Name: "not reached", Verdict: "unchecked", Problem: CodeTLAUnchecked, Message: "m"},
+		{Name: "holds", Verdict: "holds", Message: "m"},
+	}
+	adviseSplits(runs, splits)
+	got := map[string]bool{}
+	for _, r := range runs {
+		got[r.Name] = strings.Contains(r.Message, "R-001")
+	}
+	pr, ok := uncheckedSummary([]GenCheckModule{{Checks: runs}}, 30)
+	require.True(t, ok)
+	assert.NotContains(t, pr.Message, "R-001")
+	assert.Equal(t, map[string]bool{"states": true, "nesting": false, "timeout": false, "not reached": false, "holds": false}, got)
 }
