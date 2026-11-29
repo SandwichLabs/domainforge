@@ -586,3 +586,10 @@ requirements:
     body: Tutorial 05 teaches the schema.org database, semantic search, the suggest and map loop and grounding with a coding agent over MCP; its database blocks run in the tutorials gate when a local database is present. The agent guidance it relies on was tuned until a local 27B model grounded a model correctly one object per request.
     acceptance:
       - scripts/tutorials.sh runs tutorial 05's database blocks when DOMAINFORGE_TUTORIAL_DB names a database, and skips them otherwise.
+  - id: REQ-065
+    title: One gate rule, one name per action, dates as days and readable text
+    status: done
+    body: Commands whose last word is test, check or validate gate by default and take report; every other report exits 0 unless given check. gen run previews unless given write. Renamed commands and flags keep no aliases and only suggest their replacement. Date fields are written as days in core and both evaluators, and every show command has a text form (CHANGELOG.md, Unreleased).
+    acceptance:
+      - Every report-like command follows the gate rule (a catalog-wide test).
+      - No text output falls back to a YAML dump.
