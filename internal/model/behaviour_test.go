@@ -356,6 +356,10 @@ func TestBehaviour_Validate(t *testing.T) {
 			CodeInvalid, contract.SeverityError, `lists the enum value "Draft" twice`},
 		{"enum duplicate by integer value", func(p *Project) { findObject(p, "Ordering", "OrderLine").Fields[2].Enum = []string{"7", "07"} },
 			CodeInvalid, contract.SeverityError, `lists the enum value "07" twice (as "7")`},
+		{"enum duplicate -0 and 0 on a number", func(p *Project) {
+			f := findObject(p, "Ordering", "OrderLine").Fields[2]
+			f.Type, f.Enum = "number", []string{"0", "-0"}
+		}, CodeInvalid, contract.SeverityError, `lists the enum value "-0" twice (as "0")`},
 		{"enum duplicate by decimal value", func(p *Project) {
 			f := findObject(p, "Ordering", "OrderLine").Fields[2]
 			f.Type, f.Enum = "decimal", []string{"1.0", "1.00"}

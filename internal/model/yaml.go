@@ -13,6 +13,7 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"github.com/SandwichLabs/domainforge/internal/contract"
+	"github.com/SandwichLabs/domainforge/internal/textsafe"
 )
 
 // Problem codes raised while reading files.
@@ -247,12 +248,21 @@ func (d decoder) strs(n *yaml.Node, what string) []string {
 
 // enumStrs reads an enum's items (strs, and a bool is refused too); field names it in a message.
 func (d decoder) enumStrs(n *yaml.Node, field string) []string {
-	what := "the enum of " + field
+	what := enumWhat(field)
 	var out []string
 	for i, c := range d.seq(n, what) {
 		out = append(out, d.item(c, what, i, true))
 	}
 	return out
+}
+
+// maxEnumFieldEcho caps a field name echoed in an enum message.
+const maxEnumFieldEcho = 40
+
+// enumWhat names a field's enum in a message; the field name is model text
+// (a hostile one), so it goes through textsafe.Echo.
+func enumWhat(field string) string {
+	return "the enum of " + textsafe.Echo(field, maxEnumFieldEcho)
 }
 
 // item reads item i of a list of strings. A null is never meant (it would
@@ -266,6 +276,11 @@ func (d decoder) item(c *yaml.Node, what string, i int, enum bool) string {
 		d.failValue(c, what, i, "is null", "quote it to mean the text (\"null\")")
 		return ""
 	case enum && t.Kind == yaml.ScalarNode && t.Tag == "!!bool":
+		if t.Style&yaml.TaggedStyle != 0 {
+			// An explicit !!bool tag: quoting the text does not help.
+			d.failValue(c, what, i, "is tagged !!bool ("+textsafe.Echo(t.Value, maxEnumFieldEcho)+")", "remove the !!bool tag; a quoted value is a string")
+			return ""
+		}
 		d.failValue(c, what, i, "is a bool ("+t.Value+")", "quote it to mean the text (\""+t.Value+"\")")
 		return ""
 	}

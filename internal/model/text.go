@@ -157,6 +157,8 @@ const (
 const (
 	// CodeProjectTooLarge is a project tree past its caps.
 	CodeProjectTooLarge = "project.too_large"
-	// CodeBadValue is a value outside its vocabulary (exit 2).
+	// CodeBadValue is a value outside its vocabulary (exit 2 from an argument;
+	// exit 1 when read from a model file or an apply document, as every problem
+	// found in a document is).
 	CodeBadValue = "model.bad_value"
 )

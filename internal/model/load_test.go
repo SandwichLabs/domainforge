@@ -1,6 +1,7 @@
 package model
 
 import (
+	"strconv"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -8,6 +9,7 @@ import (
 
 	"github.com/SandwichLabs/domainforge/internal/contract"
 	"github.com/SandwichLabs/domainforge/internal/model/modeltest"
+	"github.com/SandwichLabs/domainforge/internal/textsafe/textsafetest"
 )
 
 const minimalProject = "project:\n  name: Shop\n  namespace: com.example.shop\n"
@@ -187,12 +189,13 @@ func TestLoad_EnumItems(t *testing.T) {
 	assert.Equal(t, []string{"yes", "1", "2.50", "0x1F", ""}, p.Contexts[0].Objects[0].Fields[0].Enum)
 
 	for _, tc := range []struct{ name, enum, msg string }{
-		{"null", "[number, null, other]", "item 2 of the enum of state is null; quote it"},
-		{"tilde", "[a, ~]", "item 2 of the enum of state is null"},
-		{"true", "[a, b, true]", `item 3 of the enum of state is a bool (true); quote it to mean the text ("true")`},
-		{"false", "[False]", "item 1 of the enum of state is a bool"},
-		{"list", "[[x]]", "the enum of state entries must be a string"},
-		{"mapping", "[{k: v}]", "the enum of state entries must be a string"},
+		{"null", "[number, null, other]", `item 2 of the enum of "state" is null; quote it`},
+		{"tilde", "[a, ~]", `item 2 of the enum of "state" is null`},
+		{"true", "[a, b, true]", `item 3 of the enum of "state" is a bool (true); quote it to mean the text ("true")`},
+		{"false", "[False]", `item 1 of the enum of "state" is a bool`},
+		{"tagged", "[!!bool x]", `item 1 of the enum of "state" is tagged !!bool ("x"); remove the !!bool tag`},
+		{"list", "[[x]]", `the enum of "state" entries must be a string`},
+		{"mapping", "[{k: v}]", `the enum of "state" entries must be a string`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, err := loadEnum(t, tc.enum)
@@ -202,6 +205,7 @@ func TestLoad_EnumItems(t *testing.T) {
 			assert.Contains(t, probs[0].Message, tc.msg)
 			assert.Contains(t, probs[0].Message, "contexts/a/objects/o.yaml")
 			assert.Equal(t, "contexts/a/objects/o.yaml:6", probs[0].Location)
+			assert.Equal(t, contract.ExitInvalid, contract.ExitCode(err), "a problem in a document is exit 1")
 			if tc.name != "list" && tc.name != "mapping" {
 				assert.Equal(t, CodeBadValue, probs[0].Code)
 			}
@@ -239,4 +243,33 @@ func TestValidate_EnumEmptyAndDuplicates(t *testing.T) {
 		}
 	}
 	assert.Len(t, msgs, 2, "%v", msgs)
+}
+
+// A hostile field name and a huge tagged item are echoed escaped and capped,
+// and a non-string name is reported once.
+func TestLoad_EnumMessagesEchoSafely(t *testing.T) {
+	for _, name := range textsafetest.Seeds() {
+		q := strconv.Quote(name)
+		_, err := Load(withProject(map[string]string{
+			ProjectFile:                 minimalProject,
+			"contexts/a/context.yaml":   "name: A\n",
+			"contexts/a/objects/o.yaml": "name: O\nkind: value_object\nfields:\n  - name: " + q + "\n    type: string\n    enum: [null, !!bool " + q + "]\n",
+		}))
+		require.Error(t, err)
+		probs := contract.ProblemsOf(err)
+		require.Len(t, probs, 2)
+		for _, pr := range probs {
+			assert.LessOrEqual(t, len(pr.Message), 500, "%q", pr.Message)
+			for _, r := range pr.Message {
+				assert.True(t, strconv.IsPrint(r), "%q holds %U", pr.Message, r)
+			}
+		}
+	}
+	_, err := Load(withProject(map[string]string{
+		ProjectFile:                 minimalProject,
+		"contexts/a/context.yaml":   "name: A\n",
+		"contexts/a/objects/o.yaml": "name: O\nkind: value_object\nfields:\n  - name: [x]\n    type: string\n    enum: [a]\n",
+	}))
+	require.Error(t, err)
+	assert.Len(t, contract.ProblemsOf(err), 1, "the field name is read once")
 }

@@ -427,6 +427,9 @@ func enumKey(prim, e string) string {
 			return "i" + strconv.FormatInt(n, 10)
 		case "number":
 			f, _ := strconv.ParseFloat(e, 64)
+			if f == 0 {
+				f = 0 // -0 and 0 are one value (integer and decimal read them so)
+			}
 			return "f" + strconv.FormatFloat(f, 'g', -1, 64)
 		case "decimal":
 			if d, err := decimal.Parse(e); err == nil {

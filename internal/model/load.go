@@ -445,15 +445,16 @@ func decodeObject(d decoder, root *yaml.Node) *Object {
 	o.ID = idOf(o.URI)
 	for _, n := range d.seq(top["fields"], "fields") {
 		v := d.mapping(n, "a field", fieldKeys()...)
+		name := d.str(v["name"], "field name")
 		f := &Field{
-			Name:        d.str(v["name"], "field name"),
+			Name:        name,
 			Type:        d.str(v["type"], "type"),
 			Required:    d.boolean(v["required"], "required"),
 			Identity:    d.boolean(v["identity"], "identity"),
 			Description: d.str(v["description"], "description"),
 			Schema:      d.str(v["schema"], "schema"),
 			Custom:      d.boolean(v["custom"], "custom"),
-			Enum:        d.enumStrs(v["enum"], d.str(v["name"], "field name")),
+			Enum:        d.enumStrs(v["enum"], name),
 			Min:         d.number(v["min"], "min"),
 			Max:         d.number(v["max"], "max"),
 			Scale:       d.count(v["scale"], "scale"),

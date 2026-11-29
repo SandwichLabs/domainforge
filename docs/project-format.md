@@ -326,12 +326,17 @@ meta:
   - `null` (or `~`), a bool (`true`, `false`) and a list or mapping are
     refused at load, in an `apply` document and in an MCP `model_apply`, as
     `model.bad_value` naming the file, the line, the field and the item's
-    place in the list, with a hint to quote it (`"null"`).
+    place in the list, with a hint to quote it (`"null"`); an explicit
+    `!!bool` tag is told to be removed, since quoting does not help. The
+    exit code is 1, as for any problem found in a document.
   - An empty value (`""`) and a duplicate are `model.invalid` (structural):
-    the project still loads, so it can be repaired, `validate` reports each,
-    and every write refuses them (`apply`, `object field add|edit --enum`,
-    MCP `model_apply`). `--enum ''` still clears the list: that is the flag,
-    not a value.
+    the project still loads, so it can be repaired, and `validate` reports
+    each. Every write is refused while one is present, whatever it
+    changes (`BlocksWrite` counts the existing problem), not only an enum
+    write. The repairs that work: `object field edit --enum a,b` with a
+    clean list, `apply` (MCP `model_apply`) with a new list, `object field rm`,
+    or the playground's Enum box. `--enum ''` still clears the list: that is
+    the flag, not a value.
   - A duplicate is compared by the value the field's type reads it as, not
     its text: `1.0` and `1.00` on a `decimal`, `7` and `07` on an `integer`,
     one instant written two ways on a `datetime`. A value that does not read

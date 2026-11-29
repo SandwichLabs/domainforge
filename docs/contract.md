@@ -597,6 +597,7 @@ Codes in use (the registry is `contract.Codes` in `internal/contract/codes.go`, 
 - `model.duplicate_name` (exit 5 from a rename or move onto a taken name; exit 1 from `apply`)
 - `confirm.required` (exit 2: a removal without `yes`; see below)
 - `model.bad_reference`, `model.bad_value`, `model.nothing_to_change`, `model.bad_type` (exit 2: bad arguments)
+- `model.bad_value` read from a model file or an `apply` document (an `enum` item that is `null`, a bool or tagged `!!bool`, project-format.md, Enum items are strings): exit 1, like every other problem found in a document (`model.parse_error`, and `model.bad_value` for a bad `shard` in an `apply` document); exit 2 is for a bad argument
 
 ### Mappings
 
