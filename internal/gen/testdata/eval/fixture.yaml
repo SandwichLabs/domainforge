@@ -35,7 +35,7 @@ contexts:
           - {name: day, type: date}
           - {name: dur, type: duration, enum: [1h30m, 90s]}
           - {name: code, type: string, pattern: '^[A-Z]{2}$'}
-          - {name: t2, type: boolean, enum: ['true', 'T']}
+          - {name: t2, type: boolean, enum: ['true', 'F']}
           - {name: amt, type: decimal, min: 0, max: 99.99, scale: 2}
           - {name: when, type: datetime, enum: ['2024-01-01T10:00:00+05:30', '2024-01-01T00:00:00Z', '0000-01-01', '2024-1-01']}
         rules:

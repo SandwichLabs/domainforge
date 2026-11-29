@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -434,6 +435,10 @@ func enumKey(prim, e string) string {
 		case "boolean":
 			b, _ := strconv.ParseBool(e)
 			return "b" + strconv.FormatBool(b)
+		case "duration":
+			if d, err := time.ParseDuration(e); err == nil {
+				return "u" + strconv.FormatInt(int64(d), 10)
+			}
 		case "datetime", "date":
 			if ts, err := ParseTime(e); err == nil {
 				return "t" + strconv.FormatInt(ts.Unix(), 10) + "." + strconv.Itoa(ts.Nanosecond())
