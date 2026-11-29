@@ -645,11 +645,11 @@ Generated: 16 new, 1 changed, 7 unchanged, 0 removed.
   + gen/eval/ts/index.ts             +165 -0
   + gen/eval/ts/runtime/brand.ts     +71 -0
   + gen/eval/ts/runtime/decimal.ts   +178 -0
-  + gen/eval/ts/runtime/document.ts  +1096 -0
+  + gen/eval/ts/runtime/document.ts  +1094 -0
   + gen/eval/ts/runtime/expr.ts      +635 -0
   + gen/eval/ts/runtime/json.ts      +458 -0
   + gen/eval/ts/runtime/machine.ts   +783 -0
-  + gen/eval/ts/runtime/object.ts    +428 -0
+  + gen/eval/ts/runtime/object.ts    +425 -0
   + gen/eval/ts/runtime/parts.ts     +71 -0
   + gen/eval/ts/runtime/payload.ts   +423 -0
   + gen/eval/ts/runtime/standard.ts  +188 -0

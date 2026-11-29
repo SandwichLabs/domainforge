@@ -3,7 +3,7 @@ version: '3'
 
 vars:
   VERSION:
-    sh: git describe --tags --always --dirty 2>/dev/null || echo dev
+    sh: git describe --tags --match 'v[0-9]*' --always --dirty 2>/dev/null || echo dev
   COMMIT:
     sh: git rev-parse --short=12 HEAD 2>/dev/null || echo none
   DATE:

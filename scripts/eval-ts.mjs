@@ -776,7 +776,7 @@ for (const [id, lib] of bundles) {
   // decoder reads a lone surrogate as, and for invalid UTF-8.
   check("goJSON of a lone surrogate", machineMod.goJSON("a\ud800b") === '"a\ufffdb"' && machineMod.goJSON("\udc00") === '"\ufffd"');
   check("goJSON keeps a pair", machineMod.goJSON("\ud83d\ude00<\u2028") === '"\ud83d\ude00\\u003c\\u2028"');
-  const head = '{"format":1,"generator":"domainforge","domainforge":"dev","model":"m","fingerprint":"f","objects":[';
+  const head = '{"format":1,"generator":"domainforge","model":"m","fingerprint":"f","objects":[';
   const proto =
     head +
     '{"name":"C.O","kind":"aggregate","fields":[{"name":"st","type":{"kind":"string"}}],"rules":[],"machines":[{"name":"__proto__","field":"st","states":[{"name":"A","value":"a","initial":true},{"name":"B","value":"b"}],"transitions":[{"from":"A","to":"B","event":"Go"}]}]}]}';
@@ -804,8 +804,11 @@ for (const [id, lib] of bundles) {
   };
   const fullText = readFileSync(join(dir, "b", "full", "bundle.json"), "utf8");
   check("the full bundle loads in its own module", refusal(bundles.get("full"), fullText) === "");
+  const stamped = fullText.replace('"generator":"domainforge"', '"generator":"domainforge","domainforge":"v1.2.3"');
+  check("an older bundle with the version key loads (the key is ignored)", stamped !== fullText && refusal(bundles.get("full"), stamped) === "");
+  check("a non-string version key is refused", refusal(bundles.get("full"), stamped.replace('"v1.2.3"', "5")) !== "");
   check("a minimal module refuses a time bundle, naming the part", /time part/.test(refusal(min, fullText)));
-  const head = '{"format":1,"generator":"domainforge","domainforge":"dev","model":"m","fingerprint":"f","objects":[';
+  const head = '{"format":1,"generator":"domainforge","model":"m","fingerprint":"f","objects":[';
   const machineDoc =
     head +
     '{"name":"C.O","kind":"aggregate","fields":[{"name":"st","type":{"kind":"string"}}],"rules":[],"machines":[{"name":"m","field":"st","states":[{"name":"A","value":"A","initial":true}],"transitions":[]}]}]}';

@@ -1,4 +1,4 @@
-{"format":1,"generator":"domainforge","domainforge":"dev","model":"df://com.example.checkout","fingerprint":"sha256:5e731c57bf7a4ac0178d5039dd8158928974dc2e8141fb22f43b433671c9f89f","objects":[
+{"format":1,"generator":"domainforge","model":"df://com.example.checkout","fingerprint":"sha256:5e731c57bf7a4ac0178d5039dd8158928974dc2e8141fb22f43b433671c9f89f","objects":[
 {"name":"Ordering.Customer","kind":"aggregate","fields":[{"name":"id","type":{"kind":"string"},"identity":true},{"name":"name","type":{"kind":"string"},"required":true},{"name":"email","type":{"kind":"string"},"required":true}],"rules":[]},
 {"name":"Ordering.Money","kind":"value_object","fields":[{"name":"amount","type":{"kind":"decimal","scale":2},"required":true},{"name":"currency","type":{"kind":"string"},"required":true}],"rules":[]},
 {"name":"Ordering.OrderCancelled","kind":"event","fields":[],"rules":[]},

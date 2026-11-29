@@ -105,9 +105,6 @@ export class Evaluator {
   fingerprint(): string {
     return this.d.fingerprint;
   }
-  version(): string {
-    return this.d.version;
-  }
   /** objects lists the bundle's objects, in model order. */
   objects(): string[] {
     return this.d.order.map((o) => o.name);

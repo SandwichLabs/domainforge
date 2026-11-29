@@ -26,7 +26,6 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/SandwichLabs/domainforge/internal/buildinfo"
 	"github.com/SandwichLabs/domainforge/internal/contract"
 	"github.com/SandwichLabs/domainforge/internal/decimal"
 	"github.com/SandwichLabs/domainforge/internal/expr"
@@ -119,7 +118,6 @@ func evalWants(cfg *Config, lang string) bool {
 type evalDoc struct {
 	Format      int    `json:"format"`
 	Generator   string `json:"generator"`
-	Version     string `json:"domainforge"`
 	Model       string `json:"model"`
 	Fingerprint string `json:"fingerprint"`
 	// Imported names every object of a loaded import (Import:Ctx.Name),
@@ -529,7 +527,7 @@ func evalWriteTyped(buf *bytes.Buffer, v any) {
 // render writes bundle.json: the header on the first line, then one
 // object a line.
 func (b *evalBuild) render(objs []*evalObject) []byte {
-	head := evalDoc{Format: evalrt.Format, Generator: "domainforge", Version: buildinfo.Get().Version,
+	head := evalDoc{Format: evalrt.Format, Generator: "domainforge",
 		Model: model.URIScheme + b.g.p.Namespace, Fingerprint: model.ImportFingerprint(b.g.p)}
 	if slices.ContainsFunc(objs, func(o *evalObject) bool { return len(o.Machines) > 0 }) {
 		head.Imported = b.evalImported()
@@ -699,52 +697,71 @@ var evalReservedNames = sync.OnceValue(func() map[string]bool {
 	return out
 })
 
+// evalIdent is the Go identifier of a name under a prefix, distinct from
+// every one in used (which it extends).
+func evalIdent(used map[string]bool, prefix, name string) string {
+	var sb strings.Builder
+	sb.WriteString(prefix)
+	up := true
+	for _, r := range name {
+		if r < 0x80 && (unicode.IsLetter(r) || unicode.IsDigit(r)) {
+			if up {
+				sb.WriteRune(unicode.ToUpper(r))
+			} else {
+				sb.WriteRune(r)
+			}
+			up = false
+			continue
+		}
+		up = true
+	}
+	base := sb.String()
+	id := base
+	for i := 2; used[id]; i++ {
+		id = base + "_" + strconv.Itoa(i)
+	}
+	used[id] = true
+	return id
+}
+
+// evalConstBlock writes one const (...) block, its "=" aligned as gofmt
+// does (the emitted Go is gofmt-clean: TestEval_GoOutputIsGofmtClean).
+func evalConstBlock(sb *strings.Builder, used map[string]bool, comment, prefix string, names []string) {
+	ids := make([]string, len(names))
+	width := 0
+	for i, n := range names {
+		ids[i] = evalIdent(used, prefix, n)
+		width = max(width, len(ids[i]))
+	}
+	sb.WriteString("\n" + comment + "\nconst (\n")
+	for i, n := range names {
+		sb.WriteString("\t" + ids[i] + strings.Repeat(" ", width-len(ids[i])) + " = " + strconv.Quote(n) + "\n")
+	}
+	sb.WriteString(")\n")
+}
+
 // bundleGo is bundle.go: the embedding, New, and a constant per object
 // and rule.
 func (b *evalBuild) bundleGo(pkg string, objs []*evalObject) []byte {
 	used := evalReserved()
-	ident := func(prefix, name string) string {
-		var sb strings.Builder
-		sb.WriteString(prefix)
-		up := true
-		for _, r := range name {
-			if r < 0x80 && (unicode.IsLetter(r) || unicode.IsDigit(r)) {
-				if up {
-					sb.WriteRune(unicode.ToUpper(r))
-				} else {
-					sb.WriteRune(r)
-				}
-				up = false
-				continue
-			}
-			up = true
-		}
-		base := sb.String()
-		id := base
-		for i := 2; used[id]; i++ {
-			id = base + "_" + strconv.Itoa(i)
-		}
-		used[id] = true
-		return id
-	}
 	var sb strings.Builder
 	sb.WriteString(b.goHeader() + "\n\npackage " + pkg + "\n\n")
 	sb.WriteString("import _ \"embed\"\n\n")
 	sb.WriteString("// bundleJSON is the model's expression document.\n//\n//go:embed bundle.json\nvar bundleJSON []byte\n\n")
 	sb.WriteString("// New loads the model's bundle.\nfunc New() (*Evaluator, error) { return Load(bundleJSON) }\n")
 	if len(objs) > 0 {
-		sb.WriteString("\n// The model's objects, by qualified name.\nconst (\n")
-		for _, o := range objs {
-			fmt.Fprintf(&sb, "\t%s = %s\n", ident("Object", o.Name), strconv.Quote(o.Name))
+		names := make([]string, len(objs))
+		for i, o := range objs {
+			names[i] = o.Name
 		}
-		sb.WriteString(")\n")
+		evalConstBlock(&sb, used, "// The model's objects, by qualified name.", "Object", names)
 	}
 	if len(b.flowList) > 0 {
-		sb.WriteString("\n// The model's flows, by qualified name.\nconst (\n")
-		for _, f := range b.flowList {
-			fmt.Fprintf(&sb, "\t%s = %s\n", ident("Flow", f.Name), strconv.Quote(f.Name))
+		names := make([]string, len(b.flowList))
+		for i, f := range b.flowList {
+			names[i] = f.Name
 		}
-		sb.WriteString(")\n")
+		evalConstBlock(&sb, used, "// The model's flows, by qualified name.", "Flow", names)
 	}
 	var rules []string
 	seen := map[string]bool{}
@@ -757,11 +774,7 @@ func (b *evalBuild) bundleGo(pkg string, objs []*evalObject) []byte {
 		}
 	}
 	if len(rules) > 0 {
-		sb.WriteString("\n// The model's rules, by ID.\nconst (\n")
-		for _, id := range rules {
-			fmt.Fprintf(&sb, "\t%s = %s\n", ident("Rule", id), strconv.Quote(id))
-		}
-		sb.WriteString(")\n")
+		evalConstBlock(&sb, used, "// The model's rules, by ID.", "Rule", rules)
 	}
 	return []byte(sb.String())
 }

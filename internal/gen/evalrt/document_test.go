@@ -18,7 +18,7 @@ func golden(t testing.TB) []byte {
 	return data
 }
 
-const head = `{"format":1,"generator":"domainforge","domainforge":"dev","model":"m","fingerprint":"f","objects":[`
+const head = `{"format":1,"generator":"domainforge","model":"m","fingerprint":"f","objects":[`
 
 func doc(objects string) []byte { return []byte(head + objects + "]}") }
 
@@ -46,7 +46,7 @@ func TestLoad_RefusesMalformed(t *testing.T) {
 	wide := `{"k":"list","args":[` + strings.TrimSuffix(strings.Repeat(`{"k":"lit","t":"int","v":"1"},`, MaxNodes+1), ",") + `]}`
 	cases := map[string][]byte{
 		"format 2":              []byte(strings.Replace(head, `"format":1`, `"format":2`, 1) + "]}"),
-		"another generator":     []byte(strings.Replace(head, `domainforge","domainforge"`, `x","domainforge"`, 1) + "]}"),
+		"another generator":     []byte(strings.Replace(head, `"generator":"domainforge"`, `"generator":"x"`, 1) + "]}"),
 		"unknown key":           []byte(strings.Replace(head, `"model"`, `"zz":1,"model"`, 1) + "]}"),
 		"trailing text":         append(doc(""), []byte(" {}")...),
 		"a trailing brace":      append(doc(""), '}'),
@@ -221,4 +221,16 @@ func TestLoad_TimestampLiteralsAreStrict(t *testing.T) {
 		_, err := Load(enum(v))
 		assert.Equal(t, ok, err == nil, "%s: %v", v, err)
 	}
+}
+
+// An older bundle carries the generator's build version under "domainforge":
+// it loads, the value is ignored, and a non-string is still refused.
+func TestLoad_AcceptsAnOlderBundleWithTheVersionKey(t *testing.T) {
+	old := strings.Replace(string(golden(t)), `"generator":"domainforge"`, `"generator":"domainforge","domainforge":"v1.2.3"`, 1)
+	require.NotEqual(t, string(golden(t)), old)
+	ev, err := Load([]byte(old))
+	require.NoError(t, err)
+	assert.NotEmpty(t, ev.Objects())
+	_, err = Load([]byte(strings.Replace(old, `"v1.2.3"`, `5`, 1)))
+	assert.Error(t, err)
 }
