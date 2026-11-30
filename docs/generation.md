@@ -773,7 +773,7 @@ there: the label is chosen per edge by its length, not by the group.
 
 A transition's edge is labelled with its event (its command when it has no
 event), then ` [guard]`, then ` / field = effect, …`, as before, **only
-when the whole label is at most 80 bytes** before escaping. Past that the
+when the whole label is at most 80 bytes** after `oneLineText` (which shows U+00AD as `&shy;`) and before the entity escape. Past that the
 label is the event (or command) alone, and the tables hold the guard and
 the effects in full; a guarded transition then carries the fixed marker
 `[guard]` after the name (`OrderRefunded [guard]`, written

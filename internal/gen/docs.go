@@ -820,7 +820,9 @@ func edgeLabel(t *model.Transition) string {
 		}
 		label += " / " + strings.Join(es, ", ")
 	}
-	if len(label) <= docsMaxEdgeLabel {
+	// Measured after oneLineText, which can grow a character (U+00AD is 2
+	// bytes and 6 as &shy;), so mmdText never cuts a label that is written.
+	if len(oneLineText(label)) <= docsMaxEdgeLabel {
 		return mmdText(label)
 	}
 	text := mmdText(name)

@@ -36,6 +36,25 @@ func withGroupedTransitions(t *testing.T) *model.Project {
 	m.Transitions = append(m.Transitions,
 		&model.Transition{From: "Delivered", To: "Refunded", Event: "OrderRefunded", Command: "return", Guard: "size(lines) > 0 && total.amount > 0"},
 		&model.Transition{From: "Paid", To: "Refunded", Event: "OrderRefunded", Command: "chargeback", Guard: longGuard, Description: "Another."})
+	// Sources with keys beyond the default ref,url, so source_keys matters.
+	line := 7
+	srcs := func(n string) []model.Source {
+		return []model.Source{{Ref: n, Path: "src/" + n + ".go", Line: &line, Symbol: "Sym" + n, Note: "note " + n}}
+	}
+	for _, c := range p.Contexts {
+		c.Sources = srcs("ctx")
+		for _, o := range c.Objects {
+			o.Sources = srcs(o.Name)
+			for _, f := range o.Fields {
+				f.Sources = srcs(o.Name + f.Name)
+			}
+			for _, mc := range o.Machines {
+				for _, tr := range mc.Transitions {
+					tr.Sources = srcs(tr.To + tr.Event)
+				}
+			}
+		}
+	}
 	return p
 }
 
@@ -147,6 +166,8 @@ func TestGen_SettingsAreTheTargetsOwn(t *testing.T) {
 	require.NotEmpty(t, base[TargetEval])
 	for _, changed := range []string{TargetOpenAPI, TargetJSONSchema, TargetDocs} {
 		got := run(map[string]map[string]string{changed: {"source_keys": wide}})
+		// Not vacuous: the setting moves its own target's bytes.
+		assert.NotEqual(t, base[changed], got[changed], "source_keys of %s changes its own files", changed)
 		for target, files := range base {
 			if target == changed {
 				continue
@@ -154,4 +175,21 @@ func TestGen_SettingsAreTheTargetsOwn(t *testing.T) {
 			assert.Equal(t, files, got[target], "source_keys of %s moved %s's files", changed, target)
 		}
 	}
+}
+
+// A guard that grows past the cap when oneLineText shows U+00AD as &shy;
+// (2 bytes, 6 shown) is measured after that, so it falls back to the name
+// and marker rather than being cut by mmdText.
+func TestDocs_EdgeLabelMeasuredAfterOneLine(t *testing.T) {
+	t.Parallel()
+	guard := strings.Repeat("\u00ad", 20) + "x" // 41 bytes raw
+	tr := &model.Transition{Event: "Ev", Guard: guard}
+	for len(tr.Guard) < 60 {
+		tr.Guard += "\u00ad"
+	}
+	require.LessOrEqual(t, len("Ev ["+tr.Guard+"]"), docsMaxEdgeLabel)
+	require.Greater(t, len(oneLineText("Ev ["+tr.Guard+"]")), docsMaxEdgeLabel)
+	assert.Equal(t, "Ev "+docsGuardMarker, edgeLabel(tr))
+	tr.Guard = strings.Repeat("\u00ad", 5)
+	assert.NotContains(t, edgeLabel(tr), docsGuardMarker, "a short one is written in full")
 }
