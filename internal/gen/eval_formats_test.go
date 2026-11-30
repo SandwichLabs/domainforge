@@ -33,7 +33,7 @@ contexts:
           - {name: ids, type: list uuid}
           - {name: note, type: string, format: email, pattern: "^[a-z]"}
           - {name: both, type: uuid, format: email}
-          - {name: when, type: string, format: date-time}
+          - {name: when, type: string, format: iri}
 `
 
 // formatStrings is a corpus for the three formats: the grammars' own

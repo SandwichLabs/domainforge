@@ -398,7 +398,7 @@ that read as valid before can now be refused ([CHANGELOG.md](../CHANGELOG.md)).
   - `date-time` is that zoned shape and nothing else: every `date-time` text is
     a `datetime` value, except a text whose instant, with the offset applied,
     falls outside years 1 to 9999 (`0001-01-01T00:00:00+01:00`): the format
-    checks the text, not the instant, and a fraction of more than 38 digits is
+    checks the text, not the instant, and a fraction of more than 38 digits (43 with `Z`) is
     refused by the cap (the type takes any length). `date` is the `date` type's own date shape.
   - ajv (`ajv-formats`) is looser than DomainForge here: it takes lower-case `t`
     and `z`, a space for the `T` and `23:59:60`, and year 0000. DomainForge
@@ -466,9 +466,9 @@ that read as valid before can now be refused ([CHANGELOG.md](../CHANGELOG.md)).
     from the one table, so Go, TypeScript and DomainForge agree (random
     strings, Go against TypeScript, are tested).
   - `rule scaffold` samples a value valid in the format (a fixed UUID,
-    `user@example.com`, `https://example.com/`, `2024-01-15`,
-    `2024-01-15T10:30:00Z`, `10:30:00Z`, `192.0.2.1`, `2001:db8::1`,
-    `example.com`, `/path`; a ref's, in its target's identity format).
+    `user@example.com`, `https://example.com/` (a `uri-reference` too), `2026-01-01`,
+    `2026-01-01T00:00:00Z`, `12:00:00Z`, `192.0.2.1`, `2001:db8::1`,
+    `example.com`; a ref's, in its target's identity format).
   - A field's row in `rule list` (a field with a constraint or a `format:`)
     shows its format check in the expression, as `size(f) <= CAP &&
     f.matches("...")` (`f.all(item, ...)` on a list), and `rule test` on that

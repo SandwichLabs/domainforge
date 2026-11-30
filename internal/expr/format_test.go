@@ -28,7 +28,7 @@ func formatProject(t testing.TB) (*model.Project, *model.Scope, *model.Context, 
 		&model.Field{Name: "ids", Type: "list uuid"},
 		&model.Field{Name: "both", Type: "uuid", Format: "email"},
 		&model.Field{Name: "same", Type: "uuid", Format: "uuid"},
-		&model.Field{Name: "born", Type: "string", Format: "date-time"},
+		&model.Field{Name: "born", Type: "string", Format: "iri"},
 		&model.Field{Name: "owners", Type: "list ref Customer"},
 		&model.Field{Name: "n", Type: "integer", Format: "uuid"}, // rule.bad_constraint: a format on a number
 	)
@@ -193,8 +193,8 @@ func TestFormat_ValidateProblems(t *testing.T) {
 		msgs = append(msgs, pr.Code+" "+string(pr.Severity)+" "+pr.Message)
 	}
 	all := strings.Join(msgs, "\n")
-	assert.Contains(t, all, "model.format_unchecked info Order.born: the format date-time is not checked")
-	assert.Contains(t, all, "rule.bad_constraint warning Order.both is an uuid, but its format is email: no value is both")
+	assert.Contains(t, all, "model.format_unchecked info Order.born: the format iri is not checked")
+	assert.Contains(t, all, "rule.bad_constraint warning Order.both is an uuid, but its format is email: a value must be valid in both")
 	assert.Contains(t, all, `rule.bad_constraint warning Order.site has the format uri, but its enum has "nope", which is not valid in it`)
 	assert.Equal(t, 1, strings.Count(all, "model.format_unchecked"), "once per field")
 	assert.NotContains(t, all, "Order.same is a uuid, but", "agreeing")

@@ -599,6 +599,20 @@ func primitiveViolations(f *model.Field, name, prim string, set func(any) func(m
 		add("is not a UUID", "not-a-uuid")
 	case prim == "uri" || f.Format == "uri":
 		add("is not a URI", "not a uri")
+	case f.Format == "date":
+		add("is not a date", "2024-02-30")
+	case f.Format == "date-time":
+		add("is not a date-time", "2024-01-15T10:30:00")
+	case f.Format == "time":
+		add("is not a time", "10:30:00")
+	case f.Format == "ipv4":
+		add("is not an IPv4 address", "01.2.3.4")
+	case f.Format == "ipv6":
+		add("is not an IPv6 address", "1:2:3")
+	case f.Format == "hostname":
+		add("is not a hostname", "a_b")
+	case f.Format == "uri-reference":
+		add("is not a URI reference", "a b")
 	}
 	return out
 }
