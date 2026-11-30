@@ -27,7 +27,8 @@ Field formats are checked, on by default with no off switch, so a value that rea
   `datetime` type's zoned text, at most 64 characters), `time` (`hh:mm:ss` with an offset or `Z`, at most 53),
   `ipv4` (no leading zeros), `ipv6` (RFC 4291, no zone), `hostname` (RFC 1123, no trailing dot, at most 253) and
   `uri-reference` (RFC 3986, at most 8192). The `rule.bad_constraint` warning for a type and a `format` that
-  disagree now says "a value must be valid in both", and a `uri` with `format: uri-reference` is not one.
+  disagree now says "a value must be valid in both", and is not given when the `format` is a wider format than the
+  type's (a `uri` field with `format: uri-reference`, a `uuid` with `format: hostname`).
 - With `ids: ulid` or `opaque`, the generated schemas accept an id that `object check` now refuses on a `uuid`
   identity; keep `ids: model` for the two to agree.
 - `rule test` on a field runs its format check; `validate` warns (`ddd.multiple_identity`) of an object with

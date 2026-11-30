@@ -295,7 +295,7 @@ that read as valid before can now be refused ([CHANGELOG.md](../CHANGELOG.md)).
   | `ipv4` | four decimal numbers 0 to 255 joined by dots, with no leading zero (`01` is refused, as JSON Schema 2020-12 does: `01.2.3.4` is read as octal by some parsers) | 15 (its grammar) |
   | `ipv6` | an RFC 4291 text form: eight 16-bit groups of 1 to 4 hexadecimal digits, with at most one `::`, and the last 32 bits may be a dotted `ipv4` (`::ffff:192.0.2.1`). No zone id (`%eth0`), no brackets, no prefix length | 45 (its grammar) |
   | `hostname` | an RFC 1123 hostname: dot-separated labels of 1 to 63 letters, digits and hyphens, none starting or ending with a hyphen (a label may be all digits: `1.2.3.4` is a hostname too, as RFC 1123 cannot tell). No trailing dot, no underscore, no Unicode (`idn-hostname` is another format); one label (`localhost`) is enough | 253 |
-  | `uri-reference` | an RFC 3986 `URI-reference`: a `uri`, or a relative reference (an authority and path, a path, or only a `?query` and `#fragment`). The empty string is one. The first segment of a relative path has no `:` (`a:b` is a `uri`; `1a:b` is neither) | 8192 |
+  | `uri-reference` | an RFC 3986 `URI-reference`: a `uri`, or a relative reference (an authority and path, a path, or only a `?query` and `#fragment`). The empty string is one (add `min_length: 1` to refuse it). The first segment of a relative path has no `:` (`a:b` is a `uri`; `1a:b` is neither) | 8192 |
 
 - **The expressions**, exact (the table in `internal/model` holds these
   strings, and a test holds this document to it). Each is RE2 with no flags,
@@ -339,7 +339,7 @@ that read as valid before can now be refused ([CHANGELOG.md](../CHANGELOG.md)).
   value with a leading or trailing space, tab or newline fails: nothing is
   trimmed. The programs are 40 (uuid), 259 (email), 1092 (uri), 90 (date), 117 (date-time),
   30 (time), 67 (ipv4), 1001 (ipv6), 256 (hostname) and 1111 (uri-reference)
-  instructions, under the evaluators' cap of 4096 (rune ranges: at most 1184, of 16384).
+  instructions, under the evaluators' cap of 4096 (rune ranges: at most 1186, of 16384).
 - **The length cap comes first.** A value of more characters (code points) than
   its cap (a uuid's 36, a date's 10, an ipv4's 15 and an ipv6's 45 are what the grammars
   already imply; `date-time` 64 and `time` 53 bound a fraction of 38 digits, which
@@ -350,7 +350,7 @@ that read as valid before can now be refused ([CHANGELOG.md](../CHANGELOG.md)).
   value is that issue, never `constraint_error`, though the same text is "too
   costly" as a plain pattern). An expression cannot bound the whole (labels are
   unlimited), and the cap bounds the work: a test pins the Pike VM's worst case
-  at the cap (about 155,000 visits for a uri of 8192 characters) below the
+  at the cap (155,835 visits for a uri of 8192 characters, 155,870 for a uri-reference: `//` then 8190 `!`) below the
   evaluators' budget of 1M visits.
 
   The budget is one evaluation's and each value is its own run (the
@@ -365,18 +365,25 @@ that read as valid before can now be refused ([CHANGELOG.md](../CHANGELOG.md)).
   match (below), which names the cap.
 - **Which fields.** A field of type `uuid`, `uri` or `email` (so `list uuid`
   too: each element, at its own path, `ids[2]`), and a text field with `format:`
-  any of the ten (`format` applies to text, so not to a list: as today). A type
-  and a `format` that disagree (`type: uuid, format: email`)
-  both apply, the type's format first: a value failing both has two `format`
-  issues at the one path, in that order, one failing a single one has one, and
-  `validate` warns (`rule.bad_constraint`: "Customer.id is a uuid, but its format
-  is email: a value must be valid in both", worded so as to stay true when the
-  two overlap: a uuid is also a `hostname`). Agreeing ones (`type: uuid, format: uuid`)
-  are one check, and `format: uri-reference` on a `uri` is one too (every uri is
-  one: only `uri` runs, no warning). A `format` with no definition (`iri`) beside a
-  `uuid` type is the info below and the type's check. (The JSON Schema target lets
-  `format` replace the type's format, `schema.go`'s `identity`; a disagreement
-  is a model error either way, so the checks do not follow it.)
+  any of the ten (`format` applies to text, so not to a list: as today).
+  - A type and a `format` both apply, the type's format first: a value failing
+    both has two `format` issues at the one path, in that order, one failing a
+    single one has one. Agreeing ones (`type: uuid, format: uuid`) are one check.
+  - A `format` that is a known superset of the type's own is dropped: the type's
+    check implies it, so only that one runs and `validate` is silent
+    (`type: uri, format: uri-reference`).
+  - Any other disagreement (`type: uuid, format: email`) is the warning
+    `rule.bad_constraint`: "Customer.id is a uuid, but its format is email: a
+    value must be valid in both".
+  - The supersets are a table, `uri` in `uri-reference`; `uuid`, `date` and `ipv4`
+    in `hostname` and in `uri-reference`; `hostname` in `uri-reference`. A test holds
+    it: every value the narrower accepts passes the wider (a check over fuzz and the
+    table's examples), and a pair not listed is a warning even if it is
+    one in fact. `email` is not in `uri-reference` (`{` and `|` are not URI characters).
+  - A `format` with no definition (`iri`) beside a `uuid` type is the info below
+    and the type's check. (The JSON Schema target lets `format` replace the type's
+    format, `schema.go`'s `identity`; a disagreement is a model error either way,
+    so the checks do not follow it.)
 - **The `date` and `datetime` types, and `format` on other types.**
   - `format` applies to the text types only (`string`, `text`, `uuid`, `uri`,
     `email`; not their lists). On a `date`, `datetime`, `duration`, number or
@@ -391,7 +398,11 @@ that read as valid before can now be refused ([CHANGELOG.md](../CHANGELOG.md)).
   - `date-time` is that zoned shape and nothing else: every `date-time` text is
     a `datetime` value, except a text whose instant, with the offset applied,
     falls outside years 1 to 9999 (`0001-01-01T00:00:00+01:00`): the format
-    checks the text, not the instant. `date` is the `date` type's own date shape.
+    checks the text, not the instant, and a fraction of more than 38 digits is
+    refused by the cap (the type takes any length). `date` is the `date` type's own date shape.
+  - ajv (`ajv-formats`) is looser than DomainForge here: it takes lower-case `t`
+    and `z`, a space for the `T` and `23:59:60`, and year 0000. DomainForge
+    refuses them, the safe direction: a value it accepts passes ajv, never the reverse.
   - So `type: string, format: date-time` keeps an RFC 3339 text as text, and
     `type: datetime` holds an instant and takes the looser input. The generated
     schemas write `format: date` and `date-time` for the types already, so a
