@@ -200,14 +200,18 @@ target that embeds another's output, `eval`'s `ts/schemas.json`
 settings and not eval's: it is eval's own artefact, so it moves only with
 the model and `eval`'s settings, and a changed `jsonschema` or `docs`
 setting does not touch it (`gen/jsonschema/` and `schemas.json` then
-differ by design). A test pins both: a `--set` for one target, run for
-every enabled target, changes no byte of another's files.
+differ by design). A test pins it through the `gen:` path, not `--set` (`gen X` runs only
+X, so a `--set` test proves nothing): each target's `source_keys` is set in
+`domainforge.yaml`, every target runs with eval's `json_schema: true`, and
+no other target's bytes change (`TestGen_SettingsAreTheTargetsOwn`).
 
-The manifest
-diff of a dry run (`gen/.manifest`) lists every target's files and prints
-three lines of context, so a docs-only change can show `gen/eval/bundle.json`
-beside the docs entry as unchanged context; that is not a change to the
-file, and the report says which files changed (`changed` or `unchanged`).
+The diff of `gen/.manifest` has two lines of context (`core.ManifestContext`,
+applied in `genFile`, so `diff`, `full_diff` and `hunks` agree in the CLI,
+MCP, the TUI and the page), not the three of every other file: an entry is
+five lines (`{`, path, target, sha256, `},`), so two lines show the changed
+entry's own path and target and never its neighbour's, and a docs-only
+change no longer shows `gen/eval/bundle.json` beside the docs entry as if
+it had moved. The report's `changed` and `unchanged` say which files did.
 
 **Deterministic.** Keys are written in a fixed order, lists in model
 order, two-space indentation, no timestamps, no identities (ULIDs) and no
@@ -728,7 +732,7 @@ writes, and the first column (what the row is) is never left out:
 | a flow's interruptions | When, Event, Delivered to, Compensation | Event, Compensation (Delivered to is always written) |
 | requirements | ID, Title, Status, External ID | Title, Status, External ID |
 
-"Empty" is the escaped cell being `""`: a cell that holds text, `0` or a
+A table with no rows drops no column. "Empty" is the escaped cell being `""`: a cell that holds text, `0` or a
 `no` is not empty (a flag column such as Required writes `yes` or nothing,
 so it drops when no row says `yes`). A table has at least its first
 column, so one with every other column empty is a one-column table. The
@@ -741,9 +745,12 @@ fills every column are the same bytes as before.
 
 Transitions of a machine that differ only in their from-state are one row
 of the transitions table: those with the same to-state, event, command,
-guard, effects, actions, description **and sources** (a source is
+guard, effects, actions, description **and sources**, compared field by
+field and never as a joined string (a source is
 written after the table, by transition, so grouping rows whose sources
-differ would lose one). The row's From cell lists the from-states in the
+differ would lose one).
+
+The row's From cell lists the from-states in the
 order the model declares them, joined by `, ` (each escaped), and the row
 stands where its first member stands; a later member joins it, so
 rows are in the order of their first members, and a group never changes
@@ -766,25 +773,28 @@ there: the label is chosen per edge by its length, not by the group.
 
 A transition's edge is labelled with its event (its command when it has no
 event), then ` [guard]`, then ` / field = effect, …`, as before, **only
-when the whole label is at most 80 bytes** before escaping; otherwise it
-is the event (or command) alone, and the tables hold the guard and the
-effects in full. An edge is never cut inside a token or an entity, and
-carries no ellipsis.
+when the whole label is at most 80 bytes** before escaping. Past that the
+label is the event (or command) alone, and the tables hold the guard and
+the effects in full; a guarded transition then carries the fixed marker
+`[guard]` after the name (`OrderRefunded [guard]`, written
+`OrderRefunded #91;guard#93;`), so it does not read as unconditional. An
+unguarded transition whose effects made the label long is the bare name.
+No guard or effect text is ever cut, so no edge is cut inside a token or an
+entity and none carries an ellipsis from a cut guard. What is cut is only
+a name: an event or command name that itself passes 160 bytes is cut at a
+character by `mmdText` (with its `…`), before the marker, which is added
+whole. The same 160-byte cut applies to every other label (a state, a
+participant, a message).
 
-`mmdMaxLabel`'s cut at 160 bytes (with its `…`) stays for the labels that
-are names (a state, a participant), where a hostile name past 160 bytes is
-cut at a character. No lexing is needed: the choice is the length, so the
-output does not depend on `internal/exprlex`. 
-The
-escaping is unchanged and is not a defect to remove: `&&` in a label is
-`#38;#38;` in the diagram's text, which Mermaid decodes before it
-parses (so the picture reads `&&`); the earlier `#38;#38;#8230;` was the
-cut's `…` (U+2026, `#8230;`) after a cut guard. A label of an event name
-that itself passes 80 bytes is cut by `mmdText` as any name is. The
-`docs-diagrams` gate (Pele) needs nothing new: the label is shorter, and
-every edge is `A --> B : text` as before; its fixtures must include a
-guard of 100 bytes or more (to render the name-only label), a short
-guard with `&&`, and a three-from-state group (three edges, one table row).
+No lexing is needed: the choice is the length, so the output does not
+depend on `internal/exprlex`. The escaping is unchanged and is not a defect
+to remove: `&&` in a label is `#38;#38;` in the diagram's text, which
+Mermaid decodes before it parses (so the picture reads `&&`); the earlier
+`#38;#38;#8230;` was the cut's `…` (U+2026, `#8230;`) after a cut guard.
+The `docs-diagrams` gate (Pele) renders the grouped-transitions fixture
+(`withGroupedTransitions`): a guard over 80 bytes (the marker), a short
+guard with `&&`, and a group of three from-states (three edges, one table
+row).
 
 ### Sources on a page
 
