@@ -751,7 +751,9 @@ written after the table, by transition, so grouping rows whose sources
 differ would lose one).
 
 The row's From cell lists the from-states in the
-order the model declares them, joined by `, ` (each escaped), and the row
+order the machine declares its states (a from-state it lacks, only in an
+invalid model, last), joined by `, ` (each escaped), so two groups over
+the same states read alike; the row
 stands where its first member stands; a later member joins it, so
 rows are in the order of their first members, and a group never changes
 what a transition means (one transition per from-state, as before: only

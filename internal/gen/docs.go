@@ -714,7 +714,7 @@ func (d *docs) machine(pg *docsPage, c *model.Context, o *model.Object, mc *mode
 				cmd = mdCode(t.Command)
 			}
 			var froms, rawFroms []string
-			for _, m := range grp {
+			for _, m := range byStateOrder(mc, grp) {
 				froms = append(froms, mdText(m.From))
 				rawFroms = append(rawFroms, m.From)
 			}
@@ -758,6 +758,28 @@ func groupTransitions(ts []*model.Transition) [][]*model.Transition {
 		}
 	}
 	return groups
+}
+
+// byStateOrder is a group's members in the order the machine declares their
+// from-states (a from-state the machine lacks, only in an invalid model,
+// last, in the model's order), so groups list the same states alike. The
+// group's row still stands, and traces, where its first member does.
+func byStateOrder(mc *model.Machine, grp []*model.Transition) []*model.Transition {
+	rank := make(map[string]int, len(mc.States))
+	for i, st := range mc.States {
+		if _, ok := rank[st.Name]; !ok {
+			rank[st.Name] = i
+		}
+	}
+	at := func(t *model.Transition) int {
+		if i, ok := rank[t.From]; ok {
+			return i
+		}
+		return len(mc.States)
+	}
+	out := slices.Clone(grp)
+	slices.SortStableFunc(out, func(a, b *model.Transition) int { return at(a) - at(b) })
+	return out
 }
 
 // sameTransition compares what the string key leaves: effects, actions and
