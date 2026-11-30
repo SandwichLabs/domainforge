@@ -4,10 +4,10 @@
 
 The requirements of [Checkout](<README.md>).
 
-| ID | Title | Status | External ID |
-|---|---|---|---|
-| [REQ-001](<#df-req-001>) | Place an order | accepted |  |
-| [REQ-002](<#df-req-002>) | Pay for an order | draft |  |
+| ID | Title | Status |
+|---|---|---|
+| [REQ-001](<#df-req-001>) | Place an order | accepted |
+| [REQ-002](<#df-req-002>) | Pay for an order | draft |
 
 ## <a id="df-req-001"></a>REQ-001 Place an order
 

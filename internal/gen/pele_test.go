@@ -21,7 +21,7 @@ import (
 )
 
 // TestPele_Diagrams renders every Mermaid diagram the docs target writes
-// for the checkout example, spec/ and the hostile fixture with Pele, a
+// for the checkout example, spec/, the hostile fixture and the grouped-transitions fixture (a guard over 80 bytes, a short && guard, a group of three from-states) with Pele, a
 // Mermaid renderer, under node (task docs:diagrams sets DOMAINFORGE_PELE
 // to the pinned copy): any parse or render error fails. GitHub draws with
 // mermaid.js, so Pele is a proxy for it, not the renderer itself.
@@ -40,7 +40,7 @@ func TestPele_Diagrams(t *testing.T) {
 	dir := t.TempDir()
 	block := regexp.MustCompile("(?s)```mermaid\n(.*?)\n```")
 	count := map[string]int{}
-	for name, p := range map[string]*model.Project{"checkout": loadExample(t), "spec": spec, "hostile": mutated(t, hostile)} {
+	for name, p := range map[string]*model.Project{"checkout": loadExample(t), "spec": spec, "hostile": mutated(t, hostile), "grouped": withGroupedTransitions(t)} {
 		fs, _ := docsFiles(t, p, nil)
 		for _, f := range fs {
 			for i, m := range block.FindAllSubmatch(f.Data, -1) {
@@ -50,7 +50,7 @@ func TestPele_Diagrams(t *testing.T) {
 			}
 		}
 	}
-	for _, name := range []string{"checkout", "spec", "hostile"} {
+	for _, name := range []string{"checkout", "spec", "hostile", "grouped"} {
 		require.Positive(t, count[name], "%s has diagrams", name)
 	}
 	// Not vacuous: a diagram that does not parse must fail.
@@ -78,6 +78,6 @@ func TestPele_Diagrams(t *testing.T) {
 			assert.True(t, r.OK, "%s: %s\n%s", r.File, *r.Error, src)
 		}
 	}
-	assert.Equal(t, count["checkout"]+count["spec"]+count["hostile"], seen, "every diagram rendered")
+	assert.Equal(t, count["checkout"]+count["spec"]+count["hostile"]+count["grouped"], seen, "every diagram rendered")
 	t.Logf("rendered %d diagrams: %v", seen, count)
 }

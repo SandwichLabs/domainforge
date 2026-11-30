@@ -432,6 +432,9 @@ func outOfDate(f GenFile, again string) contract.Problem {
 		Location: f.Path, Hint: again}
 }
 
+// ManifestContext is the lines of context around a change in gen/.manifest.
+const ManifestContext = 2
+
 func genFile(f gen.Planned, withDiff bool) GenFile {
 	oldName, newName := "a/"+f.Path, "b/"+f.Path
 	if f.Old == nil {
@@ -447,7 +450,14 @@ func genFile(f gen.Planned, withDiff bool) GenFile {
 	if f.Status == gen.StatusUnchanged || f.Status == gen.StatusStale {
 		return out
 	}
-	df := diff.Compute(oldName, newName, f.Old, f.New)
+	// The manifest has five lines per entry ({, path, target, sha256, },):
+	// two lines of context show the changed entry's own path and target and
+	// never a neighbour's, so no other file reads as changed.
+	context := diff.Context
+	if f.Path == gen.ManifestFile {
+		context = ManifestContext
+	}
+	df := diff.ComputeContext(oldName, newName, f.Old, f.New, context)
 	out.Added, out.Removed = df.Added, df.Removed
 	if !withDiff {
 		return out
