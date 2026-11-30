@@ -188,3 +188,62 @@ func TestRuleScaffold_TooManyValues(t *testing.T) {
 	assert.Equal(t, contract.ExitUsage, contract.ExitCode(err))
 	assert.Equal(t, model.CodeTooLarge, contract.ProblemsOf(err)[0].Code)
 }
+
+// Every type and format that can hold a value gets a valid sample that
+// object check accepts and a violation it refuses, whatever the pair (a
+// uuid with format uri-reference gets a UUID, not a URI), and an identity
+// field's sample is valid in its format too.
+func TestRuleScaffold_FormatSamplesPassAndFail(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	type pair struct{ typ, format string }
+	var pairs []pair
+	for _, d := range model.FormatDefs() {
+		pairs = append(pairs, pair{"string", d.Name}, pair{"text", d.Name})
+	}
+	pairs = append(pairs, pair{"uuid", ""}, pair{"uri", ""}, pair{"email", ""},
+		pair{"uuid", "uuid"}, pair{"uri", "uri"}, pair{"email", "email"},
+		pair{"uuid", "hostname"}, pair{"uuid", "uri-reference"}, pair{"uri", "uri-reference"})
+	dir := copyTree(t)
+	for i, pr := range pairs {
+		for _, identity := range []bool{false, true} {
+			name := fmt.Sprintf("Fmt%d%v", i, identity)
+			yaml := "name: " + name + "\nkind: aggregate\nfields:\n  - name: v\n    type: " + pr.typ + "\n"
+			if pr.format != "" {
+				yaml += "    format: " + pr.format + "\n"
+			}
+			if identity {
+				yaml += "    identity: true\n"
+			}
+			yaml += "rules:\n  - id: R-9" + fmt.Sprintf("%02d", 2*i+btoi(identity)) + "\n    expression: 'true'\n"
+			writeObject(t, dir, strings.ToLower(name)+".yaml", yaml)
+		}
+	}
+	d := dirDeps(t, dir)
+	for i, pr := range pairs {
+		for _, identity := range []bool{false, true} {
+			label := fmt.Sprintf("%s/%s identity=%v", pr.typ, pr.format, identity)
+			name := fmt.Sprintf("Fmt%d%v", i, identity)
+			res, err := RuleScaffold().Run(ctx, d, RuleScaffoldIn{Rule: "R-9" + fmt.Sprintf("%02d", 2*i+btoi(identity))})
+			require.NoError(t, err, label)
+			check := func(payload map[string]any) []model.InstanceIssue {
+				r, err := ObjectCheck().Run(ctx, d, ObjectCheckIn{Object: "Ordering." + name, Payload: toJSON(t, payload), Report: true})
+				require.NoError(t, err, label)
+				return r.Data.Fields
+			}
+			assert.Empty(t, check(res.Data.Valid.Payload), "%s: valid %v", label, res.Data.Valid.Payload)
+			if res.Data.Invalid != nil {
+				assert.NotEmpty(t, check(res.Data.Invalid.Payload), "%s: invalid %v", label, res.Data.Invalid.Payload)
+			} else {
+				assert.True(t, pr.format == "" && pr.typ == "string" || pr.format == "iri", label)
+			}
+		}
+	}
+}
+
+func btoi(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}

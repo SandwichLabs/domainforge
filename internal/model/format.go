@@ -111,16 +111,16 @@ type FieldFormat struct {
 	Of string
 }
 
-// formatWider lists, per format, the checked formats that contain every
+// formatWider lists, per type whose own format is checked (uuid, uri; an
+// email is in no wider format), the checked formats that contain every
 // value of it (docs/project-behaviour.md, Which fields): a type's own check
-// implies a wider format named beside it, so only the type's runs and
-// validate does not warn. TestFormats_WiderHoldsEveryNarrowerValue holds it.
+// implies a wider format named beside it, so only the type's runs, validate
+// does not warn and the JSON Schema target keeps the type's format. Other
+// narrower formats (date, ipv4, hostname) have no row: no type has them.
+// TestFormats_WiderHoldsEveryNarrowerValue holds it.
 var formatWider = map[string][]string{
-	"uri":      {"uri-reference"},
-	"uuid":     {"hostname", "uri-reference"},
-	"date":     {"hostname", "uri-reference"},
-	"ipv4":     {"hostname", "uri-reference"},
-	"hostname": {"uri-reference"},
+	"uri":  {"uri-reference"},
+	"uuid": {"hostname", "uri-reference"},
 }
 
 // FormatImplies reports whether every valid value of the format narrow is

@@ -375,15 +375,18 @@ that read as valid before can now be refused ([CHANGELOG.md](../CHANGELOG.md)).
   - Any other disagreement (`type: uuid, format: email`) is the warning
     `rule.bad_constraint`: "Customer.id is a uuid, but its format is email: a
     value must be valid in both".
-  - The supersets are a table, `uri` in `uri-reference`; `uuid`, `date` and `ipv4`
-    in `hostname` and in `uri-reference`; `hostname` in `uri-reference`. A test holds
-    it: every value the narrower accepts passes the wider (a check over fuzz and the
-    table's examples), and a pair not listed is a warning even if it is
-    one in fact. `email` is not in `uri-reference` (`{` and `|` are not URI characters).
+  - The supersets are a table of the types' own formats: `uri` in `uri-reference`,
+    `uuid` in `hostname` and in `uri-reference`. (No other format can be a type's:
+    `date`, `ipv4` and `hostname` values are hostnames too, but only a
+    `uuid`, `uri` or `email` field has a type format to compare.) A test holds it:
+    every value the narrower accepts passes the wider, and a pair not listed is a
+    warning even if it is one in fact. `email` is not in `uri-reference` (`{` and `|`
+    are not URI characters).
   - A `format` with no definition (`iri`) beside a `uuid` type is the info below
     and the type's check. (The JSON Schema target lets `format` replace the type's
-    format, `schema.go`'s `identity`; a disagreement is a model error either way,
-    so the checks do not follow it.)
+    format, `schema.go`'s `identity`, except when the type's implies it: a
+    `uuid` with `format: hostname` is written `format: uuid`, as that is the check.
+    A disagreement is a model error either way, so the checks do not follow it.)
 - **The `date` and `datetime` types, and `format` on other types.**
   - `format` applies to the text types only (`string`, `text`, `uuid`, `uri`,
     `email`; not their lists). On a `date`, `datetime`, `duration`, number or

@@ -135,8 +135,7 @@ func TestFormats_Messages(t *testing.T) {
 // narrower's alphabet. (The checks are not symmetric: the table is the claim.)
 func TestFormats_WiderHoldsEveryNarrowerValue(t *testing.T) {
 	alpha := map[string]string{
-		"uuid": "0123456789abcdefABCDEF-", "date": "0123456789-", "ipv4": "0123456789.",
-		"hostname": "aZ09-.", "uri": "aZ09+.-:/?#[]@!$&'()*+,;=%~_",
+		"uuid": "0123456789abcdefABCDEF-", "uri": "aZ09+.-:/?#[]@!$&'()*+,;=%~_",
 	}
 	rnd := rand.New(rand.NewPCG(134, 6))
 	for narrow, wides := range formatWider {

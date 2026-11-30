@@ -315,7 +315,7 @@ func (s *scaffolder) primitive(f *model.Field, prim string, constrained bool) an
 		return f.Enum[0]
 	}
 	base := textSample(prim, f.Format)
-	if f.Identity && prim == "string" {
+	if f.Identity && prim == "string" && len(model.OwnFormats(f)) == 0 {
 		base = "id-1"
 	}
 	if !constrained {
@@ -378,11 +378,18 @@ func (s *scaffolder) number(f *model.Field, prim string) float64 {
 // textSample is a value of a text-like type or format.
 func textSample(prim, format string) string {
 	switch {
-	case prim == "email" || format == "email" || format == "idn-email":
+	// the type's own format first: it is the narrower of a pair
+	case prim == "email":
 		return "user@example.com"
-	case prim == "uri" || strings.HasPrefix(format, "uri") || strings.HasPrefix(format, "iri"):
+	case prim == "uuid":
+		return "00000000-0000-4000-8000-000000000001"
+	case prim == "uri":
 		return "https://example.com/"
-	case prim == "uuid" || format == "uuid":
+	case format == "email" || format == "idn-email":
+		return "user@example.com"
+	case strings.HasPrefix(format, "uri") || strings.HasPrefix(format, "iri"):
+		return "https://example.com/"
+	case format == "uuid":
 		return "00000000-0000-4000-8000-000000000001"
 	case format == "date":
 		return "2026-01-01"
