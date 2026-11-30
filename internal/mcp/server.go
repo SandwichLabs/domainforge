@@ -19,7 +19,9 @@ package mcp
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"reflect"
 
@@ -47,6 +49,23 @@ func Serve(ctx context.Context, d core.Deps, r io.ReadCloser, w io.WriteCloser) 
 		return nil
 	}
 	return err
+}
+
+// failed is the result of a failed operation: the envelope as the structured
+// content and its JSON as the text fallback, with IsError set. The SDK fills
+// these from Out only for a result that is not an error (go-sdk v1.9 on), so
+// a failure sets them itself.
+func failed(env any) *mcp.CallToolResult {
+	b, err := json.Marshal(env)
+	if err != nil {
+		// An envelope is plain data: a marshal error is a bug, reported as
+		// the SDK reports any handler error.
+		var res mcp.CallToolResult
+		res.SetError(fmt.Errorf("mcp: marshal a failure envelope: %w", err))
+		return &res
+	}
+	return &mcp.CallToolResult{IsError: true, StructuredContent: json.RawMessage(b),
+		Content: []mcp.Content{&mcp.TextContent{Text: string(b)}}}
 }
 
 // addTool registers op as a tool. Its structured output is the same
@@ -77,12 +96,13 @@ func addTool[In, Out any](s *mcp.Server, d core.Deps, op core.Op[In, Out]) {
 	handler := func(ctx context.Context, req *mcp.CallToolRequest, in In) (*mcp.CallToolResult, contract.Envelope[Out], error) {
 		if req != nil && req.Params != nil {
 			if err := core.GoneInputError(op.Tool, req.Params.Arguments); err != nil {
-				return &mcp.CallToolResult{IsError: true}, contract.Failure[Out](err), nil
+				env := contract.Failure[Out](err)
+				return failed(env), env, nil
 			}
 		}
 		env, err := op.Envelope(ctx, d, in)
 		if err != nil {
-			return &mcp.CallToolResult{IsError: true}, env, nil
+			return failed(env), env, nil
 		}
 		return nil, env, nil
 	}
