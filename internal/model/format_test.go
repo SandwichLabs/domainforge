@@ -2,6 +2,7 @@ package model
 
 import (
 	"fmt"
+	"math/rand/v2"
 	"os"
 	"strings"
 	"testing"
@@ -34,6 +35,34 @@ var formatCases = map[string]struct{ valid, invalid []string }{
 		invalid: []string{"", "//example.com", "/path", "example.com", "1http://a", ":foo", "http://a b", "http://a/%zz", "http://[1:2:3:4:5:6:7]",
 			"http://[::1.2.3.256]", "http://[::1", "http://a/?q#f#g", "http://a:80:90", "http://a@b@c", "http://a/[", "http://a/|", "http://é.com",
 			" http://example.com", "http://example.com ", "http://example.com\n", "not a uri", "http://a/" + strings.Repeat("a", 9000)},
+	},
+	"date": {
+		valid:   []string{"2024-01-15", "2024-02-29", "2000-02-29", "1900-03-01", "0001-01-01", "9999-12-31", "2023-04-30", "2024-12-31"},
+		invalid: []string{"2024-02-30", "2023-02-29", "1900-02-29", "2024-04-31", "2024-13-01", "2024-00-10", "2024-01-00", "0000-01-01", "24-01-15", "2024-1-5", "20240115", "2024-01-15 ", " 2024-01-15", "2024-01-15\n", "2024-01-15T00:00:00Z", "２０２４-01-15", ""},
+	},
+	"date-time": {
+		valid:   []string{"2024-01-15T10:30:00Z", "2024-01-15T10:30:00.5Z", "2024-01-15T10:30:00+05:30", "2024-01-15T10:30:00-08:00", "2024-02-29T23:59:59.999999999Z", "2024-01-15T00:00:00-00:00"},
+		invalid: []string{"2024-01-15", "2024-01-15T10:30:00", "2024-01-15 10:30:00Z", "2024-01-15t10:30:00Z", "2024-01-15T10:30:00z", "2024-02-30T10:30:00Z", "2024-01-15T24:00:00Z", "2024-12-31T23:59:60Z", "2024-01-15T10:30Z", "2024-01-15T10:30:00.Z", "2024-01-15T10:30:00+0530", "2024-01-15T10:30:00+24:00", "2024-01-15T1:30:00Z", "0000-01-01T00:00:00Z", "2024-01-15T10:30:00Z\n", "2024-01-15T10:30:00." + strings.Repeat("1", 44) + "Z"},
+	},
+	"time": {
+		valid:   []string{"10:30:00Z", "10:30:00.123+01:00", "00:00:00-00:00", "23:59:59Z"},
+		invalid: []string{"10:30:00", "10:30Z", "24:00:00Z", "23:59:60Z", "10:30:00z", "10:30:00+25:00", "10:30:00 Z", "1:30:00Z", "10:30:00.Z"},
+	},
+	"ipv4": {
+		valid:   []string{"0.0.0.0", "127.0.0.1", "255.255.255.255", "192.168.1.10", "10.0.0.9"},
+		invalid: []string{"256.1.1.1", "01.2.3.4", "1.2.3", "1.2.3.4.5", "1.2.3.04", "1.2.3.4 ", "a.b.c.d", "1..2.3", "-1.2.3.4", "1.2.3.4/24", "00.0.0.0", "1.2.3.256"},
+	},
+	"ipv6": {
+		valid:   []string{"::", "::1", "1::", "2001:db8::1", "2001:0db8:0000:0000:0000:0000:0000:0001", "::ffff:192.168.1.1", "64:ff9b::192.0.2.33", "1:2:3:4:5:6:7:8", "1:2:3:4:5:6:1.2.3.4", "fe80::1", "ABCD:ef01::"},
+		invalid: []string{"1:2:3:4:5:6:7", "1:2:3:4:5:6:7:8:9", "12345::1", "::g", ":1", "1:", "1::2::3", "fe80::1%eth0", "::1.2.3", "::01.2.3.4", "[::1]", "1:2:3:4:5:6:7:8::", ":::", "1.2.3.4", ""},
+	},
+	"hostname": {
+		valid:   []string{"localhost", "example.com", "a-b.example.co.uk", "xn--bcher-kva.example", "1.2.3.4", "a", "EXAMPLE.COM", strings.Repeat("a", 63) + ".com"},
+		invalid: []string{"", "example.com.", "-a.com", "a-.com", "a_b.com", "a..com", ".com", "a b.com", "exämple.com", strings.Repeat("a", 64) + ".com", "example.com\n", "a.com:80", strings.Repeat("a.", 127) + "a"},
+	},
+	"uri-reference": {
+		valid:   []string{"", "/a/b", "//example.com/a", "a/b", "../x?y#z", "#frag", "?q=1", "https://example.com/a?b#c", "mailto:a@b.c", "a@b.c", "./a:b", "/a:b", "a:b", "//[::1]:80/x", "%41", "urn:isbn:0451450523", "//", "x#"},
+		invalid: []string{"a b", "1a:b", ":a", "a%zz", "a b:c", "//[::1", "#a#b", "?a b", "ä", " ", "https://example.com/a b", "\n", "a\\b", "1:b", "//host:port/x y", "a" + strings.Repeat("b", 8192)},
 	},
 }
 
@@ -99,4 +128,61 @@ func TestFormats_Messages(t *testing.T) {
 	d, _ := FormatDefOf("uuid")
 	assert.Equal(t, "it is not a valid uuid (8-4-4-4-12 hexadecimal digits, 36 characters)", d.Message(""))
 	assert.Equal(t, "it is not a valid uuid, the format of Customer's identity (8-4-4-4-12 hexadecimal digits, 36 characters)", d.Message("Customer"))
+}
+
+// formatWider lists only pairs that hold: every value the narrower accepts
+// passes the wider, over the table's valid values and random strings of the
+// narrower's alphabet. (The checks are not symmetric: the table is the claim.)
+func TestFormats_WiderHoldsEveryNarrowerValue(t *testing.T) {
+	alpha := map[string]string{
+		"uuid": "0123456789abcdefABCDEF-", "uri": "aZ09+.-:/?#[]@!$&'()*+,;=%~_",
+	}
+	rnd := rand.New(rand.NewPCG(134, 6))
+	for narrow, wides := range formatWider {
+		dn, ok := FormatDefOf(narrow)
+		require.True(t, ok, narrow)
+		corpus := append([]string(nil), formatCases[narrow].valid...)
+		for range 20000 {
+			var b strings.Builder
+			for range rnd.IntN(40) {
+				b.WriteByte(alpha[narrow][rnd.IntN(len(alpha[narrow]))])
+			}
+			corpus = append(corpus, b.String())
+		}
+		valid := 0
+		for _, s := range corpus {
+			if !dn.Valid(s) {
+				continue
+			}
+			valid++
+			for _, w := range wides {
+				dw, ok := FormatDefOf(w)
+				require.True(t, ok, w)
+				assert.True(t, dw.Valid(s), "%s %q is not a %s", narrow, clip40(s), w)
+			}
+		}
+		assert.Positive(t, valid, narrow)
+	}
+	// and a pair outside the table is a real difference
+	assert.False(t, FormatImplies("email", "uri-reference"))
+	uri, _ := FormatDefOf("uri-reference")
+	assert.False(t, uri.Valid("a{b@c"))
+	assert.True(t, FormatImplies("uri", "uri-reference"))
+}
+
+func TestFormats_OwnFormatsDropImplied(t *testing.T) {
+	names := func(f *Field) []string {
+		var out []string
+		for _, d := range OwnFormats(f) {
+			out = append(out, d.Name)
+		}
+		return out
+	}
+	assert.Equal(t, []string{"uri"}, names(&Field{Name: "u", Type: "uri", Format: "uri-reference"}))
+	assert.Equal(t, []string{"uuid"}, names(&Field{Name: "u", Type: "uuid", Format: "hostname"}))
+	assert.Equal(t, []string{"uuid"}, names(&Field{Name: "u", Type: "uuid", Format: "uuid"}))
+	assert.Equal(t, []string{"uuid", "email"}, names(&Field{Name: "u", Type: "uuid", Format: "email"}))
+	assert.Equal(t, []string{"email", "uri-reference"}, names(&Field{Name: "u", Type: "email", Format: "uri-reference"}))
+	assert.Equal(t, []string{"date-time"}, names(&Field{Name: "u", Type: "string", Format: "date-time"}))
+	assert.Empty(t, names(&Field{Name: "u", Type: "string", Format: "iri"}))
 }

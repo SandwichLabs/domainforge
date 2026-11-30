@@ -20,7 +20,15 @@ Field formats are checked, on by default with no off switch, so a value that rea
   `with:` as `flow.with_value`, a literal effect as `machine.effect_type`); an `enum` value that is not valid in its
   field's format is a `rule.bad_constraint` warning.
 - `validate` gives one new info problem, `model.format_unchecked`, per field whose `format` is a JSON Schema format
-  not checked yet (`date-time`, `hostname`, ...).
+  not checked yet (`iri`, `json-pointer`, ...).
+- Seven more formats are checked the same way, on a text field with that `format:` (never on a `date` or
+  `datetime` typed field, which refuses a `format`): `date` (a real calendar day, years 0001 to 9999),
+  `date-time` (RFC 3339 with `T` and an offset or `Z`: no space, no lower case, no `:60`, no zoneless time, as the
+  `datetime` type's zoned text, at most 64 characters), `time` (`hh:mm:ss` with an offset or `Z`, at most 53),
+  `ipv4` (no leading zeros), `ipv6` (RFC 4291, no zone), `hostname` (RFC 1123, no trailing dot, at most 253) and
+  `uri-reference` (RFC 3986, at most 8192). The `rule.bad_constraint` warning for a type and a `format` that
+  disagree now says "a value must be valid in both", and is not given when the `format` is a wider format than the
+  type's (a `uri` field with `format: uri-reference`, a `uuid` with `format: hostname`).
 - With `ids: ulid` or `opaque`, the generated schemas accept an id that `object check` now refuses on a `uuid`
   identity; keep `ids: model` for the two to agree.
 - `rule test` on a field runs its format check; `validate` warns (`ddd.multiple_identity`) of an object with

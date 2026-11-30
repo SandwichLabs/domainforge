@@ -717,3 +717,47 @@ func TestLifecycle_CarriesEffects(t *testing.T) {
 	require.True(t, ok)
 	assert.Equal(t, "transition Ordering.Order#lifecycle/Placed:PaymentReceived:Paid", s.Label)
 }
+
+// A format the type's own format implies (uuid with hostname, uri with
+// uri-reference) does not replace it: the schema says what core checks, the
+// type's format. A format beside a plain string, or one that is not implied
+// (email with uri-reference), is written as before.
+func TestSchemas_ImpliedFormatKeepsTheTypes(t *testing.T) {
+	t.Parallel()
+	p := projectFrom(t, `
+contexts:
+  - name: Fm
+    objects:
+      - name: Thing
+        kind: aggregate
+        fields:
+          - {name: id, type: uuid, format: hostname, identity: true}
+          - {name: a, type: uuid, format: hostname}
+          - {name: b, type: uri, format: uri-reference}
+          - {name: c, type: email, format: uri-reference}
+          - {name: d, type: string, format: hostname}
+          - {name: e, type: string, format: iri}
+      - name: Holder
+        kind: aggregate
+        fields:
+          - {name: id, type: uuid, identity: true}
+          - {name: thing, type: ref Thing}
+`)
+	out := generate(t, p, nil)
+	var thing, holder map[string]any
+	for _, f := range out.Files {
+		switch f.Path {
+		case "gen/schemas/Thing.json":
+			thing = object(t, jsonDoc(t, f.Data))
+		case "gen/schemas/Holder.json":
+			holder = object(t, jsonDoc(t, f.Data))
+		}
+	}
+	require.NotNil(t, thing)
+	require.NotNil(t, holder)
+	props := object(t, thing["properties"])
+	for name, want := range map[string]string{"id": "uuid", "a": "uuid", "b": "uri", "c": "uri-reference", "d": "hostname", "e": "iri"} {
+		assert.Equal(t, want, object(t, props[name])["format"], name)
+	}
+	assert.Equal(t, "uuid", object(t, object(t, holder["properties"])["thing"])["format"], "a ref holds the identity's own format")
+}

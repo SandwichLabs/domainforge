@@ -378,7 +378,7 @@ twice). A name two contexts share is qualified with its context
 | `description` | `description` |
 | `enum` | `enum`, in the field's spellings (a number's or decimal's value that is no finite number, `NaN` or `+Inf`, as its text: JSON has no such number, and it matches nothing) |
 | a machine's status field without an `enum` | `enum`: the machine's state names |
-| `format` | `format` (over the type's own) |
+| `format` | `format` (over the type's own, unless the type's own implies it: a `uuid` with `format: hostname` stays `uuid`, a `uri` with `uri-reference` stays `uri`, as [Formats](project-behaviour.md#formats) checks only the type's) |
 | `schema:` (object or field) | `x-schema-org`: the schema.org IRI (`https://schema.org/Order`) |
 | `sources` (object or field) | `x-domainforge-sources`: the element's sources ([Sources](#sources)) |
 | the document | `$schema` (2020-12), `$id` (`base_uri` + the file name), `$comment` (the generated note) |

@@ -605,7 +605,7 @@ func (v *validator) checkFieldConstraints(c *Context, o *Object, f *Field, t Fie
 		}
 	}
 	if own := OwnFormats(f); len(own) > 1 {
-		v.add(CodeBadConstraint, contract.SeverityWarning, loc, "", "%s.%s is %s, but its format is %s: no value is both",
+		v.add(CodeBadConstraint, contract.SeverityWarning, loc, "", "%s.%s is %s, but its format is %s: a value must be valid in both",
 			o.Name, f.Name, aType(f.Type), f.Format)
 	}
 }

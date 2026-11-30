@@ -314,7 +314,7 @@ func (g *generator) valueSchema(n *Node, c *model.Context, o *model.Object, f *m
 			scaleSchema(n, *f.Scale, opt)
 		}
 	}
-	if f.Format != "" {
+	if f.Format != "" && !model.FormatImplies(t.Primitive, f.Format) {
 		n.replace("format", str(f.Format))
 	}
 	enum := f.Enum
@@ -451,7 +451,7 @@ func (g *generator) identity(n *Node, c *model.Context, o *model.Object, opt sch
 		return
 	}
 	g.primitive(n, t.Primitive, opt)
-	if id.Format != "" {
+	if id.Format != "" && !model.FormatImplies(t.Primitive, id.Format) {
 		n.replace("format", str(id.Format))
 	}
 }
