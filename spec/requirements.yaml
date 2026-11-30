@@ -609,3 +609,11 @@ requirements:
       - Core, the Go and the TS evaluators give the same format issues for the same payload.
       - A format check never ends in constraint_error.
       - 'A change to a field''s format or a ref target''s identity reaches flow with: values in the same edit.'
+  - id: REQ-068
+    title: 'Docs pages read cleanly: no empty columns, grouped transitions, whole edge labels'
+    status: done
+    body: The docs target leaves out a table column that is empty on every row, groups transitions that differ only in their from-state into one row, and writes a diagram edge label whole or as its event name marked when guarded, never cut. A gen manifest diff shows two lines of context, and each target's output depends only on the model and its own settings (issues 136 and 137).
+    acceptance:
+      - A column empty on every row is not written; a table with no rows keeps its columns.
+      - Transitions sharing every printed field but the from-state are one row, and each keeps its own diagram edge and trace.
+      - Setting one target's source_keys changes no other target's bytes.
