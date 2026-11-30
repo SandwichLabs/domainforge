@@ -40,6 +40,9 @@ files), so adding one changes nothing else.
   - [Renderers](#renderers)
   - [An object on a page](#an-object-on-a-page)
   - [A flow on a page](#a-flow-on-a-page)
+  - [Empty columns](#empty-columns)
+  - [Grouped transitions](#grouped-transitions)
+  - [Edge labels](#edge-labels)
   - [Sources on a page](#sources-on-a-page)
   - [Links and anchors](#links-and-anchors)
   - [Escaping](#escaping)
@@ -183,6 +186,28 @@ cloned: relative, clean, inside the project, not a model file, not
 or one under the other's, a file's path included: `gen/openapi.yaml/s`). An unknown target or setting, a value outside its
 vocabulary or a bad path is `gen.bad_config` or `gen.unknown_target`
 (exit 2), located at the target's line in `domainforge.yaml`.
+
+**A target's settings are its own** (issue #136). `--set` on `gen X`, and a
+`gen:` entry for X, change only target X's files: a target's output
+depends on the model and on its own settings, never on another target's.
+`source_keys` is declared by `openapi`, `jsonschema` and `docs`, three
+settings that share a name and nothing else (`gen set docs source_keys …`
+leaves the schemas as they were), so a docs-only change leaves every
+other target's files, and its `gen run --check`, unchanged. The one
+target that embeds another's output, `eval`'s `ts/schemas.json`
+(`json_schema: true`), is written with the jsonschema target's **defaults**
+(`defaultConfig(TargetJSONSchema)`, `jsonSchemas`), not the project's
+settings and not eval's: it is eval's own artefact, so it moves only with
+the model and `eval`'s settings, and a changed `jsonschema` or `docs`
+setting does not touch it (`gen/jsonschema/` and `schemas.json` then
+differ by design). A test pins both: a `--set` for one target, run for
+every enabled target, changes no byte of another's files.
+
+The manifest
+diff of a dry run (`gen/.manifest`) lists every target's files and prints
+three lines of context, so a docs-only change can show `gen/eval/bundle.json`
+beside the docs entry as unchanged context; that is not a change to the
+file, and the report says which files changed (`changed` or `unchanged`).
 
 **Deterministic.** Keys are written in a fixed order, lists in model
 order, two-space indentation, no timestamps, no identities (ULIDs) and no
@@ -649,12 +674,12 @@ when it is `schema:<identifier>`, else code), the requirements it links
   sources follow the table, a list by field.
 - **Each machine**: its status field, description and sources, a Mermaid
   `stateDiagram-v2` (`[*]` into the initial state and out of each terminal
-  one; each transition one edge labelled with its event, `[guard]` and
-  `/ field = effect, …`, cut at 160 bytes), then a table of states
-  (initial, terminal, description) and one of transitions (from, to,
-  event, command, guard, effects, actions, description), whose sources
-  follow it. The tables are the whole truth; the diagram is a picture of
-  them.
+  one; each transition one edge, labelled as [Edge labels](#edge-labels)
+  say), then a table of states (initial, terminal, description) and one of
+  transitions (from, to, event, command, guard, effects, actions,
+  description: [grouped](#grouped-transitions) when several share all but
+  their from-state), whose sources follow it. The tables are the whole
+  truth; the diagram is a picture of them.
 - **Rules**, a table: ID (an anchor), severity, enforcement (`extension`
   for an expression, `docs` for prose; field constraints are in the
   fields table), the CEL expression, message, requirements, and **cases**:
@@ -681,6 +706,85 @@ failure path is an `opt Failure: <when>` block delivering its event to
 its instances, with the compensation as a note; an interruption is an
 `opt Interruption (any step): <when>` block after the steps. Steps'
 sources follow their table.
+
+### Empty columns
+
+A table column is left out when its cell is empty on every row of the
+table (the header, the separator and every row alike), so a page does not
+print a column of blanks. The rule is the same for every table the target
+writes, and the first column (what the row is) is never left out:
+
+| Table | Columns (the first stays) | Can drop |
+|---|---|---|
+| the index's contexts | Context, Objects, Machines, Rules, Flows, Description | Description (the counts are written, `0` too) |
+| a context's relations | Context, Kind, Role, Note | Kind, Role, Note |
+| a context's objects | Object, Kind, Description | Description |
+| fields | Field, Type, Required, Constraints, schema.org, Description | Required, Constraints, schema.org, Description (Type is always written) |
+| states | State, Initial, Terminal, Description | Initial, Terminal, Description |
+| transitions | From, To, Event, Command, Guard, Effects, Actions, Description | Event, Command, Guard, Effects, Actions, Description |
+| rules | Rule, Severity, Enforcement, Expression, Message, Requirements, Cases | Expression, Message, Requirements, Cases (Severity and Enforcement are always written) |
+| a flow's instances | Instance, Aggregate, Start, With, Shared | Aggregate, Start, With, Shared |
+| a flow's steps | Step, Actor, Handled by, Event, Policy | Actor, Handled by, Event, Policy |
+| a flow's interruptions | When, Event, Delivered to, Compensation | Event, Compensation (Delivered to is always written) |
+| requirements | ID, Title, Status, External ID | Title, Status, External ID |
+
+"Empty" is the escaped cell being `""`: a cell that holds text, `0` or a
+`no` is not empty (a flag column such as Required writes `yes` or nothing,
+so it drops when no row says `yes`). A table has at least its first
+column, so one with every other column empty is a one-column table. The
+rule is applied where `docsPage.table` writes the table (one place, so no
+table is forgotten and a new one inherits it), and a row's trace, and the
+source lists after the table, are unchanged. The tables of a model that
+fills every column are the same bytes as before.
+
+### Grouped transitions
+
+Transitions of a machine that differ only in their from-state are one row
+of the transitions table: those with the same to-state, event, command,
+guard, effects, actions, description **and sources** (a source is
+written after the table, by transition, so grouping rows whose sources
+differ would lose one). The row's From cell lists the from-states in the
+order the model declares them, joined by `, ` (each escaped), and the row
+stands where its first member stands; a later member joins it, so
+rows are in the order of their first members, and a group never changes
+what a transition means (one transition per from-state, as before: only
+the table is shorter). A transition with another to-state is another
+row: `Undecided, Allowed, Denied` to `Allowed` is one row, while `Denied`
+to `Undecided` with the same guard is a second. The "Transition sources"
+list names a group by its row (`Undecided, Allowed, Denied → Allowed`,
+each name cut as every label is, [Caps](#caps-on-a-page)). The trace of a
+group's row is its first member; the other members have no line of their
+own in the table (`gen locate` finds their diagram edges). The
+transition caps count transitions, not rows.
+
+The diagram does not group: Mermaid draws an edge from one state to one,
+so a group is one edge per from-state, each traced to its transition and
+each labelled as below, which is how the guard's repetition is removed
+there: the label is chosen per edge by its length, not by the group.
+
+### Edge labels
+
+A transition's edge is labelled with its event (its command when it has no
+event), then ` [guard]`, then ` / field = effect, …`, as before, **only
+when the whole label is at most 80 bytes** before escaping; otherwise it
+is the event (or command) alone, and the tables hold the guard and the
+effects in full. An edge is never cut inside a token or an entity, and
+carries no ellipsis.
+
+`mmdMaxLabel`'s cut at 160 bytes (with its `…`) stays for the labels that
+are names (a state, a participant), where a hostile name past 160 bytes is
+cut at a character. No lexing is needed: the choice is the length, so the
+output does not depend on `internal/exprlex`. 
+The
+escaping is unchanged and is not a defect to remove: `&&` in a label is
+`#38;#38;` in the diagram's text, which Mermaid decodes before it
+parses (so the picture reads `&&`); the earlier `#38;#38;#8230;` was the
+cut's `…` (U+2026, `#8230;`) after a cut guard. A label of an event name
+that itself passes 80 bytes is cut by `mmdText` as any name is. The
+`docs-diagrams` gate (Pele) needs nothing new: the label is shorter, and
+every edge is `A --> B : text` as before; its fixtures must include a
+guard of 100 bytes or more (to render the name-only label), a short
+guard with `&&`, and a three-from-state group (three edges, one table row).
 
 ### Sources on a page
 
@@ -731,7 +835,7 @@ string reaches the page through exactly one escaper for where it goes:
 | a description, a requirement's body | `mdBlock` | each line through `mdText` with its leading space trimmed (no indented code block); blank lines kept as paragraph breaks, runs of them one |
 | an expression, a type, a path, a symbol, an enum value | `mdCode` | `<code>` and `mdText`'s escape and `</code>` (a backtick code span would show a backslash before an escaped `\|`, and GFM splits a cell at an unescaped one even inside a span) |
 | a link's target | `mdURL` | only a URL `model.SourceURLOK` accepts, or one the generator builds (schema.org, a page and anchor), in `<…>` with `<`, `>`, `\`, space and `\|` percent-encoded |
-| a Mermaid label (a state, an edge, a participant, a message, a note, an `opt` block) | `mmdText` | an allowlist: letters, digits, space and `_ . , ( ) ' + * / = ! ?` stay; every other character is a Mermaid entity code (`#62;` for `>`, `#35;` for `#`, `#59;` for `;`), so no label can end its line, start a comment (`%%`), an arrow (`-->`, `->>`), a block, a directive or HTML; cut at 160 bytes before escaping |
+| a Mermaid label (a state, an edge, a participant, a message, a note, an `opt` block) | `mmdText` | an allowlist: letters, digits, space and `_ . , ( ) ' + * / = ! ?` stay; every other character is a Mermaid entity code (`#62;` for `>`, `#35;` for `#`, `#59;` for `;`), so no label can end its line, start a comment (`%%`), an arrow (`-->`, `->>`), a block, a directive or HTML; cut at 160 bytes before escaping (an edge is not cut: [Edge labels](#edge-labels)) |
 | an anchor, a page name | `slug` | letters and digits of any script (NFC, lowercased) in words joined by `-`, at most 100 bytes; alike on one page: and a short hash of the full name (above) |
 
 Mermaid names are never model text: states are `s1`, `s2`… (`state "…"
@@ -775,7 +879,7 @@ written as it is spelled).
 
 Every line traces to its element (`gen trace
 gen/docs/ordering.md:42`): a field's row to the field, an edge and a
-transition's row to the transition, a state's row to the state, a step's
+transition's row (a [group](#grouped-transitions)'s: its first member) to the transition, a state's row to the state, a step's
 row and its messages to the step, a term's section to the term, a
 requirement's to the requirement, headings and structural lines to the
 enclosing element, the header to the project; `gen locate` finds them
