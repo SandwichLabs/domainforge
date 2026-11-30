@@ -356,15 +356,13 @@ Would generate: 0 new, 2 changed, 7 unchanged, 0 removed.
 
 --- a/gen/.manifest
 +++ b/gen/.manifest
-@@ -40,7 +40,7 @@
-     {
+@@ -41,5 +41,5 @@
        "path": "gen/schemas/Member.json",
        "target": "jsonschema",
 -      "sha256": "479612c71bdcd40f254e67a42b0858862f0dc01b63c02be70b3787492d0ff244"
 +      "sha256": "fd20967a382c88e60b4fa23d984b9138dc4f7aa78d01a9476864a4c2a2757a18"
      },
      {
-       "path": "gen/schemas/ShelfMark.json",
 ```
 
 The `.manifest` records every generated file with its hash, so DomainForge

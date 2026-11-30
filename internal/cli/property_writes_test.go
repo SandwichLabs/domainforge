@@ -14,7 +14,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/SandwichLabs/domainforge/internal/contract"
+	"github.com/SandwichLabs/domainforge/internal/core"
 	"github.com/SandwichLabs/domainforge/internal/diff"
+	"github.com/SandwichLabs/domainforge/internal/gen"
 )
 
 // writeFixtures calls f for every fixture of every write operation that is
@@ -90,7 +92,11 @@ func TestProperty_DryRunEqualsTheRealRun(t *testing.T) {
 			if !hasNew {
 				newName = "/dev/null"
 			}
-			want := diff.Compute(oldName, newName, bytesOrNil(oldData, hadOld), bytesOrNil(newData, hasNew)).Unified()
+			context := diff.Context
+			if pf.Path == gen.ManifestFile {
+				context = core.ManifestContext
+			}
+			want := diff.ComputeContext(oldName, newName, bytesOrNil(oldData, hadOld), bytesOrNil(newData, hasNew), context).Unified()
 			assert.Equal(t, want, pf.Diff, "%s: the dry run's diff is not the real change", pf.Path)
 		}
 		assert.Equal(t, comparable(t, inSandbox(real, decodeEnvelope(t, rr.stdout).Data)), comparable(t, inSandbox(dry, decodeEnvelope(t, rd.stdout).Data)),

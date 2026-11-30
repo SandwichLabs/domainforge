@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -32,7 +33,12 @@ const (
 	docsMaxEdges        = 200
 	docsMaxParticipants = 50
 	docsMaxMessages     = 400
-	docsMaxDiagram      = 40000
+	// docsMaxEdgeLabel is the longest transition label written in full, in
+	// bytes before escaping; docsGuardMarker is what a guarded edge shows
+	// past it: "[guard]" as mmdText escapes it.
+	docsMaxEdgeLabel = 80
+	docsGuardMarker  = "#91;guard#93;"
+	docsMaxDiagram   = 40000
 )
 
 func docsTarget() *Target {
@@ -343,20 +349,31 @@ func (d *docs) objLink(from string, o *model.Object, text string) string {
 
 func anchorTag(a string) string { return `<a id="` + a + `"></a>` }
 
-// table writes a table: its header and rows (cells already escaped).
+// table writes a table: its header and rows (cells already escaped). A
+// column that is empty on every row is left out, except the first; a table
+// with no rows drops nothing (docs/generation.md, Empty columns).
 func (pg *docsPage) table(src *Source, head []string, rows [][]string, srcs []*Source) {
-	pg.line(src, "| "+strings.Join(head, " | ")+" |")
-	sep := make([]string, len(head))
-	for i := range sep {
-		sep[i] = "---"
+	keep := make([]int, 0, len(head))
+	for c := range head {
+		if c == 0 || len(rows) == 0 || slices.ContainsFunc(rows, func(r []string) bool { return r[c] != "" }) {
+			keep = append(keep, c)
+		}
 	}
-	pg.line(src, "|"+strings.Join(sep, "|")+"|")
+	pick := func(r []string) string {
+		cells := make([]string, len(keep))
+		for i, c := range keep {
+			cells[i] = r[c]
+		}
+		return "| " + strings.Join(cells, " | ") + " |"
+	}
+	pg.line(src, pick(head))
+	pg.line(src, "|"+strings.Repeat("---|", len(keep)))
 	for i, r := range rows {
 		s := src
 		if srcs != nil && srcs[i] != nil {
 			s = srcs[i]
 		}
-		pg.line(s, "| "+strings.Join(r, " | ")+" |")
+		pg.line(s, pick(r))
 	}
 	pg.blank(src)
 }
@@ -679,7 +696,8 @@ func (d *docs) machine(pg *docsPage, c *model.Context, o *model.Object, mc *mode
 		var srcs []*Source
 		var names []string
 		var tsrcs [][]model.Source
-		for _, t := range mc.Transitions {
+		for _, grp := range groupTransitions(mc.Transitions) {
+			t := grp[0]
 			var effects, actions []string
 			for _, f := range t.EffectFields() {
 				effects = append(effects, mdCode(f+" = "+t.Effects[f]))
@@ -695,16 +713,61 @@ func (d *docs) machine(pg *docsPage, c *model.Context, o *model.Object, mc *mode
 			if t.Command != "" {
 				cmd = mdCode(t.Command)
 			}
-			rows = append(rows, []string{mdText(t.From), mdText(t.To), d.objLink(name, g.r.Object(o, t.Event), mdText(t.Event)), cmd, guard,
+			var froms, rawFroms []string
+			for _, m := range grp {
+				froms = append(froms, mdText(m.From))
+				rawFroms = append(rawFroms, m.From)
+			}
+			rows = append(rows, []string{strings.Join(froms, ", "), mdText(t.To), d.objLink(name, g.r.Object(o, t.Event), mdText(t.Event)), cmd, guard,
 				strings.Join(effects, ", "), strings.Join(actions, "; "), mdText(t.Description)})
+			// The group's row traces to its first member.
 			ts := g.src.transition(c, o, mc, t)
 			srcs = append(srcs, ts)
-			names = append(names, mdText(clip(t.From)+" → "+clip(t.To)))
+			names = append(names, mdText(clip(strings.Join(rawFroms, ", "))+" → "+clip(t.To)))
 			tsrcs = append(tsrcs, t.Sources)
 		}
 		pg.table(src, []string{"From", "To", "Event", "Command", "Guard", "Effects", "Actions", "Description"}, rows, srcs)
 		d.namedSources(pg, src, "Transition sources", names, tsrcs, srcs)
 	}
+}
+
+// transitionKey is what groupTransitions buckets by: the fields that are
+// plain strings (never a joined string, so no value can run into another).
+type transitionKey struct{ to, event, command, guard, description string }
+
+// groupTransitions groups the transitions that differ only in their
+// from-state: the same to-state, event, command, guard, effects, actions,
+// description and sources. A group keeps the model's order inside it, and
+// the groups are in the order of their first members.
+func groupTransitions(ts []*model.Transition) [][]*model.Transition {
+	var groups [][]*model.Transition
+	byKey := map[transitionKey][]int{}
+	for _, t := range ts {
+		k := transitionKey{t.To, t.Event, t.Command, t.Guard, t.Description}
+		joined := false
+		for _, gi := range byKey[k] {
+			if sameTransition(groups[gi][0], t) {
+				groups[gi] = append(groups[gi], t)
+				joined = true
+				break
+			}
+		}
+		if !joined {
+			byKey[k] = append(byKey[k], len(groups))
+			groups = append(groups, []*model.Transition{t})
+		}
+	}
+	return groups
+}
+
+// sameTransition compares what the string key leaves: effects, actions and
+// sources, structurally.
+func sameTransition(a, b *model.Transition) bool {
+	return maps.Equal(a.Effects, b.Effects) && slices.Equal(a.Actions, b.Actions) &&
+		slices.EqualFunc(a.Sources, b.Sources, func(x, y model.Source) bool {
+			return x.Ref == y.Ref && x.Path == y.Path && x.Symbol == y.Symbol && x.URL == y.URL && x.Note == y.Note &&
+				(x.Line == nil) == (y.Line == nil) && (x.Line == nil || *x.Line == *y.Line)
+		})
 }
 
 // docsLine is a diagram line with its element.
@@ -735,6 +798,36 @@ func (d *docs) diagram(pg *docsPage, src *Source, ls []docsLine, why string) {
 	}
 	pg.line(src, "```")
 	pg.blank(src)
+}
+
+// edgeLabel is a transition's edge label: the event (the command when it
+// has no event), its guard and its effects when that is at most
+// docsMaxEdgeLabel bytes, else the name alone, with the fixed guard marker
+// when the transition has a guard (docs/generation.md, Edge labels).
+func edgeLabel(t *model.Transition) string {
+	name := t.Event
+	if name == "" {
+		name = t.Command
+	}
+	label := name
+	if t.Guard != "" {
+		label += " [" + t.Guard + "]"
+	}
+	if fs := t.EffectFields(); len(fs) > 0 {
+		var es []string
+		for _, f := range fs {
+			es = append(es, f+" = "+t.Effects[f])
+		}
+		label += " / " + strings.Join(es, ", ")
+	}
+	if len(label) <= docsMaxEdgeLabel {
+		return mmdText(label)
+	}
+	text := mmdText(name)
+	if t.Guard != "" {
+		text = strings.TrimSpace(text + " " + docsGuardMarker)
+	}
+	return text
 }
 
 func (d *docs) stateDiagram(pg *docsPage, c *model.Context, o *model.Object, mc *model.Machine, src *Source) {
@@ -771,23 +864,10 @@ func (d *docs) stateDiagram(pg *docsPage, c *model.Context, o *model.Object, mc 
 		}
 	}
 	for _, t := range mc.Transitions {
-		label := t.Event
-		if label == "" {
-			label = t.Command
-		}
-		if t.Guard != "" {
-			label += " [" + t.Guard + "]"
-		}
-		if fs := t.EffectFields(); len(fs) > 0 {
-			var es []string
-			for _, f := range fs {
-				es = append(es, f+" = "+t.Effects[f])
-			}
-			label += " / " + strings.Join(es, ", ")
-		}
+		text := edgeLabel(t)
 		edge := "  " + ids[t.From] + " --> " + ids[t.To]
-		if l := mmdText(label); l != "" {
-			edge += " : " + l
+		if text != "" {
+			edge += " : " + text
 		}
 		ls = append(ls, docsLine{g.src.transition(c, o, mc, t), edge})
 	}

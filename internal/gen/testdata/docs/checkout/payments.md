@@ -14,10 +14,10 @@ Charging customers and recording the result.
 
 ## Objects
 
-| Object | Kind | Description |
-|---|---|---|
-| [PaymentDeclined](<#df-object-payment-declined>) | event |  |
-| [Payment](<#df-object-payment>) | aggregate |  |
+| Object | Kind |
+|---|---|
+| [PaymentDeclined](<#df-object-payment-declined>) | event |
+| [Payment](<#df-object-payment>) | aggregate |
 
 ### <a id="df-object-payment-declined"></a>PaymentDeclined
 
@@ -27,13 +27,13 @@ event
 
 aggregate · schema.org [schema:PayAction](<https://schema.org/PayAction>) · requirements [REQ-002](<requirements.md#df-req-002>)
 
-| Field | Type | Required | Constraints | schema.org | Description |
-|---|---|---|---|---|---|
-| <code>id</code> | <code>uuid</code> | identity |  |  |  |
-| <code>orderId</code> | [<code>ref Ordering.Order</code>](<ordering.md#df-object-order>) | yes |  |  |  |
-| <code>amount</code> | [<code>Ordering.Money</code>](<ordering.md#df-object-money>) | yes |  |  |  |
-| <code>method</code> | <code>string</code> |  | one of <code>card</code>, <code>bank\_transfer</code> |  |  |
-| <code>status</code> | <code>string</code> | yes | one of <code>pending</code>, <code>captured</code>, <code>declined</code> |  |  |
+| Field | Type | Required | Constraints |
+|---|---|---|---|
+| <code>id</code> | <code>uuid</code> | identity |  |
+| <code>orderId</code> | [<code>ref Ordering.Order</code>](<ordering.md#df-object-order>) | yes |  |
+| <code>amount</code> | [<code>Ordering.Money</code>](<ordering.md#df-object-money>) | yes |  |
+| <code>method</code> | <code>string</code> |  | one of <code>card</code>, <code>bank\_transfer</code> |
+| <code>status</code> | <code>string</code> | yes | one of <code>pending</code>, <code>captured</code>, <code>declined</code> |
 
 #### <a id="df-machine-payment-lifecycle"></a>Machine lifecycle
 
@@ -59,8 +59,8 @@ stateDiagram-v2
 | Captured |  | yes |  |
 | Declined |  | yes |  |
 
-| From | To | Event | Command | Guard | Effects | Actions | Description |
-|---|---|---|---|---|---|---|---|
-| Pending | Captured | [Ordering.PaymentReceived](<ordering.md#df-object-payment-received>) | <code>capture</code> | <code>event.amount == amount</code> |  |  |  |
-| Pending | Declined | [PaymentDeclined](<#df-object-payment-declined>) | <code>decline</code> |  |  |  |  |
+| From | To | Event | Command | Guard |
+|---|---|---|---|---|
+| Pending | Captured | [Ordering.PaymentReceived](<ordering.md#df-object-payment-received>) | <code>capture</code> | <code>event.amount == amount</code> |
+| Pending | Declined | [PaymentDeclined](<#df-object-payment-declined>) | <code>decline</code> |  |
 

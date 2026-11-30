@@ -340,6 +340,7 @@ func TestParity_Checks(t *testing.T) {
 		{"gen check fails", stale, []string{"gen", "run", "--check"}, "", "generate", map[string]any{"check": true}},
 		{"gen check that writes", example, []string{"gen", "run", "--check", "--write"}, "", "generate", map[string]any{"check": true, "write": true}},
 		{"gen dry run carries up_to_date", stale, []string{"gen", "run", "--target", "openapi"}, "", "generate", map[string]any{"targets": []string{"openapi"}}},
+		{"gen dry run diffs the manifest with two lines of context", stale, []string{"gen", "run"}, "", "generate", map[string]any{}},
 		{"gen docs dry run, off by default", example, []string{"gen", "run", "--target", "docs"}, "", "generate", map[string]any{"targets": []string{"docs"}}},
 		{"gen docs check fails while never generated", example, []string{"gen", "run", "--target", "docs", "--check"}, "", "generate", map[string]any{"targets": []string{"docs"}, "check": true}},
 		{"gen eval strict check fails", evalStrict, []string{"gen", "run", "--target", "eval", "--check"}, "", "generate",
@@ -422,3 +423,34 @@ func treeOf(t *testing.T, dir string) map[string]string {
 
 // sumPayload is an order whose total is its lines' sum: R-001 passes.
 const sumPayload = `{"total": {"amount": 0.3, "currency": "EUR"}, "lines": [{"quantity": 2, "price": {"amount": 0.1, "currency": "EUR"}}, {"quantity": 1, "price": {"amount": 0.1, "currency": "EUR"}}]}`
+
+// The manifest's diff has two lines of context (core.ManifestContext): an
+// entry is five lines, so a changed entry shows its own path and target
+// and never a neighbour's, and no other file reads as changed (issue #136).
+func TestCheck_ManifestDiffNamesOnlyChangedFiles(t *testing.T) {
+	p := stale(t)
+	r := p.run("gen", "run", "--json")
+	var env struct {
+		Data struct {
+			Files []struct {
+				Path, Status, Diff string
+			}
+		}
+	}
+	require.NoError(t, json.Unmarshal([]byte(r.stdout), &env))
+	changed, named := map[string]bool{}, map[string]bool{}
+	for _, f := range env.Data.Files {
+		if f.Status == "changed" && f.Path != ".manifest" && f.Path != "gen/.manifest" {
+			changed[f.Path] = true
+		}
+		if f.Path == "gen/.manifest" {
+			for _, l := range strings.Split(f.Diff, "\n") {
+				if _, rest, ok := strings.Cut(l, `"path": "`); ok {
+					named[strings.TrimSuffix(strings.TrimSuffix(rest, `",`), `"`)] = true
+				}
+			}
+		}
+	}
+	require.NotEmpty(t, changed)
+	assert.Equal(t, changed, named)
+}
