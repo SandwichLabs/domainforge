@@ -318,8 +318,8 @@ meta:
   schema.org property), `custom: true` (deliberately unmapped), `enum: [..]`,
   `scale` (a decimal's places, [Exact decimals](project-behaviour.md#exact-decimals)), and the
   constraints `min`, `max`, `min_length`, `max_length`, `pattern`
-  and `format` (see [Rules](project-behaviour.md#rules)); `uuid`, `uri` and
-  `email` values are checked against their [format](project-behaviour.md#formats).
+  and `format` (see [Rules](project-behaviour.md#rules)); values of the ten defined
+  [formats](project-behaviour.md#formats) (`uuid`, `uri`, `email`, `date`, ...) are checked against them.
 - **Enum items are strings.** An `enum:` item is a YAML string:
   - A bare integer or float is read as its text (`enum: [1, 2.50]` is `"1"`
     and `"2.50"`, written back quoted). `yes`, `no`, `on` and `off` are
@@ -1738,7 +1738,7 @@ fragment whatever its line is now. The checks:
 | `source.duplicate` | warning | | two sources of one element are equal but for `note` |
 | `schema.out_of_domain` | warning | | a field is mapped to a property schema.org does not define on its object's mapped type or any supertype (`totalPaymentDue` on an `Order`); checked only with a database of the pinned release |
 | `model.schema_unchecked` | warning | | the mappings could not be checked (no database installed, or it failed); reported once |
-| `model.format_unchecked` | info | | a field's `format` is a JSON Schema format with no definition in DomainForge yet, so its values are not checked (`uuid`, `uri` and `email` are: [Formats](project-behaviour.md#formats)); one per field |
+| `model.format_unchecked` | info | | a field's `format` is a JSON Schema format with no definition in DomainForge yet, so its values are not checked (`uuid`, `uri`, `email`, `date`, `date-time`, `time`, `ipv4`, `ipv6`, `hostname` and `uri-reference` are: [Formats](project-behaviour.md#formats)); one per field |
 | `model.schema_version_mismatch` | warning | | the installed database is not the release `schemaorg_version` pins |
 | `ddd.entity_without_aggregate` | warning | | an entity with no owning aggregate, or whose `aggregate:` names a missing object, an object in another context, or one that is not an aggregate |
 | `model.relation_mismatch` | warning | | both contexts declare their relation, with different kinds, or both on the same side (two upstreams or two downstreams) of a kind with sides; declaring the other side is optional |

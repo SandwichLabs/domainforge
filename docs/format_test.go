@@ -2,6 +2,7 @@ package docs_test
 
 import (
 	"os"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -17,7 +18,7 @@ func TestFormats_DocsGiveTheTable(t *testing.T) {
 	require.NoError(t, err)
 	doc := string(data)
 	for _, d := range model.FormatDefs() {
-		assert.Contains(t, doc, "\n  "+d.Name+strings.Repeat(" ", 6-len(d.Name))+d.Expr+"\n", d.Name)
+		assert.Regexp(t, "\n  "+regexp.QuoteMeta(d.Name)+" +"+regexp.QuoteMeta(d.Expr)+"\n", doc, d.Name)
 		assert.Contains(t, doc, d.Hint[strings.Index(d.Hint, ", ")+2:], d.Name)
 	}
 }

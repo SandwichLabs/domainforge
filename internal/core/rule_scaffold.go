@@ -315,7 +315,7 @@ func (s *scaffolder) primitive(f *model.Field, prim string, constrained bool) an
 		return f.Enum[0]
 	}
 	base := textSample(prim, f.Format)
-	if f.Identity && prim == "string" {
+	if f.Identity && prim == "string" && len(model.OwnFormats(f)) == 0 {
 		base = "id-1"
 	}
 	if !constrained {
@@ -378,11 +378,18 @@ func (s *scaffolder) number(f *model.Field, prim string) float64 {
 // textSample is a value of a text-like type or format.
 func textSample(prim, format string) string {
 	switch {
-	case prim == "email" || format == "email" || format == "idn-email":
+	// the type's own format first: it is the narrower of a pair
+	case prim == "email":
 		return "user@example.com"
-	case prim == "uri" || strings.HasPrefix(format, "uri") || strings.HasPrefix(format, "iri"):
+	case prim == "uuid":
+		return "00000000-0000-4000-8000-000000000001"
+	case prim == "uri":
 		return "https://example.com/"
-	case prim == "uuid" || format == "uuid":
+	case format == "email" || format == "idn-email":
+		return "user@example.com"
+	case strings.HasPrefix(format, "uri") || strings.HasPrefix(format, "iri"):
+		return "https://example.com/"
+	case format == "uuid":
 		return "00000000-0000-4000-8000-000000000001"
 	case format == "date":
 		return "2026-01-01"
@@ -599,6 +606,20 @@ func primitiveViolations(f *model.Field, name, prim string, set func(any) func(m
 		add("is not a UUID", "not-a-uuid")
 	case prim == "uri" || f.Format == "uri":
 		add("is not a URI", "not a uri")
+	case f.Format == "date":
+		add("is not a date", "2024-02-30")
+	case f.Format == "date-time":
+		add("is not a date-time", "2024-01-15T10:30:00")
+	case f.Format == "time":
+		add("is not a time", "10:30:00")
+	case f.Format == "ipv4":
+		add("is not an IPv4 address", "01.2.3.4")
+	case f.Format == "ipv6":
+		add("is not an IPv6 address", "1:2:3")
+	case f.Format == "hostname":
+		add("is not a hostname", "a_b")
+	case f.Format == "uri-reference":
+		add("is not a URI reference", "a b")
 	}
 	return out
 }

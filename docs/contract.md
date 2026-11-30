@@ -606,7 +606,7 @@ Codes in use (the registry is `contract.Codes` in `internal/contract/codes.go`, 
 - `schema.map.too_large` (exit 2: more than 256 `--field` pairs)
 - `schema.not_found` (exit 3)
 - `model.schema_unchecked` (a warning: mapped with no database to check against)
-- `model.format_unchecked` (an info: a field names a JSON Schema format DomainForge does not check, such as `date-time`; one per field, however many values it holds: [Formats](project-behaviour.md#formats))
+- `model.format_unchecked` (an info: a field names a JSON Schema format DomainForge does not check, such as `iri`; one per field, however many values it holds: [Formats](project-behaviour.md#formats))
 - `schema.out_of_domain` (a warning, also from `validate`: a field's property is not defined on its object's type or any supertype)
 
 ### Config

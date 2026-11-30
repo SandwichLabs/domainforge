@@ -617,3 +617,11 @@ requirements:
       - A column empty on every row is not written; a table with no rows keeps its columns.
       - Transitions sharing every printed field but the from-state are one row, and each keeps its own diagram edge and trace.
       - Setting one target's source_keys changes no other target's bytes.
+  - id: REQ-069
+    title: Format checks for date, date-time, time, ipv4, ipv6, hostname and uri-reference
+    status: done
+    body: 'A text field with format date, date-time, time, ipv4, ipv6, hostname or uri-reference is checked like the first three formats: one anchored ASCII expression and a length cap checked first, the same in core and both evaluators. date-time is the datetime type''s zoned text, and a format that a type''s own format implies is not checked twice (issue 134).'
+    acceptance:
+      - Core, the Go and the TS evaluators give the same format issues for the same payload.
+      - A format check never ends in constraint_error, beside a pattern too.
+      - Every value of a narrower format passes the wider ones the table lists.

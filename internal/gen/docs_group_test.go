@@ -193,3 +193,42 @@ func TestDocs_EdgeLabelMeasuredAfterOneLine(t *testing.T) {
 	tr.Guard = strings.Repeat("\u00ad", 5)
 	assert.NotContains(t, edgeLabel(tr), docsGuardMarker, "a short one is written in full")
 }
+
+// TestDocs_GroupFromStatesInStateOrder: a group's From cell follows the
+// machine's state order, whatever order the model lists the transitions
+// in, so two groups over the same states read alike; a from-state the
+// machine lacks comes last, and the group itself is not reordered.
+func TestDocs_GroupFromStatesInStateOrder(t *testing.T) {
+	mc := &model.Machine{States: []*model.State{{Name: "Undecided"}, {Name: "Allowed"}, {Name: "Denied"}}}
+	grp := []*model.Transition{{From: "Zed"}, {From: "Denied"}, {From: "Allowed"}, {From: "Undecided"}}
+	var got []string
+	for _, tr := range byStateOrder(mc, grp) {
+		got = append(got, tr.From)
+	}
+	assert.Equal(t, []string{"Undecided", "Allowed", "Denied", "Zed"}, got)
+	assert.Equal(t, "Zed", grp[0].From, "the group keeps its own order: its row stands where its first member does")
+
+	p := withGroupedTransitions(t)
+	for _, c := range p.Contexts {
+		for _, o := range c.Objects {
+			if c.Name == "Ordering" && o.Name == "Order" {
+				m := o.Machines[0]
+				// The chargeback group listed backwards: its cell must not change.
+				var rev []*model.Transition
+				for i := len(m.Transitions) - 1; i >= 0; i-- {
+					rev = append(rev, m.Transitions[i])
+				}
+				m.Transitions = rev
+			}
+		}
+	}
+	fs, _ := docsFiles(t, p, nil)
+	var page *File
+	for _, f := range fs {
+		if strings.HasSuffix(f.Path, "/ordering.md") {
+			page = f
+		}
+	}
+	require.NotNil(t, page)
+	assert.Contains(t, string(page.Data), "| Draft, Placed, Shipped | Refunded |")
+}

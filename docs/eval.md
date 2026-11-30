@@ -469,7 +469,7 @@ for it, which the emitted package carries too: `Regex` (the pattern as
 the bundle holds it), `CheckRegexProg` (load's check of its program) and
 `MaxRegexInsts` and `MaxRegexRanges` (the caps, 4096 and 16384).
 The `format` constraint ([project-behaviour.md, Formats](project-behaviour.md#formats):
-`uuid`, `uri`, `email`) is the same call: the generator writes one `format`
+the ten: `uuid`, `uri`, `email`, `date`, `date-time`, `time`, `ipv4`, `ipv6`, `hostname`, `uri-reference`) is the same call: the generator writes one `format`
 constraint per field it applies to (the field's type, its `format:`, or the
 identity format of a `ref`'s target, resolved at generation), carrying the
 length cap and the one expression of `internal/model`'s format table with its
