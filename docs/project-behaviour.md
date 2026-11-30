@@ -264,7 +264,7 @@ rules:
   `decimal`; `min_length` and `max_length` bound text (`string`, `text`,
   `uuid`, `uri`, `email`) and lists; `pattern` (RE2 syntax) and `format` (a
   JSON Schema format: `email`, `uri`, `date-time`, `uuid`, …) apply to text.
-  `uuid`, `uri` and `email` values are checked against their [format](#formats).
+  Values of the ten [formats](#formats) DomainForge defines are checked against them.
   A constraint on the wrong type, a `min` above `max`, or a pattern that
   does not compile is `rule.bad_constraint` (error); an unknown format is a
   warning, as is an `enum` value that is not a value of the field's type
@@ -281,7 +281,7 @@ A text value is checked against its format at run time, as it is against
 its `pattern`. The check is on by default and has no off switch: a value
 that read as valid before can now be refused ([CHANGELOG.md](../CHANGELOG.md)).
 
-- **Three formats are defined**, of the JSON Schema formats a field may name
+- **Ten formats are defined**, of the JSON Schema formats a field may name
   ([Field constraints](#rules)); each is one RE2 expression over the whole value:
 
   | Format | A valid value is | Longest |
@@ -289,6 +289,13 @@ that read as valid before can now be refused ([CHANGELOG.md](../CHANGELOG.md)).
   | `uuid` | 8-4-4-4-12 hexadecimal digits, upper or lower case or mixed, any version and variant, the nil UUID (`00000000-0000-0000-0000-000000000000`) included; no braces, no `urn:uuid:` | 36 (its grammar) |
   | `email` | the WHATWG HTML standard's "valid email address" (the `input type=email` grammar): an ASCII local part of letters, digits and ``.!#$%&'*+/=?^_`{|}~-``, then `@`, then dot-separated labels of 1 to 63 letters, digits and hyphens, none starting or ending with a hyphen. No quoted local part, no comments, no address literal, no Unicode (`idn-email` is another format) | 254 |
   | `uri` | an RFC 3986 `URI`: a scheme, `:`, a hierarchical part (`//` authority and path, or a path with no `//`), an optional `?query` and an optional `#fragment`, every character as the grammar allows it (a space, a non-ASCII letter or a bad `%` escape is refused). The scheme is required, so `//a/b` and `/a/b` are `uri-reference`s, not `uri`s | 8192 |
+  | `date` | an RFC 3339 `full-date`, `YYYY-MM-DD`: a year 0001 to 9999, a month 01 to 12 and a day the month has (29 February only in a leap year: divisible by 4, but not by 100 unless by 400). Year 0000 is refused, as the `date` type does (years 1 to 9999) | 10 (its grammar) |
+  | `date-time` | an RFC 3339 `date-time`: a `date`, an upper-case `T`, then a `time`. A zone is required, so `2024-01-15T10:30:00` and `2024-01-15` are not: the `datetime` type takes both, the format does not. Lower-case `t` and `z`, a space for the `T` and `:60` seconds are refused too | 64 |
+  | `time` | an RFC 3339 `full-time`: `hh:mm:ss`, an optional fraction (`.` and one or more digits), then `Z` or an offset `+hh:mm` or `-hh:mm`; the offset is required (JSON Schema 2020-12's `time` asks for it), hours 00 to 23, minutes and seconds 00 to 59 | 53 |
+  | `ipv4` | four decimal numbers 0 to 255 joined by dots, with no leading zero (`01` is refused, as JSON Schema 2020-12 does: `01.2.3.4` is read as octal by some parsers) | 15 (its grammar) |
+  | `ipv6` | an RFC 4291 text form: eight 16-bit groups of 1 to 4 hexadecimal digits, with at most one `::`, and the last 32 bits may be a dotted `ipv4` (`::ffff:192.0.2.1`). No zone id (`%eth0`), no brackets, no prefix length | 45 (its grammar) |
+  | `hostname` | an RFC 1123 hostname: dot-separated labels of 1 to 63 letters, digits and hyphens, none starting or ending with a hyphen (a label may be all digits: `1.2.3.4` is a hostname too, as RFC 1123 cannot tell). No trailing dot, no underscore, no Unicode (`idn-hostname` is another format); one label (`localhost`) is enough | 253 |
+  | `uri-reference` | an RFC 3986 `URI-reference`: a `uri`, or a relative reference (an authority and path, a path, or only a `?query` and `#fragment`). The empty string is one. The first segment of a relative path has no `:` (`a:b` is a `uri`; `1a:b` is neither) | 8192 |
 
 - **The expressions**, exact (the table in `internal/model` holds these
   strings, and a test holds this document to it). Each is RE2 with no flags,
@@ -304,6 +311,24 @@ that read as valid before can now be refused ([CHANGELOG.md](../CHANGELOG.md)).
   uri   ^[A-Za-z][A-Za-z0-9+.\-]*:(?://(?:(?:[A-Za-z0-9\-._~!$&'()*+,;=:]|%[0-9A-Fa-f]{2})*@)?(?:\[(?:(?:(?:[0-9A-Fa-f]{1,4}:){6}(?:[0-9A-Fa-f]{1,4}:[0-9A-Fa-f]{1,4}|(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9][0-9]|[0-9])(?:\.(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9][0-9]|[0-9])){3})|::(?:[0-9A-Fa-f]{1,4}:){5}(?:[0-9A-Fa-f]{1,4}:[0-9A-Fa-f]{1,4}|(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9][0-9]|[0-9])(?:\.(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9][0-9]|[0-9])){3})|(?:[0-9A-Fa-f]{1,4})?::(?:[0-9A-Fa-f]{1,4}:){4}(?:[0-9A-Fa-f]{1,4}:[0-9A-Fa-f]{1,4}|(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9][0-9]|[0-9])(?:\.(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9][0-9]|[0-9])){3})|(?:(?:[0-9A-Fa-f]{1,4}:){0,1}[0-9A-Fa-f]{1,4})?::(?:[0-9A-Fa-f]{1,4}:){3}(?:[0-9A-Fa-f]{1,4}:[0-9A-Fa-f]{1,4}|(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9][0-9]|[0-9])(?:\.(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9][0-9]|[0-9])){3})|(?:(?:[0-9A-Fa-f]{1,4}:){0,2}[0-9A-Fa-f]{1,4})?::(?:[0-9A-Fa-f]{1,4}:){2}(?:[0-9A-Fa-f]{1,4}:[0-9A-Fa-f]{1,4}|(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9][0-9]|[0-9])(?:\.(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9][0-9]|[0-9])){3})|(?:(?:[0-9A-Fa-f]{1,4}:){0,3}[0-9A-Fa-f]{1,4})?::[0-9A-Fa-f]{1,4}:(?:[0-9A-Fa-f]{1,4}:[0-9A-Fa-f]{1,4}|(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9][0-9]|[0-9])(?:\.(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9][0-9]|[0-9])){3})|(?:(?:[0-9A-Fa-f]{1,4}:){0,4}[0-9A-Fa-f]{1,4})?::(?:[0-9A-Fa-f]{1,4}:[0-9A-Fa-f]{1,4}|(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9][0-9]|[0-9])(?:\.(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9][0-9]|[0-9])){3})|(?:(?:[0-9A-Fa-f]{1,4}:){0,5}[0-9A-Fa-f]{1,4})?::[0-9A-Fa-f]{1,4}|(?:(?:[0-9A-Fa-f]{1,4}:){0,6}[0-9A-Fa-f]{1,4})?::)|[vV][0-9A-Fa-f]+\.[A-Za-z0-9\-._~!$&'()*+,;=:]+)\]|(?:[A-Za-z0-9\-._~!$&'()*+,;=]|%[0-9A-Fa-f]{2})*)(?::[0-9]*)?(?:/(?:[A-Za-z0-9\-._~!$&'()*+,;=:@]|%[0-9A-Fa-f]{2})*)*|(?:/(?:(?:[A-Za-z0-9\-._~!$&'()*+,;=:@]|%[0-9A-Fa-f]{2})+(?:/(?:[A-Za-z0-9\-._~!$&'()*+,;=:@]|%[0-9A-Fa-f]{2})*)*)?|(?:[A-Za-z0-9\-._~!$&'()*+,;=:@]|%[0-9A-Fa-f]{2})+(?:/(?:[A-Za-z0-9\-._~!$&'()*+,;=:@]|%[0-9A-Fa-f]{2})*)*)?)(?:\?(?:[A-Za-z0-9\-._~!$&'()*+,;=:@/?]|%[0-9A-Fa-f]{2})*)?(?:#(?:[A-Za-z0-9\-._~!$&'()*+,;=:@/?]|%[0-9A-Fa-f]{2})*)?$
   ```
 
+  ```text
+  date          ^(?:(?:000[1-9]|00[1-9][0-9]|0[1-9][0-9]{2}|[1-9][0-9]{3})-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12][0-9]|3[01])|(?:0[469]|11)-(?:0[1-9]|[12][0-9]|30)|02-(?:0[1-9]|1[0-9]|2[0-8]))|(?:[0-9]{2}(?:0[48]|[2468][048]|[13579][26])|(?:0[48]|[2468][048]|[13579][26])00)-02-29)$
+  date-time     ^(?:(?:000[1-9]|00[1-9][0-9]|0[1-9][0-9]{2}|[1-9][0-9]{3})-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12][0-9]|3[01])|(?:0[469]|11)-(?:0[1-9]|[12][0-9]|30)|02-(?:0[1-9]|1[0-9]|2[0-8]))|(?:[0-9]{2}(?:0[48]|[2468][048]|[13579][26])|(?:0[48]|[2468][048]|[13579][26])00)-02-29)T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\.[0-9]+)?(?:Z|[+\-](?:[01][0-9]|2[0-3]):[0-5][0-9])$
+  time          ^(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\.[0-9]+)?(?:Z|[+\-](?:[01][0-9]|2[0-3]):[0-5][0-9])$
+  ipv4          ^(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9][0-9]|[0-9])(?:\.(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9][0-9]|[0-9])){3}$
+  ipv6          ^(?:(?:[0-9A-Fa-f]{1,4}:){6}(?:[0-9A-Fa-f]{1,4}:[0-9A-Fa-f]{1,4}|(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9][0-9]|[0-9])(?:\.(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9][0-9]|[0-9])){3})|::(?:[0-9A-Fa-f]{1,4}:){5}(?:[0-9A-Fa-f]{1,4}:[0-9A-Fa-f]{1,4}|(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9][0-9]|[0-9])(?:\.(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9][0-9]|[0-9])){3})|(?:[0-9A-Fa-f]{1,4})?::(?:[0-9A-Fa-f]{1,4}:){4}(?:[0-9A-Fa-f]{1,4}:[0-9A-Fa-f]{1,4}|(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9][0-9]|[0-9])(?:\.(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9][0-9]|[0-9])){3})|(?:(?:[0-9A-Fa-f]{1,4}:){0,1}[0-9A-Fa-f]{1,4})?::(?:[0-9A-Fa-f]{1,4}:){3}(?:[0-9A-Fa-f]{1,4}:[0-9A-Fa-f]{1,4}|(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9][0-9]|[0-9])(?:\.(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9][0-9]|[0-9])){3})|(?:(?:[0-9A-Fa-f]{1,4}:){0,2}[0-9A-Fa-f]{1,4})?::(?:[0-9A-Fa-f]{1,4}:){2}(?:[0-9A-Fa-f]{1,4}:[0-9A-Fa-f]{1,4}|(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9][0-9]|[0-9])(?:\.(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9][0-9]|[0-9])){3})|(?:(?:[0-9A-Fa-f]{1,4}:){0,3}[0-9A-Fa-f]{1,4})?::[0-9A-Fa-f]{1,4}:(?:[0-9A-Fa-f]{1,4}:[0-9A-Fa-f]{1,4}|(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9][0-9]|[0-9])(?:\.(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9][0-9]|[0-9])){3})|(?:(?:[0-9A-Fa-f]{1,4}:){0,4}[0-9A-Fa-f]{1,4})?::(?:[0-9A-Fa-f]{1,4}:[0-9A-Fa-f]{1,4}|(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9][0-9]|[0-9])(?:\.(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9][0-9]|[0-9])){3})|(?:(?:[0-9A-Fa-f]{1,4}:){0,5}[0-9A-Fa-f]{1,4})?::[0-9A-Fa-f]{1,4}|(?:(?:[0-9A-Fa-f]{1,4}:){0,6}[0-9A-Fa-f]{1,4})?::)$
+  hostname      ^[A-Za-z0-9](?:[A-Za-z0-9\-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9\-]{0,61}[A-Za-z0-9])?)*$
+  uri-reference ^(?:(?:[A-Za-z][A-Za-z0-9+.\-]*:)?(?://(?:(?:[A-Za-z0-9\-._~!$&'()*+,;=:]|%[0-9A-Fa-f]{2})*@)?(?:\[(?:(?:(?:[0-9A-Fa-f]{1,4}:){6}(?:[0-9A-Fa-f]{1,4}:[0-9A-Fa-f]{1,4}|(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9][0-9]|[0-9])(?:\.(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9][0-9]|[0-9])){3})|::(?:[0-9A-Fa-f]{1,4}:){5}(?:[0-9A-Fa-f]{1,4}:[0-9A-Fa-f]{1,4}|(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9][0-9]|[0-9])(?:\.(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9][0-9]|[0-9])){3})|(?:[0-9A-Fa-f]{1,4})?::(?:[0-9A-Fa-f]{1,4}:){4}(?:[0-9A-Fa-f]{1,4}:[0-9A-Fa-f]{1,4}|(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9][0-9]|[0-9])(?:\.(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9][0-9]|[0-9])){3})|(?:(?:[0-9A-Fa-f]{1,4}:){0,1}[0-9A-Fa-f]{1,4})?::(?:[0-9A-Fa-f]{1,4}:){3}(?:[0-9A-Fa-f]{1,4}:[0-9A-Fa-f]{1,4}|(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9][0-9]|[0-9])(?:\.(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9][0-9]|[0-9])){3})|(?:(?:[0-9A-Fa-f]{1,4}:){0,2}[0-9A-Fa-f]{1,4})?::(?:[0-9A-Fa-f]{1,4}:){2}(?:[0-9A-Fa-f]{1,4}:[0-9A-Fa-f]{1,4}|(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9][0-9]|[0-9])(?:\.(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9][0-9]|[0-9])){3})|(?:(?:[0-9A-Fa-f]{1,4}:){0,3}[0-9A-Fa-f]{1,4})?::[0-9A-Fa-f]{1,4}:(?:[0-9A-Fa-f]{1,4}:[0-9A-Fa-f]{1,4}|(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9][0-9]|[0-9])(?:\.(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9][0-9]|[0-9])){3})|(?:(?:[0-9A-Fa-f]{1,4}:){0,4}[0-9A-Fa-f]{1,4})?::(?:[0-9A-Fa-f]{1,4}:[0-9A-Fa-f]{1,4}|(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9][0-9]|[0-9])(?:\.(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9][0-9]|[0-9])){3})|(?:(?:[0-9A-Fa-f]{1,4}:){0,5}[0-9A-Fa-f]{1,4})?::[0-9A-Fa-f]{1,4}|(?:(?:[0-9A-Fa-f]{1,4}:){0,6}[0-9A-Fa-f]{1,4})?::)|[vV][0-9A-Fa-f]+\.[A-Za-z0-9\-._~!$&'()*+,;=:]+)\]|(?:[A-Za-z0-9\-._~!$&'()*+,;=]|%[0-9A-Fa-f]{2})*)(?::[0-9]*)?(?:/(?:[A-Za-z0-9\-._~!$&'()*+,;=:@]|%[0-9A-Fa-f]{2})*)*|/(?:(?:[A-Za-z0-9\-._~!$&'()*+,;=:@]|%[0-9A-Fa-f]{2})+(?:/(?:[A-Za-z0-9\-._~!$&'()*+,;=:@]|%[0-9A-Fa-f]{2})*)*)?|(?:[A-Za-z0-9\-._~!$&'()*+,;=@]|%[0-9A-Fa-f]{2})+(?:/(?:[A-Za-z0-9\-._~!$&'()*+,;=:@]|%[0-9A-Fa-f]{2})*)*)?|[A-Za-z][A-Za-z0-9+.\-]*:(?:[A-Za-z0-9\-._~!$&'()*+,;=:@]|%[0-9A-Fa-f]{2})+(?:/(?:[A-Za-z0-9\-._~!$&'()*+,;=:@]|%[0-9A-Fa-f]{2})*)*)(?:\?(?:[A-Za-z0-9\-._~!$&'()*+,;=:@/?]|%[0-9A-Fa-f]{2})*)?(?:#(?:[A-Za-z0-9\-._~!$&'()*+,;=:@/?]|%[0-9A-Fa-f]{2})*)?$
+  ```
+
+  The seven are built from shared parts, so the pieces agree: `date`'s calendar
+  (months of 31, 30 and 28 days, then `02-29` after a leap year) is a regular
+  language, written out: no code step, no new CEL function. `date-time` is `date`,
+  `T` and `time`; `ipv6` is the one the `uri` expression holds for `[...]`,
+  `ipv4`'s octet is the `uri`'s, `hostname`'s label is `email`'s, and
+  `uri-reference` is the `uri` expression with the scheme optional and a
+  relative path's first segment without `:`. A format that cannot be written as one
+  bounded expression is not added: the length (`hostname`'s 253) is the cap, not code.
 - **Written so the dialect cannot matter.** Classes are explicit ASCII
   ranges: no `\d`, `\w`, `\s`, `\p{..}` and no `(?i)`, whose Unicode
   tables and case folding differ between engines (`(?i)k` matches U+212A
@@ -312,10 +337,14 @@ that read as valid before can now be refused ([CHANGELOG.md](../CHANGELOG.md)).
   `regexp`, the evaluators' Pike VM ([eval.md, Regular
   expressions](eval.md#regular-expressions)) and a JS `RegExp` alike. So a
   value with a leading or trailing space, tab or newline fails: nothing is
-  trimmed. The programs are 40 (uuid), 259 (email) and 1092 (uri)
-  instructions, under the evaluators' cap of 4096.
+  trimmed. The programs are 40 (uuid), 259 (email), 1092 (uri), 90 (date), 117 (date-time),
+  30 (time), 67 (ipv4), 1001 (ipv6), 256 (hostname) and 1111 (uri-reference)
+  instructions, under the evaluators' cap of 4096 (rune ranges: at most 1184, of 16384).
 - **The length cap comes first.** A value of more characters (code points) than
-  its cap (36 for a uuid too, which its grammar already implies) is a `format`
+  its cap (a uuid's 36, a date's 10, an ipv4's 15 and an ipv6's 45 are what the grammars
+  already imply; `date-time` 64 and `time` 53 bound a fraction of 38 digits, which
+  RFC 3339 leaves unbounded; `hostname`'s 253 is RFC 1123's total, which an expression
+  cannot count) is a `format`
   issue without running the expression, in core and in both evaluators, written
   as the check `size(v) <= CAP && v.matches(EXPRESSION)` (so a 60000-character
   value is that issue, never `constraint_error`, though the same text is "too
@@ -335,17 +364,39 @@ that read as valid before can now be refused ([CHANGELOG.md](../CHANGELOG.md)).
   own issue. A value over the cap gets the message of a value that does not
   match (below), which names the cap.
 - **Which fields.** A field of type `uuid`, `uri` or `email` (so `list uuid`
-  too: each element, at its own path, `ids[2]`), and a text field with `format:
-  uuid`, `uri` or `email` (`format` applies to text, so not to a list: as
-  today). A type and a `format` that disagree (`type: uuid, format: email`)
+  too: each element, at its own path, `ids[2]`), and a text field with `format:`
+  any of the ten (`format` applies to text, so not to a list: as today). A type
+  and a `format` that disagree (`type: uuid, format: email`)
   both apply, the type's format first: a value failing both has two `format`
   issues at the one path, in that order, one failing a single one has one, and
   `validate` warns (`rule.bad_constraint`: "Customer.id is a uuid, but its format
-  is email: no value is both"). Agreeing ones (`type: uuid, format: uuid`) are
-  one check. A `format` with no definition (`date-time`) beside a `uuid` type
-  is the info below and the type's check. (The JSON Schema target lets
+  is email: a value must be valid in both", worded so as to stay true when the
+  two overlap: a uuid is also a `hostname`). Agreeing ones (`type: uuid, format: uuid`)
+  are one check, and `format: uri-reference` on a `uri` is one too (every uri is
+  one: only `uri` runs, no warning). A `format` with no definition (`iri`) beside a
+  `uuid` type is the info below and the type's check. (The JSON Schema target lets
   `format` replace the type's format, `schema.go`'s `identity`; a disagreement
   is a model error either way, so the checks do not follow it.)
+- **The `date` and `datetime` types, and `format` on other types.**
+  - `format` applies to the text types only (`string`, `text`, `uuid`, `uri`,
+    `email`; not their lists). On a `date`, `datetime`, `duration`, number or
+    boolean field, or a list, it is `rule.bad_constraint` (an error: "a format
+    applies to text"), so `type: date, format: date-time` is that error, and no
+    format here is checked on a typed timestamp.
+  - The types read their own text when a payload is converted (`ParseTime`): a
+    `datetime` takes an RFC 3339 text with a zone, the same without one (UTC),
+    or a date; a `date` takes a date or a UTC-midnight `datetime`. Years are
+    1 to 9999 and seconds 00 to 59 (Go's `time.Parse` refuses `:60`, and
+    lower-case `t` and `z`).
+  - `date-time` is that zoned shape and nothing else: every `date-time` text is
+    a `datetime` value, except a text whose instant, with the offset applied,
+    falls outside years 1 to 9999 (`0001-01-01T00:00:00+01:00`): the format
+    checks the text, not the instant. `date` is the `date` type's own date shape.
+  - So `type: string, format: date-time` keeps an RFC 3339 text as text, and
+    `type: datetime` holds an instant and takes the looser input. The generated
+    schemas write `format: date` and `date-time` for the types already, so a
+    zoneless `datetime` payload passes the evaluator and fails Zod's `date-time`
+    ([eval.md](eval.md)).
 - **The issue.** A value that fails is one issue, kind `format`, at the
   field's path, listed after `pattern` (the order is `min`, `max`,
   `min_length`, `max_length`, `pattern`, `format`; both a broken `pattern` and
@@ -356,6 +407,13 @@ that read as valid before can now be refused ([CHANGELOG.md](../CHANGELOG.md)).
   - `it is not a valid uuid (8-4-4-4-12 hexadecimal digits, 36 characters)`
   - `it is not a valid email (the HTML standard's grammar, at most 254 characters)`
   - `it is not a valid uri (RFC 3986 with a scheme, at most 8192 characters)`
+  - `it is not a valid date (YYYY-MM-DD, a real day of years 0001 to 9999)`
+  - `it is not a valid date-time (RFC 3339 with a T and an offset or Z, at most 64 characters)`
+  - `it is not a valid time (hh:mm:ss with an offset or Z, at most 53 characters)`
+  - `it is not a valid ipv4 (four numbers 0 to 255, no leading zeros, at most 15 characters)`
+  - `it is not a valid ipv6 (RFC 4291 text form, no zone, at most 45 characters)`
+  - `it is not a valid hostname (RFC 1123 labels, at most 253 characters)`
+  - `it is not a valid uri-reference (RFC 3986 URI or relative reference, at most 8192 characters)`
   - a `ref`'s value, with the target: `it is not a valid uuid, the format of
     Customer's identity (8-4-4-4-12 hexadecimal digits, 36 characters)`.
 - **`enum` values** are checked too: an enum value of a field with a defined
@@ -368,12 +426,13 @@ that read as valid before can now be refused ([CHANGELOG.md](../CHANGELOG.md)).
   `flow.with_value` (an error) and, in a literal effect, `machine.effect_type`.
   An effect's CEL is not evaluated, so it is not checked.
 - **Other formats.** A name from JSON Schema's list with no definition here
-  (`date-time`, `hostname`, `ipv4`, `idn-email`, ...) is not checked: `validate`
-  gives one info problem per field, `model.format_unchecked` ("Customer.born: the
-  format date-time is not checked: DomainForge checks uuid, email, uri only, so
-  its values are not tested against it"), however many values it meets. The
-  second tier is [#134](https://github.com/SandwichLabs/domainforge/issues/134).
-  A name that is not on the list is the existing `rule.bad_constraint` warning.
+  (`duration`, `idn-email`, `idn-hostname`, `iri`, `iri-reference`, `uri-template`,
+  `json-pointer`, `relative-json-pointer`, `regex`) is not checked: `validate`
+  gives one info problem per field, `model.format_unchecked` ("Customer.home: the
+  format iri is not checked: DomainForge checks uuid, email, uri, date, date-time,
+  time, ipv4, ipv6, hostname, uri-reference only, so its values are not tested
+  against it"), however many values it meets. A name that is not on the list is
+  the existing `rule.bad_constraint` warning.
 - **`ref X`.** A ref's value is a string, the identity of an X, and is checked
   with the format of X's identity field: its type (`uuid`, `uri`, `email`) or its
   `format`, as for any field. The identity is found as the JSON Schema target
@@ -396,8 +455,9 @@ that read as valid before can now be refused ([CHANGELOG.md](../CHANGELOG.md)).
     from the one table, so Go, TypeScript and DomainForge agree (random
     strings, Go against TypeScript, are tested).
   - `rule scaffold` samples a value valid in the format (a fixed UUID,
-    `user@example.com`, `https://example.com/`; a ref's, in its target's
-    identity format).
+    `user@example.com`, `https://example.com/`, `2024-01-15`,
+    `2024-01-15T10:30:00Z`, `10:30:00Z`, `192.0.2.1`, `2001:db8::1`,
+    `example.com`, `/path`; a ref's, in its target's identity format).
   - A field's row in `rule list` (a field with a constraint or a `format:`)
     shows its format check in the expression, as `size(f) <= CAP &&
     f.matches("...")` (`f.all(item, ...)` on a list), and `rule test` on that
@@ -1823,9 +1883,9 @@ and never stops at the first.
      pattern at each evaluation: one `constraint_error` on each value
      (`TestEval_PatternsNotRE2OrPastTheCaps`).
    - **`format`**: a value of a field with a defined [format](#formats)
-     (`uuid`, `uri` or `email`, by type or `format:`, or by the identity a
-     `ref` holds) that is not valid in it is one issue, kind `format`, after
-     `pattern`'s; the rest of the formats are not checked.
+     (the ten, by type or `format:`, or by the identity a `ref` holds) that is
+     not valid in it is one issue, kind `format`, after `pattern`'s; the rest
+     of the formats are not checked.
    - A flow instance's `with:` values are checked by this section's
      per-field check, key by key, less the top level's `required` (a
      `with:` is a partial start): every other issue is `flow.with_value`,
